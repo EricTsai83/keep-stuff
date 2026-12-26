@@ -15,3 +15,7 @@ KeepStuff aims to turn AI-generated HTML tutorials, diagrams, and prototypes int
 - Support deletion from the management UI.
 
 The initial design uses Git for source history and static hosting for published pages. Readers should be able to open a page without a running AI agent or application server.
+
+## License
+
+[MIT](LICENSE)
