@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 200 200">
+<g transform="translate(11.5 32)">
+<path fill="#F8F8FA" fill-rule="evenodd" d="M88 51H24C29 68 47 72 65 60L81 74C71 84 59 89 44 89C18 89 0 70 0 45A44.5 44.5 0 0 1 89 45V51ZM23 35H65C60 15 29 15 23 35Z"/>
+<g transform="translate(88 0)">
+<path fill="#F8F8FA" fill-rule="evenodd" d="M88 51H24C29 68 47 72 65 60L81 74C71 84 59 89 44 89C18 89 0 70 0 45A44.5 44.5 0 0 1 89 45V51ZM23 35H65C60 15 29 15 23 35Z"/>
+</g>
+<rect fill="#F8F8FA" x="76" y="35" width="20" height="16" rx="0"/>
+<path fill="#FF855D" fill-rule="evenodd" d="M43 102Q88 119 133 102Q126 133 88 133Q50 133 43 102Z"/>
+</g>
+</svg>

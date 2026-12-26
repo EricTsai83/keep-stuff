@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<style>.ks-d{display:none}@media (prefers-color-scheme:dark){.ks-l{display:none}.ks-d{display:inline}}</style>
+<g class="ks-l"><g>
+<path fill="#181931" fill-rule="evenodd" d="M3 17L32 3 61 17 32 31Z M3 24L32 38 61 24V33L32 47 3 33Z M3 39L32 53 61 39V48L32 62 3 48Z"/>
+<defs>
+<linearGradient id="light-tab" x1="0.6" y1="0" x2="0.1" y2="1">
+<stop offset="0" stop-color="#566BFF"/>
+<stop offset="1" stop-color="#3431EC"/>
+</linearGradient>
+</defs>
+<path fill="url(#light-tab)" d="M10 20.5L39 6.4 54 13.6 25 27.6V50L17 41 10 44Z"/>
+</g></g>
+<g class="ks-d"><g>
+<path fill="#F8F6FF" fill-rule="evenodd" d="M3 17L32 3 61 17 32 31Z M3 24L32 38 61 24V33L32 47 3 33Z M3 39L32 53 61 39V48L32 62 3 48Z"/>
+<defs>
+<linearGradient id="dark-tab" x1="0.6" y1="0" x2="0.1" y2="1">
+<stop offset="0" stop-color="#A0CFFF"/>
+<stop offset="1" stop-color="#6C7AFF"/>
+</linearGradient>
+</defs>
+<path fill="url(#dark-tab)" d="M10 20.5L39 6.4 54 13.6 25 27.6V50L17 41 10 44Z"/>
+</g></g>
+</svg>

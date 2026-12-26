@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<defs>
+<pattern id="ember" width="64" height="64" patternUnits="userSpaceOnUse">
+<rect width="64" height="64" fill="#F6F7F8"/>
+<polygon fill="#FF804A" points="32,13.5 45,21 45,29 32,29"/>
+</pattern>
+</defs>
+<path d="M58 43L32 58 6 43V20L32 5 58 20V27L32 42 19 34.5V27L32 19.5 41 24.7" stroke="url(#ember)" stroke-width="6.7" stroke-linecap="butt" stroke-linejoin="round" fill="none"/>
+</svg>

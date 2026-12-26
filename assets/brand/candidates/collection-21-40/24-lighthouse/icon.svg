@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<circle fill="#122E5C" cx="32" cy="32" r="28"/>
+<path fill="#FFC656" fill-rule="evenodd" d="M34 24 9 16Q6 20 4 30ZM39 23 54 15Q59 21 60 28Z"/>
+<path fill="#FFF7DA" fill-rule="evenodd" d="M27 31H43L47 52 22 54ZM29 20H41V28H29Z"/>
+<rect fill="#F7533B" x="24" y="28" width="22" height="5" rx="1.5"/>
+<path fill="#F7533B" fill-rule="evenodd" d="M23 18 35 9 47 18ZM26 36H44L45 42H25Z"/>
+<path fill="#2282DF" fill-rule="evenodd" d="M3 48Q16 42 31 49T61 47Q48 68 26 60 11 56 3 48Z"/>
+<circle fill="#FFDD8A" cx="17" cy="13" r="1.7"/>
+</svg>

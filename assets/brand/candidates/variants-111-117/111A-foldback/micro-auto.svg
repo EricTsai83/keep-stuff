@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<style>.ks-d{display:none}@media (prefers-color-scheme:dark){.ks-l{display:none}.ks-d{display:inline}}</style>
+<g class="ks-l"><g>
+<path fill="#12151A" fill-rule="evenodd" d="M2 15L32 1 62 15V28L32 43 19 36V24L32 31 49 22 32 13 2 28Z M2 35L12 29V40L32 50 62 35V48L32 63 2 48Z"/>
+</g></g>
+<g class="ks-d"><g>
+<path fill="#F6F7FC" fill-rule="evenodd" d="M2 15L32 1 62 15V28L32 43 19 36V24L32 31 49 22 32 13 2 28Z M2 35L12 29V40L32 50 62 35V48L32 63 2 48Z"/>
+</g></g>
+</svg>

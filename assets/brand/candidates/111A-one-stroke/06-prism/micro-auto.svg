@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<style>.ks-d{display:none}@media (prefers-color-scheme:dark){.ks-l{display:none}.ks-d{display:inline}}</style>
+<g class="ks-l"><g>
+<defs>
+<linearGradient id="light-g06" x1="0.12" y1="0.95" x2="0.85" y2="0.08">
+<stop offset="0" stop-color="#B62052"/>
+<stop offset="0.5" stop-color="#FF4D2F"/>
+<stop offset="1" stop-color="#FFA51E"/>
+</linearGradient>
+</defs>
+<path d="M55 41L32 54 8 41V19L32 5 56 19V25L32 38 20 32 29 26" stroke="url(#light-g06)" stroke-width="7.1" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g></g>
+<g class="ks-d"><g>
+<defs>
+<linearGradient id="dark-g06" x1="0.12" y1="0.95" x2="0.85" y2="0.08">
+<stop offset="0" stop-color="#F95970"/>
+<stop offset="0.5" stop-color="#FF823D"/>
+<stop offset="1" stop-color="#FFCE5F"/>
+</linearGradient>
+</defs>
+<path d="M55 41L32 54 8 41V19L32 5 56 19V25L32 38 20 32 29 26" stroke="url(#dark-g06)" stroke-width="7.1" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</g></g>
+</svg>

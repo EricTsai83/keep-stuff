@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<path stroke="#142543" fill="none" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" d="M9 7 26 24V57"/>
+<g transform="translate(64 0) scale(-1 1)">
+<path stroke="#142543" fill="none" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" d="M9 7 26 24V57"/>
+</g>
+<rect fill="#142543" x="27" y="34" width="6" height="3.4" rx="1"/>
+<rect fill="#142543" x="31" y="39" width="6" height="3.4" rx="1"/>
+<rect fill="#142543" x="27" y="44" width="6" height="3.4" rx="1"/>
+<rect fill="#142543" x="31" y="49" width="6" height="3.4" rx="1"/>
+<rect fill="#142543" x="27" y="54" width="6" height="3.4" rx="1"/>
+<path fill="#F7A311" fill-rule="evenodd" d="M21 20H43L39 33H25Z"/>
+<rect fill="#FFE24D" x="26" y="23" width="12" height="18" rx="4"/>
+<circle fill="#192742" cx="32" cy="36" r="2.6"/>
+</svg>

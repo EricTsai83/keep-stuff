@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<g transform="rotate(40 32 32)">
+<path fill="#274DFF" fill-rule="evenodd" d="M13 28V21A19 19 0 0 1 51 21V28Z"/>
+<path fill="#FF7047" fill-rule="evenodd" d="M13 32H51V43A19 19 0 0 1 13 43Z"/>
+<g transform="translate(32 45) scale(0.94)">
+<path fill="#FFF6C6" fill-rule="evenodd" d="M0-12Q1-1 12 0 1 1 0 12-1 1-12 0-1-1 0-12Z"/>
+</g>
+<path stroke="#A0D8FF" fill="none" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" d="M21 19Q22 13 28 11"/>
+</g>
+</svg>

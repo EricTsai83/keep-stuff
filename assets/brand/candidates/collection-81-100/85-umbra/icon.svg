@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<defs>
+<linearGradient id="umb85" x1="0.8" y1="0" x2="0.1" y2="0.8">
+<stop offset="0" stop-color="#FFBC6E"/>
+<stop offset="0.5" stop-color="#FF3F2F"/>
+<stop offset="1" stop-color="#CC0B43"/>
+</linearGradient>
+</defs>
+<path fill="url(#umb85)" d="M6 38A28 28 0 0 1 54 14Q17 2 6 38Z"/>
+<defs>
+<linearGradient id="umbb85" x1="0.2" y1="1" x2="0.95" y2="0.3">
+<stop offset="0" stop-color="#FD2360"/>
+<stop offset="0.5" stop-color="#FF5431"/>
+<stop offset="1" stop-color="#FFC456"/>
+</linearGradient>
+</defs>
+<path fill="url(#umbb85)" d="M58 26A28 28 0 0 1 10 50Q47 62 58 26Z"/>
+<circle fill="#FF503E" cx="32" cy="32" r="8.5"/>
+</svg>

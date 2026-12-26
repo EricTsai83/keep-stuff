@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<style>.ks-d{display:none}@media (prefers-color-scheme:dark){.ks-l{display:none}.ks-d{display:inline}}</style>
+<g class="ks-l"><g>
+<path fill="#F96519" fill-rule="evenodd" d="M10 28A22 22 0 0 1 54 28Z"/>
+<path fill="#E9392D" fill-rule="evenodd" d="M2 34Q19 34 32 42Q45 34 62 34V49Q45 49 32 58Q19 49 2 49Z"/>
+</g></g>
+<g class="ks-d"><g>
+<path fill="#FFB543" fill-rule="evenodd" d="M10 28A22 22 0 0 1 54 28Z"/>
+<path fill="#FF6949" fill-rule="evenodd" d="M2 34Q19 34 32 42Q45 34 62 34V49Q45 49 32 58Q19 49 2 49Z"/>
+</g></g>
+</svg>

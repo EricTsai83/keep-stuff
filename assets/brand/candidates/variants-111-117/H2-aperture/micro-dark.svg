@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<path fill="#F6F7FC" fill-rule="evenodd" d="M4 16L32 2 60 16V27L32 13 4 27Z M4 33L32 47 60 33V47L32 61 4 47Z"/>
+<defs>
+<linearGradient id="sun" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#FFD75B"/>
+<stop offset="1" stop-color="#FF7047"/>
+</linearGradient>
+</defs>
+<path fill="url(#sun)" d="M21 30a11 11 0 1 1 22 0a11 11 0 1 1 -22 0"/>
+</svg>

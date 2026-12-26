@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<defs>
+<linearGradient id="sun" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#FFAE1A"/>
+<stop offset="1" stop-color="#FF4B18"/>
+</linearGradient>
+</defs>
+<path fill="url(#sun)" d="M18 19a14 14 0 1 1 28 0a14 14 0 1 1 -28 0"/>
+<defs>
+<linearGradient id="pageL" x1="0" y1="0.4" x2="1" y2="1">
+<stop offset="0" stop-color="#FE6535"/>
+<stop offset="1" stop-color="#D91851"/>
+</linearGradient>
+</defs>
+<path fill="url(#pageL)" d="M2 21Q10 28 19 33Q32 39 32 57C14 52 3 43 2 21Z"/>
+<defs>
+<linearGradient id="pageR" x1="0.05" y1="0.85" x2="0.95" y2="0.1">
+<stop offset="0" stop-color="#FF4926"/>
+<stop offset="1" stop-color="#FFAE1A"/>
+</linearGradient>
+</defs>
+<path fill="url(#pageR)" d="M62 21Q54 28 45 33Q32 39 32 57C50 52 61 43 62 21Z"/>
+</svg>

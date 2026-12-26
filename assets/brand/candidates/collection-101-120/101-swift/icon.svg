@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<path fill="#1023A6" fill-rule="evenodd" d="M7 6L26 20 7 58Z"/>
+<defs>
+<linearGradient id="wing101" x1="0.9" y1="0" x2="0.15" y2="0.8">
+<stop offset="0" stop-color="#386EFF"/>
+<stop offset="1" stop-color="#1535F4"/>
+</linearGradient>
+</defs>
+<path fill="url(#wing101)" d="M7 58L19 25Q22 18 29 15L61 3 37 32Z"/>
+<defs>
+<linearGradient id="tail101" x1="0.2" y1="0.2" x2="0.75" y2="0.9">
+<stop offset="0" stop-color="#1025BF"/>
+<stop offset="1" stop-color="#399AFF"/>
+</linearGradient>
+</defs>
+<path fill="url(#tail101)" d="M25 45L38 34 54 60Z"/>
+</svg>

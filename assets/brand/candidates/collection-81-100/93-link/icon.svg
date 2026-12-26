@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<g transform="rotate(-40 32 32)">
+<path stroke="#F8F8F7" stroke-width="6.5" fill="none" d="M28 18H19A14 14 0 0 0 19 46H28"/>
+<path stroke="#F8F8F7" stroke-width="6.5" fill="none" d="M17 32H33"/>
+<g transform="rotate(180 32 32)">
+<path stroke="#F8F8F7" stroke-width="6.5" fill="none" d="M28 18H19A14 14 0 0 0 19 46H28"/>
+<path stroke="#F8F8F7" stroke-width="6.5" fill="none" d="M17 32H33"/>
+</g>
+</g>
+</svg>

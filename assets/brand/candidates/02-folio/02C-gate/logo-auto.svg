@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 311 72">
+<style>.ks-d{display:none}@media (prefers-color-scheme:dark){.ks-l{display:none}.ks-d{display:inline}}</style>
+<g class="ks-l"><g>
+<g transform="translate(0 4)">
+<defs>
+<clipPath id="light-gate">
+<polygon points="0,0 64,0 64,13.352 35,30.172 35,34.422 64,17.602 64,64 0,64"/>
+<rect x="47" width="17" height="64"/>
+</clipPath>
+<linearGradient id="light-surface" gradientUnits="userSpaceOnUse" x1="13" y1="5" x2="44" y2="53">
+<stop offset="0" stop-color="#566477"/>
+<stop offset="0.33333" stop-color="#333F51"/>
+<stop offset="0.66667" stop-color="#1C2536"/>
+<stop offset="1" stop-color="#48566A"/>
+</linearGradient>
+<linearGradient id="light-west" gradientUnits="userSpaceOnUse" x1="3" y1="25" x2="32" y2="25">
+<stop offset="0" stop-color="#273142"/>
+<stop offset="1" stop-color="#131C2A"/>
+</linearGradient>
+<linearGradient id="light-east" gradientUnits="userSpaceOnUse" x1="32" y1="19" x2="61" y2="19">
+<stop offset="0" stop-color="#060B16"/>
+<stop offset="1" stop-color="#101929"/>
+</linearGradient>
+<linearGradient id="light-cut" gradientUnits="userSpaceOnUse" x1="39" y1="28" x2="46" y2="24">
+<stop offset="0" stop-color="#050912"/>
+<stop offset="1" stop-color="#121A2A"/>
+</linearGradient>
+</defs>
+<g transform="translate(0 -1.175)">
+<g class="relief">
+<polygon fill="url(#light-west)" points="4.05,40.46928 32,56.68028 32.5,56.97028 32.5,59.39028 32,59.68028 4.05,43.46928"/>
+<polygon fill="url(#light-east)" points="32,56.68028 56.68007,42.36584 57.48007,42.55184 57.48007,44.90184 32,59.68028"/>
+<polygon fill="url(#light-east)" points="9.95,21.54928 32,8.76028 32.5,9.05028 32.5,11.47028 32,11.76028 9.95,24.54928"/>
+<polygon fill="url(#light-west)" points="32,8.76028 54.05,21.54928 54.05,24.54928 32,11.76028"/>
+<polygon fill="url(#light-west)" points="16.05,34.55928 32,43.81028 32.5,44.10028 32.5,46.52028 32,46.81028 16.05,37.55928"/>
+<polygon fill="url(#light-east)" points="32,43.81028 59.95,27.59928 59.95,30.59928 32,46.81028"/>
+<polygon fill="url(#light-east)" points="21.95,28.08928 32,22.26028 32.5,22.55028 32.5,24.97028 32,25.26028 21.95,31.08928"/>
+<polygon fill="url(#light-west)" points="32,22.26028 39.7601,26.76114 40.2601,27.05114 40.2601,29.47114 39.7601,29.76114 32,25.26028"/>
+<polygon fill="url(#light-cut)" points="39.7601,26.76114 44.8399,23.81486 45.6399,24.00086 45.6399,26.35086 39.7601,29.76114"/>
+</g>
+<path clip-path="url(#light-gate)" d="M56 40L32 53.92 7 39.42V20.5L32 6 57 20.5V26.55L32 41.05 19 33.51V27.04L32 19.5 44.5 26.75" stroke="url(#light-surface)" stroke-width="5.9" stroke-linecap="butt" stroke-linejoin="miter" fill="none"/>
+</g>
+</g>
+<g transform="translate(75 16)">
+<path fill="#13161C" fill-rule="evenodd" d="M0 0H7.5V16L21 0H30L16.45 15.9 31 35H21.5L11.4 21.3 7.5 25.7V35H0Z"/>
+<g transform="translate(29.8 0)">
+<path fill="#13161C" fill-rule="evenodd" d="M26 24.2H6.7V25.1Q6.7 26 8 26.7L11.4 28.7Q13.2 29.7 15 28.7L19.7 26L25.6 29.4L17.6 34Q13 36.65 8.5 34L4 31.4Q0 29 0 24.7V19.7Q0 15.1 4.4 12.6L8.5 10.2Q13 7.6 17.4 10.2L21.6 12.7Q26 15.2 26 19.7ZM6.7 19.65H19.3Q19.3 18 17.8 17L14.6 15.1Q13 14.2 11.4 15.1L8.2 17Q6.7 18 6.7 19.65Z"/>
+</g>
+<g transform="translate(58.4 0)">
+<path fill="#13161C" fill-rule="evenodd" d="M26 24.2H6.7V25.1Q6.7 26 8 26.7L11.4 28.7Q13.2 29.7 15 28.7L19.7 26L25.6 29.4L17.6 34Q13 36.65 8.5 34L4 31.4Q0 29 0 24.7V19.7Q0 15.1 4.4 12.6L8.5 10.2Q13 7.6 17.4 10.2L21.6 12.7Q26 15.2 26 19.7ZM6.7 19.65H19.3Q19.3 18 17.8 17L14.6 15.1Q13 14.2 11.4 15.1L8.2 17Q6.7 18 6.7 19.65Z"/>
+</g>
+<g transform="translate(88 0)">
+<path fill="#13161C" fill-rule="evenodd" d="M0 9.3H7V12.75Q9.84 8.6 15.5 8.6C22 8.6 27.45 14.12 27.45 22.18C27.45 30.3 22.1 35.7 15.48 35.7Q10.05 35.7 7.1 31.9V41L0 45.1ZM13.6 15C9.6 15 6.85 18 6.85 22.18C6.85 26.36 9.6 29.34 13.6 29.34C17.54 29.34 20.25 26.36 20.25 22.18C20.25 18 17.54 15 13.6 15Z"/>
+</g>
+<g transform="translate(117.26 0)">
+<path fill="#13161C" fill-rule="evenodd" d="M.25 28.15L6.5 24.55C8.26 27.9 11.36 29.3 15 29.3C18.66 29.3 20.8 27.92 20.8 25.7C20.8 23.56 19.59 22.53 14.04 21.14C6.84 19.36 1.5 17.42 1.5 10.03C1.5 3.61 6.98-.65 14.38-.65C20.56-.65 25.17 1.88 27.69 6.08L21.64 9.57C20.14 7.06 17.59 5.75 14.26 5.75C10.98 5.75 9 7.22 9 9.39C9 11.57 10.57 12.63 16.29 14C23.7 15.81 28.4 18.18 28.4 24.94C28.4 31.49 23.08 35.7 14.81 35.7C7.77 35.7 2.69 32.76 .25 28.15Z"/>
+</g>
+<g transform="translate(146.4 0)">
+<path fill="#13161C" fill-rule="evenodd" d="M0 9.3H4.14V4L11.24 0V9.3H17.73V15.35H11.24V25.26Q11.24 29 14.79 29H17.73V35H12.89Q4.14 35 4.14 26.68V15.35H0Z"/>
+</g>
+<g transform="translate(167.8 0)">
+<path fill="#13161C" fill-rule="evenodd" d="M0 9.3H7.08V23.79Q7.08 29.3 11.93 29.3Q17.69 29.3 17.69 22.8V9.3H24.79V35H17.8V31.43Q15.27 35.7 9.44 35.7Q0 35.7 0 24.85Z"/>
+</g>
+<g transform="translate(195.7 0)">
+<path fill="#13161C" fill-rule="evenodd" d="M0 9.3H4.05Q4.05-1.1 14.1-1.1H19V4.88H15Q11.18 4.88 11.18 9.3H21Q21-1.1 31.05-1.1H36V4.88H32Q28.13 4.88 28.13 9.3H36V15.35H28.13V35H21V15.35H11.18V35H4.05V15.35H0Z"/>
+</g>
+</g>
+</g></g>
+<g class="ks-d"><g>
+<g transform="translate(0 4)">
+<defs>
+<clipPath id="dark-gate">
+<polygon points="0,0 64,0 64,13.352 35,30.172 35,34.422 64,17.602 64,64 0,64"/>
+<rect x="47" width="17" height="64"/>
+</clipPath>
+<linearGradient id="dark-surface" gradientUnits="userSpaceOnUse" x1="13" y1="5" x2="44" y2="53">
+<stop offset="0" stop-color="#FFFFFF"/>
+<stop offset="0.33333" stop-color="#E8EFF8"/>
+<stop offset="0.66667" stop-color="#FCFDFF"/>
+<stop offset="1" stop-color="#CDD9EB"/>
+</linearGradient>
+<linearGradient id="dark-west" gradientUnits="userSpaceOnUse" x1="3" y1="25" x2="32" y2="25">
+<stop offset="0" stop-color="#A2B3CB"/>
+<stop offset="1" stop-color="#8296B2"/>
+</linearGradient>
+<linearGradient id="dark-east" gradientUnits="userSpaceOnUse" x1="32" y1="19" x2="61" y2="19">
+<stop offset="0" stop-color="#556A87"/>
+<stop offset="1" stop-color="#8095B2"/>
+</linearGradient>
+<linearGradient id="dark-cut" gradientUnits="userSpaceOnUse" x1="39" y1="28" x2="46" y2="24">
+<stop offset="0" stop-color="#516580"/>
+<stop offset="1" stop-color="#7089A5"/>
+</linearGradient>
+</defs>
+<g transform="translate(0 -1.175)">
+<g class="relief">
+<polygon fill="url(#dark-west)" points="4.05,40.46928 32,56.68028 32.5,56.97028 32.5,59.39028 32,59.68028 4.05,43.46928"/>
+<polygon fill="url(#dark-east)" points="32,56.68028 56.68007,42.36584 57.48007,42.55184 57.48007,44.90184 32,59.68028"/>
+<polygon fill="url(#dark-east)" points="9.95,21.54928 32,8.76028 32.5,9.05028 32.5,11.47028 32,11.76028 9.95,24.54928"/>
+<polygon fill="url(#dark-west)" points="32,8.76028 54.05,21.54928 54.05,24.54928 32,11.76028"/>
+<polygon fill="url(#dark-west)" points="16.05,34.55928 32,43.81028 32.5,44.10028 32.5,46.52028 32,46.81028 16.05,37.55928"/>
+<polygon fill="url(#dark-east)" points="32,43.81028 59.95,27.59928 59.95,30.59928 32,46.81028"/>
+<polygon fill="url(#dark-east)" points="21.95,28.08928 32,22.26028 32.5,22.55028 32.5,24.97028 32,25.26028 21.95,31.08928"/>
+<polygon fill="url(#dark-west)" points="32,22.26028 39.7601,26.76114 40.2601,27.05114 40.2601,29.47114 39.7601,29.76114 32,25.26028"/>
+<polygon fill="url(#dark-cut)" points="39.7601,26.76114 44.8399,23.81486 45.6399,24.00086 45.6399,26.35086 39.7601,29.76114"/>
+</g>
+<path clip-path="url(#dark-gate)" d="M56 40L32 53.92 7 39.42V20.5L32 6 57 20.5V26.55L32 41.05 19 33.51V27.04L32 19.5 44.5 26.75" stroke="url(#dark-surface)" stroke-width="5.9" stroke-linecap="butt" stroke-linejoin="miter" fill="none"/>
+</g>
+</g>
+<g transform="translate(75 16)">
+<path fill="#F6F7F8" fill-rule="evenodd" d="M0 0H7.5V16L21 0H30L16.45 15.9 31 35H21.5L11.4 21.3 7.5 25.7V35H0Z"/>
+<g transform="translate(29.8 0)">
+<path fill="#F6F7F8" fill-rule="evenodd" d="M26 24.2H6.7V25.1Q6.7 26 8 26.7L11.4 28.7Q13.2 29.7 15 28.7L19.7 26L25.6 29.4L17.6 34Q13 36.65 8.5 34L4 31.4Q0 29 0 24.7V19.7Q0 15.1 4.4 12.6L8.5 10.2Q13 7.6 17.4 10.2L21.6 12.7Q26 15.2 26 19.7ZM6.7 19.65H19.3Q19.3 18 17.8 17L14.6 15.1Q13 14.2 11.4 15.1L8.2 17Q6.7 18 6.7 19.65Z"/>
+</g>
+<g transform="translate(58.4 0)">
+<path fill="#F6F7F8" fill-rule="evenodd" d="M26 24.2H6.7V25.1Q6.7 26 8 26.7L11.4 28.7Q13.2 29.7 15 28.7L19.7 26L25.6 29.4L17.6 34Q13 36.65 8.5 34L4 31.4Q0 29 0 24.7V19.7Q0 15.1 4.4 12.6L8.5 10.2Q13 7.6 17.4 10.2L21.6 12.7Q26 15.2 26 19.7ZM6.7 19.65H19.3Q19.3 18 17.8 17L14.6 15.1Q13 14.2 11.4 15.1L8.2 17Q6.7 18 6.7 19.65Z"/>
+</g>
+<g transform="translate(88 0)">
+<path fill="#F6F7F8" fill-rule="evenodd" d="M0 9.3H7V12.75Q9.84 8.6 15.5 8.6C22 8.6 27.45 14.12 27.45 22.18C27.45 30.3 22.1 35.7 15.48 35.7Q10.05 35.7 7.1 31.9V41L0 45.1ZM13.6 15C9.6 15 6.85 18 6.85 22.18C6.85 26.36 9.6 29.34 13.6 29.34C17.54 29.34 20.25 26.36 20.25 22.18C20.25 18 17.54 15 13.6 15Z"/>
+</g>
+<g transform="translate(117.26 0)">
+<path fill="#F6F7F8" fill-rule="evenodd" d="M.25 28.15L6.5 24.55C8.26 27.9 11.36 29.3 15 29.3C18.66 29.3 20.8 27.92 20.8 25.7C20.8 23.56 19.59 22.53 14.04 21.14C6.84 19.36 1.5 17.42 1.5 10.03C1.5 3.61 6.98-.65 14.38-.65C20.56-.65 25.17 1.88 27.69 6.08L21.64 9.57C20.14 7.06 17.59 5.75 14.26 5.75C10.98 5.75 9 7.22 9 9.39C9 11.57 10.57 12.63 16.29 14C23.7 15.81 28.4 18.18 28.4 24.94C28.4 31.49 23.08 35.7 14.81 35.7C7.77 35.7 2.69 32.76 .25 28.15Z"/>
+</g>
+<g transform="translate(146.4 0)">
+<path fill="#F6F7F8" fill-rule="evenodd" d="M0 9.3H4.14V4L11.24 0V9.3H17.73V15.35H11.24V25.26Q11.24 29 14.79 29H17.73V35H12.89Q4.14 35 4.14 26.68V15.35H0Z"/>
+</g>
+<g transform="translate(167.8 0)">
+<path fill="#F6F7F8" fill-rule="evenodd" d="M0 9.3H7.08V23.79Q7.08 29.3 11.93 29.3Q17.69 29.3 17.69 22.8V9.3H24.79V35H17.8V31.43Q15.27 35.7 9.44 35.7Q0 35.7 0 24.85Z"/>
+</g>
+<g transform="translate(195.7 0)">
+<path fill="#F6F7F8" fill-rule="evenodd" d="M0 9.3H4.05Q4.05-1.1 14.1-1.1H19V4.88H15Q11.18 4.88 11.18 9.3H21Q21-1.1 31.05-1.1H36V4.88H32Q28.13 4.88 28.13 9.3H36V15.35H28.13V35H21V15.35H11.18V35H4.05V15.35H0Z"/>
+</g>
+</g>
+</g></g>
+</svg>

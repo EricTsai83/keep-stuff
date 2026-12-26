@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<defs>
+<linearGradient id="ks00g0" gradientUnits="userSpaceOnUse" x1="5" y1="20" x2="32" y2="20">
+<stop offset="0" stop-color="#354051"/>
+<stop offset="1" stop-color="#172334"/>
+</linearGradient>
+<linearGradient id="ks00g1" gradientUnits="userSpaceOnUse" x1="32" y1="20" x2="55" y2="20">
+<stop offset="0" stop-color="#0F1725"/>
+<stop offset="1" stop-color="#19202F"/>
+</linearGradient>
+<linearGradient id="ks00g2" gradientUnits="userSpaceOnUse" x1="13.75" y1="41.995999999999995" x2="50" y2="47">
+<stop offset="0" stop-color="#1A2537"/>
+<stop offset="0.3333" stop-color="#5B687B"/>
+<stop offset="0.6667" stop-color="#354255"/>
+<stop offset="1" stop-color="#596477"/>
+</linearGradient>
+<linearGradient id="ks00g3" gradientUnits="userSpaceOnUse" x1="13.75" y1="41.995999999999995" x2="53" y2="48">
+<stop offset="0" stop-color="#1C2A3E"/>
+<stop offset="0.5" stop-color="#506178"/>
+<stop offset="1" stop-color="#304153"/>
+</linearGradient>
+<linearGradient id="ks00g4" gradientUnits="userSpaceOnUse" x1="13.75" y1="41.995999999999995" x2="53" y2="43">
+<stop offset="0" stop-color="#3C4C64"/>
+<stop offset="1" stop-color="#253446"/>
+</linearGradient>
+<linearGradient id="ks00g5" gradientUnits="userSpaceOnUse" x1="10" y1="14" x2="49" y2="37">
+<stop offset="0" stop-color="#475568"/>
+<stop offset="0.3333" stop-color="#76849A"/>
+<stop offset="0.6667" stop-color="#2F3D51"/>
+<stop offset="1" stop-color="#172235"/>
+</linearGradient>
+<linearGradient id="ks00g6" gradientUnits="userSpaceOnUse" x1="9" y1="30" x2="57" y2="12">
+<stop offset="0" stop-color="#354257"/>
+<stop offset="0.5" stop-color="#536478"/>
+<stop offset="1" stop-color="#1B2639"/>
+</linearGradient>
+<linearGradient id="ks00g7" gradientUnits="userSpaceOnUse" x1="14" y1="30" x2="51" y2="10">
+<stop offset="0" stop-color="#212C3E"/>
+<stop offset="1" stop-color="#3E4E63"/>
+</linearGradient>
+<linearGradient id="ks00g8" gradientUnits="userSpaceOnUse" x1="2.6499999999999995" y1="20.304000000000002" x2="2.6499999999999995" y2="41.995999999999995">
+<stop offset="0" stop-color="#5C6D81"/>
+<stop offset="1" stop-color="#33455A"/>
+</linearGradient>
+<linearGradient id="ks00g9" gradientUnits="userSpaceOnUse" x1="13.75" y1="20.304000000000002" x2="8.2" y2="45.214999999999996">
+<stop offset="0" stop-color="#111B2C"/>
+<stop offset="0.5" stop-color="#101726"/>
+<stop offset="1" stop-color="#090E15"/>
+</linearGradient>
+</defs>
+<g data-part="1" opacity="1">
+<polygon points="2.65,41.996 4.998,42.9578 29.652,57.2572 32,59.019 32,60.739 2.65,43.716" fill="url(#ks00g0)"/>
+<polygon points="32,59.019 34.094,57.4045 56.081,44.652 58.175,43.8375 58.175,45.5575 32,60.739" fill="url(#ks00g1)"/>
+<polygon points="58.175,43.8375 32,59.019 8.2,45.215 13.75,41.996 32,52.581 52.625,40.6185" fill="url(#ks00g2)"/>
+<polyline points="8.2,45.215 32,59.019 58.175,43.8375" fill="none" stroke="white" stroke-width="0.17" opacity="0.49" stroke-linejoin="round"/>
+</g>
+<g data-part="2" opacity="1">
+<polygon points="2.65,20.304 8.2,23.523 8.2,46.935 2.65,43.716" fill="url(#ks00g8)"/>
+<polygon points="8.2,23.523 13.75,20.304 13.75,41.996 8.2,45.215" fill="url(#ks00g9)"/>
+<polyline points="8.2,23.523 8.2,45.215" fill="none" stroke="white" stroke-width="0.16" opacity="0.24" stroke-linejoin="round"/>
+</g>
+<g data-part="3" opacity="1">
+<polygon points="8.2,23.523 10.104,22.0187 30.096,10.4233 32,9.719 32,11.439 8.2,25.243" fill="url(#ks00g1)"/>
+<polygon points="32,9.719 33.8464,10.3899 53.2341,21.6348 55.0805,23.1057 55.0805,24.8257 32,11.439" fill="url(#ks00g0)"/>
+<polygon points="16.9805,36.5077 18.1821,36.8046 30.7984,44.1221 32,45.219 32,46.939 16.9805,38.2277" fill="url(#ks00g0)"/>
+<polygon points="32,45.219 34.2816,43.4957 58.2379,29.601 60.5195,28.6777 60.5195,30.3977 32,46.939" fill="url(#ks00g1)"/>
+<polygon points="22.4195,29.3757 23.1859,28.5312 31.2336,23.8635 32,23.819 32,25.539 22.4195,31.0957" fill="url(#ks00g1)"/>
+<polygon points="32,23.819 32.566,23.7473 38.509,27.1942 39.075,27.9225 39.075,29.6425 32,25.539" fill="url(#ks00g0)"/>
+<polygon points="39.075,27.9225 39.519,27.265 44.181,24.561 44.625,24.7035 44.625,26.4235 39.075,29.6425" fill="url(#ks00g1)"/>
+<polygon points="2.65,20.304 32,3.281 60.5195,19.8223 60.5195,28.6777 32,45.219 16.9805,36.5077 16.9805,26.0923 32,17.381 44.625,24.7035 39.075,27.9225 32,23.819 22.4195,29.3757 22.4195,33.2243 32,38.781 55.0805,25.3943 55.0805,23.1057 32,9.719 8.2,23.523" fill="url(#ks00g5)"/>
+<polyline points="2.65,20.304 32,3.281 60.5195,19.8223" fill="none" stroke="white" stroke-width="0.21" opacity="0.5" stroke-linejoin="round"/>
+<polyline points="16.9805,36.5077 32,45.219 60.5195,28.6777" fill="none" stroke="white" stroke-width="0.2" opacity="0.66" stroke-linejoin="round"/>
+<polyline points="8.2,23.523 32,9.719 55.0805,23.1057" fill="none" stroke="white" stroke-width="0.16" opacity="0.48" stroke-linejoin="round"/>
+<polyline points="39.075,27.9225 44.625,24.7035" fill="none" stroke="white" stroke-width="0.18" opacity="0.6" stroke-linejoin="round"/>
+</g>
+</svg>

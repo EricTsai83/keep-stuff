@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<style>.ks-d{display:none}@media (prefers-color-scheme:dark){.ks-l{display:none}.ks-d{display:inline}}</style>
+<g class="ks-l"><g>
+<defs>
+<linearGradient id="light-sun117" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#FFAE35"/>
+<stop offset="1" stop-color="#FA542E"/>
+</linearGradient>
+</defs>
+<path fill="url(#light-sun117)" d="M13 30A19 19 0 0 1 51 30Z"/>
+<defs>
+<linearGradient id="light-paper117" x1="0" y1="0" x2="1" y2="0.2">
+<stop offset="0" stop-color="#EE3047"/>
+<stop offset="1" stop-color="#FA7528"/>
+</linearGradient>
+</defs>
+<path fill="url(#light-paper117)" d="M3 33Q22 33 32 42Q42 33 61 33V45Q43 45 32 55Q21 45 3 45Z"/>
+</g></g>
+<g class="ks-d"><g>
+<defs>
+<linearGradient id="dark-sun117" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#FFD86C"/>
+<stop offset="1" stop-color="#FF7954"/>
+</linearGradient>
+</defs>
+<path fill="url(#dark-sun117)" d="M13 30A19 19 0 0 1 51 30Z"/>
+<defs>
+<linearGradient id="dark-paper117" x1="0" y1="0" x2="1" y2="0.2">
+<stop offset="0" stop-color="#FF475B"/>
+<stop offset="1" stop-color="#FF9C4B"/>
+</linearGradient>
+</defs>
+<path fill="url(#dark-paper117)" d="M3 33Q22 33 32 42Q42 33 61 33V45Q43 45 32 55Q21 45 3 45Z"/>
+</g></g>
+</svg>

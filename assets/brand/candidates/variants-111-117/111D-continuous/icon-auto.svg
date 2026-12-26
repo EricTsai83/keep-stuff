@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<style>.ks-d{display:none}@media (prefers-color-scheme:dark){.ks-l{display:none}.ks-d{display:inline}}</style>
+<g class="ks-l"><g>
+<path stroke="#12151A" fill="none" stroke-width="7.6" stroke-linejoin="round" stroke-linecap="round" d="M8 32V21Q8 17 12 15L28 6.5Q32 4.5 36 6.5L53 15.5Q59 18.9 53 21.5L31 32.5"/>
+<g transform="rotate(180 32 32)">
+<path stroke="#12151A" fill="none" stroke-width="7.6" stroke-linejoin="round" stroke-linecap="round" d="M8 32V21Q8 17 12 15L28 6.5Q32 4.5 36 6.5L53 15.5Q59 18.9 53 21.5L31 32.5"/>
+</g>
+</g></g>
+<g class="ks-d"><g>
+<path stroke="#F6F7FC" fill="none" stroke-width="7.6" stroke-linejoin="round" stroke-linecap="round" d="M8 32V21Q8 17 12 15L28 6.5Q32 4.5 36 6.5L53 15.5Q59 18.9 53 21.5L31 32.5"/>
+<g transform="rotate(180 32 32)">
+<path stroke="#F6F7FC" fill="none" stroke-width="7.6" stroke-linejoin="round" stroke-linecap="round" d="M8 32V21Q8 17 12 15L28 6.5Q32 4.5 36 6.5L53 15.5Q59 18.9 53 21.5L31 32.5"/>
+</g>
+</g></g>
+</svg>

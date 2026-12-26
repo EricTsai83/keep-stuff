@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<defs>
+<clipPath id="gate">
+<polygon points="0,0 64,0 64,13.352 35,30.172 35,34.422 64,17.602 64,64 0,64"/>
+<rect x="47" width="17" height="64"/>
+</clipPath>
+<linearGradient id="surface" gradientUnits="userSpaceOnUse" x1="13" y1="5" x2="44" y2="53">
+<stop offset="0" stop-color="#FFFFFF"/>
+<stop offset="0.33333" stop-color="#E8EFF8"/>
+<stop offset="0.66667" stop-color="#FCFDFF"/>
+<stop offset="1" stop-color="#CDD9EB"/>
+</linearGradient>
+<linearGradient id="west" gradientUnits="userSpaceOnUse" x1="3" y1="25" x2="32" y2="25">
+<stop offset="0" stop-color="#A2B3CB"/>
+<stop offset="1" stop-color="#8296B2"/>
+</linearGradient>
+<linearGradient id="east" gradientUnits="userSpaceOnUse" x1="32" y1="19" x2="61" y2="19">
+<stop offset="0" stop-color="#556A87"/>
+<stop offset="1" stop-color="#8095B2"/>
+</linearGradient>
+<linearGradient id="cut" gradientUnits="userSpaceOnUse" x1="39" y1="28" x2="46" y2="24">
+<stop offset="0" stop-color="#516580"/>
+<stop offset="1" stop-color="#7089A5"/>
+</linearGradient>
+</defs>
+<g transform="translate(0 -1.175)">
+<g class="relief">
+<polygon fill="url(#west)" points="4.05,40.46928 32,56.68028 32.5,56.97028 32.5,59.39028 32,59.68028 4.05,43.46928"/>
+<polygon fill="url(#east)" points="32,56.68028 56.68007,42.36584 57.48007,42.55184 57.48007,44.90184 32,59.68028"/>
+<polygon fill="url(#east)" points="9.95,21.54928 32,8.76028 32.5,9.05028 32.5,11.47028 32,11.76028 9.95,24.54928"/>
+<polygon fill="url(#west)" points="32,8.76028 54.05,21.54928 54.05,24.54928 32,11.76028"/>
+<polygon fill="url(#west)" points="16.05,34.55928 32,43.81028 32.5,44.10028 32.5,46.52028 32,46.81028 16.05,37.55928"/>
+<polygon fill="url(#east)" points="32,43.81028 59.95,27.59928 59.95,30.59928 32,46.81028"/>
+<polygon fill="url(#east)" points="21.95,28.08928 32,22.26028 32.5,22.55028 32.5,24.97028 32,25.26028 21.95,31.08928"/>
+<polygon fill="url(#west)" points="32,22.26028 39.7601,26.76114 40.2601,27.05114 40.2601,29.47114 39.7601,29.76114 32,25.26028"/>
+<polygon fill="url(#cut)" points="39.7601,26.76114 44.8399,23.81486 45.6399,24.00086 45.6399,26.35086 39.7601,29.76114"/>
+</g>
+<path clip-path="url(#gate)" d="M56 40L32 53.92 7 39.42V20.5L32 6 57 20.5V26.55L32 41.05 19 33.51V27.04L32 19.5 44.5 26.75" stroke="url(#surface)" stroke-width="5.9" stroke-linecap="butt" stroke-linejoin="miter" fill="none"/>
+</g>
+</svg>

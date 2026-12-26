@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<defs>
+<linearGradient id="loop115" x1="0" y1="0" x2="0.7" y2="0.8">
+<stop offset="0" stop-color="#72DBFF"/>
+<stop offset="0.5" stop-color="#4364FF"/>
+<stop offset="1" stop-color="#7451E8"/>
+</linearGradient>
+</defs>
+<path fill="url(#loop115)" d="M7 41C-3 23 11 4 31 4H32L36 10 30 16H31C18 16 12 28 18 37L24 45Q29 51 38 47L45 43 52 53C39 63 24 63 15 52Z"/>
+<defs>
+<linearGradient id="arrow115" x1="0.2" y1="1" x2="0.95" y2="0.1">
+<stop offset="0" stop-color="#C78AFF"/>
+<stop offset="0.5" stop-color="#594BFF"/>
+<stop offset="1" stop-color="#478EFF"/>
+</linearGradient>
+</defs>
+<path fill="url(#arrow115)" d="M8 42L45 14 39 6 60 3 58 27 52 22 15 52Z"/>
+</svg>

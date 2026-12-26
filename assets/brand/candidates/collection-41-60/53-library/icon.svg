@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<rect fill="#1A4E4A" x="4" y="12" width="12" height="43" rx="2"/>
+<rect fill="#F5A922" x="19" y="6" width="12" height="49" rx="2"/>
+<rect fill="#FFF4D6" x="22" y="12" width="6" height="6" rx="1"/>
+<g transform="rotate(-21 54 51)">
+<rect fill="#ED4B36" x="47" y="9" width="14" height="44" rx="2"/>
+<rect fill="#FFF4D6" x="47" y="40" width="14" height="4" rx="0"/>
+</g>
+</svg>

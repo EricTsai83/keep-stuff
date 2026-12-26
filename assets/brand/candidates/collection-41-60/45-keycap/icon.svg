@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<g transform="rotate(-9 32 32)">
+<rect fill="#272544" x="5" y="8" width="54" height="51" rx="11"/>
+<rect fill="#A993FC" x="5" y="4" width="54" height="47" rx="10"/>
+<rect fill="#DFD6FF" x="10" y="8" width="44" height="36" rx="8"/>
+<path fill="#292545" fill-rule="evenodd" d="M18 14H25V24L34 14H43L32 26 44 39H34L25 28V39H18Z"/>
+</g>
+</svg>

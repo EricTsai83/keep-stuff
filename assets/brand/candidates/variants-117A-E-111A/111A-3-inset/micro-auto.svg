@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<style>.ks-d{display:none}@media (prefers-color-scheme:dark){.ks-l{display:none}.ks-d{display:inline}}</style>
+<g class="ks-l"><g>
+<path fill="#14161A" fill-rule="evenodd" d="M3 17L32 2.5 61 17V28L32 42.5 32 31.5 50 22.5 32 13.5 3 28Z M3 33L13.5 27.75V39.25L32 48.5 61 34V45.5L32 60 3 45.5Z"/>
+<defs>
+<linearGradient id="light-inside" x1="0" y1="0.15" x2="0.9" y2="0.6">
+<stop offset="0" stop-color="#FF871C"/>
+<stop offset="1" stop-color="#FC3D1D"/>
+</linearGradient>
+</defs>
+<path fill="url(#light-inside)" d="M16 23L32 31V43L16 35Z"/>
+</g></g>
+<g class="ks-d"><g>
+<path fill="#F6F7FB" fill-rule="evenodd" d="M3 17L32 2.5 61 17V28L32 42.5 32 31.5 50 22.5 32 13.5 3 28Z M3 33L13.5 27.75V39.25L32 48.5 61 34V45.5L32 60 3 45.5Z"/>
+<defs>
+<linearGradient id="dark-inside" x1="0" y1="0.15" x2="0.9" y2="0.6">
+<stop offset="0" stop-color="#FFB846"/>
+<stop offset="1" stop-color="#FC3D1D"/>
+</linearGradient>
+</defs>
+<path fill="url(#dark-inside)" d="M16 23L32 31V43L16 35Z"/>
+</g></g>
+</svg>

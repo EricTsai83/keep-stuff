@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<g transform="translate(32 33) scale(1) translate(-32 -32)">
+<path stroke="#DC2252" fill="none" stroke-width="3.9" stroke-linejoin="round" stroke-linecap="round" d="M26 55C16 45 5 36 5 23 5 9 22 4 32 16 42 4 59 9 59 23 59 34 50 42 38 55"/>
+</g>
+<g transform="translate(32 32.85) scale(0.71) translate(-32 -32)">
+<path stroke="#EE4162" fill="none" stroke-width="5.492957746478873" stroke-linejoin="round" stroke-linecap="round" d="M26 55C16 45 5 36 5 23 5 9 22 4 32 16 42 4 59 9 59 23 59 34 50 42 38 55"/>
+</g>
+<g transform="translate(32 32.7) scale(0.42000000000000004) translate(-32 -32)">
+<path stroke="#FF6541" fill="none" stroke-width="9.285714285714285" stroke-linejoin="round" stroke-linecap="round" d="M26 55C16 45 5 36 5 23 5 9 22 4 32 16 42 4 59 9 59 23 59 34 50 42 38 55"/>
+</g>
+</svg>

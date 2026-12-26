@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<path fill="#181931" fill-rule="evenodd" d="M3 17L32 3 61 17 32 31Z M3 24L32 38 61 24V33L32 47 3 33Z M3 39L32 53 61 39V48L32 62 3 48Z"/>
+<defs>
+<linearGradient id="tab" x1="0.6" y1="0" x2="0.1" y2="1">
+<stop offset="0" stop-color="#566BFF"/>
+<stop offset="1" stop-color="#3431EC"/>
+</linearGradient>
+</defs>
+<path fill="url(#tab)" d="M12 21.4L41 7.35 53 13.14 24 27.14V50L18 42 12 44Z"/>
+</svg>

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<defs>
+<linearGradient id="roof" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#B8ADFF"/>
+<stop offset="1" stop-color="#7955FF"/>
+</linearGradient>
+</defs>
+<path fill="url(#roof)" d="M32 2 58 16 32 30 6 16Z"/>
+<defs>
+<linearGradient id="left" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#9466FF"/>
+<stop offset="1" stop-color="#5A3BF2"/>
+</linearGradient>
+</defs>
+<path fill="url(#left)" d="M5 20 30 33V62L5 48Z"/>
+<defs>
+<linearGradient id="right" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#755AFF"/>
+<stop offset="1" stop-color="#C5ADFF"/>
+</linearGradient>
+</defs>
+<path fill="url(#right)" d="M34 33 59 20V34L46 41V55L34 62Z"/>
+<path fill="#D6CCFF" fill-rule="evenodd" d="M50 43 59 38V48L50 53Z"/>
+</svg>

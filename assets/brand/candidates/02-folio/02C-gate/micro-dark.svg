@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<defs>
+<clipPath id="gate">
+<polygon points="0,0 64,0 64,10.3 35,27.12 35,31.37 64,14.55 64,64 0,64"/>
+<rect x="47" width="17" height="64"/>
+</clipPath>
+</defs>
+<path clip-path="url(#gate)" d="M57 41.5L32 56 6 40.92V20.08L32 5 58 20.08V26.92L32 42 19 34.46V26.54L32 19 42.3 24.974" stroke="#F6F7F8" stroke-width="6.7" stroke-linecap="butt" stroke-linejoin="miter" fill="none"/>
+</svg>

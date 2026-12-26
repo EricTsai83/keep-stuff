@@ -1,0 +1,135 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>KeepStuff · 02C 原形</title><style>
+*{box-sizing:border-box}body{margin:0;font-family:var(--font-sans,system-ui,sans-serif);color:var(--foreground);font-size:13px}
+button,select{font:inherit;color:inherit;cursor:pointer;border:0;background:none;text-align:center}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #509aff;outline-offset:2px}button[aria-pressed=true],button.primary{background:var(--foreground);color:var(--background)}
+nav,.tabs,.row,footer,.export{display:flex;align-items:center;gap:8px}nav,footer{justify-content:space-between;flex-wrap:wrap}nav{margin-bottom:12px}.tabs{background:var(--secondary);border-radius:10px;padding:3px;gap:1px}button,select{font-size:12px;border-radius:7px;font-weight:550;padding:6px 13px}nav>button,select,footer>button,.row button{border:1px solid var(--border);padding:5px 11px}select{background:var(--background)}
+main{display:grid;grid-template-columns:1fr 1fr;gap:6px}.sheet{min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8% 4% 6%;border-radius:var(--radius,12px);gap:20px;overflow:hidden;background:#fafafa;border:1px solid #e9ebee}.sheet.dark{background:#10141b;border-color:#242932}svg{display:block;width:100%}.sheet>.big{width:74%;max-width:240px}.brand{width:78%;max-width:243px}.sizes{display:flex;align-items:center;justify-content:center;gap:18px;height:32px}.sizes svg{width:var(--w);height:var(--w)}
+.row{margin-top:15px;gap:12px}.row label{font-weight:600;font-size:12px}input{width:50px;flex:1;cursor:pointer;margin:0;accent-color:var(--foreground)}output{font:12px var(--font-mono,monospace);min-width:4ch;text-align:right}
+footer{margin-top:16px}button:disabled{cursor:default;opacity:.42}
+@media(max-width:520px){.tabs button,nav>button,.row button,footer>button{padding:6px 9px;font-size:11px}nav{gap:4px}.sheet{padding:12% 2% 10%;gap:15px}.sheet>.big{width:86%}.sheet>.brand{width:92%}main{gap:4px}.row{gap:7px}.export{gap:4px}.export>*{padding:6px;font-size:11px}.sizes{gap:12px}}
+</style><style>:root{color-scheme:light dark;--background:light-dark(#fff,#131416);--foreground:light-dark(#151722,#F0F2F6);--secondary:light-dark(#EEF1F5,#272B34);--border:light-dark(#DBDFE7,#393D46);--radius:12px}body{background:var(--background);max-width:920px;margin:auto;padding:20px 14px}h1{font-size:20px;margin:0 0 18px}</style></head><body><h1>KeepStuff · 02C 原形</h1>
+<nav><div class="tabs"><button>原稿</button><button>柔光</button><button>立體</button><button>亮邊</button></div><button id="hold">按住看原稿</button></nav>
+<main></main>
+<div class="row"><label for="amount">光影強度</label><input type="range" min="0" max="100" value="100" id="amount"><output for="amount"></output><button id="reset">重設</button></div>
+<footer><button id="size">看小尺寸</button><div class="export"><select id="which" aria-label="選擇檔案"><option>淺底圖示</option><option>深底圖示</option><option>淺底字標</option><option>深底字標</option></select><button class="primary" id="get">下載 SVG</button></div></footer>
+<script>
+const modes=["light","dark"],icons=["<svg xmlns=\"http://www.w3.org/2000/svg\" role=\"img\" aria-label=\"KeepStuff\" viewBox=\"0 0 64 64\">\n<defs>\n<clipPath id=\"gate\">\n<polygon points=\"0,0 64,0 64,13.352 35,30.172 35,34.422 64,17.602 64,64 0,64\"/>\n<rect x=\"47\" width=\"17\" height=\"64\"/>\n</clipPath>\n</defs>\n<path clip-path=\"url(#gate)\" d=\"M56 40L32 53.92 7 39.42V20.5L32 6 57 20.5V26.55L32 41.05 19 33.51V27.04L32 19.5 44.5 26.75\" stroke=\"#13161C\" stroke-width=\"7\" stroke-linecap=\"butt\" stroke-linejoin=\"miter\" fill=\"none\"/>\n</svg>\n","<svg xmlns=\"http://www.w3.org/2000/svg\" role=\"img\" aria-label=\"KeepStuff\" viewBox=\"0 0 64 64\">\n<defs>\n<clipPath id=\"gate\">\n<polygon points=\"0,0 64,0 64,13.352 35,30.172 35,34.422 64,17.602 64,64 0,64\"/>\n<rect x=\"47\" width=\"17\" height=\"64\"/>\n</clipPath>\n</defs>\n<path clip-path=\"url(#gate)\" d=\"M56 40L32 53.92 7 39.42V20.5L32 6 57 20.5V26.55L32 41.05 19 33.51V27.04L32 19.5 44.5 26.75\" stroke=\"#F6F7F8\" stroke-width=\"7\" stroke-linecap=\"butt\" stroke-linejoin=\"miter\" fill=\"none\"/>\n</svg>\n"],logos=["<svg xmlns=\"http://www.w3.org/2000/svg\" role=\"img\" aria-label=\"KeepStuff\" viewBox=\"0 0 311 72\">\n<g transform=\"translate(0 4)\">\n<defs>\n<clipPath id=\"gate\">\n<polygon points=\"0,0 64,0 64,13.352 35,30.172 35,34.422 64,17.602 64,64 0,64\"/>\n<rect x=\"47\" width=\"17\" height=\"64\"/>\n</clipPath>\n</defs>\n<path clip-path=\"url(#gate)\" d=\"M56 40L32 53.92 7 39.42V20.5L32 6 57 20.5V26.55L32 41.05 19 33.51V27.04L32 19.5 44.5 26.75\" stroke=\"#13161C\" stroke-width=\"7\" stroke-linecap=\"butt\" stroke-linejoin=\"miter\" fill=\"none\"/>\n</g>\n<g transform=\"translate(75 16)\">\n<path fill=\"#13161C\" fill-rule=\"evenodd\" d=\"M0 0H7.5V16L21 0H30L16.45 15.9 31 35H21.5L11.4 21.3 7.5 25.7V35H0Z\"/>\n<g transform=\"translate(29.8 0)\">\n<path fill=\"#13161C\" fill-rule=\"evenodd\" d=\"M26 24.2H6.7V25.1Q6.7 26 8 26.7L11.4 28.7Q13.2 29.7 15 28.7L19.7 26L25.6 29.4L17.6 34Q13 36.65 8.5 34L4 31.4Q0 29 0 24.7V19.7Q0 15.1 4.4 12.6L8.5 10.2Q13 7.6 17.4 10.2L21.6 12.7Q26 15.2 26 19.7ZM6.7 19.65H19.3Q19.3 18 17.8 17L14.6 15.1Q13 14.2 11.4 15.1L8.2 17Q6.7 18 6.7 19.65Z\"/>\n</g>\n<g transform=\"translate(58.4 0)\">\n<path fill=\"#13161C\" fill-rule=\"evenodd\" d=\"M26 24.2H6.7V25.1Q6.7 26 8 26.7L11.4 28.7Q13.2 29.7 15 28.7L19.7 26L25.6 29.4L17.6 34Q13 36.65 8.5 34L4 31.4Q0 29 0 24.7V19.7Q0 15.1 4.4 12.6L8.5 10.2Q13 7.6 17.4 10.2L21.6 12.7Q26 15.2 26 19.7ZM6.7 19.65H19.3Q19.3 18 17.8 17L14.6 15.1Q13 14.2 11.4 15.1L8.2 17Q6.7 18 6.7 19.65Z\"/>\n</g>\n<g transform=\"translate(88 0)\">\n<path fill=\"#13161C\" fill-rule=\"evenodd\" d=\"M0 9.3H7V12.75Q9.84 8.6 15.5 8.6C22 8.6 27.45 14.12 27.45 22.18C27.45 30.3 22.1 35.7 15.48 35.7Q10.05 35.7 7.1 31.9V41L0 45.1ZM13.6 15C9.6 15 6.85 18 6.85 22.18C6.85 26.36 9.6 29.34 13.6 29.34C17.54 29.34 20.25 26.36 20.25 22.18C20.25 18 17.54 15 13.6 15Z\"/>\n</g>\n<g transform=\"translate(117.26 0)\">\n<path fill=\"#13161C\" fill-rule=\"evenodd\" d=\"M.25 28.15L6.5 24.55C8.26 27.9 11.36 29.3 15 29.3C18.66 29.3 20.8 27.92 20.8 25.7C20.8 23.56 19.59 22.53 14.04 21.14C6.84 19.36 1.5 17.42 1.5 10.03C1.5 3.61 6.98-.65 14.38-.65C20.56-.65 25.17 1.88 27.69 6.08L21.64 9.57C20.14 7.06 17.59 5.75 14.26 5.75C10.98 5.75 9 7.22 9 9.39C9 11.57 10.57 12.63 16.29 14C23.7 15.81 28.4 18.18 28.4 24.94C28.4 31.49 23.08 35.7 14.81 35.7C7.77 35.7 2.69 32.76 .25 28.15Z\"/>\n</g>\n<g transform=\"translate(146.4 0)\">\n<path fill=\"#13161C\" fill-rule=\"evenodd\" d=\"M0 9.3H4.14V4L11.24 0V9.3H17.73V15.35H11.24V25.26Q11.24 29 14.79 29H17.73V35H12.89Q4.14 35 4.14 26.68V15.35H0Z\"/>\n</g>\n<g transform=\"translate(167.8 0)\">\n<path fill=\"#13161C\" fill-rule=\"evenodd\" d=\"M0 9.3H7.08V23.79Q7.08 29.3 11.93 29.3Q17.69 29.3 17.69 22.8V9.3H24.79V35H17.8V31.43Q15.27 35.7 9.44 35.7Q0 35.7 0 24.85Z\"/>\n</g>\n<g transform=\"translate(195.7 0)\">\n<path fill=\"#13161C\" fill-rule=\"evenodd\" d=\"M0 9.3H4.05Q4.05-1.1 14.1-1.1H19V4.88H15Q11.18 4.88 11.18 9.3H21Q21-1.1 31.05-1.1H36V4.88H32Q28.13 4.88 28.13 9.3H36V15.35H28.13V35H21V15.35H11.18V35H4.05V15.35H0Z\"/>\n</g>\n</g>\n</svg>\n","<svg xmlns=\"http://www.w3.org/2000/svg\" role=\"img\" aria-label=\"KeepStuff\" viewBox=\"0 0 311 72\">\n<g transform=\"translate(0 4)\">\n<defs>\n<clipPath id=\"gate\">\n<polygon points=\"0,0 64,0 64,13.352 35,30.172 35,34.422 64,17.602 64,64 0,64\"/>\n<rect x=\"47\" width=\"17\" height=\"64\"/>\n</clipPath>\n</defs>\n<path clip-path=\"url(#gate)\" d=\"M56 40L32 53.92 7 39.42V20.5L32 6 57 20.5V26.55L32 41.05 19 33.51V27.04L32 19.5 44.5 26.75\" stroke=\"#F6F7F8\" stroke-width=\"7\" stroke-linecap=\"butt\" stroke-linejoin=\"miter\" fill=\"none\"/>\n</g>\n<g transform=\"translate(75 16)\">\n<path fill=\"#F6F7F8\" fill-rule=\"evenodd\" d=\"M0 0H7.5V16L21 0H30L16.45 15.9 31 35H21.5L11.4 21.3 7.5 25.7V35H0Z\"/>\n<g transform=\"translate(29.8 0)\">\n<path fill=\"#F6F7F8\" fill-rule=\"evenodd\" d=\"M26 24.2H6.7V25.1Q6.7 26 8 26.7L11.4 28.7Q13.2 29.7 15 28.7L19.7 26L25.6 29.4L17.6 34Q13 36.65 8.5 34L4 31.4Q0 29 0 24.7V19.7Q0 15.1 4.4 12.6L8.5 10.2Q13 7.6 17.4 10.2L21.6 12.7Q26 15.2 26 19.7ZM6.7 19.65H19.3Q19.3 18 17.8 17L14.6 15.1Q13 14.2 11.4 15.1L8.2 17Q6.7 18 6.7 19.65Z\"/>\n</g>\n<g transform=\"translate(58.4 0)\">\n<path fill=\"#F6F7F8\" fill-rule=\"evenodd\" d=\"M26 24.2H6.7V25.1Q6.7 26 8 26.7L11.4 28.7Q13.2 29.7 15 28.7L19.7 26L25.6 29.4L17.6 34Q13 36.65 8.5 34L4 31.4Q0 29 0 24.7V19.7Q0 15.1 4.4 12.6L8.5 10.2Q13 7.6 17.4 10.2L21.6 12.7Q26 15.2 26 19.7ZM6.7 19.65H19.3Q19.3 18 17.8 17L14.6 15.1Q13 14.2 11.4 15.1L8.2 17Q6.7 18 6.7 19.65Z\"/>\n</g>\n<g transform=\"translate(88 0)\">\n<path fill=\"#F6F7F8\" fill-rule=\"evenodd\" d=\"M0 9.3H7V12.75Q9.84 8.6 15.5 8.6C22 8.6 27.45 14.12 27.45 22.18C27.45 30.3 22.1 35.7 15.48 35.7Q10.05 35.7 7.1 31.9V41L0 45.1ZM13.6 15C9.6 15 6.85 18 6.85 22.18C6.85 26.36 9.6 29.34 13.6 29.34C17.54 29.34 20.25 26.36 20.25 22.18C20.25 18 17.54 15 13.6 15Z\"/>\n</g>\n<g transform=\"translate(117.26 0)\">\n<path fill=\"#F6F7F8\" fill-rule=\"evenodd\" d=\"M.25 28.15L6.5 24.55C8.26 27.9 11.36 29.3 15 29.3C18.66 29.3 20.8 27.92 20.8 25.7C20.8 23.56 19.59 22.53 14.04 21.14C6.84 19.36 1.5 17.42 1.5 10.03C1.5 3.61 6.98-.65 14.38-.65C20.56-.65 25.17 1.88 27.69 6.08L21.64 9.57C20.14 7.06 17.59 5.75 14.26 5.75C10.98 5.75 9 7.22 9 9.39C9 11.57 10.57 12.63 16.29 14C23.7 15.81 28.4 18.18 28.4 24.94C28.4 31.49 23.08 35.7 14.81 35.7C7.77 35.7 2.69 32.76 .25 28.15Z\"/>\n</g>\n<g transform=\"translate(146.4 0)\">\n<path fill=\"#F6F7F8\" fill-rule=\"evenodd\" d=\"M0 9.3H4.14V4L11.24 0V9.3H17.73V15.35H11.24V25.26Q11.24 29 14.79 29H17.73V35H12.89Q4.14 35 4.14 26.68V15.35H0Z\"/>\n</g>\n<g transform=\"translate(167.8 0)\">\n<path fill=\"#F6F7F8\" fill-rule=\"evenodd\" d=\"M0 9.3H7.08V23.79Q7.08 29.3 11.93 29.3Q17.69 29.3 17.69 22.8V9.3H24.79V35H17.8V31.43Q15.27 35.7 9.44 35.7Q0 35.7 0 24.85Z\"/>\n</g>\n<g transform=\"translate(195.7 0)\">\n<path fill=\"#F6F7F8\" fill-rule=\"evenodd\" d=\"M0 9.3H4.05Q4.05-1.1 14.1-1.1H19V4.88H15Q11.18 4.88 11.18 9.3H21Q21-1.1 31.05-1.1H36V4.88H32Q28.13 4.88 28.13 9.3H36V15.35H28.13V35H21V15.35H11.18V35H4.05V15.35H0Z\"/>\n</g>\n</g>\n</svg>\n"];
+const xml=(s,w=64,h=64)=>'<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 '+w+' '+h+'">'+s+'</svg>'
+const inner=s=>s.slice(s.indexOf('>')+1,s.lastIndexOf('</svg>')).trim()
+const ns=(s,k)=>s.replaceAll('id="','id="'+k).replaceAll('url(#','url(#'+k)
+function sculpt(dark,mode,amount=1){
+ const orig=inner(icons[dark])
+ if(!amount)return orig
+ const f=x=>+x.toFixed(5),pt=p=>p.map(f).join(','),pts=arr=>arr.map(pt).join(' '),h=3.5,m=.58,n=Math.hypot(1,m),H=n*h
+ const offset=w=>{
+  const v=w*n
+  return [[56+w*m/n,40+w/n],[32,53.92+v],[7-w,39.42-m*w+v],[7-w,20.5+m*w-v],[32,6-v],[57+w,20.5+m*w-v],[57+w,26.55-m*w+v],[32,41.05+v],[19-w,33.51-m*w+v],[19-w,27.04+m*w-v],[32,19.5-v],[42.7+v/(2*m),25.706-v/2]]
+ }
+ const o=offset(h),i=offset(-h),c=offset(0)
+ const ink=dark?'F6F7F8':'13161C'
+ let defs='',b='',id=0
+ const pal=(l,d)=>dark?d:l
+ const tint=s=>s.match(/../g).map((x,j)=>Math.round(parseInt(ink.slice(j*2,j*2+2),16)*(1-amount)+parseInt(x,16)*amount).toString(16).padStart(2,'0')).join('')
+ function light(a,z,l,d){
+   const s=pal(l,d).split(' ')
+   if(s.length===1)return '#'+tint(s[0])
+   const idd='m'+id++
+   defs+='<linearGradient gradientUnits="userSpaceOnUse" id="'+idd+'" x1="'+f(a[0])+'" y1="'+f(a[1])+'" x2="'+f(z[0])+'" y2="'+f(z[1])+'">'+s.map((v,j)=>{const [color,t]=v.split(':');return '<stop offset="'+(t||f(j/(s.length-1)))+'" stop-color="#'+tint(color)+'"/>'}).join('')+'</linearGradient>'
+   return 'url(#'+idd+')'
+ }
+ const paint=(p,col)=>{b+='<polygon points="'+pts(p)+'" fill="'+col+'"/>'}
+ const line=(p,col,w,alpha)=>{b+='<polyline points="'+pts(p)+'" fill="none" stroke="'+col+'" stroke-width="'+w+'" opacity="'+f(alpha*amount)+'"/>'}
+ const shift=([x,y],dx,dy)=>[x+dx,y+dy]
+ const frame=[[0,0],[64,0],[64,64],[0,64]]
+ const top=light([9,12],[46,37],'596779 354254:0.30 1C2533:0.64 3B495C','E8EDF6 FFFFFF:0.28 D1D9E5:0.68 F1F5FB')
+ const low=light([6,42],[56,43],'060A12 1D2532:0.26 344154:0.68 19222F:0.94 242E40','6D7B90 CED9E7:0.27 F3F7FC:0.64 B7C4D6:0.95 BAC9DC')
+ const spine=light([7,19],[7,41],'586779 2E394A:0.30 151C25:0.72 090D15','FFFFFF C5D0E1:0.27 9BABC1:0.74 677993')
+ const near=light([23,31],[53,22],'344254 1B2532:0.32 35455A:0.63 546278:0.78 2F3C50','E1E5ED ABB9CF:0.33 D8E0EC:0.59 FFFFFF:0.88 F0F4FF')
+ const rear=light([16,20],[45,28],'39465A 263345:0.42 17212D:0.65 050A12','EDF3FF D6DDE6:0.4 A1AFC3:0.74 63748F')
+ paint(frame,top)
+ paint([[0,33],[13,34],[32,47.45],[64,28.89],[64,64],[0,64]],low)
+ paint([[0,16.47],[3.5,18.484],[10.5,22.516],[12,23.38],[12,34],[10.5,37.404],[3.5,41.436],[0,43.45]],spine)
+ paint([[14,23.5],[32,12.75],[49.9,23],[32,33.8],[14,30.275]],rear)
+ paint([[13,30.275],[23,30.275],[32,33.2],[49,23.525],[62,23.525],[62,28],[32,46.8],[14,36.36]],near)
+ const shade=(p,a,z,stops)=>{
+   const key='light'+id++
+   defs+='<linearGradient gradientUnits="userSpaceOnUse" id="'+key+'" x1="'+a[0]+'" y1="'+a[1]+'" x2="'+z[0]+'" y2="'+z[1]+'">'+stops.map(([v,t,o])=>'<stop offset="'+t+'" stop-color="#'+v+'" stop-opacity="'+f(o*amount)+'"/>').join('')+'</linearGradient>'
+   paint(p,'url(#'+key+')')
+ }
+ shade([[13,23],[20,21],[27,26],[27,33],[14.3,36]], [19,26.5],[19,34],
+   [['0D1119',0,0],['0D1119',.54,dark?.08:.20],['0D1119',1,0]])
+ shade([[48,19],[62,17],[62,29],[48,30]],[57,20],[57,27.2],
+   [['0D1119',0,0],['0D1119',.49,dark?.08:.16],['0D1119',1,0]])
+ shade([[35,15],[49,23],[35,31]], [38,21],[42.5,26.1],
+   [['080D17',0,0],['080D17',1,dark?.12:.28]])
+ const wallL=light([4,22],[32,22],'1C2634 0D141F','A5B3C7 7E90A8')
+ const wallR=light([32,24],[60,24],'080A0F 090D14','536479 738296')
+ const rimway=(p,q,col,d)=>{
+   const [a,z]=[shift(p,0,-d),shift(q,0,-d)]
+   paint([a,z,shift(z,0,d+2),shift(a,0,d+2)],col)
+   line([a,z],'#D5E0F0',.12,.24)
+ }
+ const wall=(a,b,c,depth,inverted=false)=>{
+   rimway(a,b,inverted?wallR:wallL,depth)
+   rimway(b,c,inverted?wallL:wallR,depth)
+ }
+ if(mode!==0){
+  const d=mode===1?1.82:2.26
+  wall(o[2],o[1],o[0],d)
+  wall(i[3],i[4],i[5],d,true)
+  wall(o[8],o[7],o[6],d)
+  wall(i[9],i[10],i[11],d,true)
+  rimway(i[11],o[11],wallR,d)
+ }
+ if(mode===1||mode===2){
+   const edge=mode===1?2.7:3.29,u=offset(edge),v=offset(-edge)
+   const rim=(A,B,C,D,aa)=>paint([A,B,C,D],light(A,B,...aa))
+   const e1=['98A8BC 52657D','E2EAF6 FFFFFF'],e2=['728095 253144','D6E0EA B8CADD']
+   rim(o[3],o[4],u[4],u[3],e1)
+   rim(o[4],o[5],u[5],u[4],e2)
+   rim(o[9],o[10],u[10],u[9],e1)
+   rim(o[10],o[11],u[11],u[10],e2)
+   rim(i[8],i[7],v[7],v[8],e2)
+   rim(i[7],i[6],v[6],v[7],e1)
+   rim(i[2],i[1],v[1],v[2],e2)
+   rim(i[1],i[0],v[0],v[1],e1)
+ }
+ const path=orig.match(/<path [^>]*\/>/)[0].replace(/stroke="#......"/,'stroke="#FFFFFF"')
+ return orig.slice(0,orig.indexOf('</defs>'))+defs+'<mask id="shape" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">'+path+'</mask></defs><g mask="url(#shape)">'+b+'</g>'
+}
+function output(j,k,l,a,word=false){
+ const x=ns(sculpt(j,k,a),l)
+ return word?logos[j].replace(inner(icons[j]),()=>x):xml(x)
+}
+
+const $=q=>document.querySelector(q),tabs=[...document.querySelectorAll('.tabs button')],map=[0,0,2,1],tags=['original','soft','relief','edge']
+let current=2,holding=false,mini=false
+const tag=(svg,name)=>svg.replace('<svg ','<svg class="'+name+'" ')
+function paint(){
+ const type=holding?0:current,a=type?Number($('#amount').value)/100:0
+ tabs.forEach((btn,i)=>btn.setAttribute('aria-pressed',String(i===type)))
+ $('#hold').disabled=current===0
+ $('#amount').disabled=current===0
+ $('output').textContent=Math.round(a*100)+'%'
+ $('main').innerHTML=[0,1].map(j=>{
+  const asset=(id,word=false)=>output(j,map[type],'k'+j+id,a,word)
+  const row=mini?'<div class="sizes">'+[16,24,32].map(w=>asset(w).replace('<svg ','<svg style="--w:'+w+'px" ')).join('')+'</div>':''
+  return '<div class="sheet '+modes[j]+'">'+tag(asset('i'),'big')+tag(asset('w',true),'brand')+row+'</div>'
+ }).join('')
+}
+tabs.forEach((b,i)=>b.onclick=()=>{current=i;holding=false;if(i&&$('#amount').value==='0')$('#amount').value=100;paint()})
+$('#amount').oninput=paint
+$('#reset').onclick=()=>{current=2;$('#amount').value=100;paint()}
+$('#size').onclick=e=>{mini=!mini;e.target.textContent=mini?'收起小尺寸':'看小尺寸';paint()}
+const hold=$('#hold')
+hold.style.touchAction='none';hold.style.userSelect='none'
+hold.onpointerdown=e=>{hold.setPointerCapture(e.pointerId);holding=true;paint()}
+hold.onkeydown=e=>{if([' ','Enter'].includes(e.key)){e.preventDefault();holding=true;paint()}}
+hold.onkeyup=hold.onpointerup=hold.onlostpointercapture=hold.onpointercancel=hold.onblur=()=>{if(holding){holding=false;paint()}}
+$('#get').onclick=()=>{
+ const f=$('#which').selectedIndex,j=f%2,word=f>=2,a=current?Number($('#amount').value)/100:0
+ const link=document.createElement('a'),blob=new Blob([output(j,map[current],'ks',a,word)],{type:'image/svg+xml'})
+ link.href=URL.createObjectURL(blob);link.download=['KeepStuff','02C',tags[current],Math.round(a*100),word?'logo':'icon',modes[j]].join('-')+'.svg'
+ document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),10000)
+}
+paint()
+</script></body></html>

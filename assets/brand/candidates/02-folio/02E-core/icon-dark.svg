@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<defs>
+<linearGradient id="iris" x1="0" y1="0.8" x2="1" y2="0.15">
+<stop offset="0" stop-color="#5985FF"/>
+<stop offset="0.5" stop-color="#A2C8FF"/>
+<stop offset="1" stop-color="#70F6E0"/>
+</linearGradient>
+</defs>
+<path d="M55 43L37 53.5Q32 56.4 27 53.5L12 44.85Q7 42 7 36V24Q7 18.5 12 15.6L27 7Q32 4 37 7L52 15.6Q57 18.5 57 24V27L36.5 38.8C28.5 43.4 19 38.6 19 30.2C19 22 27.5 16.7 36 21.3L38.3 22.6" stroke="url(#iris)" stroke-width="7.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>

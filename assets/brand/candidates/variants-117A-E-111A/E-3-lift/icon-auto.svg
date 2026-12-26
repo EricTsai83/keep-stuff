@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 200 200">
+<style>.ks-d{display:none}@media (prefers-color-scheme:dark){.ks-l{display:none}.ks-d{display:inline}}</style>
+<g class="ks-l"><g>
+<g transform="translate(8 32)">
+<g transform="rotate(-14 44 44)">
+<path fill="#5340EC" fill-rule="evenodd" d="M88 52H24C28 69 51 72 66 59L81 74C71 84 59 89 44 89C19 89 0 71 0 45C0 19 19 0 45 0C71 0 88 20 88 44ZM24 35H64C60 15 29 15 24 35Z"/>
+</g>
+<g transform="translate(96 0)">
+<g transform="rotate(-14 44 44)">
+<path fill="#5340EC" fill-rule="evenodd" d="M88 52H24C28 69 51 72 66 59L81 74C71 84 59 89 44 89C19 89 0 71 0 45C0 19 19 0 45 0C71 0 88 20 88 44ZM24 35H64C60 15 29 15 24 35Z"/>
+</g>
+</g>
+<path fill="#F54B27" fill-rule="evenodd" d="M36 110C71 122 114 119 147 97Q151 94 152 99C151 129 89 149 40 119Q31 113 36 110Z"/>
+</g>
+</g></g>
+<g class="ks-d"><g>
+<g transform="translate(8 32)">
+<g transform="rotate(-14 44 44)">
+<path fill="#AAA1FF" fill-rule="evenodd" d="M88 52H24C28 69 51 72 66 59L81 74C71 84 59 89 44 89C19 89 0 71 0 45C0 19 19 0 45 0C71 0 88 20 88 44ZM24 35H64C60 15 29 15 24 35Z"/>
+</g>
+<g transform="translate(96 0)">
+<g transform="rotate(-14 44 44)">
+<path fill="#AAA1FF" fill-rule="evenodd" d="M88 52H24C28 69 51 72 66 59L81 74C71 84 59 89 44 89C19 89 0 71 0 45C0 19 19 0 45 0C71 0 88 20 88 44ZM24 35H64C60 15 29 15 24 35Z"/>
+</g>
+</g>
+<path fill="#FF855D" fill-rule="evenodd" d="M36 110C71 122 114 119 147 97Q151 94 152 99C151 129 89 149 40 119Q31 113 36 110Z"/>
+</g>
+</g></g>
+</svg>

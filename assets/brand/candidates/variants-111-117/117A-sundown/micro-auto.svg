@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<style>.ks-d{display:none}@media (prefers-color-scheme:dark){.ks-l{display:none}.ks-d{display:inline}}</style>
+<g class="ks-l"><g>
+<defs>
+<linearGradient id="light-sun" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#FFAE1A"/>
+<stop offset="1" stop-color="#FF4B18"/>
+</linearGradient>
+</defs>
+<path fill="url(#light-sun)" d="M9 31A23 23 0 0 1 55 31Q43 32 32 39Q21 32 9 31Z"/>
+<defs>
+<linearGradient id="light-sweep" x1="0" y1="0.15" x2="1" y2="0.4">
+<stop offset="0" stop-color="#DD164C"/>
+<stop offset="0.5" stop-color="#FF5440"/>
+<stop offset="1" stop-color="#FC8927"/>
+</linearGradient>
+</defs>
+<path fill="url(#light-sweep)" d="M2 35Q19 35 32 44Q45 35 62 35V48Q44 48 32 58Q20 48 2 48Z"/>
+</g></g>
+<g class="ks-d"><g>
+<defs>
+<linearGradient id="dark-sun" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#FFD75B"/>
+<stop offset="1" stop-color="#FF7047"/>
+</linearGradient>
+</defs>
+<path fill="url(#dark-sun)" d="M9 31A23 23 0 0 1 55 31Q43 32 32 39Q21 32 9 31Z"/>
+<defs>
+<linearGradient id="dark-sweep" x1="0" y1="0.15" x2="1" y2="0.4">
+<stop offset="0" stop-color="#FC4272"/>
+<stop offset="0.5" stop-color="#FF5440"/>
+<stop offset="1" stop-color="#FFBA4B"/>
+</linearGradient>
+</defs>
+<path fill="url(#dark-sweep)" d="M2 35Q19 35 32 44Q45 35 62 35V48Q44 48 32 58Q20 48 2 48Z"/>
+</g></g>
+</svg>

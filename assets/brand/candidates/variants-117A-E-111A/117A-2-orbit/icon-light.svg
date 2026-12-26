@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<defs>
+<linearGradient id="day" x1="0.32" y1="0" x2="0.6" y2="1">
+<stop offset="0" stop-color="#FFB423"/>
+<stop offset="0.5" stop-color="#FF8222"/>
+<stop offset="1" stop-color="#FA5518"/>
+</linearGradient>
+</defs>
+<path fill="url(#day)" d="M3 30A29 29 0 0 1 61 30C51 30 40 33 32 39C24 33 13 30 3 30Z"/>
+<defs>
+<linearGradient id="page" x1="0" y1="0.25" x2="1" y2="0.55">
+<stop offset="0" stop-color="#E6194B"/>
+<stop offset="0.5" stop-color="#FC4543"/>
+<stop offset="1" stop-color="#FF771F"/>
+</linearGradient>
+</defs>
+<path fill="url(#page)" d="M3 35Q19 35 32 45Q45 35 61 35C59.4 50 47.7 61 32 61C16.3 61 4.6 50 3 35Z"/>
+</svg>

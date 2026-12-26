@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 845 187">
+<g transform="translate(8 7)">
+<g fill="#12172F">
+  <g stroke="#12172F" stroke-width="34" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M19 19V106M76 50 43 79 76 106"/>
+  </g>
+  <path d="M16 79 38 57H55V101H38Z"/>
+  <g transform="translate(103 0)">
+<g transform="translate(0 0)">
+<path fill="#12172F" fill-rule="evenodd" d="M85 85H31C35 99 50 101 63 92C77 83 92 99 81 111C72 121 59 125 46 125C18 125 0 106 0 79C0 52 20 32 47 32C74 32 93 52 93 74Q93 85 85 85Z M30 68H63C60 51 34 51 30 68Z"/>
+</g>
+<g transform="translate(102 0)">
+<path fill="#12172F" fill-rule="evenodd" d="M85 85H31C35 99 50 101 63 92C77 83 92 99 81 111C72 121 59 125 46 125C18 125 0 106 0 79C0 52 20 32 47 32C74 32 93 52 93 74Q93 85 85 85Z M30 68H63C60 51 34 51 30 68Z"/>
+</g>
+<path stroke="#ED4623" fill="none" stroke-width="17" stroke-linejoin="round" stroke-linecap="round" d="M51 144Q97 178 144 144"/>
+</g>
+<g transform="translate(15 0)">
+<path transform="translate(4 0)" fill-rule="evenodd" d="M289 80C289 51 309 32 337 32S385 52 385 79C385 112 356 135 325 121V140a18 18 0 0 1-36 0ZM337 63a15 16 0 1 0 .01 0Z"/>
+  <path transform="translate(8 0)" d="M397 116C380 106 392 83 409 90 425 97 439 102 439 95 439 87 386 90 389 60 391 29 435 26 460 38 478 47 466 70 449 64 436 59 424 55 424 62 424 70 473 66 473 96 473 127 431 134 397 116Z"/>
+  <g transform="translate(14 0)" fill="none" stroke="#12172F" stroke-linecap="round">
+    <path stroke-width="33" d="M503 26V85Q503 107 524 107M562 51V80C562 117 615 117 615 80V51M676 107V48Q676 18 697 18M735 107V48Q735 18 761 18"/>
+    <path stroke-width="28" d="M483 50H525M653 53H771"/>
+  </g>
+</g>
+</g>
+</g>
+</svg>

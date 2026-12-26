@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<path fill="#C5441B" fill-rule="evenodd" d="M28 53C7 52 0 38 4 21 7 6 24 3 31 12 39 22 29 32 21 27 17 24 19 18 23 19Q16 16 14 23C11 37 33 33 38 44Z"/>
+<path fill="#FF792E" fill-rule="evenodd" d="M16 54Q16 40 32 33L35 25 36 9Q43 11 45 20 56 20 62 30L50 34 44 46 53 53Q56 57 52 57H21Q16 57 16 54Z"/>
+<circle fill="#401F21" cx="49" cy="26" r="2.6"/>
+<ellipse fill="#FFCF49" cx="53" cy="42" rx="7" ry="8"/>
+<g transform="rotate(0 32 32)">
+<path stroke="#85412E" fill="none" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" d="M46 37H59"/>
+</g>
+<path stroke="#D34A1B" fill="none" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" d="M40 39Q43 43 49 43"/>
+</svg>

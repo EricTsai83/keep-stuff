@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<g transform="rotate(-8 32 32)">
+<circle fill="#242038" cx="38" cy="28" r="23"/>
+<circle cx="38" cy="28" r="17" fill="none" stroke="#5C5072" stroke-width="1.35"/>
+<circle fill="#F491CC" cx="38" cy="28" r="9"/>
+<circle fill="#FFE8CA" cx="38" cy="28" r="2.5"/>
+<path fill="#FF4F39" fill-rule="evenodd" d="M3 19H42V24A16 16 0 0 0 42 53V58H3Z"/>
+<path fill="#FFCF66" fill-rule="evenodd" d="M3 58 3 28 27 58Z"/>
+</g>
+</svg>

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<path stroke="#FFFFFF" fill="none" stroke-width="11" stroke-linejoin="round" stroke-linecap="round" d="M21 9L11 55"/>
+<path fill="#FFFFFF" fill-rule="evenodd" d="M14 41C23 39 33 29 37 22L47 27Q40 37 30 42L39 49Q43 52 50 48L55 56Q43 66 32 58L16 46Z"/>
+<circle fill="#FFFFFF" cx="50" cy="12" r="7.5"/>
+</svg>

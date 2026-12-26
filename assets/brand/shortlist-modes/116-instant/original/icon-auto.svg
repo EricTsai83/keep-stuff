@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<style>.ks-d{display:none}@media (prefers-color-scheme:dark){.ks-l{display:none}.ks-d{display:inline}}</style>
+<g class="ks-l"><g>
+<path fill="#E4411B" fill-rule="evenodd" d="M5 5H59L46 18H18ZM7 13L25 31 7 49ZM23 22H41L32 31Z"/>
+<g transform="rotate(180 32 32)">
+<path fill="#E4411B" fill-rule="evenodd" d="M5 5H59L46 18H18ZM7 13L25 31 7 49ZM23 22H41L32 31Z"/>
+</g>
+</g></g>
+<g class="ks-d"><g>
+<path fill="#FF6942" fill-rule="evenodd" d="M5 5H59L46 18H18ZM7 13L25 31 7 49ZM23 22H41L32 31Z"/>
+<g transform="rotate(180 32 32)">
+<path fill="#FF6942" fill-rule="evenodd" d="M5 5H59L46 18H18ZM7 13L25 31 7 49ZM23 22H41L32 31Z"/>
+</g>
+</g></g>
+</svg>

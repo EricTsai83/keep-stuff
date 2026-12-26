@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<rect fill="#B34E26" x="21" y="29" width="36" height="20" rx="8"/>
+<path stroke="#B34E26" fill="none" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" d="M49 36Q61 33 59 21M28 43V54M49 43V54"/>
+<path fill="#B34E26" fill-rule="evenodd" d="M6 23Q6 12 18 12H26Q38 12 38 23V33Q38 41 28 41H13Q5 41 4 30Z"/>
+<circle fill="#352021" cx="6" cy="26" r="4.5"/>
+<circle fill="#352021" cx="18" cy="22" r="2.4"/>
+<rect fill="#57242A" x="25" y="15" width="13" height="25" rx="6.5"/>
+<rect fill="#32BBA0" x="20" y="39" width="14" height="4" rx="1"/>
+</svg>

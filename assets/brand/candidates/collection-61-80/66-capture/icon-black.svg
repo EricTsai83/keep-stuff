@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<g transform="rotate(0 32 32)">
+<path fill="#000000" fill-rule="evenodd" d="M5 5H37V14H14V23H5Z"/>
+</g>
+<g transform="rotate(90 32 32)">
+<path fill="#000000" fill-rule="evenodd" d="M5 5H37V14H14V23H5Z"/>
+</g>
+<g transform="rotate(180 32 32)">
+<path fill="#000000" fill-rule="evenodd" d="M5 5H37V14H14V23H5Z"/>
+</g>
+<g transform="rotate(270 32 32)">
+<path fill="#000000" fill-rule="evenodd" d="M5 5H37V14H14V23H5Z"/>
+</g>
+<rect fill="#000000" x="22" y="22" width="20" height="20" rx="0"/>
+</svg>

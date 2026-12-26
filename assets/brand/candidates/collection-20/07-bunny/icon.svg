@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<g transform="rotate(-14 21 26)">
+<rect fill="#FA7541" x="13" y="3" width="14" height="33" rx="7"/>
+</g>
+<g transform="rotate(10 42 26)">
+<rect fill="#FA7541" x="36" y="3" width="14" height="33" rx="7"/>
+</g>
+<path fill="#FA7541" fill-rule="evenodd" d="M7 25H57L54 52Q53 59 46 59H18Q11 59 10 52Z"/>
+<path fill="#FFAE5C" fill-rule="evenodd" d="M7 25H57L63 36H40L32 27 24 36H1Z"/>
+<circle fill="#492431" cx="23" cy="44" r="2.9"/>
+<circle fill="#492431" cx="41" cy="44" r="2.9"/>
+<path fill="#492431" fill-rule="evenodd" d="M29 48H35L32 52Z"/>
+</svg>

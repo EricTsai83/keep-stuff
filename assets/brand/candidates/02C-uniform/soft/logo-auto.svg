@@ -1,0 +1,261 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 311 72">
+<style>.ks02d{display:none}@media(prefers-color-scheme:dark){.ks02l{display:none}.ks02d{display:inline}}</style>
+<g class="ks02l">
+<g transform="translate(0 4)">
+<defs>
+<clipPath id="dayks0softlogogate">
+<polygon points="0,0 64,0 64,13.352 35,30.172 35,34.422 64,17.602 64,64 0,64"/>
+<rect x="47" width="17" height="64"/>
+</clipPath>
+<linearGradient gradientUnits="userSpaceOnUse" id="dayks0softlogom0" x1="7" y1="13" x2="50" y2="39">
+<stop offset="0" stop-color="#535f72"/>
+<stop offset="0.23" stop-color="#374457"/>
+<stop offset="0.50" stop-color="#1d2838"/>
+<stop offset="0.80" stop-color="#374457"/>
+<stop offset="1" stop-color="#253143"/>
+</linearGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="dayks0softlogom1" x1="6" y1="43" x2="52" y2="54">
+<stop offset="0" stop-color="#101623"/>
+<stop offset="0.31" stop-color="#273244"/>
+<stop offset="0.62" stop-color="#3d4a5d"/>
+<stop offset="1" stop-color="#212e40"/>
+</linearGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="dayks0softlogom2" x1="7" y1="18" x2="7" y2="41">
+<stop offset="0" stop-color="#485569"/>
+<stop offset="0.33" stop-color="#303c4d"/>
+<stop offset="0.72" stop-color="#192435"/>
+<stop offset="1" stop-color="#0d1623"/>
+</linearGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="dayks0softlogolight3" x1="30" y1="19" x2="43" y2="26">
+<stop offset="0" stop-color="#101827" stop-opacity="0"/>
+<stop offset="0.52" stop-color="#0B1422" stop-opacity="0.19"/>
+<stop offset="1" stop-color="#020710" stop-opacity="0.55"/>
+</linearGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="dayks0softlogolight4" x1="27" y1="39" x2="54" y2="23.34">
+<stop offset="0" stop-color="#52647E" stop-opacity="0"/>
+<stop offset="0.4" stop-color="#8396B2" stop-opacity="0.1"/>
+<stop offset="0.74" stop-color="#D8E8FF" stop-opacity="0.13"/>
+<stop offset="1" stop-color="#53677D" stop-opacity="0"/>
+</linearGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="dayks0softlogom5" x1="5" y1="27" x2="32" y2="32">
+<stop offset="0" stop-color="#242f40"/>
+<stop offset="1" stop-color="#15202f"/>
+</linearGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="dayks0softlogom6" x1="30" y1="27" x2="60" y2="32">
+<stop offset="0" stop-color="#0a101b"/>
+<stop offset="1" stop-color="#101724"/>
+</linearGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="dayks0softlogom7" x1="41" y1="23" x2="44" y2="27">
+<stop offset="0" stop-color="#131b26"/>
+<stop offset="1" stop-color="#0f1521"/>
+</linearGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="dayks0softlogom8" x1="7" y1="19" x2="7" y2="42">
+<stop offset="0" stop-color="#233043"/>
+<stop offset="1" stop-color="#0f1620"/>
+</linearGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="dayks0softlogom9" x1="3" y1="31" x2="56" y2="29">
+<stop offset="0" stop-color="#788ca2"/>
+<stop offset="0.5" stop-color="#8d9db4"/>
+<stop offset="1" stop-color="#526177"/>
+</linearGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="dayks0softlogom10" x1="5" y1="32" x2="48" y2="38">
+<stop offset="0" stop-color="#1d2938"/>
+<stop offset="1" stop-color="#111824"/>
+</linearGradient>
+<clipPath id="dayks0softlogoplane">
+<polygon points="57.75601,43.02761 32,57.9661 3.5,41.4361 3.5,18.4839 32,1.9539 60.5,18.4839 60.5,28.5661 32,45.0961 15.5,35.5261 15.5,25.0239 32,15.4539 46.18801,23.68295 39.21199,27.72905 32,23.5461 22.5,29.0561 22.5,31.4939 32,37.0039 53.5,24.5339 53.5,22.5161 32,10.0461 10.5,22.5161 10.5,37.4039 32,49.8739 54.24399,36.97239"/>
+</clipPath>
+<mask id="dayks0softlogoshape" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+<path clip-path="url(#dayks0softlogogate)" d="M56 40L32 53.92 7 39.42V20.5L32 6 57 20.5V26.55L32 41.05 19 33.51V27.04L32 19.5 44.5 26.75" stroke="#FFFFFF" stroke-width="7" stroke-linecap="butt" stroke-linejoin="miter" fill="none"/>
+</mask>
+</defs>
+<g mask="url(#dayks0softlogoshape)">
+<polygon points="0,0 64,0 64,64 0,64" fill="url(#dayks0softlogom10)"/>
+<polygon points="57.75601,43.02761 32,57.9661 32,57.9661 57.75601,43.02761" fill="url(#dayks0softlogom6)"/>
+<polygon points="32,57.9661 3.5,41.4361 3.5,41.4361 32,57.9661" fill="url(#dayks0softlogom5)"/>
+<polygon points="3.5,41.4361 3.5,18.4839 3.5,18.4839 3.5,41.4361" fill="url(#dayks0softlogom9)"/>
+<polygon points="3.5,18.4839 32,1.9539 32,1.9539 3.5,18.4839" fill="url(#dayks0softlogom9)"/>
+<polygon points="32,1.9539 60.5,18.4839 60.5,18.4839 32,1.9539" fill="url(#dayks0softlogom9)"/>
+<polygon points="60.5,18.4839 60.5,28.5661 60.5,28.5661 60.5,18.4839" fill="url(#dayks0softlogom8)"/>
+<polygon points="60.5,28.5661 32,45.0961 32,45.0961 60.5,28.5661" fill="url(#dayks0softlogom6)"/>
+<polygon points="32,45.0961 15.5,35.5261 15.5,35.5261 32,45.0961" fill="url(#dayks0softlogom5)"/>
+<polygon points="15.5,35.5261 15.5,25.0239 15.5,25.0239 15.5,35.5261" fill="url(#dayks0softlogom9)"/>
+<polygon points="15.5,25.0239 32,15.4539 32,15.4539 15.5,25.0239" fill="url(#dayks0softlogom9)"/>
+<polygon points="32,15.4539 46.18801,23.68295 46.18801,23.68295 32,15.4539" fill="url(#dayks0softlogom9)"/>
+<polygon points="46.18801,23.68295 39.21199,27.72905 39.21199,27.72905 46.18801,23.68295" fill="url(#dayks0softlogom7)"/>
+<polygon points="39.21199,27.72905 32,23.5461 32,23.5461 39.21199,27.72905" fill="url(#dayks0softlogom5)"/>
+<polygon points="32,23.5461 22.5,29.0561 22.5,29.0561 32,23.5461" fill="url(#dayks0softlogom6)"/>
+<polygon points="22.5,29.0561 22.5,31.4939 22.5,31.4939 22.5,29.0561" fill="url(#dayks0softlogom8)"/>
+<polygon points="22.5,31.4939 32,37.0039 32,37.0039 22.5,31.4939" fill="url(#dayks0softlogom9)"/>
+<polygon points="32,37.0039 53.5,24.5339 53.5,24.5339 32,37.0039" fill="url(#dayks0softlogom9)"/>
+<polygon points="53.5,24.5339 53.5,22.5161 53.5,22.5161 53.5,24.5339" fill="url(#dayks0softlogom9)"/>
+<polygon points="53.5,22.5161 32,10.0461 32,10.0461 53.5,22.5161" fill="url(#dayks0softlogom5)"/>
+<polygon points="32,10.0461 10.5,22.5161 10.5,22.5161 32,10.0461" fill="url(#dayks0softlogom6)"/>
+<polygon points="10.5,22.5161 10.5,37.4039 10.5,37.4039 10.5,22.5161" fill="url(#dayks0softlogom8)"/>
+<polygon points="10.5,37.4039 32,49.8739 32,49.8739 10.5,37.4039" fill="url(#dayks0softlogom9)"/>
+<polygon points="32,49.8739 54.24399,36.97239 54.24399,36.97239 32,49.8739" fill="url(#dayks0softlogom9)"/>
+<polygon points="54.24399,36.97239 57.75601,43.02761 57.75601,43.02761 54.24399,36.97239" fill="url(#dayks0softlogom9)"/>
+<g clip-path="url(#dayks0softlogoplane)">
+<polygon points="0,0 64,0 64,64 0,64" fill="url(#dayks0softlogom0)"/>
+<polygon points="0,33 13,34 32,47.45 64,28.89 64,64 0,64" fill="url(#dayks0softlogom1)"/>
+<polygon points="25,15 32,12.75 49.9,23 32,33.8 23,30.3" fill="url(#dayks0softlogolight3)"/>
+<polygon points="23,38 32,34.4 51,23.65 62,24 62,28 32,46.8 23,41" fill="url(#dayks0softlogolight4)"/>
+<polygon points="0,16.46781 12,23.38014 12,36.53986 0,43.45219" fill="url(#dayks0softlogom2)"/>
+</g>
+</g>
+</g>
+<g transform="translate(75 16)">
+<path fill="#13161C" fill-rule="evenodd" d="M0 0H7.5V16L21 0H30L16.45 15.9 31 35H21.5L11.4 21.3 7.5 25.7V35H0Z"/>
+<g transform="translate(29.8 0)">
+<path fill="#13161C" fill-rule="evenodd" d="M26 24.2H6.7V25.1Q6.7 26 8 26.7L11.4 28.7Q13.2 29.7 15 28.7L19.7 26L25.6 29.4L17.6 34Q13 36.65 8.5 34L4 31.4Q0 29 0 24.7V19.7Q0 15.1 4.4 12.6L8.5 10.2Q13 7.6 17.4 10.2L21.6 12.7Q26 15.2 26 19.7ZM6.7 19.65H19.3Q19.3 18 17.8 17L14.6 15.1Q13 14.2 11.4 15.1L8.2 17Q6.7 18 6.7 19.65Z"/>
+</g>
+<g transform="translate(58.4 0)">
+<path fill="#13161C" fill-rule="evenodd" d="M26 24.2H6.7V25.1Q6.7 26 8 26.7L11.4 28.7Q13.2 29.7 15 28.7L19.7 26L25.6 29.4L17.6 34Q13 36.65 8.5 34L4 31.4Q0 29 0 24.7V19.7Q0 15.1 4.4 12.6L8.5 10.2Q13 7.6 17.4 10.2L21.6 12.7Q26 15.2 26 19.7ZM6.7 19.65H19.3Q19.3 18 17.8 17L14.6 15.1Q13 14.2 11.4 15.1L8.2 17Q6.7 18 6.7 19.65Z"/>
+</g>
+<g transform="translate(88 0)">
+<path fill="#13161C" fill-rule="evenodd" d="M0 9.3H7V12.75Q9.84 8.6 15.5 8.6C22 8.6 27.45 14.12 27.45 22.18C27.45 30.3 22.1 35.7 15.48 35.7Q10.05 35.7 7.1 31.9V41L0 45.1ZM13.6 15C9.6 15 6.85 18 6.85 22.18C6.85 26.36 9.6 29.34 13.6 29.34C17.54 29.34 20.25 26.36 20.25 22.18C20.25 18 17.54 15 13.6 15Z"/>
+</g>
+<g transform="translate(117.26 0)">
+<path fill="#13161C" fill-rule="evenodd" d="M.25 28.15L6.5 24.55C8.26 27.9 11.36 29.3 15 29.3C18.66 29.3 20.8 27.92 20.8 25.7C20.8 23.56 19.59 22.53 14.04 21.14C6.84 19.36 1.5 17.42 1.5 10.03C1.5 3.61 6.98-.65 14.38-.65C20.56-.65 25.17 1.88 27.69 6.08L21.64 9.57C20.14 7.06 17.59 5.75 14.26 5.75C10.98 5.75 9 7.22 9 9.39C9 11.57 10.57 12.63 16.29 14C23.7 15.81 28.4 18.18 28.4 24.94C28.4 31.49 23.08 35.7 14.81 35.7C7.77 35.7 2.69 32.76 .25 28.15Z"/>
+</g>
+<g transform="translate(146.4 0)">
+<path fill="#13161C" fill-rule="evenodd" d="M0 9.3H4.14V4L11.24 0V9.3H17.73V15.35H11.24V25.26Q11.24 29 14.79 29H17.73V35H12.89Q4.14 35 4.14 26.68V15.35H0Z"/>
+</g>
+<g transform="translate(167.8 0)">
+<path fill="#13161C" fill-rule="evenodd" d="M0 9.3H7.08V23.79Q7.08 29.3 11.93 29.3Q17.69 29.3 17.69 22.8V9.3H24.79V35H17.8V31.43Q15.27 35.7 9.44 35.7Q0 35.7 0 24.85Z"/>
+</g>
+<g transform="translate(195.7 0)">
+<path fill="#13161C" fill-rule="evenodd" d="M0 9.3H4.05Q4.05-1.1 14.1-1.1H19V4.88H15Q11.18 4.88 11.18 9.3H21Q21-1.1 31.05-1.1H36V4.88H32Q28.13 4.88 28.13 9.3H36V15.35H28.13V35H21V15.35H11.18V35H4.05V15.35H0Z"/>
+</g>
+</g>
+</g>
+<g class="ks02d">
+<g transform="translate(0 4)">
+<defs>
+<clipPath id="nightks1softlogogate">
+<polygon points="0,0 64,0 64,13.352 35,30.172 35,34.422 64,17.602 64,64 0,64"/>
+<rect x="47" width="17" height="64"/>
+</clipPath>
+<linearGradient gradientUnits="userSpaceOnUse" id="nightks1softlogom0" x1="7" y1="13" x2="50" y2="39">
+<stop offset="0" stop-color="#e4ebf5"/>
+<stop offset="0.18" stop-color="#ffffff"/>
+<stop offset="0.53" stop-color="#c6d1e1"/>
+<stop offset="0.85" stop-color="#f8fbff"/>
+<stop offset="1" stop-color="#e2ebf7"/>
+</linearGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="nightks1softlogom1" x1="6" y1="43" x2="52" y2="54">
+<stop offset="0" stop-color="#a0b0c7"/>
+<stop offset="0.29" stop-color="#d8e1ee"/>
+<stop offset="0.63" stop-color="#f3f7fe"/>
+<stop offset="1" stop-color="#c7d2e4"/>
+</linearGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="nightks1softlogom2" x1="7" y1="18" x2="7" y2="41">
+<stop offset="0" stop-color="#ebf1f9"/>
+<stop offset="0.36" stop-color="#c3cfdf"/>
+<stop offset="0.75" stop-color="#a2b4cd"/>
+<stop offset="1" stop-color="#889bb6"/>
+</linearGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="nightks1softlogolight3" x1="30" y1="19" x2="43" y2="26">
+<stop offset="0" stop-color="#101827" stop-opacity="0"/>
+<stop offset="0.52" stop-color="#0B1422" stop-opacity="0.075"/>
+<stop offset="1" stop-color="#020710" stop-opacity="0.31"/>
+</linearGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="nightks1softlogolight4" x1="27" y1="39" x2="54" y2="23.34">
+<stop offset="0" stop-color="#52647E" stop-opacity="0"/>
+<stop offset="0.4" stop-color="#8396B2" stop-opacity="0.06"/>
+<stop offset="0.74" stop-color="#D8E8FF" stop-opacity="0.18"/>
+<stop offset="1" stop-color="#53677D" stop-opacity="0"/>
+</linearGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="nightks1softlogom5" x1="5" y1="27" x2="32" y2="32">
+<stop offset="0" stop-color="#acbacc"/>
+<stop offset="1" stop-color="#91a2b8"/>
+</linearGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="nightks1softlogom6" x1="30" y1="27" x2="60" y2="32">
+<stop offset="0" stop-color="#71829b"/>
+<stop offset="1" stop-color="#8999b1"/>
+</linearGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="nightks1softlogom7" x1="41" y1="23" x2="44" y2="27">
+<stop offset="0" stop-color="#8999b6"/>
+<stop offset="1" stop-color="#617694"/>
+</linearGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="nightks1softlogom8" x1="7" y1="19" x2="7" y2="42">
+<stop offset="0" stop-color="#a4b4c8"/>
+<stop offset="1" stop-color="#7e8ea7"/>
+</linearGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="nightks1softlogom9" x1="3" y1="31" x2="56" y2="29">
+<stop offset="0" stop-color="#dae6f9"/>
+<stop offset="0.5" stop-color="#ffffff"/>
+<stop offset="1" stop-color="#cdddf4"/>
+</linearGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="nightks1softlogom10" x1="5" y1="32" x2="48" y2="38">
+<stop offset="0" stop-color="#acb9cc"/>
+<stop offset="1" stop-color="#8d9fb6"/>
+</linearGradient>
+<clipPath id="nightks1softlogoplane">
+<polygon points="57.75601,43.02761 32,57.9661 3.5,41.4361 3.5,18.4839 32,1.9539 60.5,18.4839 60.5,28.5661 32,45.0961 15.5,35.5261 15.5,25.0239 32,15.4539 46.18801,23.68295 39.21199,27.72905 32,23.5461 22.5,29.0561 22.5,31.4939 32,37.0039 53.5,24.5339 53.5,22.5161 32,10.0461 10.5,22.5161 10.5,37.4039 32,49.8739 54.24399,36.97239"/>
+</clipPath>
+<mask id="nightks1softlogoshape" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+<path clip-path="url(#nightks1softlogogate)" d="M56 40L32 53.92 7 39.42V20.5L32 6 57 20.5V26.55L32 41.05 19 33.51V27.04L32 19.5 44.5 26.75" stroke="#FFFFFF" stroke-width="7" stroke-linecap="butt" stroke-linejoin="miter" fill="none"/>
+</mask>
+</defs>
+<g mask="url(#nightks1softlogoshape)">
+<polygon points="0,0 64,0 64,64 0,64" fill="url(#nightks1softlogom10)"/>
+<polygon points="57.75601,43.02761 32,57.9661 32,57.9661 57.75601,43.02761" fill="url(#nightks1softlogom6)"/>
+<polygon points="32,57.9661 3.5,41.4361 3.5,41.4361 32,57.9661" fill="url(#nightks1softlogom5)"/>
+<polygon points="3.5,41.4361 3.5,18.4839 3.5,18.4839 3.5,41.4361" fill="url(#nightks1softlogom9)"/>
+<polygon points="3.5,18.4839 32,1.9539 32,1.9539 3.5,18.4839" fill="url(#nightks1softlogom9)"/>
+<polygon points="32,1.9539 60.5,18.4839 60.5,18.4839 32,1.9539" fill="url(#nightks1softlogom9)"/>
+<polygon points="60.5,18.4839 60.5,28.5661 60.5,28.5661 60.5,18.4839" fill="url(#nightks1softlogom8)"/>
+<polygon points="60.5,28.5661 32,45.0961 32,45.0961 60.5,28.5661" fill="url(#nightks1softlogom6)"/>
+<polygon points="32,45.0961 15.5,35.5261 15.5,35.5261 32,45.0961" fill="url(#nightks1softlogom5)"/>
+<polygon points="15.5,35.5261 15.5,25.0239 15.5,25.0239 15.5,35.5261" fill="url(#nightks1softlogom9)"/>
+<polygon points="15.5,25.0239 32,15.4539 32,15.4539 15.5,25.0239" fill="url(#nightks1softlogom9)"/>
+<polygon points="32,15.4539 46.18801,23.68295 46.18801,23.68295 32,15.4539" fill="url(#nightks1softlogom9)"/>
+<polygon points="46.18801,23.68295 39.21199,27.72905 39.21199,27.72905 46.18801,23.68295" fill="url(#nightks1softlogom7)"/>
+<polygon points="39.21199,27.72905 32,23.5461 32,23.5461 39.21199,27.72905" fill="url(#nightks1softlogom5)"/>
+<polygon points="32,23.5461 22.5,29.0561 22.5,29.0561 32,23.5461" fill="url(#nightks1softlogom6)"/>
+<polygon points="22.5,29.0561 22.5,31.4939 22.5,31.4939 22.5,29.0561" fill="url(#nightks1softlogom8)"/>
+<polygon points="22.5,31.4939 32,37.0039 32,37.0039 22.5,31.4939" fill="url(#nightks1softlogom9)"/>
+<polygon points="32,37.0039 53.5,24.5339 53.5,24.5339 32,37.0039" fill="url(#nightks1softlogom9)"/>
+<polygon points="53.5,24.5339 53.5,22.5161 53.5,22.5161 53.5,24.5339" fill="url(#nightks1softlogom9)"/>
+<polygon points="53.5,22.5161 32,10.0461 32,10.0461 53.5,22.5161" fill="url(#nightks1softlogom5)"/>
+<polygon points="32,10.0461 10.5,22.5161 10.5,22.5161 32,10.0461" fill="url(#nightks1softlogom6)"/>
+<polygon points="10.5,22.5161 10.5,37.4039 10.5,37.4039 10.5,22.5161" fill="url(#nightks1softlogom8)"/>
+<polygon points="10.5,37.4039 32,49.8739 32,49.8739 10.5,37.4039" fill="url(#nightks1softlogom9)"/>
+<polygon points="32,49.8739 54.24399,36.97239 54.24399,36.97239 32,49.8739" fill="url(#nightks1softlogom9)"/>
+<polygon points="54.24399,36.97239 57.75601,43.02761 57.75601,43.02761 54.24399,36.97239" fill="url(#nightks1softlogom9)"/>
+<g clip-path="url(#nightks1softlogoplane)">
+<polygon points="0,0 64,0 64,64 0,64" fill="url(#nightks1softlogom0)"/>
+<polygon points="0,33 13,34 32,47.45 64,28.89 64,64 0,64" fill="url(#nightks1softlogom1)"/>
+<polygon points="25,15 32,12.75 49.9,23 32,33.8 23,30.3" fill="url(#nightks1softlogolight3)"/>
+<polygon points="23,38 32,34.4 51,23.65 62,24 62,28 32,46.8 23,41" fill="url(#nightks1softlogolight4)"/>
+<polygon points="0,16.46781 12,23.38014 12,36.53986 0,43.45219" fill="url(#nightks1softlogom2)"/>
+</g>
+</g>
+</g>
+<g transform="translate(75 16)">
+<path fill="#F6F7F8" fill-rule="evenodd" d="M0 0H7.5V16L21 0H30L16.45 15.9 31 35H21.5L11.4 21.3 7.5 25.7V35H0Z"/>
+<g transform="translate(29.8 0)">
+<path fill="#F6F7F8" fill-rule="evenodd" d="M26 24.2H6.7V25.1Q6.7 26 8 26.7L11.4 28.7Q13.2 29.7 15 28.7L19.7 26L25.6 29.4L17.6 34Q13 36.65 8.5 34L4 31.4Q0 29 0 24.7V19.7Q0 15.1 4.4 12.6L8.5 10.2Q13 7.6 17.4 10.2L21.6 12.7Q26 15.2 26 19.7ZM6.7 19.65H19.3Q19.3 18 17.8 17L14.6 15.1Q13 14.2 11.4 15.1L8.2 17Q6.7 18 6.7 19.65Z"/>
+</g>
+<g transform="translate(58.4 0)">
+<path fill="#F6F7F8" fill-rule="evenodd" d="M26 24.2H6.7V25.1Q6.7 26 8 26.7L11.4 28.7Q13.2 29.7 15 28.7L19.7 26L25.6 29.4L17.6 34Q13 36.65 8.5 34L4 31.4Q0 29 0 24.7V19.7Q0 15.1 4.4 12.6L8.5 10.2Q13 7.6 17.4 10.2L21.6 12.7Q26 15.2 26 19.7ZM6.7 19.65H19.3Q19.3 18 17.8 17L14.6 15.1Q13 14.2 11.4 15.1L8.2 17Q6.7 18 6.7 19.65Z"/>
+</g>
+<g transform="translate(88 0)">
+<path fill="#F6F7F8" fill-rule="evenodd" d="M0 9.3H7V12.75Q9.84 8.6 15.5 8.6C22 8.6 27.45 14.12 27.45 22.18C27.45 30.3 22.1 35.7 15.48 35.7Q10.05 35.7 7.1 31.9V41L0 45.1ZM13.6 15C9.6 15 6.85 18 6.85 22.18C6.85 26.36 9.6 29.34 13.6 29.34C17.54 29.34 20.25 26.36 20.25 22.18C20.25 18 17.54 15 13.6 15Z"/>
+</g>
+<g transform="translate(117.26 0)">
+<path fill="#F6F7F8" fill-rule="evenodd" d="M.25 28.15L6.5 24.55C8.26 27.9 11.36 29.3 15 29.3C18.66 29.3 20.8 27.92 20.8 25.7C20.8 23.56 19.59 22.53 14.04 21.14C6.84 19.36 1.5 17.42 1.5 10.03C1.5 3.61 6.98-.65 14.38-.65C20.56-.65 25.17 1.88 27.69 6.08L21.64 9.57C20.14 7.06 17.59 5.75 14.26 5.75C10.98 5.75 9 7.22 9 9.39C9 11.57 10.57 12.63 16.29 14C23.7 15.81 28.4 18.18 28.4 24.94C28.4 31.49 23.08 35.7 14.81 35.7C7.77 35.7 2.69 32.76 .25 28.15Z"/>
+</g>
+<g transform="translate(146.4 0)">
+<path fill="#F6F7F8" fill-rule="evenodd" d="M0 9.3H4.14V4L11.24 0V9.3H17.73V15.35H11.24V25.26Q11.24 29 14.79 29H17.73V35H12.89Q4.14 35 4.14 26.68V15.35H0Z"/>
+</g>
+<g transform="translate(167.8 0)">
+<path fill="#F6F7F8" fill-rule="evenodd" d="M0 9.3H7.08V23.79Q7.08 29.3 11.93 29.3Q17.69 29.3 17.69 22.8V9.3H24.79V35H17.8V31.43Q15.27 35.7 9.44 35.7Q0 35.7 0 24.85Z"/>
+</g>
+<g transform="translate(195.7 0)">
+<path fill="#F6F7F8" fill-rule="evenodd" d="M0 9.3H4.05Q4.05-1.1 14.1-1.1H19V4.88H15Q11.18 4.88 11.18 9.3H21Q21-1.1 31.05-1.1H36V4.88H32Q28.13 4.88 28.13 9.3H36V15.35H28.13V35H21V15.35H11.18V35H4.05V15.35H0Z"/>
+</g>
+</g>
+</g>
+</svg>

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<style>.ks-d{display:none}@media (prefers-color-scheme:dark){.ks-l{display:none}.ks-d{display:inline}}</style>
+<g class="ks-l"><g>
+<defs>
+<linearGradient id="light-bronze" x1="0" y1="0.4" x2="1" y2="0.8">
+<stop offset="0" stop-color="#513532"/>
+<stop offset="0.25" stop-color="#8F5433"/>
+<stop offset="0.5" stop-color="#DE9C53"/>
+<stop offset="0.75" stop-color="#985329"/>
+<stop offset="1" stop-color="#3E2921"/>
+</linearGradient>
+</defs>
+<path d="M57 43L32 57 7 43V20L32 5 57 20V27L32 41 20 34V27L32 20 40 25" stroke="url(#light-bronze)" stroke-width="6.7" stroke-linecap="butt" stroke-linejoin="round" fill="none"/>
+</g></g>
+<g class="ks-d"><g>
+<defs>
+<linearGradient id="dark-bronze" x1="0" y1="0.4" x2="1" y2="0.8">
+<stop offset="0" stop-color="#CE915A"/>
+<stop offset="0.25" stop-color="#FFE8A6"/>
+<stop offset="0.5" stop-color="#FFDEA2"/>
+<stop offset="0.75" stop-color="#C08454"/>
+<stop offset="1" stop-color="#FFDDA4"/>
+</linearGradient>
+</defs>
+<path d="M57 43L32 57 7 43V20L32 5 57 20V27L32 41 20 34V27L32 20 40 25" stroke="url(#dark-bronze)" stroke-width="6.7" stroke-linecap="butt" stroke-linejoin="round" fill="none"/>
+</g></g>
+</svg>

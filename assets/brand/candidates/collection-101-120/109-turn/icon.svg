@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<defs>
+<linearGradient id="mint109" x1="0.2" y1="0" x2="0.7" y2="0.9">
+<stop offset="0" stop-color="#93FFDD"/>
+<stop offset="1" stop-color="#04D1A4"/>
+</linearGradient>
+</defs>
+<path fill="url(#mint109)" d="M6 6H45Q58 6 58 18C53 25 46 25 33 25Q15 25 15 42Q15 51 9 53Q6 51 6 44Z"/>
+<defs>
+<linearGradient id="leaf109" x1="0.1" y1="1" x2="0.8" y2="0">
+<stop offset="0" stop-color="#007E67"/>
+<stop offset="1" stop-color="#00C095"/>
+</linearGradient>
+</defs>
+<path fill="url(#leaf109)" d="M17 58Q49 50 58 25Q60 58 17 58Z"/>
+<defs>
+<linearGradient id="fold109" x1="0.1" y1="0.35" x2="0.7" y2="0.9">
+<stop offset="0" stop-color="#FFFFFF"/>
+<stop offset="1" stop-color="#57FFAF"/>
+</linearGradient>
+</defs>
+<path fill="url(#fold109)" d="M13 55C19 53 19 47 19 42Q19 29 34 29C44 29 50 29 55 25C51 37 32 53 13 55Z"/>
+</svg>

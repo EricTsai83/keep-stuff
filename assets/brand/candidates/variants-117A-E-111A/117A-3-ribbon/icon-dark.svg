@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<defs>
+<linearGradient id="day" x1="0.32" y1="0" x2="0.6" y2="1">
+<stop offset="0" stop-color="#FFDD6A"/>
+<stop offset="0.5" stop-color="#FFAA43"/>
+<stop offset="1" stop-color="#FF8843"/>
+</linearGradient>
+</defs>
+<path fill="url(#day)" d="M7 31A22 22 0 1 1 51 27Q39 28 31 36Q22 31 7 31Z"/>
+<defs>
+<linearGradient id="left" x1="0" y1="0" x2="1" y2="0.5">
+<stop offset="0" stop-color="#F83751"/>
+<stop offset="1" stop-color="#FE6448"/>
+</linearGradient>
+</defs>
+<path fill="url(#left)" d="M2 35Q19 34 31 41V56Q19 49 2 50Z"/>
+<defs>
+<linearGradient id="right" x1="0" y1="1" x2="1" y2="0.1">
+<stop offset="0" stop-color="#FF7643"/>
+<stop offset="1" stop-color="#FFBC3F"/>
+</linearGradient>
+</defs>
+<path fill="url(#right)" d="M31 41Q41 30 62 30V45Q41 45 31 56Z"/>
+<defs>
+<linearGradient id="ribbon" x1="0" y1="0" x2="0" y2="0.9">
+<stop offset="0" stop-color="#EA344D"/>
+<stop offset="1" stop-color="#FF714E"/>
+</linearGradient>
+</defs>
+<path fill="url(#ribbon)" d="M45 46Q50 44.7 56 44V60L50.5 56 45 62Z"/>
+</svg>

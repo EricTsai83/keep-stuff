@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<style>.ks-d{display:none}@media (prefers-color-scheme:dark){.ks-l{display:none}.ks-d{display:inline}}</style>
+<g class="ks-l"><g>
+<defs>
+<linearGradient id="light-day" x1="0.32" y1="0" x2="0.6" y2="1">
+<stop offset="0" stop-color="#FFB423"/>
+<stop offset="0.5" stop-color="#FF8222"/>
+<stop offset="1" stop-color="#FA5518"/>
+</linearGradient>
+</defs>
+<path fill="url(#light-day)" d="M8 30A24 24 0 0 1 56 30C47 30 38 33 32 37.5 26 33 17 30 8 30Z"/>
+<defs>
+<linearGradient id="light-leaf1" x1="0.05" y1="0.4" x2="0.95" y2="0.65">
+<stop offset="0" stop-color="#FF6641"/>
+<stop offset="1" stop-color="#D81749"/>
+</linearGradient>
+</defs>
+<path fill="url(#light-leaf1)" d="M2 36Q2 34 4 34C16 34 25 37 32 42.5V58C24 52.5 14 49 4 49Q2 49 2 47Z"/>
+<defs>
+<linearGradient id="light-leaf2" x1="0" y1="0.6" x2="0.95" y2="0.2">
+<stop offset="0" stop-color="#F03D26"/>
+<stop offset="1" stop-color="#FF8F28"/>
+</linearGradient>
+</defs>
+<path fill="url(#light-leaf2)" d="M32 42.5C39 37 48 34 60 34Q62 34 62 36V47Q62 49 60 49C50 49 40 52.5 32 58Z"/>
+</g></g>
+<g class="ks-d"><g>
+<defs>
+<linearGradient id="dark-day" x1="0.32" y1="0" x2="0.6" y2="1">
+<stop offset="0" stop-color="#FFDD6A"/>
+<stop offset="0.5" stop-color="#FFAA43"/>
+<stop offset="1" stop-color="#FF8843"/>
+</linearGradient>
+</defs>
+<path fill="url(#dark-day)" d="M8 30A24 24 0 0 1 56 30C47 30 38 33 32 37.5 26 33 17 30 8 30Z"/>
+<defs>
+<linearGradient id="dark-leaf1" x1="0.05" y1="0.4" x2="0.95" y2="0.65">
+<stop offset="0" stop-color="#FF865A"/>
+<stop offset="1" stop-color="#FF4458"/>
+</linearGradient>
+</defs>
+<path fill="url(#dark-leaf1)" d="M2 36Q2 34 4 34C16 34 25 37 32 42.5V58C24 52.5 14 49 4 49Q2 49 2 47Z"/>
+<defs>
+<linearGradient id="dark-leaf2" x1="0" y1="0.6" x2="0.95" y2="0.2">
+<stop offset="0" stop-color="#FF6042"/>
+<stop offset="1" stop-color="#FFB44D"/>
+</linearGradient>
+</defs>
+<path fill="url(#dark-leaf2)" d="M32 42.5C39 37 48 34 60 34Q62 34 62 36V47Q62 49 60 49C50 49 40 52.5 32 58Z"/>
+</g></g>
+</svg>

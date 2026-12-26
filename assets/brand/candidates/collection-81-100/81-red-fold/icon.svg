@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<defs>
+<linearGradient id="kf81" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#FF2C3A"/>
+<stop offset="0.5" stop-color="#AB0018"/>
+<stop offset="1" stop-color="#780018"/>
+</linearGradient>
+</defs>
+<path fill="url(#kf81)" d="M8 4H23V60H8Z"/>
+<defs>
+<linearGradient id="kd81" x1="0" y1="0" x2="1" y2="0.9">
+<stop offset="0" stop-color="#69000F"/>
+<stop offset="0.5" stop-color="#C3001E"/>
+<stop offset="1" stop-color="#F41326"/>
+</linearGradient>
+</defs>
+<path fill="url(#kd81)" d="M21 36L32 23 59 60H40Z"/>
+<defs>
+<linearGradient id="ka81" x1="0" y1="1" x2="1" y2="0">
+<stop offset="0" stop-color="#C6001C"/>
+<stop offset="0.5" stop-color="#FF1B30"/>
+<stop offset="1" stop-color="#FF553E"/>
+</linearGradient>
+</defs>
+<path fill="url(#ka81)" d="M8 51L39 4H58L23 55 8 60Z"/>
+</svg>

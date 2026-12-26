@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<defs>
+<linearGradient id="g05" x1="0.12" y1="0.95" x2="0.85" y2="0.08">
+<stop offset="0" stop-color="#753222"/>
+<stop offset="0.25" stop-color="#C16437"/>
+<stop offset="0.5" stop-color="#F7B65D"/>
+<stop offset="0.75" stop-color="#B7552A"/>
+<stop offset="1" stop-color="#7B3727"/>
+</linearGradient>
+</defs>
+<path d="M57 42L32 56 7 42V19L32 5 57 19 32 33 19 25.5V37L32 44.5 57 30.5" stroke="url(#g05)" stroke-width="6.1" stroke-linejoin="round" stroke-linecap="butt" fill="none"/>
+</svg>

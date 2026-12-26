@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<rect fill="#149B56" x="4" y="19" width="56" height="36" rx="11"/>
+<circle fill="#149B56" cx="17" cy="18" r="12"/>
+<circle fill="#FAFFD9" cx="17" cy="18" r="7.2"/>
+<circle fill="#183D35" cx="19" cy="18" r="3.8"/>
+<g transform="translate(64 0) scale(-1 1)">
+<circle fill="#149B56" cx="17" cy="18" r="12"/>
+<circle fill="#FAFFD9" cx="17" cy="18" r="7.2"/>
+<circle fill="#183D35" cx="19" cy="18" r="3.8"/>
+</g>
+<path fill="#113D32" fill-rule="evenodd" d="M13 33H51Q49 48 32 48T13 33Z"/>
+<path fill="#FF8291" fill-rule="evenodd" d="M31 38H43V61L37 56.5 31 61Z"/>
+</svg>

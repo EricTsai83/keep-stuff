@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<style>.ks-d{display:none}@media (prefers-color-scheme:dark){.ks-l{display:none}.ks-d{display:inline}}</style>
+<g class="ks-l"><g>
+<defs>
+<linearGradient id="light-sun" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#FFAE1A"/>
+<stop offset="1" stop-color="#FF4B18"/>
+</linearGradient>
+</defs>
+<path fill="url(#light-sun)" d="M12 24A20 20 0 0 1 52 24L32 34Z"/>
+<path fill="#12151A" fill-rule="evenodd" d="M3 25L32 40 61 25V34L32 49 3 34ZM3 39L32 54 61 39V48L32 63 3 48Z"/>
+</g></g>
+<g class="ks-d"><g>
+<defs>
+<linearGradient id="dark-sun" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#FFD75B"/>
+<stop offset="1" stop-color="#FF7047"/>
+</linearGradient>
+</defs>
+<path fill="url(#dark-sun)" d="M12 24A20 20 0 0 1 52 24L32 34Z"/>
+<path fill="#F6F7FC" fill-rule="evenodd" d="M3 25L32 40 61 25V34L32 49 3 34ZM3 39L32 54 61 39V48L32 63 3 48Z"/>
+</g></g>
+</svg>

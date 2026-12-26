@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<path stroke="#F6F7FC" fill="none" stroke-width="9" stroke-linejoin="round" stroke-linecap="round" d="M8 30V18L32 5 56 18 32 32"/>
+<g transform="rotate(180 32 32)">
+<path stroke="#F6F7FC" fill="none" stroke-width="9" stroke-linejoin="round" stroke-linecap="round" d="M8 30V18L32 5 56 18 32 32"/>
+</g>
+</svg>

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<style>.ks-d{display:none}@media (prefers-color-scheme:dark){.ks-l{display:none}.ks-d{display:inline}}</style>
+<g class="ks-l"><g>
+<path d="M58 43L32 58 6 43V20L32 5 58 20V27L32 42 19 34.5V27L32 19.5 40 24" stroke="#13161C" stroke-width="6.7" stroke-linecap="butt" stroke-linejoin="round" fill="none"/>
+</g></g>
+<g class="ks-d"><g>
+<path d="M58 43L32 58 6 43V20L32 5 58 20V27L32 42 19 34.5V27L32 19.5 40 24" stroke="#F6F7F8" stroke-width="6.7" stroke-linecap="butt" stroke-linejoin="round" fill="none"/>
+</g></g>
+</svg>

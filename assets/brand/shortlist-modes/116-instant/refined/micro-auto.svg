@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<style>.ks-d{display:none}@media (prefers-color-scheme:dark){.ks-l{display:none}.ks-d{display:inline}}</style>
+<g class="ks-l"><g>
+<path fill="#E4411B" fill-rule="evenodd" d="M3 3H61L51 13H13ZM4 14L22 32 4 50Z"/>
+<path fill="#F97713" fill-rule="evenodd" d="M18 20H46L32 32Z"/>
+<g transform="rotate(180 32 32)">
+<path fill="#E4411B" fill-rule="evenodd" d="M3 3H61L51 13H13ZM4 14L22 32 4 50Z"/>
+<path fill="#F97713" fill-rule="evenodd" d="M18 20H46L32 32Z"/>
+</g>
+</g></g>
+<g class="ks-d"><g>
+<path fill="#FF714A" fill-rule="evenodd" d="M3 3H61L51 13H13ZM4 14L22 32 4 50Z"/>
+<path fill="#FFAB54" fill-rule="evenodd" d="M18 20H46L32 32Z"/>
+<g transform="rotate(180 32 32)">
+<path fill="#FF714A" fill-rule="evenodd" d="M3 3H61L51 13H13ZM4 14L22 32 4 50Z"/>
+<path fill="#FFAB54" fill-rule="evenodd" d="M18 20H46L32 32Z"/>
+</g>
+</g></g>
+</svg>

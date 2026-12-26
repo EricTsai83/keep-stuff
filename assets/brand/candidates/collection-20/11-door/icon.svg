@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<path fill="#292253" fill-rule="evenodd" d="M8 55V28A23 23 0 0 1 54 28V55Z"/>
+<path fill="#FF9C76" fill-rule="evenodd" d="M16 55V29Q16 15 31 13V44L58 54V58H16Z"/>
+<g transform="translate(41 26) scale(0.75)">
+<path fill="#FFF3BA" fill-rule="evenodd" d="M0-12Q1-1 12 0 1 1 0 12-1 1-12 0-1-1 0-12Z"/>
+</g>
+</svg>

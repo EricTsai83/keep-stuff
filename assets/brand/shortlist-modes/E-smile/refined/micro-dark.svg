@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 208 208">
+<g transform="translate(6 0)">
+<g transform="translate(0 0)">
+<path fill="#F7F6FD" fill-rule="evenodd" d="M85 85H31C35 99 50 101 63 92C77 83 92 99 81 111C72 121 59 125 46 125C18 125 0 106 0 79C0 52 20 32 47 32C74 32 93 52 93 74Q93 85 85 85Z M26 68H67C64 48 31 48 26 68Z"/>
+</g>
+<g transform="translate(102 0)">
+<path fill="#F7F6FD" fill-rule="evenodd" d="M85 85H31C35 99 50 101 63 92C77 83 92 99 81 111C72 121 59 125 46 125C18 125 0 106 0 79C0 52 20 32 47 32C74 32 93 52 93 74Q93 85 85 85Z M26 68H67C64 48 31 48 26 68Z"/>
+</g>
+<path stroke="#FF815E" fill="none" stroke-width="24" stroke-linejoin="round" stroke-linecap="round" d="M51 144Q97 178 144 144"/>
+</g>
+</svg>

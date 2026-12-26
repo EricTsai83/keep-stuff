@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 200 200">
+<style>.ks-d{display:none}@media (prefers-color-scheme:dark){.ks-l{display:none}.ks-d{display:inline}}</style>
+<g class="ks-l"><g>
+<g transform="translate(8 32)">
+<path fill="#151521" fill-rule="evenodd" d="M0 21L44 0 88 21V44L44 64 29 56V33L44 41 65 30 44 20 0 42ZM0 51L20 41V60L44 72 88 52V72L44 94 0 72Z"/>
+<g transform="translate(95 0)">
+<path fill="#151521" fill-rule="evenodd" d="M0 21L44 0 88 21V44L44 64 29 56V33L44 41 65 30 44 20 0 42ZM0 51L20 41V60L44 72 88 52V72L44 94 0 72Z"/>
+</g>
+<path fill="#F54B27" fill-rule="evenodd" d="M29 103L91 123 153 103V126L91 148 29 126Z"/>
+</g>
+</g></g>
+<g class="ks-d"><g>
+<g transform="translate(8 32)">
+<path fill="#F8F8FA" fill-rule="evenodd" d="M0 21L44 0 88 21V44L44 64 29 56V33L44 41 65 30 44 20 0 42ZM0 51L20 41V60L44 72 88 52V72L44 94 0 72Z"/>
+<g transform="translate(95 0)">
+<path fill="#F8F8FA" fill-rule="evenodd" d="M0 21L44 0 88 21V44L44 64 29 56V33L44 41 65 30 44 20 0 42ZM0 51L20 41V60L44 72 88 52V72L44 94 0 72Z"/>
+</g>
+<path fill="#FF855D" fill-rule="evenodd" d="M29 103L91 123 153 103V126L91 148 29 126Z"/>
+</g>
+</g></g>
+</svg>

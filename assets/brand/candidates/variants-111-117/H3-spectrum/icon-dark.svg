@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 64 64">
+<defs>
+<linearGradient id="sun" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#FFD75B"/>
+<stop offset="1" stop-color="#FF7047"/>
+</linearGradient>
+</defs>
+<path fill="url(#sun)" d="M11 25A21 21 0 0 1 53 25Q40 27 32 32Q24 27 11 25Z"/>
+<defs>
+<linearGradient id="middle" x1="0.1" y1="0.75" x2="1" y2="0.2">
+<stop offset="0" stop-color="#FF394E"/>
+<stop offset="1" stop-color="#FF9342"/>
+</linearGradient>
+</defs>
+<path fill="url(#middle)" d="M3 28Q18 29 32 37Q46 29 61 28V38Q46 39 32 47Q18 39 3 38Z"/>
+<defs>
+<linearGradient id="base" x1="0.2" y1="0.85" x2="0.85" y2="0.15">
+<stop offset="0" stop-color="#9866FF"/>
+<stop offset="1" stop-color="#EF306D"/>
+</linearGradient>
+</defs>
+<path fill="url(#base)" d="M3 43Q18 44 32 52Q46 44 61 43V52Q46 53 32 61Q18 53 3 52Z"/>
+</svg>

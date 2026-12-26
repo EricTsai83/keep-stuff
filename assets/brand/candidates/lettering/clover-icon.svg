@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" role="img" aria-label="KeepStuff">
+  <g transform="translate(40 40) rotate(45)" fill="none" stroke="#F04429" stroke-width="8.6">
+    <path d="M10.5 17V24A10.5 10.5 0 0 1-10.5 24V-4"/>
+    <path transform="rotate(90)" d="M10.5 17V24A10.5 10.5 0 0 1-10.5 24V-4"/>
+    <path transform="rotate(180)" d="M10.5 17V24A10.5 10.5 0 0 1-10.5 24V-4"/>
+    <path transform="rotate(270)" d="M10.5 17V24A10.5 10.5 0 0 1-10.5 24V-4"/>
+  </g>
+</svg>

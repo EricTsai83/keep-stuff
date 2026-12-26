@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KeepStuff" viewBox="0 0 208 208">
+<style>.ks-d{display:none}@media (prefers-color-scheme:dark){.ks-l{display:none}.ks-d{display:inline}}</style>
+<g class="ks-l"><g>
+<g transform="translate(6 0)">
+<g transform="translate(0 0)">
+<path fill="#12172F" fill-rule="evenodd" d="M85 85H31C35 99 50 101 63 92C77 83 92 99 81 111C72 121 59 125 46 125C18 125 0 106 0 79C0 52 20 32 47 32C74 32 93 52 93 74Q93 85 85 85Z M30 68H63C60 51 34 51 30 68Z"/>
+</g>
+<g transform="translate(102 0)">
+<path fill="#12172F" fill-rule="evenodd" d="M85 85H31C35 99 50 101 63 92C77 83 92 99 81 111C72 121 59 125 46 125C18 125 0 106 0 79C0 52 20 32 47 32C74 32 93 52 93 74Q93 85 85 85Z M30 68H63C60 51 34 51 30 68Z"/>
+</g>
+<path stroke="#ED4623" fill="none" stroke-width="17" stroke-linejoin="round" stroke-linecap="round" d="M51 144Q97 178 144 144"/>
+</g>
+</g></g>
+<g class="ks-d"><g>
+<g transform="translate(6 0)">
+<g transform="translate(0 0)">
+<path fill="#F7F6FD" fill-rule="evenodd" d="M85 85H31C35 99 50 101 63 92C77 83 92 99 81 111C72 121 59 125 46 125C18 125 0 106 0 79C0 52 20 32 47 32C74 32 93 52 93 74Q93 85 85 85Z M30 68H63C60 51 34 51 30 68Z"/>
+</g>
+<g transform="translate(102 0)">
+<path fill="#F7F6FD" fill-rule="evenodd" d="M85 85H31C35 99 50 101 63 92C77 83 92 99 81 111C72 121 59 125 46 125C18 125 0 106 0 79C0 52 20 32 47 32C74 32 93 52 93 74Q93 85 85 85Z M30 68H63C60 51 34 51 30 68Z"/>
+</g>
+<path stroke="#FF815E" fill="none" stroke-width="17" stroke-linejoin="round" stroke-linecap="round" d="M51 144Q97 178 144 144"/>
+</g>
+</g></g>
+</svg>
