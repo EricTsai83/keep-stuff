@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { hostname, tmpdir } from "node:os";
@@ -433,6 +433,95 @@ it("keeps a newer draft that a rewound server has forgotten", async () => {
   expect(JSON.parse(await readFile(draft, "utf8")).revision).toBe(3);
 });
 
+/** Leaves a backup as an export does that is killed in the middle of replacing a folder. */
+async function interruptReplacing(target: string, files: Record<string, string>) {
+  await rename(target, `${target}.previous`);
+  await mkdir(join(`${target}.partial`, "site"), { recursive: true });
+  for (const [path, content] of Object.entries(files)) {
+    await writeFile(join(`${target}.partial`, path), content);
+  }
+}
+
+it("restores what an export was replacing when it was killed", async () => {
+  const folder = await backupOf("whole", "torn");
+  const newer = await draftOf("whole", 2, "newer");
+  await interruptReplacing(join(folder, "items/whole/draft"), {
+    "site/index.html": "newer",
+    "draft.json": JSON.stringify(newer),
+  });
+  // Without its record, the new copy is not complete.
+  await interruptReplacing(join(folder, "items/torn/draft"), { "site/index.html": "newer" });
+  await interruptReplacing(join(folder, "items/torn/versions/1"), {});
+  const drafts: string[] = [];
+  const save = (_: number, body: string) => {
+    drafts.push(JSON.parse(body).content.files[0].sha256);
+    return { ok: true };
+  };
+  const { api, calls } = await serveRoutes({
+    "POST /blobs/missing": () => ({ missing: [] }),
+    "POST /restore/records": () => ({ ok: true }),
+    "PUT /items/whole/draft": save,
+    "PUT /items/torn/draft": save,
+  });
+  await importCommand(api, folder, { json: true });
+  expect(drafts.sort()).toEqual([await sha256Hex("newer"), await sha256Hex("torn")].sort());
+  expect(calls.filter((call) => call === "POST /restore/records")).toHaveLength(2);
+});
+
+it("loses no newer draft of an export that was killed, when the server went back", async () => {
+  const folder = await backupOf("sketch");
+  await interruptReplacing(join(folder, "items/sketch/draft"), {
+    "site/index.html": "newest",
+    "draft.json": JSON.stringify(await draftOf("sketch", 6, "newest")),
+  });
+  const older = await draftOf("sketch", 3, "older");
+  const version = await versionOf("sketch", "sketch");
+  const { api } = await serveRoutes({
+    "GET /deletions": () => ({ deletions: [] }),
+    "GET /items": () => list("sketch"),
+    "GET /items/sketch": () => ({
+      id: "sketch",
+      latestVersion: 1,
+      draftRevision: 3,
+      draftFingerprint: older.fingerprint,
+      versions: [listed(version)],
+    }),
+    "GET /items/sketch/draft": () => older,
+    "GET /items/sketch/draft/files/site/index.html": () => "older",
+    "GET /items/sketch/sharing": () => ({ sharing: null }),
+    "POST /backups": () => ({ ok: true }),
+  });
+  await exportCommand(api, { out: folder, json: true });
+  const names = (await readdir(join(folder, "items/sketch"))).sort();
+  expect(names).toEqual(["draft", expect.stringMatching(/^draft\.replaced-\d+$/), "versions"]);
+  const kept = join(folder, "items/sketch", names[1] ?? "", "draft.json");
+  expect(JSON.parse(await readFile(kept, "utf8")).revision).toBe(6);
+});
+
+it("does not call a list complete that lacks the latest version", async () => {
+  const first = await versionOf("quick", "quick");
+  const second = { ...first, version: 2 };
+  // Before this version, the server read the item and its versions one after the other.
+  const { api } = await serveRoutes({
+    "GET /deletions": () => ({ deletions: [] }),
+    "GET /items": () => list("quick"),
+    "GET /items/quick": (attempt) => ({
+      id: "quick",
+      latestVersion: 2,
+      versions: attempt === 1 ? [listed(first)] : [listed(second), listed(first)],
+    }),
+    "GET /items/quick/sharing": () => ({ sharing: null }),
+    "GET /items/quick/versions/1": () => first,
+    "GET /items/quick/versions/2": () => second,
+    "GET /items/quick/versions/1/files/site/index.html": () => "quick",
+    "GET /items/quick/versions/2/files/site/index.html": () => "quick",
+    "POST /backups": () => ({ ok: true }),
+  });
+  const out = await newFolder();
+  await exportCommand(api, { out, json: true });
+  expect((await readdir(join(out, "items/quick/versions"))).sort()).toEqual(["1", "2"]);
+});
+
 it("does not take a damaged backup file for one that is not there", async () => {
   const folder = await backupOf("one");
   await writeFile(join(folder, "deletions.json"), "[{");
@@ -630,13 +719,13 @@ it("makes a copy again whose list of files is damaged, and trusts no such list o
   });
 });
 
-it("does not trust a complete answer that is only half of the JSON", async () => {
+it.each([0, 10])("does not trust a complete answer with %i characters of JSON", async (length) => {
   let attempts = 0;
   const api = await serve((_request, response) => {
     attempts++;
     const page = JSON.stringify({ items: [], nextCursor: null });
     response.writeHead(200, { "Content-Type": "application/json" });
-    response.end(attempts === 1 ? page.slice(0, 10) : page);
+    response.end(attempts === 1 ? page.slice(0, length) : page);
   });
   expect(await api.listItems({})).toEqual({ items: [], nextCursor: null });
   expect(attempts).toBe(2);
@@ -778,7 +867,12 @@ it("restores no draft that belongs to another item or was changed", async () => 
   });
   await expect(importCommand(api, folder, { json: true })).rejects.toMatchObject({
     code: "RESTORE_INCOMPLETE",
-    details: { failed: [{ id: "one" }, { id: "two" }] },
+    details: {
+      failed: expect.toSatisfy((failed: { id: string }[]) => {
+        const ids = failed.map(({ id }) => id).sort(); // Two at a time, so either may be first.
+        return ids.join() === "one,two";
+      }),
+    },
   });
   expect(calls.filter((call) => call.startsWith("PUT"))).toEqual([]);
 });

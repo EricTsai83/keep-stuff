@@ -260,6 +260,14 @@ describe("the system", () => {
     expect([...phases]).toEqual(["revocations", "deletions", "versions", "sharing", "files"]);
   });
 
+  it("takes the first one of a repeated parameter in a write as well", async () => {
+    const closed = { MAINTENANCE: "true" };
+    const { body } = await owner("POST", "/system/rebuild", undefined, closed);
+    const cursor = encodeURIComponent(String(body.nextCursor));
+    const path = `/system/rebuild?cursor=${cursor}&cursor=nonsense`;
+    expect((await owner("POST", path, undefined, closed)).status).toBe(200);
+  });
+
   it("names a damaged journal record to the owner and in the log", async () => {
     const closed = { MAINTENANCE: "true" };
     const key = "journal/deletions/damaged.json";

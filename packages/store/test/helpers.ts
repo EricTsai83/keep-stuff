@@ -160,3 +160,35 @@ export function failingStore(
     }),
   };
 }
+
+/** A store where something else happens right before the first query that contains some SQL. */
+export function interruptedQuery(sql: string, event: () => Promise<unknown>): Store {
+  let hasHappened = false;
+  const pausing = (statement: D1PreparedStatement): D1PreparedStatement =>
+    new Proxy(statement, {
+      get(target, property) {
+        const value = Reflect.get(target, property);
+        if (typeof value !== "function") return value;
+        if (property === "bind") return (...input: unknown[]) => pausing(target.bind(...input));
+        return async (...input: unknown[]) => {
+          if (!hasHappened) {
+            hasHappened = true;
+            await event();
+          }
+          return value.apply(target, input);
+        };
+      },
+    });
+  return {
+    db: new Proxy(store.db, {
+      get(target, property) {
+        const value = Reflect.get(target, property);
+        if (typeof value !== "function") return value;
+        if (property !== "prepare") return value.bind(target);
+        return (text: string) =>
+          text.includes(sql) ? pausing(target.prepare(text)) : target.prepare(text);
+      },
+    }),
+    bucket: store.bucket,
+  };
+}

@@ -152,6 +152,18 @@ describe("publishing through the API", () => {
     expect(body.items.map(({ id }) => id)).toEqual(["repeated"]);
   });
 
+  it("gives back a file whatever its name holds", async () => {
+    const { sha256 } = await agent.upload("odd");
+    const content = await contentOf(agent, "page");
+    const path = "a\u2028b/c\u2029d #%?.txt";
+    const files = [...content.files, { kind: "source", path, sha256 }];
+    const input = { expectedVersion: 0, content: { ...content, files } };
+    expect((await agent.call("POST", "/items/odd/versions", input)).status).toBe(201);
+    const url = `/api/v1/items/odd/versions/1/files/source/${encodeURIComponent(path)}`;
+    const file = await send(url, { headers: agent.headers });
+    expect([file.status, await file.text()]).toEqual([200, "odd"]);
+  });
+
   it("takes a semicolon in a path for a part of the name", async () => {
     const { sha256 } = await agent.upload("semicolon");
     const content = await contentOf(agent, "page");

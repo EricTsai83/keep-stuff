@@ -33,17 +33,29 @@ import { printError, printResult, progress } from "./output.ts";
 
 // ── Flags ────────────────────────────────────────────────────────────────────────────────────
 
+/**
+ * If a flag is repeated, the last one counts, so that a script can add to what it was given. The
+ * ones before it have to make sense all the same.
+ */
+const last = <A>(flag: Flag.Flag<A>) =>
+  flag.pipe(
+    Flag.atLeast(1),
+    Flag.map((values) => values.at(-1) as A),
+  );
 const optional = <A>(flag: Flag.Flag<A>) =>
   Flag.optional(flag).pipe(Flag.map(Option.getOrUndefined));
-const text = (name: string, metavar: string, description = "") =>
+const anyText = (name: string, metavar: string, description = "") =>
   Flag.String(name).pipe(Flag.withMetavar(`<${metavar}>`), Flag.withDescription(description));
-const toggle = (name: string, description: string) =>
-  Flag.Boolean(name).pipe(Flag.withDescription(description), Flag.withDefault(false));
+const text = (...input: Parameters<typeof anyText>) => last(anyText(...input));
+const toggle = (name: string, description: string, value = false) =>
+  last(Flag.Boolean(name).pipe(Flag.withDescription(description))).pipe(Flag.withDefault(value));
 const wholeNumber = (name: string, description: string) =>
-  text(name, "number", description).pipe(
-    Flag.filterMap(
-      (value) => (/^\d+$/.test(value) ? Option.some(Number(value)) : Option.none()),
-      () => "Expected a whole number",
+  last(
+    anyText(name, "number", description).pipe(
+      Flag.filterMap(
+        (value) => (/^\d+$/.test(value) ? Option.some(Number(value)) : Option.none()),
+        () => "Expected a whole number",
+      ),
     ),
   );
 
@@ -55,7 +67,7 @@ const upload = {
     text("title", "text", "defaults to the current title, then to the page's <title>"),
   ),
   summary: optional(text("summary", "text")),
-  tag: text("tag", "tag", "repeat for several tags").pipe(
+  tag: anyText("tag", "tag", "repeat for several tags").pipe(
     Flag.atLeast(0),
     Flag.map((tags) => (tags.length > 0 ? tags : undefined)),
   ),
@@ -82,10 +94,7 @@ const preview = Command.make(
   {
     page,
     port: wholeNumber("port", "defaults to a free port").pipe(Flag.withDefault(0)),
-    open: Flag.Boolean("open").pipe(
-      Flag.withDescription("open the browser. With --no-open, only print the URL"),
-      Flag.withDefault(true),
-    ),
+    open: toggle("open", "open the browser. With --no-open, only print the URL", true),
   },
   ({ page, ...options }) => reminding(previewCommand(page, options)),
 ).pipe(
@@ -123,7 +132,7 @@ const share = Command.make(
   {
     id,
     json,
-    to: Flag.Literals("to", VISIBILITIES).pipe(Flag.withDescription("who can see it")),
+    to: last(Flag.Literals("to", VISIBILITIES).pipe(Flag.withDescription("who can see it"))),
     expectedVersion: optional(wholeNumber("expected-version", "the latest version you reviewed")),
   },
   ({ id, ...options }) => reminding(connected(shareCommand(id, options))),
@@ -216,7 +225,11 @@ const keepstuff = Command.make(
   // Not a global flag, because `get` has a `--version` of its own, and any other command must not
   // pass for one that worked if it is given one.
   {
-    version: toggle("version", "print the version of this CLI").pipe(Flag.withAlias("V")),
+    version: Flag.Boolean("version").pipe(
+      Flag.withDescription("print the version of this CLI"),
+      Flag.withAlias("V"),
+      Flag.withDefault(false),
+    ),
   },
   ({ version }): Effect.Effect<void, ShowHelp> =>
     version
@@ -256,10 +269,17 @@ const presenter = CliOutput.Presenter.of({
   },
 });
 
+/** Asks the arguments themselves, because the mistake may be in another one of them. */
+const WANTS_JSON = /^--json(?:=(?:true|1|y|yes|on))?$/;
+
 const fail = Effect.fnUntraced(function* (cause: Cause.Cause<unknown>) {
   if (Cause.hasInterruptsOnly(cause)) return yield* Effect.interrupt;
   const error = Cause.squash(cause);
-  if (!(error instanceof ShowHelp)) yield* printError(process.argv.includes("--json"), error);
+  if (!(error instanceof ShowHelp))
+    yield* printError(
+      given.some((argument) => WANTS_JSON.test(argument)),
+      error,
+    );
   // Ending by itself, instead of with `process.exit`, lets a piped result get through completely.
   process.exitCode = 1;
 });

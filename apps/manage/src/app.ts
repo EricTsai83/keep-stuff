@@ -207,17 +207,17 @@ const callApi = Effect.fn("callApi")(function* <E>(
 
 const readRequest = Effect.fn("readRequest")(function* ({ request, path }: Visit) {
   if (EMPTY_PART.test(path)) return yield* notFound;
-  if (isRead(request)) {
-    // The path is a single parameter to the router, so its slashes must not separate anything.
-    const [, folder, file] = FILE_PATH.exec(path) ?? [];
-    const url = folder && file ? folder + file.replaceAll("/", "%2F") : path;
-    return HttpServerRequest.fromWeb(request).modify({ url: url + firstOfEach(request.url) });
-  }
-  if (request.method === "PUT" && UPLOAD_PATH.test(path)) return HttpServerRequest.fromWeb(request);
+  // The path of a file is a single parameter to the router, so its slashes must not separate
+  // anything.
+  const [, folder, file] = FILE_PATH.exec(path) ?? [];
+  const routed = folder && file ? folder + file.replaceAll("/", "%2F") : path;
+  const url = routed + firstOfEach(request.url);
+  const isUpload = request.method === "PUT" && UPLOAD_PATH.test(path);
+  if (isRead(request) || isUpload) return HttpServerRequest.fromWeb(request).modify({ url });
   // Everything else is JSON, whatever the caller calls it, and even if there is nothing.
   const headers = new Headers(request.headers);
   headers.set("Content-Type", "application/json");
-  const json = HttpServerRequest.fromWeb(new Request(request, { headers }));
+  const json = HttpServerRequest.fromWeb(new Request(request, { headers })).modify({ url });
   // The request keeps what was read here for the handler.
   yield* json.text.pipe(
     Effect.provideService(HttpServerRequest.MaxBodySize, JSON_LIMIT),

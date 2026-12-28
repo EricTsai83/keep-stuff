@@ -7,7 +7,7 @@ import {
 } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
 import { inBucket } from "./bucket.ts";
-import { all, first } from "./database.ts";
+import { all, batch, first } from "./database.ts";
 import { type FileRow, toStoredFile } from "./files.ts";
 import { recordOf, type SharingRow } from "./journal.ts";
 import { type Actor, getItemState, StoreFault } from "./state.ts";
@@ -118,23 +118,22 @@ export const listItems = Effect.fn("listItems")(function* (
 });
 
 export const getItem = Effect.fn("getItem")(function* (actor: Actor, itemId: string) {
-  const [row, versions] = yield* Effect.all(
+  // Read at once, or a publish in between would leave the latest version out of the list.
+  const [rows, versions] = yield* batch([
+    [`${ITEMS} AND i.id = ?2`, actor.workspaceId, itemId],
     [
-      first<ItemRow>(`${ITEMS} AND i.id = ?2`, actor.workspaceId, itemId),
-      all<LibraryVersion>(
-        `SELECT version, fingerprint, title, published_at AS publishedAt, published_by AS publishedBy
-         FROM versions WHERE item_id = ?1 AND workspace_id = ?2 ORDER BY version DESC`,
-        itemId,
-        actor.workspaceId,
-      ),
+      `SELECT version, fingerprint, title, published_at AS publishedAt, published_by AS publishedBy
+       FROM versions WHERE item_id = ?1 AND workspace_id = ?2 ORDER BY version DESC`,
+      itemId,
+      actor.workspaceId,
     ],
-    { concurrency: "unbounded" },
-  );
+  ]);
+  const row = rows?.[0] as ItemRow | undefined;
   if (!row) {
     yield* getItemState(actor, itemId); // Explains why: deleted, foreign or unknown.
     return yield* new NotFound({ message: `"${itemId}" does not exist` });
   }
-  return { item: toItem(row), versions };
+  return { item: toItem(row), versions: (versions ?? []) as LibraryVersion[] };
 });
 
 export const getVersion = Effect.fn("getVersion")(function* (

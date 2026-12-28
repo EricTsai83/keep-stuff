@@ -894,6 +894,8 @@ it.each([
     }),
   };
   const afterRetention = Date.now() + (RETENTION_DAYS + 1) * DAY;
-  await expect(runDailyMaintenance(restoring, afterRetention)).rejects.toThrow("restored while");
+  await expect(runDailyMaintenance(restoring, afterRetention)).rejects.toThrow(
+    "while the cleanup was running",
+  );
   expect(await storedFiles()).toBe(kept);
 });

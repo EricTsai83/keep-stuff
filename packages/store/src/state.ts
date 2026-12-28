@@ -20,14 +20,16 @@ export type ItemState = {
   public_id: string | null;
   visibility: Visibility;
   sharing_revision: number;
+  /** The last revision that the journal is known to have. */
+  sharing_journaled: number;
   latest_version: number;
   draft_revision: number;
   deleted_at: string | null;
 };
 
 const ITEM_STATE = `
-  SELECT workspace_id, public_id, visibility, sharing_revision, latest_version, draft_revision,
-         deleted_at
+  SELECT workspace_id, public_id, visibility, sharing_revision, sharing_journaled, latest_version,
+         draft_revision, deleted_at
   FROM items WHERE id = ?1`;
 
 /** Reads an item for writing. An unknown item is null, a deleted or foreign one fails. */

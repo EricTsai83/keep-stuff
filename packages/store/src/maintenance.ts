@@ -16,10 +16,10 @@ import {
 } from "./journal.ts";
 import { now } from "./state.ts";
 import {
-  confirmRebuild,
-  isLatestRebuild,
+  CLEANUP_RUN,
   REBUILD_RUN,
   readState,
+  rebuildBatch,
   setState,
   startCleanup,
   writeState,
@@ -124,29 +124,27 @@ export const getMaintenanceState = Effect.fn("getMaintenanceState")(function* ()
 /**
  * Starts over and returns the ID that every later step has to give. Conflicts are forgotten in the
  * same transaction, because they are what keeps an earlier rebuild, which may still be running,
- * from sharing the wrong content. From here on, that one shares nothing.
+ * from sharing the wrong content. From here on, that one changes nothing. A cleanup stops as well,
+ * and the site stays closed until this rebuild has finished, whatever an earlier one achieved.
  */
 export const startRebuild = Effect.gen(function* () {
   const rebuild = crypto.randomUUID();
-  yield* batch([setState(REBUILD_RUN, rebuild), [FORGET_CONFLICTS]]);
+  yield* batch([
+    setState(REBUILD_RUN, rebuild),
+    ["DELETE FROM system_state WHERE key IN (?1, ?2)", CLEANUP_RUN, REBUILT_AT],
+    [FORGET_CONFLICTS],
+  ]);
   return rebuild;
 });
 
 /** A finished rebuild answers the last complaint. The next cleanup checks again. */
 export const finishRebuild = Effect.fn("finishRebuild")(function* (rebuild: string) {
-  yield* batch([
-    [
-      `DELETE FROM system_state WHERE key = '${CLEANUP_PROBLEM}' AND ${isLatestRebuild("?1")}`,
-      rebuild,
-    ],
-    [
-      `INSERT INTO system_state (key, value) SELECT '${REBUILT_AT}', ?2 WHERE ${isLatestRebuild("?1")}
-       ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-      rebuild,
-      yield* now,
-    ],
+  yield* rebuildBatch(rebuild, [
+    ["DELETE FROM system_state WHERE key = ?1", CLEANUP_PROBLEM],
+    setState(REBUILT_AT, yield* now),
+    // Gives up its ID. The hourly job can still tell that there was a rebuild meanwhile.
+    setState(REBUILD_RUN, crypto.randomUUID()),
   ]);
-  yield* confirmRebuild(rebuild);
 });
 
 export const clearCleanupProblem = writeState(CLEANUP_PROBLEM, null);

@@ -129,7 +129,7 @@ const sendReliably = Effect.fnUntraced(function* (
   const attempt = Effect.gen(function* () {
     const response = yield* execute;
     const body = yield* response.arrayBuffer;
-    if (isSuccess(response) && !isFile(response)) yield* response.json;
+    if (isSuccess(response) && !isFile(response)) yield* checkJson(body);
     return { response, body };
   }).pipe(
     // Never follow a redirect: it would lead to a sign-in page, not to the API.
@@ -163,7 +163,14 @@ type Answer = HttpClientResponse.HttpClientResponse;
 const isSuccess = ({ status }: Answer) => status >= 200 && status < 300;
 const isFile = ({ headers }: Answer) => headers["content-type"] === "application/octet-stream";
 
-function unreachable(url: string, error: HttpClientError): CliError {
+/** Fails also if there is nothing at all, which Effect would take for `null`. */
+const checkJson = (body: ArrayBuffer) =>
+  Effect.try({
+    try: () => void JSON.parse(new TextDecoder().decode(body)),
+    catch: (error) => error as SyntaxError,
+  });
+
+function unreachable(url: string, error: HttpClientError | SyntaxError): CliError {
   const cause = error.cause instanceof Error ? (error.cause.cause ?? error.cause) : error;
   return new CliError({ code: "UNAVAILABLE", message: `Could not reach ${url}: ${cause}` });
 }

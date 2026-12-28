@@ -91,6 +91,25 @@ it.each<[string[], Record<string, string>]>([
   expect(query((await run("list", ...args)).requests[0])).toMatchObject(expected);
 });
 
+it("uses the last one of a repeated flag, but only if all of them make sense", async () => {
+  const share = (...args: string[]) => run("share", "a", ...args, "--json");
+  for (const args of [
+    ["--to", "oops", "--to", "public", "--expected-version", "1"],
+    ["--to", "public", "--expected-version", "oops", "--expected-version", "1"],
+  ]) {
+    expect(await share(...args)).toMatchObject({ code: 1, requests: [] });
+  }
+  const version = ["--expected-version", "1"];
+  const { requests } = await share("--to", "private", "--to", "public", ...version, ...version);
+  expect(requests).toEqual(["PUT /items/a/sharing"]);
+});
+
+it.each(["--json", "--json=true"])("reports a failure as JSON with %s", async (flag) => {
+  const { code, out } = await run("history", "a", flag);
+  expect(code).toBe(1);
+  expect(JSON.parse(out)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+});
+
 it("does not take the page for the value of the flag before it", async () => {
   expect(await run("history", "--json", "0")).toMatchObject({
     code: 1,

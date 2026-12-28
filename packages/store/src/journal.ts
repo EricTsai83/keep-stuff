@@ -259,13 +259,6 @@ export const findLastSharing = Effect.fn("findLastSharing")(function* (itemId: s
   return last;
 });
 
-/** Without an answer, it is taken to be so. One withdrawal too many in the journal does no harm. */
-export const hasLaterSharing = (itemId: string, revision: number) =>
-  findLastSharing(itemId).pipe(
-    Effect.map((last) => last !== null && last.revision > revision),
-    Effect.catch(() => Effect.succeed(true)),
-  );
-
 export const journalDeletion = Effect.fn("journalDeletion")(function* (itemId: string) {
   const row = yield* first<DeletionRow>(
     `SELECT id, latest_version, deleted_at, deleted_by FROM items

@@ -222,7 +222,8 @@ export const sweepBlobs = Effect.fn("sweepBlobs")(function* (at?: number, partOf
 
 /**
  * Leaves out copies of files that D1 needs but that are not where it says, whatever the reason.
- * The comparison adopts such a copy only once the row is old enough, and on the row's own page.
+ * The comparison adopts such a copy only once the row is old enough, and on the row's own page. A
+ * rebuild may also have adopted one since the comparison, and then D1 names that very copy.
  */
 const withoutLastCopies = Effect.fn("withoutLastCopies")(function* (keys: string[]) {
   if (keys.length === 0) return keys;
@@ -230,6 +231,7 @@ const withoutLastCopies = Effect.fn("withoutLastCopies")(function* (keys: string
     `SELECT sha256, r2_key FROM blobs WHERE sha256 IN (SELECT value FROM json_each(?1))`,
     JSON.stringify([...new Set(keys.map(hashOf))]),
   );
+  const inUse = new Set(rows.map((row) => row.r2_key));
   const needed = new Set<string | undefined>();
   yield* Effect.forEach(
     rows,
@@ -242,7 +244,7 @@ const withoutLastCopies = Effect.fn("withoutLastCopies")(function* (keys: string
       ),
     { concurrency: "unbounded", discard: true },
   );
-  return keys.filter((key) => !needed.has(hashOf(key)));
+  return keys.filter((key) => !inUse.has(key) && !needed.has(hashOf(key)));
 });
 
 const deleteUnreferencedBlobs = Effect.fn("deleteUnreferencedBlobs")(function* (

@@ -18,7 +18,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { BLOB_PREFIX, compareBlobs, DAMAGED_ITEMS } from "./blobs.ts";
 import { inBucket } from "./bucket.ts";
-import { all, batch, run } from "./database.ts";
+import { all, batch, run, type Statement } from "./database.ts";
 import { assertFilesReady, mediaTypeOf } from "./files.ts";
 import {
   applyRevocations,
@@ -35,7 +35,7 @@ import {
 } from "./journal.ts";
 import { finishRebuild, startRebuild } from "./maintenance.ts";
 import { type Actor, now } from "./state.ts";
-import { confirmRebuild, isLatestRebuild } from "./system-state.ts";
+import { confirmRebuild, rebuildBatch } from "./system-state.ts";
 
 /**
  * Rebuilding replays journal records into D1 after it was lost or rewound. Every step can run
@@ -44,7 +44,10 @@ import { confirmRebuild, isLatestRebuild } from "./system-state.ts";
  * Records come from the journal or from a backup. Those of the journal are durable already. Those
  * of a backup stay marked as pending in D1 until this installation's own journal has them.
  */
-type Origin = "journal" | "backup";
+type Origin = "backup" | { readonly rebuild: string };
+
+const replay = <Row extends object = object>(origin: Origin, statements: readonly Statement[]) =>
+  origin === "backup" ? batch<Row>(statements) : rebuildBatch<Row>(origin.rebuild, statements);
 
 /** Records of full versions are large, so a step reads only a few into memory at once. */
 const RECORDS_PER_STEP = 20;
@@ -66,22 +69,25 @@ export const rebuildStep = Effect.fn("rebuildStep")(function* (
     : nextPhase
       ? `${nextPhase}:${rebuild}:`
       : null;
-  if (nextCursor === null) yield* finishRebuild(rebuild);
+  if (nextCursor === null) {
+    yield* settleWithdrawals; // The owner may have made more of them meanwhile.
+    yield* finishRebuild(rebuild);
+  }
   const { processed, missingFiles, conflicts } = step;
   const result: RebuildStep = { phase, processed, missingFiles, conflicts, nextCursor };
   return result;
 });
 
 /** Older records must not win over a withdrawal only because the journal does not know it yet. */
-const prepareRebuild = Effect.gen(function* () {
+const settleWithdrawals = Effect.gen(function* () {
   yield* retryPendingJournal();
   if ((yield* countPendingJournal(["revocations", "deletions", "sharing"])) > 0) {
     return yield* new Unavailable({
       message: "Some withdrawals are not in the journal yet. Try again",
     });
   }
-  return yield* startRebuild;
 });
+const prepareRebuild = Effect.andThen(settleWithdrawals, startRebuild);
 
 /** Names the phase, the rebuild, and where in the phase to go on. */
 const CURSOR = /^([a-z]+):([0-9a-f-]{36}):(.*)$/s;
@@ -114,12 +120,13 @@ const runPhase = Effect.fn("runPhase")(function* (
     case "files":
       return yield* checkFiles(position ?? "");
     default:
-      return yield* replayJournalPage(actor, JOURNAL[phase], position);
+      return yield* replayJournalPage(actor, rebuild, JOURNAL[phase], position);
   }
 });
 
 const replayJournalPage = Effect.fn("replayJournalPage")(function* (
   actor: Actor,
+  rebuild: string,
   prefix: string,
   cursor: string | undefined,
 ) {
@@ -131,9 +138,9 @@ const replayJournalPage = Effect.fn("replayJournalPage")(function* (
   });
   const conflicts: string[] = [];
   for (const record of records) {
-    if (record.type === "deletion") yield* replayDeletion(actor, record, "journal");
+    if (record.type === "deletion") yield* replayDeletion(actor, record, { rebuild });
     else if (record.type === "version") {
-      const { hasConflict } = yield* replayVersion(actor, record, "journal");
+      const { hasConflict } = yield* replayVersion(actor, record, { rebuild });
       if (hasConflict) conflicts.push(`${record.itemId} v${record.version}`);
     }
   }
@@ -280,22 +287,24 @@ const replayDeletion = Effect.fn("replayDeletion")(function* (
   record: DeletionRecord,
   origin: Origin,
 ) {
-  yield* run(
-    `INSERT INTO items (id, workspace_id, latest_version, created_by, created_at, updated_at,
-                        deleted_at, deleted_by, tombstoned_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?5, ?4, ?6)
-     ON CONFLICT (id) DO UPDATE SET
-       latest_version = MAX(latest_version, excluded.latest_version),
-       deleted_at = COALESCE(deleted_at, excluded.deleted_at),
-       deleted_by = COALESCE(deleted_by, excluded.deleted_by),
-       tombstoned_at = COALESCE(excluded.tombstoned_at, tombstoned_at)`,
-    record.itemId,
-    actor.workspaceId,
-    record.latestVersion,
-    record.deletedBy,
-    record.deletedAt,
-    origin === "journal" ? yield* now : null,
-  );
+  yield* replay(origin, [
+    [
+      `INSERT INTO items (id, workspace_id, latest_version, created_by, created_at, updated_at,
+                          deleted_at, deleted_by, tombstoned_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?5, ?4, ?6)
+       ON CONFLICT (id) DO UPDATE SET
+         latest_version = MAX(latest_version, excluded.latest_version),
+         deleted_at = COALESCE(deleted_at, excluded.deleted_at),
+         deleted_by = COALESCE(deleted_by, excluded.deleted_by),
+         tombstoned_at = COALESCE(excluded.tombstoned_at, tombstoned_at)`,
+      record.itemId,
+      actor.workspaceId,
+      record.latestVersion,
+      record.deletedBy,
+      record.deletedAt,
+      origin === "backup" ? null : yield* now,
+    ],
+  ]);
 });
 
 /** True once D1 holds this very version. The fingerprint covers the list of files. */
@@ -316,11 +325,11 @@ const replayVersion = Effect.fn("replayVersion")(function* (
   const files = JSON.stringify(record.files);
   const restoredAt = yield* now;
   const identity = [itemId, version, record.fingerprint];
-  const results = yield* batch<{
+  const results = yield* replay<{
     deleted_at: string | null;
     fingerprint: string | null;
     journaled_at: string | null;
-  }>([
+  }>(origin, [
     [
       `INSERT INTO items (id, workspace_id, created_by, created_at, updated_at)
        VALUES (?1, ?2, ?3, ?4, ?4) ON CONFLICT (id) DO NOTHING`,
@@ -344,7 +353,7 @@ const replayVersion = Effect.fn("replayVersion")(function* (
       record.fingerprint,
       record.publishedBy,
       record.publishedAt,
-      origin === "journal" ? restoredAt : null,
+      origin === "backup" ? null : restoredAt,
     ],
     [
       `UPDATE items SET has_conflict = 1
@@ -357,7 +366,7 @@ const replayVersion = Effect.fn("replayVersion")(function* (
       `UPDATE versions SET journaled_at = NULL
        WHERE item_id = ?1 AND version = ?2 AND fingerprint <> ?3 AND ?4`,
       ...identity,
-      origin === "journal" ? 1 : 0,
+      origin === "backup" ? 0 : 1,
     ],
     // A known file stays where D1 says. If it is not there, the last phase looks for other copies.
     [
@@ -404,30 +413,30 @@ const replayVersion = Effect.fn("replayVersion")(function* (
  * for other content, so it may only close the item, and its key does not open this one. The state
  * that results is then a new decision, which stays pending until the journal has it.
  *
- * A rebuild knows the conflicts it has found itself. One that was replaced meanwhile knows nothing.
+ * Nor does it undo a withdrawal that is still pending. That one goes behind the record, whatever
+ * its number is now.
  */
-function replaySharing(
-  actor: Actor,
-  record: SharingRecord,
-  origin: { readonly rebuild: string } | "backup",
-) {
+function replaySharing(actor: Actor, record: SharingRecord, origin: Origin) {
   const closes = "(?3 = 'private' OR (?3 = 'link' AND visibility = 'public'))";
   const unlessForOther = (value: string, current: string, closed: string) =>
     `CASE WHEN has_conflict = 0 THEN ${value} WHEN ${closes} THEN ${closed} ELSE ${current} END`;
-  return run(
-    `UPDATE items SET
-       visibility = ${unlessForOther("?3", "visibility", "'private'")},
-       public_id = ${unlessForOther("?4", "public_id", "NULL")},
-       sharing_revision = ?5 + has_conflict,
-       sharing_journaled = CASE WHEN has_conflict = 0 AND ?6 IS NOT NULL THEN ?5 ELSE ?5 + has_conflict - 1 END
-     WHERE id = ?1 AND workspace_id = ?2 AND deleted_at IS NULL AND sharing_revision < ?5
-       AND (?3 = 'private' OR latest_version > 0) AND (?6 IS NULL OR ${isLatestRebuild("?6")})`,
-    record.itemId,
-    actor.workspaceId,
-    record.visibility,
-    // Older records of a withdrawal still hold the key, which must not come back with it.
-    record.visibility === "private" ? null : record.publicId,
-    record.revision,
-    origin === "backup" ? null : origin.rebuild,
-  );
+  return replay(origin, [
+    [
+      `UPDATE items SET
+         visibility = ${unlessForOther("?3", "visibility", "'private'")},
+         public_id = ${unlessForOther("?4", "public_id", "NULL")},
+         sharing_revision = ?5 + has_conflict,
+         sharing_journaled = CASE WHEN ?6 AND has_conflict = 0 THEN ?5 ELSE ?5 + has_conflict - 1 END
+       WHERE id = ?1 AND workspace_id = ?2 AND deleted_at IS NULL AND sharing_revision < ?5
+         AND (?3 = 'private' OR latest_version > 0)
+         AND NOT (visibility = 'private' AND sharing_revision > sharing_journaled)`,
+      record.itemId,
+      actor.workspaceId,
+      record.visibility,
+      // Older records of a withdrawal still hold the key, which must not come back with it.
+      record.visibility === "private" ? null : record.publicId,
+      record.revision,
+      origin === "backup" ? 0 : 1,
+    ],
+  ]);
 }

@@ -136,6 +136,8 @@ const item = { id: ItemId };
 const itemVersion = { ...item, version: VersionNumber };
 /** Unknown kinds and paths are files that do not exist, not mistakes in the request. */
 const file = { kind: Schema.String, path: Schema.String };
+/** The path has slashes of its own, and may hold what a dot does not match, such as U+2028. */
+const FILE = "/files/:kind/:path([^]+)";
 const Bytes = Schema.Uint8Array.pipe(HttpApiSchema.asUint8Array());
 
 const created = HttpApiSchema.status(201);
@@ -172,16 +174,15 @@ export class AgentApi extends HttpApi.make("keepstuff")
         listItems,
         getItem,
         getVersion,
-        HttpApiEndpoint.get(
-          "downloadVersionFile",
-          "/items/:id/versions/:version/files/:kind/:path(.+)",
-          { params: { ...itemVersion, ...file }, success: Bytes },
-        ).annotateMerge(rule(["read"], "open")),
+        HttpApiEndpoint.get("downloadVersionFile", `/items/:id/versions/:version${FILE}`, {
+          params: { ...itemVersion, ...file },
+          success: Bytes,
+        }).annotateMerge(rule(["read"], "open")),
         HttpApiEndpoint.get("getDraft", "/items/:id/draft", {
           params: item,
           success: DraftDetail,
         }).annotateMerge(rule(["read"], "open")),
-        HttpApiEndpoint.get("downloadDraftFile", "/items/:id/draft/files/:kind/:path(.+)", {
+        HttpApiEndpoint.get("downloadDraftFile", `/items/:id/draft${FILE}`, {
           params: { ...item, ...file },
           success: Bytes,
         }).annotateMerge(rule(["read"], "open")),

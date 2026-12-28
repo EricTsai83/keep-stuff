@@ -7,11 +7,10 @@ const LONG_FLAG = /^--([^=]+)(?:=(.*))?$/s;
 /**
  * Attaches each value to its flag, as in `--title=<text>`. Left alone, Effect looks at the argument
  * behind a flag to decide whether it is the value: a title could not begin with a dash, and in
- * `history --json 0` the page would be taken for the value of `--json`. Here the flag decides. Of a
- * flag that takes one value, the last one counts, so that a script can add to what it was given.
+ * `history --json 0` the page would be taken for the value of `--json`. Here the flag decides.
  */
 export function attachValues(root: Command.Command.Any, args: readonly string[]): string[] {
-  let attached: string[] = [];
+  const attached: string[] = [];
   const rest = [...args];
   let path: readonly string[] = [root.name];
   let flags = flagsOf(root, path) ?? [];
@@ -22,9 +21,7 @@ export function attachValues(root: Command.Command.Any, args: readonly string[])
     if (flag && (given === flag.name || inline === undefined)) {
       const isToggle = flag.type._tag === "Boolean";
       const value = inline ?? (isToggle ? String(given === flag.name) : rest.shift());
-      const prefix = `--${flag.name}=`;
-      if (!flag.variadic) attached = attached.filter((earlier) => !earlier.startsWith(prefix));
-      attached.push(value === undefined ? argument : prefix + value);
+      attached.push(value === undefined ? argument : `--${flag.name}=${value}`);
       continue;
     }
     attached.push(argument);

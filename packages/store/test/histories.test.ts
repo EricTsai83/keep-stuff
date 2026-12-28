@@ -148,7 +148,9 @@ async function run(seed: number, log: string[]) {
       if (!found?.item.latestVersion) return;
       const visibility = pick(["link", "public"] as const);
       const expectedVersion = found.item.latestVersion;
-      await setSharing(writer(), actor, ITEM, { visibility, expectedVersion });
+      const sharing = setSharing(writer(), actor, ITEM, { visibility, expectedVersion });
+      // While R2 fails, one decision at a time can wait to be recorded.
+      if (!(await sharing.catch(ignoring("UNAVAILABLE")))) return;
       // The dialog lists the older versions, because they can be opened as well.
       for (const { title } of found.versions) agree(title, visibility);
       hasWithdrawn = false;

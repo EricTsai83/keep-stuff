@@ -7,6 +7,7 @@ import {
   expectCode,
   failingStore,
   interrupted,
+  interruptedQuery,
   publish,
   rebuild,
   store,
@@ -52,6 +53,8 @@ const visibilityOf = async (itemId: string) =>
 const keysUnder = async (prefix: string) =>
   (await bucket.list({ prefix })).objects.map(({ key }) => key);
 const startsWith = (prefix: string) => (key: unknown) => String(key).startsWith(prefix);
+const hasPrefix = (prefix: string) => (options: unknown) =>
+  (options as R2ListOptions).prefix === prefix;
 const restoreDatabase = () => db.prepare("DELETE FROM system_state").run();
 
 /** The journal shares "reborn" with everyone, but D1 has used its version for something else. */
@@ -89,8 +92,47 @@ it("shares nothing in a step that was under way when another rebuild was started
   const overtaken = interrupted("get", "after", startsWith("journal/sharing/reborn/"), () =>
     rebuildStep(store, actor, null),
   );
-  await rebuildStep(overtaken, actor, cursor);
+  await expectCode(rebuildStep(overtaken, actor, cursor), "VERSION_CONFLICT");
   expect(await visibilityOf("reborn")).toBe("private");
+});
+
+it("adds no version in a step that was under way when another rebuild was started", async () => {
+  // One more than a step reads, so that the conflict is found in another step than the last one.
+  for (let i = 0; i <= 20; i++) await publish("reborn", i, `private page ${i}`);
+  await wipeDatabase();
+  await publish("reborn", 0, "the public page");
+  await db.prepare("UPDATE items SET visibility = 'public', public_id = 'key'").run();
+  const cursor = await rebuildUntil("versions");
+  const second = (await rebuildStep(store, actor, cursor)).nextCursor;
+  expect(second).toMatch(/^versions:.+:.+/);
+  expect(await count("items", "has_conflict = 1")).toBe(1);
+
+  let replacement: string | null = null;
+  const overtaken = interrupted("list", "after", hasPrefix("journal/versions/"), async () => {
+    replacement = (await rebuildStep(store, actor, null)).nextCursor;
+  });
+  await expectCode(rebuildStep(overtaken, actor, second), "VERSION_CONFLICT");
+  while (replacement) {
+    replacement = (await rebuildStep(store, actor, replacement)).nextCursor;
+  }
+  const { item, versions } = await getItem(store, actor, "reborn");
+  expect(versions.map(({ title }) => title)).toEqual(["the public page"]);
+  expect(item.latestVersion).toBe(1);
+});
+
+it("lets no step of a finished rebuild count for a later one", async () => {
+  await publish("a", 0, "one");
+  const last = await rebuildUntil("files");
+  await rebuildStep(store, actor, last);
+  expect(await count("system_state", "key = 'rebuilt_at'")).toBe(1);
+  // What closing the site does. See scripts/production.ts.
+  await db.prepare("DELETE FROM system_state WHERE key = 'rebuilt_at'").run();
+  await expectCode(rebuildStep(store, actor, last), "VERSION_CONFLICT");
+  expect(await count("system_state", "key = 'rebuilt_at'")).toBe(0);
+
+  await rebuild();
+  await rebuildStep(store, actor, null);
+  expect(await count("system_state", "key = 'rebuilt_at'")).toBe(0);
 });
 
 it("does not take a rebuild for finished that was replaced during its last step", async () => {
@@ -115,8 +157,7 @@ it("keeps a conflict that a rebuild finds while the hourly job compares", async 
     "list",
     "after",
     (options) => {
-      const { prefix } = options as { prefix: string };
-      isLast ||= prefix === "journal/versions/";
+      isLast ||= hasPrefix("journal/versions/")(options);
       return isLast;
     },
     async () => {
@@ -162,6 +203,34 @@ it("leaves the copy of a slower simultaneous upload to the cleanup", async () =>
   expect(await readPage("twice")).toBe("both");
 });
 
+it("does not erase the copy that a rebuild has just moved a file to", async () => {
+  await publish("moved", 0, "bytes");
+  const [lost = ""] = await keysUnder("blobs/");
+  const copy = `${lost}-repaired`;
+  await bucket.put(copy, "bytes");
+  await bucket.delete(lost);
+  // Too new for the cleanup to look for a copy itself.
+  await db
+    .prepare("UPDATE blobs SET created_at = ?1")
+    .bind(new Date(later() + DAY).toISOString())
+    .run();
+  const overtaken = interruptedQuery("SELECT sha256, r2_key FROM blobs", async () => {
+    await db.prepare("UPDATE blobs SET created_at = ?1").bind(new Date(0).toISOString()).run();
+    await rebuild();
+  });
+  await runDailyMaintenance(overtaken, later()).catch(() => null);
+  expect(await readPage("moved")).toBe("bytes");
+});
+
+it("stops a cleanup when a rebuild is started", async () => {
+  await bucket.put("blobs/unused/x", "x");
+  const overtaken = interrupted("list", "after", hasPrefix("blobs/"), () =>
+    rebuildStep(store, actor, null),
+  );
+  await expect(sweepBlobs(overtaken, later())).rejects.toThrow("while the cleanup was running");
+  expect(await keysUnder("blobs/unused/")).toHaveLength(1);
+});
+
 /** More than one deletion in R2 can take. */
 const MANY = 1001;
 const fill = async (keyOf: (i: number) => string) => {
@@ -191,7 +260,7 @@ it("asks again before every batch of unused files that it erases", async () => {
     .run();
   await fill((i) => `blobs/${i.toString(16).padStart(64, "0")}/x`);
   const restored = interrupted("delete", "after", () => true, restoreDatabase);
-  await expect(sweepBlobs(restored, later())).rejects.toThrow("restored while");
+  await expect(sweepBlobs(restored, later())).rejects.toThrow("while the cleanup was running");
   expect(await countObjects("blobs/")).toBe(1);
 });
 
@@ -201,7 +270,9 @@ it("asks again before every batch of records that it erases", async () => {
   await fill((i) => `journal/versions/gone/${String(i).padStart(8, "0")}.json`);
   const restored = interrupted("delete", "after", () => true, restoreDatabase);
   const afterRetention = Date.now() + (RETENTION_DAYS + 1) * DAY;
-  await expect(purgeDeletedItems(restored, afterRetention)).rejects.toThrow("restored while");
+  await expect(purgeDeletedItems(restored, afterRetention)).rejects.toThrow(
+    "while the cleanup was running",
+  );
   expect(await countObjects("journal/versions/gone/")).toBe(1);
   expect(await count("versions", "item_id = 'gone'")).toBe(1);
   expect(await count("items", "purged_at IS NOT NULL")).toBe(0);
@@ -234,11 +305,77 @@ it.each(["works", "fails"])(
   },
 );
 
-it("adds no record when an item is made private twice", async () => {
+it("keeps a withdrawal that is made while a rebuild finishes", async () => {
   await publish("a", 0, "one");
-  await setSharing(store, actor, "a", { visibility: "private" });
-  expect(await keysUnder("journal/sharing/a/")).toEqual([]);
+  const rewind = await takeSnapshot();
+  await setSharing(store, actor, "a", { visibility: "public", expectedVersion: 1 });
+  await rewind();
+  const overtaken = interrupted("list", "after", hasPrefix("journal/sharing/a/"), rebuild);
+  const result = await setSharing(overtaken, actor, "a", { visibility: "private" });
+  expect(result.visibility).toBe("private");
+  expect(await visibilityOf("a")).toBe("private");
+  await rebuild();
+  expect(await visibilityOf("a")).toBe("private");
+});
+
+it("keeps a withdrawal that the journal could not take while a rebuild was sharing", async () => {
+  await publish("a", 0, "one");
   await setSharing(store, actor, "a", { visibility: "link", expectedVersion: 1 });
-  for (let i = 0; i < 2; i++) await setSharing(store, actor, "a", { visibility: "private" });
-  expect(await keysUnder("journal/sharing/a/")).toHaveLength(2);
+  const rewind = await takeSnapshot();
+  await setSharing(store, actor, "a", { visibility: "public", expectedVersion: 1 });
+  await setSharing(store, actor, "a", { visibility: "link", expectedVersion: 1 });
+  await setSharing(store, actor, "a", { visibility: "public", expectedVersion: 1 });
+  await rewind();
+  const cursor = await rebuildUntil("sharing");
+  const offline = failingStore("put", startsWith("journal/sharing/"));
+  const overtaken = interrupted("get", "after", startsWith("journal/sharing/a/"), () =>
+    setSharing(offline, actor, "a", { visibility: "private" }),
+  );
+  const { nextCursor: last } = await rebuildStep(overtaken, actor, cursor);
+  expect(await visibilityOf("a")).toBe("private");
+  // It is not over before the journal has the withdrawal.
+  await expectCode(rebuildStep(offline, actor, last), "UNAVAILABLE");
+  await rebuildStep(store, actor, last);
+  await rebuild();
+  expect(await visibilityOf("a")).toBe("private");
+});
+
+it.each(["at once", "one after the other, while R2 cannot be read"])(
+  "revives no withdrawn link when a restored item is shared twice, %s",
+  async (order) => {
+    await publish("a", 0, "one");
+    const link = { visibility: "link" as const, expectedVersion: 1 };
+    const everyone = { visibility: "public" as const, expectedVersion: 1 };
+    await setSharing(store, actor, "a", link);
+    const rewind = await takeSnapshot();
+    await setSharing(store, actor, "a", { visibility: "private" });
+    await rewind();
+    if (order === "at once") {
+      const overtaken = interrupted("list", "before", hasPrefix("journal/sharing/a/"), () =>
+        setSharing(store, actor, "a", link),
+      );
+      await setSharing(overtaken, actor, "a", everyone);
+    } else {
+      const offline = failingStore("list", startsWith("journal/sharing/"));
+      await setSharing(offline, actor, "a", everyone);
+      await expectCode(setSharing(offline, actor, "a", link), "UNAVAILABLE");
+      await setSharing(store, actor, "a", link);
+    }
+    await rebuild();
+    expect(await visibilityOf("a")).toBe("private");
+  },
+);
+
+it("shares again after a withdrawal that had to wait, once that is recorded", async () => {
+  await publish("a", 0, "one");
+  const link = { visibility: "link" as const, expectedVersion: 1 };
+  const { shareKey: withdrawn } = await setSharing(store, actor, "a", link);
+  const offline = failingStore("put", startsWith("journal/sharing/"));
+  await setSharing(offline, actor, "a", { visibility: "private" });
+  await expectCode(setSharing(offline, actor, "a", link), "UNAVAILABLE");
+  expect(await visibilityOf("a")).toBe("private");
+  const { shareKey, journalPending } = await setSharing(store, actor, "a", link);
+  expect(journalPending).toBe(false);
+  expect(shareKey).not.toBe(withdrawn);
+  expect(await keysUnder("journal/sharing/a/")).toHaveLength(3);
 });
