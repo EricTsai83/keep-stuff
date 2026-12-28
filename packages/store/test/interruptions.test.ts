@@ -392,21 +392,24 @@ it.each(["link", "private"] as const)(
       setSharing(store, actor, "a", { visibility: "private" }),
     );
     const everyone = { visibility: "public" as const, expectedVersion: 1 };
-    await expectCode(setSharing(overtaken, actor, "a", everyone), "UNAVAILABLE");
+    await expectCode(setSharing(overtaken, actor, "a", everyone), "VERSION_CONFLICT");
     expect(await visibilityOf("a")).toBe("private");
     // Asking once more is a new decision.
     expect((await setSharing(store, actor, "a", everyone)).visibility).toBe("public");
   },
 );
 
-it("does not share again what is withdrawn while a share finds nothing to change", async () => {
+it.each([
+  ["private", "FROM items"],
+  ["public", "FROM items"],
+  ["public", "UPDATE items"],
+] as const)("lets a withdrawal win over a share of what was %s, after %s", async (state, query) => {
   await publish("a", 0, "one");
   const everyone = { visibility: "public" as const, expectedVersion: 1 };
-  await setSharing(store, actor, "a", everyone);
-  const offline = failingStore("put", startsWith("journal/sharing/"));
-  const overtaken = interruptedQuery("after", "UPDATE items", () =>
-    setSharing(offline, actor, "a", { visibility: "private" }),
+  await setSharing(store, actor, "a", { visibility: state, expectedVersion: 1 });
+  const overtaken = interruptedQuery("after", query, () =>
+    setSharing(store, actor, "a", { visibility: "private" }),
   );
-  await expectCode(setSharing(overtaken, actor, "a", everyone), "UNAVAILABLE");
+  await expectCode(setSharing(overtaken, actor, "a", everyone), "VERSION_CONFLICT");
   expect(await visibilityOf("a")).toBe("private");
 });
