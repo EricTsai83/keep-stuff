@@ -1,0 +1,175 @@
+import { applyD1Migrations, createScheduledController } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { verifyPreviewToken } from "@keepstuff/core";
+import { beforeAll, describe, expect, it } from "vitest";
+import worker from "../src/index.ts";
+import {
+  accessToken,
+  type Client,
+  client,
+  contentOf,
+  ORIGIN,
+  owner,
+  publish,
+  send,
+} from "./helpers.ts";
+
+let agent: Client;
+beforeAll(async () => {
+  await applyD1Migrations(env.DB, env.MIGRATIONS);
+  agent = await client("read", "write", "publish");
+});
+
+describe("signing in", () => {
+  const withToken = (token: string, path = "/admin/api/items", overrides = {}) =>
+    send(path, { headers: { "Cf-Access-Jwt-Assertion": token } }, overrides);
+
+  it("admits only the owner's valid Access token", async () => {
+    expect((await withToken(await accessToken())).status).toBe(200);
+    expect((await withToken(await accessToken({ email: "OWNER@example.com" }))).status).toBe(200);
+    const rejected = await Promise.all([
+      accessToken({ forged: true }),
+      accessToken({ audience: "another-app" }),
+      accessToken({ issuer: "https://evil.cloudflareaccess.com" }),
+      accessToken({ expires: "-1m" }),
+    ]);
+    for (const token of [...rejected, "nonsense", ""]) {
+      expect((await withToken(token)).status).toBe(401);
+    }
+    expect((await withToken(await accessToken({ email: "other@example.com" }))).status).toBe(403);
+  });
+
+  it("protects the UI itself and stays closed when Access is not configured", async () => {
+    expect((await send("/")).status).toBe(401);
+    const page = await withToken(await accessToken(), "/items/lesson");
+    expect(page.status).toBe(200);
+    expect(page.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+    expect(page.headers.get("Content-Security-Policy")).toContain(
+      "frame-src https://pages.example",
+    );
+    const unset = { ACCESS_AUD: "" };
+    expect((await withToken(await accessToken(), "/", unset)).status).toBe(401);
+  });
+
+  it("opens only the public pages to everyone", async () => {
+    for (const path of ["/a/x-1/", "/a/x-1/versions.json", "/explore/", "/_keepstuff/site.css"]) {
+      expect(await (await send(path)).text()).toBe(`public ${path}`);
+    }
+    // Everything else needs a sign-in, however close it looks.
+    for (const path of ["/", "/ab/x", "/explorer", "/A/x/", "/items/x", "/assets/index.js"]) {
+      expect((await send(path)).status, path).toBe(401);
+    }
+    expect((await send("/a/x-1/", { method: "POST" })).status).toBe(401);
+  });
+
+  it("honours the development sign-in on localhost only", async () => {
+    const dev = { DEV_USER_EMAIL: "owner@example.com" } as Partial<Env>;
+    expect((await send("http://localhost:8788/admin/api/items", {}, dev)).status).toBe(200);
+    expect((await send("/admin/api/items", {}, dev)).status).toBe(401);
+    expect((await send("http://localhost.evil.example/admin/api/items", {}, dev)).status).toBe(401);
+  });
+
+  it("refuses writes started by another site", async () => {
+    const token = await accessToken();
+    const attempt = (headers: Record<string, string>) =>
+      send("/admin/api/tokens", {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": token, ...headers },
+        body: JSON.stringify({ name: "x", scopes: ["read"] }),
+      });
+    expect((await attempt({ Origin: ORIGIN, "X-KeepStuff": "1" })).status).toBe(201);
+    expect((await attempt({ Origin: "https://evil.example", "X-KeepStuff": "1" })).status).toBe(
+      403,
+    );
+    expect((await attempt({ Origin: ORIGIN })).status).toBe(403);
+    expect((await attempt({ "X-KeepStuff": "1" })).status).toBe(403);
+  });
+});
+
+describe("managing items", () => {
+  it("previews a private version and a draft", async () => {
+    await publish(agent, "previewed", 0, "one");
+    const content = await contentOf(agent, "draft");
+    await agent.call("PUT", "/items/previewed/draft", { expectedRevision: 0, content });
+    for (const type of ["version", "draft"] as const) {
+      const { body } = await owner<{ url: string }>("POST", "/items/previewed/previews", {
+        type,
+        number: 1,
+      });
+      const token = /^https:\/\/pages\.example\/p\/([^/]+)\/$/.exec(body.url)?.[1] ?? "";
+      const claims = await verifyPreviewToken(token, "test-key", Date.now() / 1000);
+      expect(claims).toMatchObject({ itemId: "previewed", target: { type, number: 1 } });
+    }
+    const missing = { type: "version", number: 5 };
+    expect((await owner("POST", "/items/previewed/previews", missing)).status).toBe(404);
+  });
+
+  it("restores an old version", async () => {
+    await publish(agent, "restorable", 0, "one");
+    await publish(agent, "restorable", 1, "two");
+    const { body } = await owner("POST", "/items/restorable/versions/1/restore", {
+      expectedVersion: 2,
+    });
+    expect(body).toMatchObject({ version: 3 });
+    expect((await owner("GET", "/items/restorable")).body).toMatchObject({
+      title: "one",
+      latestVersion: 3,
+    });
+  });
+
+  it("deletes only what the owner saw", async () => {
+    await publish(agent, "deletable", 0, "one");
+    await publish(agent, "deletable", 1, "two");
+    const stale = { expectedVersion: 1, expectedDraftRevision: 0 };
+    expect((await owner("DELETE", "/items/deletable", stale)).status).toBe(409);
+    const current = { expectedVersion: 2, expectedDraftRevision: 0 };
+    expect((await owner("DELETE", "/items/deletable", current)).status).toBe(200);
+    expect((await owner("GET", "/items/deletable")).status).toBe(410);
+    expect((await publish(agent, "deletable", 2, "three")).status).toBe(410);
+    const { body } = await agent.call<{ deletions: unknown[] }>("GET", "/deletions");
+    expect(body.deletions).toMatchObject([{ record: { itemId: "deletable" }, purgedAt: null }]);
+  });
+});
+
+describe("the system", () => {
+  it("rebuilds only during maintenance, when only a restore may write", async () => {
+    const closed = { MAINTENANCE: "true" };
+    expect((await owner("POST", "/system/rebuild")).status).toBe(403);
+    const deletion = { expectedVersion: 1, expectedDraftRevision: 0 };
+    expect((await owner("DELETE", "/items/some-item", deletion, closed)).status).toBe(503);
+    // Importing a backup needs a token, which an empty database does not have yet.
+    const tokenInput = { name: "restore", scopes: ["restore"] };
+    expect((await owner("POST", "/tokens", tokenInput, closed)).status).toBe(201);
+    let cursor: string | null = null;
+    const phases = new Set<string>();
+    do {
+      const query: string = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
+      const step: { status: number; body: { phase: string; nextCursor: string | null } } =
+        await owner("POST", `/system/rebuild${query}`, undefined, closed);
+      expect(step.status).toBe(200);
+      phases.add(step.body.phase);
+      cursor = step.body.nextCursor;
+    } while (cursor);
+    expect([...phases]).toEqual(["deletions", "versions", "sharing", "files"]);
+  });
+
+  it("reports status, backups and scheduled work", async () => {
+    await agent.call("POST", "/backups");
+    const { body } = await owner("GET", "/system");
+    expect(body).toMatchObject({ maintenance: false, pendingRecords: 0 });
+    expect(body.lastBackupAt).toMatch(/Z$/);
+    for (const cron of ["0 * * * *", "30 19 * * *"]) {
+      const controller = createScheduledController({ cron, scheduledTime: new Date() });
+      await worker.scheduled(controller, env);
+    }
+  });
+
+  it("marks every API answer as not cacheable", async () => {
+    for (const path of ["/api/v1/items", "/admin/api/items"]) {
+      const response = await send(path);
+      expect(response.status).toBe(401);
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    }
+  });
+});
