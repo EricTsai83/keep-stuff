@@ -1,4 +1,4 @@
-import { type PublishResult, sha256Hex, type VersionContent } from "@keepstuff/core";
+import { type PublishResult, sha256Hex, type VersionContent, versionsUrl } from "@keepstuff/core";
 import { CliError } from "./errors.ts";
 
 /** Confirms that readers of a shared item really get the version that was just published. */
@@ -14,7 +14,7 @@ export async function verifyPublished(result: PublishResult, content: VersionCon
   try {
     const [page, versions] = await Promise.all([
       fetch(versionUrl, { cache: "no-store" }),
-      fetch(`${shareUrl}versions.json`, { cache: "no-store" }),
+      fetch(versionsUrl(shareUrl), { cache: "no-store" }),
     ]);
     if (!page.ok || !versions.ok) throw fail(`the page answers HTTP ${page.status}`);
     const hash = await sha256Hex(new Uint8Array(await page.arrayBuffer()));

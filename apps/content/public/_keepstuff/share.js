@@ -19,6 +19,7 @@ let newest;
 let withdrawn = false;
 
 localizeTimes();
+byId("manage").hidden = !isOwnerBrowser();
 if (location.hash) showWork(byId("fixed").getAttribute("href") ?? "");
 updateButton.addEventListener("click", showNewest);
 document.addEventListener("visibilitychange", () => {
@@ -27,6 +28,18 @@ document.addEventListener("visibilitychange", () => {
 });
 schedule();
 
+/**
+ * The management UI leaves this mark on the same origin. It only decides whether the link to that
+ * UI is worth showing. Opening it still takes a sign-in.
+ */
+function isOwnerBrowser() {
+  try {
+    return localStorage.getItem("keepstuff-owner") === "1";
+  } catch {
+    return false; // Storage is blocked, for example inside another site's frame.
+  }
+}
+
 function schedule() {
   clearTimeout(timer);
   if (!document.hidden) timer = setTimeout(check, interval);
@@ -34,7 +47,7 @@ function schedule() {
 
 async function check() {
   try {
-    const response = await fetch("versions.json", { cache: "no-cache" });
+    const response = await fetch(document.body.dataset.versionsUrl ?? "", { cache: "no-cache" });
     if (response.status === 404) return withdraw();
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     /** @type {{ versions: Version[] }} */

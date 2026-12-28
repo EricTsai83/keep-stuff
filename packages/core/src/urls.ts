@@ -8,22 +8,44 @@ export type Origins = { site: string; content: string };
 
 export type PublicUrls = { shareUrl: string; versionUrl: string; manifestUrl: string };
 
-export const sharePath = (publicId: string) => `/a/${publicId}/`;
-export const versionPath = (publicId: string, version: number) => `/a/${publicId}/v/${version}/`;
+/** What decides an item's public URLs: which item it is, and what a reader needs to open it. */
+export type SharedAddress = { id: string; shareKey: string | null; visibility: Visibility };
+
+/** The query parameter of a share link that holds the key. */
+export const SHARE_KEY_PARAMETER = "sk";
+
+export const sharePath = ({ id, shareKey, visibility }: SharedAddress) =>
+  visibility === "public" ? `/a/${id}` : `/a/${id}?${SHARE_KEY_PARAMETER}=${shareKey}`;
+/**
+ * `name` is the ID of a public item, or the key of one shared by link. The key is part of the
+ * path here because the browser drops the query when a page loads "./main.js".
+ */
+export const versionPath = (name: string, version: number) => `/a/${name}/v/${version}/`;
+/** The owner's page for an item. It needs a sign-in, so it lives apart from the share links. */
+export const managePath = (id: string) => `/artifact/${id}`;
 export const previewPath = (token: string) => `/p/${token}/`;
+
+/** The list of versions behind a share link. */
+export function versionsUrl(shareUrl: string): string {
+  const url = new URL(shareUrl);
+  url.pathname += "/versions.json";
+  return url.href;
+}
 
 /** Public links exist only while a page is shared. */
 export function publicUrls(
   origins: Origins,
-  item: { publicId: string | null; visibility: Visibility },
+  item: SharedAddress,
   version: number,
 ): PublicUrls | { shareUrl: null; versionUrl: null; manifestUrl: null } {
-  if (item.visibility === "private" || item.publicId === null) {
+  const { id, shareKey, visibility } = item;
+  if (visibility === "private" || shareKey === null) {
     return { shareUrl: null, versionUrl: null, manifestUrl: null };
   }
-  const versionUrl = origins.content + versionPath(item.publicId, version);
+  const versionUrl =
+    origins.content + versionPath(visibility === "public" ? id : shareKey, version);
   return {
-    shareUrl: origins.site + sharePath(item.publicId),
+    shareUrl: origins.site + sharePath(item),
     versionUrl,
     manifestUrl: `${versionUrl}manifest.json`,
   };

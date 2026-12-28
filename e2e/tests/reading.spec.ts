@@ -26,9 +26,8 @@ async function expectIsolated(frame: FrameLocator | Page) {
 test("a folder with modules, fonts, images and data works directly and through its share link", async ({
   page,
   cli,
-  id,
 }) => {
-  await cli.publish(id, SITE);
+  const { id } = await cli.create(SITE);
   const { shareUrl } = await cli.share(id, "link");
   const [version] = (await cli.run("history", id)).versions;
 
@@ -51,10 +50,9 @@ test("a folder with modules, fonts, images and data works directly and through i
 test("another site can embed a version, and the version cannot touch that site", async ({
   page,
   cli,
-  id,
   embed,
 }) => {
-  await cli.publish(id, SITE);
+  const { id } = await cli.create(SITE);
   await cli.share(id, "link");
   const [version] = (await cli.run("history", id)).versions;
 
@@ -64,8 +62,8 @@ test("another site can embed a version, and the version cannot touch that site",
   await expect(page).toHaveURL("https://blog.example/article");
 });
 
-test("another site can embed the share link", async ({ page, cli, id, writePage, embed }) => {
-  await cli.publish(id, await writePage("嵌入共同連結"));
+test("another site can embed the share link", async ({ page, cli, writePage, embed }) => {
+  const { id } = await cli.create(await writePage("嵌入共同連結"));
   const { shareUrl } = await cli.share(id, "link");
   await embed(shareUrl);
   await expect(work(page).frameLocator("iframe").getByRole("heading")).toHaveText("嵌入共同連結");
@@ -91,25 +89,24 @@ test("the management UI cannot be embedded", async ({ page, embed }) => {
 test("only public items appear in the public list, and search finds them", async ({
   page,
   cli,
-  id,
+  word,
   writePage,
 }) => {
-  const hidden = `${id}-link`;
-  await cli.publish(id, await writePage(`公開 ${id}`));
+  const { id } = await cli.create(await writePage(`公開 ${word}`));
   await cli.share(id, "public");
-  await cli.publish(hidden, await writePage(`連結 ${id}`));
-  await cli.share(hidden, "link");
+  const hidden = await cli.create(await writePage(`連結 ${word}`));
+  await cli.share(hidden.id, "link");
 
   await page.goto(`${SITE_ORIGIN}/explore/`);
-  await page.getByLabel("搜尋公開作品").fill(id);
+  await page.getByLabel("搜尋公開作品").fill(word);
   await expect(page.getByRole("link")).toHaveCount(1);
   await expect(page.getByRole("status")).toContainText("1 件");
-  await page.getByRole("link", { name: `公開 ${id}` }).click();
-  await expect(page).toHaveURL(`${SITE_ORIGIN}/a/${id}/`);
+  await page.getByRole("link", { name: `公開 ${word}` }).click();
+  await expect(page).toHaveURL(`${SITE_ORIGIN}/a/${id}`);
 });
 
-test("the logo and icons load on every kind of page", async ({ page, cli, id, writePage }) => {
-  await cli.publish(id, await writePage("標誌"));
+test("the logo and icons load on every kind of page", async ({ page, cli, writePage }) => {
+  const { id } = await cli.create(await writePage("標誌"));
   const { shareUrl } = await cli.share(id, "link");
   for (const url of [SITE_ORIGIN, `${SITE_ORIGIN}/explore/`, shareUrl]) {
     await page.goto(url);
@@ -127,19 +124,19 @@ test("the logo and icons load on every kind of page", async ({ page, cli, id, wr
 
 test.describe("in dark mode", () => {
   test.use({ colorScheme: "dark" });
-  test("a page keeps the background its text was made for", async ({ page, cli, id, folder }) => {
-    const publish = async (item: string, head: string) => {
-      const path = join(folder, `${item}.html`);
+  test("a page keeps the background its text was made for", async ({ page, cli, folder }) => {
+    const publish = async (name: string, head: string) => {
+      const path = join(folder, `${name}.html`);
       await writeFile(
         path,
-        `<!doctype html><html lang="en"><title>${item}</title>${head}<h1>Text</h1>`,
+        `<!doctype html><html lang="en"><title>${name}</title>${head}<h1>Text</h1>`,
       );
-      await cli.publish(item, path);
-      return (await cli.share(item, "link")).shareUrl;
+      const { id } = await cli.create(path);
+      return (await cli.share(id, "link")).shareUrl;
     };
     // Neither sets a background. The browser picks one to go with the text color.
-    const dark = await publish(`${id}-dark`, '<meta name="color-scheme" content="light dark">');
-    const light = await publish(`${id}-light`, "");
+    const dark = await publish("dark", '<meta name="color-scheme" content="light dark">');
+    const light = await publish("light", "");
     expect(await cornerBrightness(page, dark)).toBeLessThan(60);
     expect(await cornerBrightness(page, light)).toBe(255);
   });

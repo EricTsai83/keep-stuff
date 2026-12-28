@@ -1,9 +1,11 @@
 import {
   type ItemDetail,
   type ItemSummary,
+  managePath,
   type Origins,
   type PublishResult,
   publicUrls,
+  type SharedAddress,
   type ShareResult,
   type VersionSummary,
 } from "@keepstuff/core";
@@ -18,11 +20,11 @@ export class Presenter {
   }
 
   manageUrl(itemId: string): string {
-    return `${this.#origins.site}/items/${itemId}`;
+    return this.#origins.site + managePath(itemId);
   }
 
-  item({ publicId, ...item }: LibraryItem): ItemSummary {
-    const { shareUrl } = this.#urls({ ...item, publicId }, item.latestVersion);
+  item({ shareKey, ...item }: LibraryItem): ItemSummary {
+    const { shareUrl } = this.#urls({ ...item, shareKey }, item.latestVersion);
     return { ...item, shareUrl, manageUrl: this.manageUrl(item.id) };
   }
 
@@ -52,7 +54,7 @@ export class Presenter {
   }
 
   shared(itemId: string, sharing: Sharing): ShareResult {
-    const { shareUrl, versionUrl } = this.#urls(sharing, sharing.latestVersion);
+    const { shareUrl, versionUrl } = this.#urls({ ...sharing, id: itemId }, sharing.latestVersion);
     return {
       ok: true,
       id: itemId,
@@ -64,7 +66,7 @@ export class Presenter {
     };
   }
 
-  #urls(item: Pick<LibraryItem, "publicId" | "visibility">, version: number) {
+  #urls(item: SharedAddress, version: number) {
     return publicUrls(this.#origins, item, version);
   }
 }

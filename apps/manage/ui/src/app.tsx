@@ -1,5 +1,6 @@
+import { managePath } from "@keepstuff/core";
 import { useQuery } from "@tanstack/react-query";
-import { Link, Route, Switch } from "wouter";
+import { Link, Redirect, Route, Switch } from "wouter";
 import { api } from "./api.ts";
 import { ItemPage } from "./pages/item-page.tsx";
 import { LibraryPage } from "./pages/library-page.tsx";
@@ -34,7 +35,9 @@ export function App() {
       <main>
         <Switch>
           <Route path="/" component={LibraryPage} />
-          <Route path="/items/:id">{({ id }) => <ItemPage key={id} id={id} />}</Route>
+          <Route path="/artifact/:id">{({ id }) => <ItemPage key={id} id={id} />}</Route>
+          {/* The address of this page until v0.6. Old bookmarks and conversations still use it. */}
+          <Route path="/items/:id">{({ id }) => <Redirect to={managePath(id)} replace />}</Route>
           <Route path="/settings" component={SettingsPage} />
           <Route>
             <h1>找不到這個頁面</h1>

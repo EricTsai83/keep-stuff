@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  createPublicId,
+  createItemId,
+  createShareKey,
   findPathCollision,
   fingerprint,
   isItemId,
@@ -11,6 +12,7 @@ import {
   siteMediaType,
   type VersionContent,
   verifyPreviewToken,
+  versionsUrl,
   workHeaders,
 } from "../src/index.ts";
 
@@ -38,11 +40,17 @@ describe("item IDs", () => {
       expect(isItemId(id)).toBe(false);
     },
   );
-  it("adds an unguessable suffix to public IDs", () => {
-    const ids = new Set(Array.from({ length: 200 }, () => createPublicId("lesson")));
-    expect(ids.size).toBe(200);
-    for (const id of ids) expect(id).toMatch(/^lesson-[0-9a-hjkmnp-tv-z]{16}$/);
-  });
+  it.each([createItemId, createShareKey])(
+    "makes unguessable codes that are valid IDs",
+    (create) => {
+      const codes = new Set(Array.from({ length: 200 }, create));
+      expect(codes.size).toBe(200);
+      for (const code of codes) {
+        expect(code).toMatch(/^[0-9a-hjkmnp-tv-z]{16}$/);
+        expect(isItemId(code)).toBe(true);
+      }
+    },
+  );
 });
 
 describe("paths", () => {
@@ -174,12 +182,19 @@ describe("security headers", () => {
 });
 
 it("has no public links while private", () => {
-  const item = { publicId: "x-1", visibility: "private" as const };
+  const item = { id: "x", shareKey: "k1", visibility: "private" as const };
   const origins = { site: "https://s", content: "https://p" };
   expect(publicUrls(origins, item, 1).shareUrl).toBeNull();
   expect(publicUrls(origins, { ...item, visibility: "link" }, 2)).toEqual({
-    shareUrl: "https://s/a/x-1/",
-    versionUrl: "https://p/a/x-1/v/2/",
-    manifestUrl: "https://p/a/x-1/v/2/manifest.json",
+    shareUrl: "https://s/a/x?sk=k1",
+    versionUrl: "https://p/a/k1/v/2/",
+    manifestUrl: "https://p/a/k1/v/2/manifest.json",
   });
+  // The key of a public item stays out of its URLs, so sharing by link later still means something.
+  expect(publicUrls(origins, { ...item, visibility: "public" }, 2)).toEqual({
+    shareUrl: "https://s/a/x",
+    versionUrl: "https://p/a/x/v/2/",
+    manifestUrl: "https://p/a/x/v/2/manifest.json",
+  });
+  expect(versionsUrl("https://s/a/x?sk=k1")).toBe("https://s/a/x/versions.json?sk=k1");
 });

@@ -1,6 +1,6 @@
 # KeepStuff 系統設計
 
-> v0.5 · 2026-12-28 · 已部署到 `ks.ericts.com`。部署方式見[部署、備份與還原](operations.md)
+> v0.6 · 2026-12-29 · 已部署到 `ks.ericts.com`。部署方式見[部署、備份與還原](operations.md)
 >
 > **Create with AI. Keep what matters.** 讓一次有價值的 AI 對話，留下一份能獨立閱讀、嵌入、再編輯的互動網頁。
 
@@ -89,9 +89,9 @@ SQL 集中在單一資料存取模組。第一版不另外建立多供應商抽�
 
 ### 4.1 規則
 
-- **作品 ID** 建立後不可改名，刪除後不可重用。格式為 `[a-z0-9]+(-[a-z0-9]+)*`，最長 64 字元。ID 全域唯一，供作者、CLI 和 Agent 使用。
+- **作品 ID** 是 CLI 在建立作品時產生的 16 碼隨機字元（80 位元），不含作品名稱，因此同名作品不會混在一起。建立後不可更改，刪除後不可重用。ID 只說明是哪一份作品，**不是權限**，讓讀者看到也沒關係。以前自行命名的 ID 繼續有效，格式為 `[a-z0-9]+(-[a-z0-9]+)*`，最長 64 字元。
 - **可見範圍**分成 `private`、`link`、`public`，預設為 `private`。發布不會改變可見範圍。
-- **公開代號**用於網址，在第一次分享時決定，之後永不改變。第一次選擇 `link` 時，使用 ID 加上至少 80 位元的隨機字元。第一次就選擇 `public` 時，直接使用 ID。
+- **分享金鑰**是另一組 16 碼隨機字元，和 ID 無關。以連結分享的作品要有金鑰才能開啟，`public` 作品只需要 ID。從 `private` 改為分享時產生，改回 `private` 就作廢，下次分享產生新的。`link` 和 `public` 互換時保留。
 - **版本**由 1 開始遞增，發布後內容不可修改。改標題或標籤也會產生新版。
 - **草稿**每件作品只有一份，保存時檢查修訂號，避免 Agent 互相覆蓋。
 - **檔案**分成 `site`（公開成品）和 `source`（選填的可編輯原始碼）。`source` 永遠不經內容 Worker 提供。
@@ -116,7 +116,7 @@ SQL 集中在單一資料存取模組。第一版不另外建立多供應商抽�
 | 欄位                                           | 用途                                                                                         |
 | ---------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | `items.latest_version`                         | 0 表示只有草稿、尚未發布。已分享的作品只要更新這個欄位，讀者就會看到新版，沒有另外的部署狀態 |
-| `items.public_id`                              | 網址中的公開代號，從未分享時為空值                                                           |
+| `items.public_id`                              | 分享金鑰，`private` 時為空值。欄位名稱沿用舊版，分享紀錄中稱為 `publicId`                    |
 | `items.visibility`                             | 誰看得到這件作品，見 5.2 節                                                                  |
 | `items.sharing_revision`、`sharing_journaled`  | 分享設定的修訂號，以及已寫入重建紀錄的修訂號。兩者不同代表尚待補記                           |
 | `versions.published_at`                        | 版本時間                                                                                     |
@@ -129,7 +129,7 @@ SQL 集中在單一資料存取模組。第一版不另外建立多供應商抽�
 ```text
 blobs/{sha256}/{uploadId}          # 檔案，寫入後不修改
 journal/versions/{id}/{n}.json     # 該版的完整紀錄、時間與檔案位置
-journal/sharing/{id}/{rev}.json    # 每次變更後的可見範圍與公開代號
+journal/sharing/{id}/{rev}.json    # 每次變更後的可見範圍與分享金鑰
 journal/deletions/{id}.json        # 刪除紀錄，永久保留
 ```
 
@@ -137,19 +137,27 @@ journal/deletions/{id}.json        # 刪除紀錄，永久保留
 
 ## 5. 公開網址與分享
 
-以下以用連結分享的作品為例，`nextjs-loading-7k2m9x4qpt3vhd8w` 是它的公開代號。
+以下以用連結分享的作品為例，`7k2m9x4qpt3vhd8w` 是作品 ID，`m4x8c2vn6r1tq9zb` 是分享金鑰。`public` 作品的網址不含金鑰：共同連結是 `/a/7k2m9x4qpt3vhd8w`，固定版是 `/a/7k2m9x4qpt3vhd8w/v/2/`。
 
-| 主機名稱        | 路徑                                  | 意義                                                            | `Cache-Control` |
-| --------------- | ------------------------------------- | --------------------------------------------------------------- | --------------- |
-| `ks`            | `/a/nextjs-loading-7k2m9x4qpt3vhd8w/` | **共同連結**，網址不變，顯示目前最新版                          | `no-cache`      |
-| `ks`            | `/a/…/versions.json`                  | 最新版號，以及每一版的時間與固定連結                            | `no-cache`      |
-| `ks`            | `/explore/`                           | 可搜尋的公開清單，只含 `public` 作品，顯示最後更新時間          | `no-cache`      |
-| `ks`            | `/explore/index.json`                 | `public` 作品的公開代號、標題、摘要、標籤、版本、更新時間與連結 | `no-cache`      |
-| `ksusercontent` | `/a/…/v/2/`                           | **固定版連結**，v2 的互動網頁，適合引用和嵌入                   | `no-cache`      |
-| `ksusercontent` | `/a/…/v/2/manifest.json`              | v2 的時間與公開檔案清單，不含 `source`                          | `no-cache`      |
-| `ksusercontent` | `/p/{token}/`                         | 作者專用的臨時預覽，見 5.4 節                                   | `no-store`      |
+| 主機名稱        | 路徑                                      | 意義                                                       | `Cache-Control` |
+| --------------- | ----------------------------------------- | ---------------------------------------------------------- | --------------- |
+| `ks`            | `/a/7k2m9x4qpt3vhd8w?sk=m4x8c2vn6r1tq9zb` | **共同連結**，網址不變，顯示目前最新版                     | `no-cache`      |
+| `ks`            | `/a/{ID}/versions.json?sk={金鑰}`         | 最新版號，以及每一版的時間與固定連結                       | `no-cache`      |
+| `ks`            | `/explore/`                               | 可搜尋的公開清單，只含 `public` 作品，顯示最後更新時間     | `no-cache`      |
+| `ks`            | `/explore/index.json`                     | `public` 作品的 ID、標題、摘要、標籤、版本、更新時間與連結 | `no-cache`      |
+| `ksusercontent` | `/a/{金鑰}/v/2/`                          | **固定版連結**，v2 的互動網頁，適合引用和嵌入              | `no-cache`      |
+| `ksusercontent` | `/a/{金鑰}/v/2/manifest.json`             | v2 的時間與公開檔案清單，不含 `source`                     | `no-cache`      |
+| `ksusercontent` | `/p/{token}/`                             | 作者專用的臨時預覽，見 5.4 節                              | `no-store`      |
 
-兩個主機名稱的路徑不重疊。例如固定版的路徑在 `ks` 上是 404，共同連結的路徑在 `ksusercontent` 上也是 404。資料夾網址保留結尾斜線，讓相對路徑正確。作品根目錄的 `manifest.json` 是保留檔名，驗證時會拒絕同名檔案。
+兩個主機名稱的路徑不重疊。例如固定版的路徑在 `ks` 上是 404，共同連結的路徑在 `ksusercontent` 上也是 404。固定版的資料夾網址保留結尾斜線，讓相對路徑正確。作品根目錄的 `manifest.json` 是保留檔名，驗證時會拒絕同名檔案。
+
+**ID 與金鑰分開**，所以 ID 可以一直不變，收回權限時只要換掉金鑰。日後若開放指定的人登入觀看，同一個網址可以對登入的人看身分、對其他人看金鑰，不必再換格式。
+
+**固定版把金鑰放在路徑**，因為作品載入 `./main.js` 這類相對路徑時，瀏覽器不會帶上 `?sk=`。
+
+**舊連結**（`/a/{名稱}-{隨機字元}/`）繼續有效，會轉址到同一作品目前的網址。舊的固定版網址不變。
+
+缺少金鑰、金鑰錯誤和作品不存在，都回傳相同的 404，並提示向分享的人索取完整連結。
 
 ### 5.1 共同連結
 
@@ -163,6 +171,8 @@ journal/deletions/{id}.json        # 刪除紀錄，永久保留
 
 保存草稿不會觸發提示，只有發布才會。外框會把網址中的 `#段落` 傳給 iframe。沒有開著頁面的讀者，要到下次打開才會看到新版，第一版不主動通知。
 
+**作者從作品清單點開已分享的作品，看到的就是這一頁**，因此網址列上的網址可以直接複製給別人。登入過管理介面的瀏覽器會多顯示「管理」連結，通往管理頁 `/artifact/{ID}`。舊的 `/items/{ID}` 會轉到這裡。這只依據瀏覽器裡的一個記號決定是否顯示，開啟後仍需登入。
+
 ### 5.2 可見範圍
 
 發布與分享是兩個動作。發布建立新版本，分享決定誰能看到。
@@ -174,8 +184,8 @@ journal/deletions/{id}.json        # 刪除紀錄，永久保留
 | **公開** `public`              | 任何人，並出現在公開清單   | 教學與公開文章         |
 
 - **分享後，之後發布的版本會立即出現在同一個共同連結。** 還不想讓讀者看到的修改應使用 `save`。
-- 改回 `private` 後，共同連結、所有固定版本與既有的 iframe 都回傳 404。再次分享時沿用原連結，因此以前拿到連結的人也會恢復存取。
-- 從 `public` 改為 `link` 只會從清單移除，原連結仍有效。
+- 改回 `private` 後，共同連結、所有固定版本與既有的 iframe 都回傳 404，而且**永久失效**。再次分享會產生新連結，已傳出的連結要重傳，嵌入的網頁要重貼。連結傳錯人時，停止後再分享即可。
+- 從 `public` 改為 `link` 後，不含金鑰的網址與嵌入都會失效，拿到新連結的人才能開啟。從 `link` 改為 `public` 時，原連結仍有效。
 - **`link` 不等於私密。** 連結可以被轉傳，不應用於機密內容。限定特定人觀看需要讀者登入，屬於延後項目。
 - `link` 作品回傳 `X-Robots-Tag: noindex`。這只是請搜尋引擎不要收錄，不是存取限制。
 - 分享後，拿到共同連結的人也能開啟同一作品的其他固定版本。第一次分享前若已有多個版本，確認畫面要列出這些版本。
@@ -207,7 +217,7 @@ journal/deletions/{id}.json        # 刪除紀錄，永久保留
 
 ### 5.5 讀取流程
 
-內容 Worker 用一個 D1 查詢同時確認「公開代號存在、可見範圍不是 `private`、作品未刪除、版本存在、檔案存在」，再從 R2 串流回傳。`ETag` 使用檔案的 SHA-256。`no-cache` 允許瀏覽器保存副本，但每次使用前都要重新確認，因此內容未變時回 304，停止分享或刪除後回 404。
+內容 Worker 用一個 D1 查詢同時確認「作品為 `public`，或作品為 `link` 且金鑰相符、作品未刪除、版本存在、檔案存在」，再從 R2 串流回傳。`ETag` 使用檔案的 SHA-256。`no-cache` 允許瀏覽器保存副本，但每次使用前都要重新確認，因此內容未變時回 304，停止分享或刪除後回 404。
 
 第一版**不啟用邊緣快取**，換取停止分享與刪除後立即生效。里程碑 A 要確認回應沒有被平台快取。日後流量增加才加入快取，並同時設計清除流程。
 
@@ -224,20 +234,20 @@ journal/deletions/{id}.json        # 刪除紀錄，永久保留
 keepstuff validate ./lesson --json
 keepstuff preview ./lesson
 
-keepstuff save ./lesson --id nextjs-loading --title "Next.js 載入順序" --expect-new --json
-keepstuff save ./lesson --id nextjs-loading --expected-revision 1 --json
+keepstuff save ./lesson --title "Next.js 載入順序" --json                  # 新作品，回傳產生的 ID
+keepstuff save ./lesson --id 7k2m9x4qpt3vhd8w --expected-revision 1 --json
 
-keepstuff publish ./lesson --id nextjs-loading --expect-new --json
-keepstuff publish ./lesson --source ./src --id nextjs-loading --expected-version 1 --json
-keepstuff publish --draft --id nextjs-loading --expected-version 1 --json
+keepstuff publish ./lesson --json                                         # 新作品，直接發布
+keepstuff publish ./lesson --source ./src --id 7k2m9x4qpt3vhd8w --expected-version 1 --json
+keepstuff publish --draft --id 7k2m9x4qpt3vhd8w --expected-version 1 --json
 
-keepstuff share nextjs-loading --to link --expected-version 2 --json     # 知道連結的人
-keepstuff share nextjs-loading --to public --expected-version 2 --json   # 公開
-keepstuff share nextjs-loading --to private --json                       # 停止分享
+keepstuff share 7k2m9x4qpt3vhd8w --to link --expected-version 2 --json     # 知道連結的人
+keepstuff share 7k2m9x4qpt3vhd8w --to public --expected-version 2 --json   # 公開
+keepstuff share 7k2m9x4qpt3vhd8w --to private --json                       # 停止分享
 
 keepstuff list --query "字型" --json
-keepstuff get nextjs-loading --out ./edit --json      # 加 --draft、--version 1 或 --source
-keepstuff history nextjs-loading --json
+keepstuff get 7k2m9x4qpt3vhd8w --out ./edit --json      # 加 --draft、--version 1 或 --source
+keepstuff history 7k2m9x4qpt3vhd8w --json
 keepstuff export --out ./backup
 keepstuff import ./backup                             # 只能在維護模式執行
 keepstuff login --url https://ks.ericts.com
@@ -245,6 +255,7 @@ keepstuff manage                                      # 開啟遠端管理介面
 keepstuff skill install                               # 安裝或更新 Agent Skill
 ```
 
+- **不帶 `--id` 就是新作品**，CLI 產生 ID，所以新作品不可能存進既有的作品。帶 `--id` 時作品必須存在，並要說明取代的是哪一個版本或修訂。
 - `save` 更新草稿，不產生版本。`publish` 建立版本，但不改變可見範圍。`share` 才會變更誰看得到。
 - 作品已分享時，`publish` 會讓讀者立即看到新版。CLI 要先顯示目前的可見範圍，Agent 必須取得使用者同意。
 - `share` 必須由使用者明確要求，並使用具有 `share` 權限的 token。新 token 預設不含此權限，作者可以只在管理介面分享。
@@ -262,14 +273,14 @@ keepstuff skill install                               # 安裝或更新 Agent Sk
 ```json
 {
   "ok": true,
-  "id": "nextjs-loading",
+  "id": "7k2m9x4qpt3vhd8w",
   "version": 2,
   "publishedAt": "2026-12-28T07:30:00Z",
   "visibility": "link",
-  "manageUrl": "https://ks.ericts.com/items/nextjs-loading",
-  "shareUrl": "https://ks.ericts.com/a/nextjs-loading-7k2m9x4qpt3vhd8w/",
-  "versionUrl": "https://ksusercontent.ericts.com/a/nextjs-loading-7k2m9x4qpt3vhd8w/v/2/",
-  "manifestUrl": "https://ksusercontent.ericts.com/a/nextjs-loading-7k2m9x4qpt3vhd8w/v/2/manifest.json",
+  "manageUrl": "https://ks.ericts.com/artifact/7k2m9x4qpt3vhd8w",
+  "shareUrl": "https://ks.ericts.com/a/7k2m9x4qpt3vhd8w?sk=m4x8c2vn6r1tq9zb",
+  "versionUrl": "https://ksusercontent.ericts.com/a/m4x8c2vn6r1tq9zb/v/2/",
+  "manifestUrl": "https://ksusercontent.ericts.com/a/m4x8c2vn6r1tq9zb/v/2/manifest.json",
   "journalPending": false
 }
 ```
@@ -349,14 +360,16 @@ VALUES (
 ```sql
 UPDATE items
 SET visibility = :visibility,
-    public_id = COALESCE(public_id, :new_public_id),
+    public_id = CASE WHEN :visibility = 'private' OR visibility = 'private' OR public_id = id
+                     THEN :new_key ELSE public_id END,
     sharing_revision = sharing_revision + 1
 WHERE id = :id AND workspace_id = :workspace AND deleted_at IS NULL
   AND latest_version > 0 AND latest_version = :expected
   AND visibility <> :visibility;
 ```
 
-- 分享時檢查最新版本，避免公開作者還沒看過的內容。**停止分享時省略版本檢查**，並將 `:new_public_id` 設為 `NULL`，讓撤回不會被新版本阻擋。
+- 分享時檢查最新版本，避免公開作者還沒看過的內容。**停止分享時省略版本檢查**，並將 `:new_key` 設為 `NULL`，讓撤回不會被新版本阻擋。
+- 早期直接公開的作品以 ID 作為 `public_id`。ID 不是秘密，所以下次變更可見範圍時換成真正的金鑰。
 - 更新 0 列時重新讀取作品。可見範圍已符合要求就回傳成功，其餘依狀態回傳衝突、尚未發布或已刪除。
 - 變更後寫入 `journal/sharing/{id}/{rev}.json`。失敗時由排程補記，並在管理介面警告。
 
@@ -400,22 +413,19 @@ WHERE id = :id AND workspace_id = :workspace AND deleted_at IS NULL
 
 ```html
 <iframe
-  src="https://ksusercontent.ericts.com/a/nextjs-loading-7k2m9x4qpt3vhd8w/v/2/"
+  src="https://ksusercontent.ericts.com/a/m4x8c2vn6r1tq9zb/v/2/"
   title="Next.js 圖片與字型載入模擬"
   loading="lazy"
   sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
   referrerpolicy="no-referrer"
   style="width:100%;height:640px;border:0"
 ></iframe>
-<a
-  href="https://ksusercontent.ericts.com/a/nextjs-loading-7k2m9x4qpt3vhd8w/v/2/"
-  >開啟完整教學</a
->
+<a href="https://ksusercontent.ericts.com/a/m4x8c2vn6r1tq9zb/v/2/">開啟完整教學</a>
 ```
 
 ### 9.1 作品頁面
 
-內容 Worker 對每份 HTML 回傳以下政策。`BASE` 是該版本自己的完整網址，例如 `https://ksusercontent.ericts.com/a/nextjs-loading-7k2m9x4qpt3vhd8w/v/2/`。
+內容 Worker 對每份 HTML 回傳以下政策。`BASE` 是該版本自己的完整網址，例如 `https://ksusercontent.ericts.com/a/m4x8c2vn6r1tq9zb/v/2/`。
 
 ```text
 default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' BASE; style-src 'unsafe-inline' BASE;
@@ -540,7 +550,9 @@ D1 的還原會[直接覆寫資料庫](https://developers.cloudflare.com/d1/refe
 - `private` 作品的所有公開路徑都回傳與不存在作品相同的 404
 - `link` 作品可用連結開啟，但不出現在公開清單
 - 沒有 `share` 權限的 token 無法變更可見範圍
-- 停止分享後固定版與共同連結立即失效，再次分享沿用原代號
+- 停止分享後固定版與共同連結立即失效，再次分享產生新金鑰，舊連結仍然無效
+- `link` 作品只有 ID、金鑰錯誤或用了別件作品的金鑰，都回傳與不存在作品相同的 404
+- 改版前的共同連結與固定版仍可開啟
 - 還原到停止分享之前，重播後作品仍為 `private`
 - 版本時間由伺服器產生，重試、分享、還原都不改變時間
 - 過期、竄改或指向其他作品的預覽 token 都被拒絕

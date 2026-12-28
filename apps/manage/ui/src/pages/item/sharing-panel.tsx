@@ -97,7 +97,10 @@ function ShareDialog({ item, visibility, onClose }: DialogProps) {
       onClose={onClose}
     >
       {visibility === "private" ? (
-        <p>共同連結、所有固定版本和已嵌入的網頁都會立即失效。之後再次分享會沿用原本的連結。</p>
+        <p>
+          共同連結、所有固定版本和已嵌入的網頁都會立即失效，而且<strong>無法恢復</strong>
+          。之後再次分享會產生新連結，需要重新傳送和嵌入。
+        </p>
       ) : (
         <>
           <p>
@@ -109,6 +112,9 @@ function ShareDialog({ item, visibility, onClose }: DialogProps) {
             )}
             ，之後發布的新版也會立即出現在同一個連結。
           </p>
+          {item.visibility === "public" && (
+            <p>公開時的網址和嵌入的網頁會停止運作，並改用一個新的連結。拿到新連結的人才能查看。</p>
+          )}
           {isFirstShare && item.versions.length > 1 && (
             <>
               <p>這些舊版也能用固定連結開啟，請確認沒有不該公開的內容：</p>

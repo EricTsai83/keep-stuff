@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "../support/keepstuff.ts";
+import { expect, SITE_ORIGIN, test } from "../support/keepstuff.ts";
 
 const work = (page: Page) => page.frameLocator("iframe").getByRole("heading");
 const notice = (page: Page) => page.getByRole("status");
@@ -10,10 +10,9 @@ const nextCheck = (page: Page) => page.clock.fastForward(61_000);
 test("an open page offers a new version, and the reader decides when to switch", async ({
   page,
   cli,
-  id,
   writePage,
 }) => {
-  await cli.publish(id, await writePage("第一版"));
+  const { id } = await cli.create(await writePage("第一版"));
   const { shareUrl } = await cli.share(id, "link");
   const [first] = (await cli.run("history", id)).versions;
   await page.clock.install();
@@ -21,7 +20,14 @@ test("an open page offers a new version, and the reader decides when to switch",
   await expect(work(page)).toHaveText("第一版");
 
   // A draft is nobody else's business.
-  const saved = await cli.run("save", await writePage("草稿"), "--id", id, "--expect-new");
+  const saved = await cli.run(
+    "save",
+    await writePage("草稿"),
+    "--id",
+    id,
+    "--expected-revision",
+    "0",
+  );
   expect(saved).toMatchObject({ ok: true, revision: 1 });
   const checked = page.waitForResponse(/versions\.json/);
   await nextCheck(page);
@@ -46,17 +52,12 @@ test("an open page offers a new version, and the reader decides when to switch",
   await expect(page.getByRole("heading")).toHaveText("第一版");
 });
 
-test("a page in a background tab does not check for updates", async ({
-  page,
-  cli,
-  id,
-  writePage,
-}) => {
-  await cli.publish(id, await writePage("背景分頁"));
+test("a page in a background tab does not check for updates", async ({ page, cli, writePage }) => {
+  const { id } = await cli.create(await writePage("背景分頁"));
   const { shareUrl } = await cli.share(id, "link");
   let checks = 0;
   page.on("request", (request) => {
-    if (request.url().endsWith("versions.json")) checks++;
+    if (request.url().includes("versions.json")) checks++;
   });
   const setHidden = (hidden: boolean) =>
     page.evaluate((value) => {
@@ -80,10 +81,9 @@ test("a page in a background tab does not check for updates", async ({
 test("an open page closes once sharing stops, and the old links stop working", async ({
   page,
   cli,
-  id,
   writePage,
 }) => {
-  await cli.publish(id, await writePage("即將撤回"));
+  const { id } = await cli.create(await writePage("即將撤回"));
   const { shareUrl } = await cli.share(id, "link");
   const [version] = (await cli.run("history", id)).versions;
   await page.clock.install();
@@ -98,14 +98,51 @@ test("an open page closes once sharing stops, and the old links stop working", a
   for (const url of [shareUrl, version.versionUrl]) {
     expect((await page.goto(url))?.status()).toBe(404);
   }
+  // Sharing again makes a new link. The one that was withdrawn stays dead.
   const again = await cli.share(id, "link");
-  expect(again.shareUrl).toBe(shareUrl);
+  expect(again.shareUrl).not.toBe(shareUrl);
+  expect((await page.goto(shareUrl))?.status()).toBe(404);
+  expect((await page.goto(again.shareUrl))?.status()).toBe(200);
+});
+
+test("the address a reader sees is the one to pass on, and it is useless without its key", async ({
+  page,
+  browser,
+  cli,
+  writePage,
+}) => {
+  const { id } = await cli.create(await writePage("轉傳"));
+  const { shareUrl } = await cli.share(id, "link");
+  expect(new URL(shareUrl).pathname).toBe(`/a/${id}`);
+  await page.goto(shareUrl);
+
+  const friend = await browser.newPage();
+  await friend.goto(page.url());
+  await expect(work(friend)).toHaveText("轉傳");
+  // Only the owner's browser offers the way to the management UI.
+  await expect(friend.getByRole("link", { name: "管理" })).toBeHidden();
+  const incomplete = await friend.goto(page.url().replace(/\?.*/, ""));
+  expect(incomplete?.status()).toBe(404);
+  await friend.close();
+});
+
+test("a link from before the key moved to the query still opens the page", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  const { id } = await cli.create(await writePage("舊連結"));
+  const { shareUrl } = await cli.share(id, "link");
+  const key = new URL(shareUrl).searchParams.get("sk");
+  await page.goto(`${SITE_ORIGIN}/a/${key}/`);
+  await expect(page).toHaveURL(shareUrl);
+  await expect(work(page)).toHaveText("舊連結");
 });
 
 test.describe("in another time zone", () => {
   test.use({ timezoneId: "America/New_York" });
-  test("times are shown in the reader's own time zone", async ({ page, cli, id, writePage }) => {
-    const { publishedAt } = await cli.publish(id, await writePage("時區"));
+  test("times are shown in the reader's own time zone", async ({ page, cli, writePage }) => {
+    const { id, publishedAt } = await cli.create(await writePage("時區"));
     const { shareUrl } = await cli.share(id, "link");
     await page.goto(shareUrl);
     const time = page.locator("#published time");
@@ -121,8 +158,8 @@ test.describe("in another time zone", () => {
 
 test.describe("without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
-  test("the page still shows its content and a UTC time", async ({ page, cli, id, writePage }) => {
-    await cli.publish(id, await writePage("沒有指令碼"));
+  test("the page still shows its content and a UTC time", async ({ page, cli, writePage }) => {
+    const { id } = await cli.create(await writePage("沒有指令碼"));
     const { shareUrl } = await cli.share(id, "link");
     await page.goto(shareUrl);
     await expect(work(page)).toHaveText("沒有指令碼");

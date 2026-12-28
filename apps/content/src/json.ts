@@ -26,7 +26,7 @@ export async function jsonResponse(
 export function indexDocument(origins: Origins, items: PublicItem[]) {
   return {
     items: items.map((item) => ({
-      id: item.publicId,
+      id: item.id,
       title: item.title,
       summary: item.summary,
       tags: item.tags,
@@ -37,15 +37,15 @@ export function indexDocument(origins: Origins, items: PublicItem[]) {
   };
 }
 
-export function versionsDocument(origins: Origins, publicId: string, versions: SharedVersion[]) {
+export function versionsDocument(origins: Origins, id: string, versions: SharedVersion[]) {
   return {
-    id: publicId,
+    id,
     latestVersion: versions[0]?.version,
-    versions: versions.map(({ visibility, version, title, publishedAt }) => ({
+    versions: versions.map(({ version, title, publishedAt, ...address }) => ({
       version,
       title,
       publishedAt,
-      url: publicUrls(origins, { publicId, visibility }, version).versionUrl,
+      url: publicUrls(origins, address, version).versionUrl,
     })),
   };
 }
@@ -53,11 +53,11 @@ export function versionsDocument(origins: Origins, publicId: string, versions: S
 type Manifest = NonNullable<Awaited<ReturnType<typeof findSharedManifest>>>;
 
 export function manifestDocument(origins: Origins, manifest: Manifest) {
-  const { publicId, version, title, summary, tags, publishedAt, fingerprint, files } = manifest;
+  const { id, version, title, summary, tags, publishedAt, fingerprint, files } = manifest;
   const { shareUrl, versionUrl } = publicUrls(origins, manifest, version);
   return {
     schemaVersion: 1,
-    id: publicId,
+    id,
     version,
     title,
     summary,

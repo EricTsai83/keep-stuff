@@ -11,12 +11,16 @@ export function isItemId(value: string): boolean {
   return value.length <= LIMITS.itemIdLength && ITEM_ID.test(value);
 }
 
-/** An unguessable public ID: 16 base32 symbols carry 80 bits of randomness. */
-export function createPublicId(itemId: string): string {
+/** 16 base32 symbols carry 80 bits of randomness. */
+function randomCode(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(RANDOM_LENGTH));
-  const suffix = Array.from(bytes, (byte) => RANDOM_ALPHABET[byte % 32]).join("");
-  return `${itemId}-${suffix}`;
+  return Array.from(bytes, (byte) => RANDOM_ALPHABET[byte % 32]).join("");
 }
+
+/** Says which item is meant. It never changes and grants nothing, so it may be seen by anyone. */
+export const createItemId = randomCode;
+/** Lets whoever has it read one item shared by link. Stopping to share throws it away. */
+export const createShareKey = randomCode;
 
 export function createApiToken(): string {
   return API_TOKEN_PREFIX + toBase64Url(crypto.getRandomValues(new Uint8Array(32)));

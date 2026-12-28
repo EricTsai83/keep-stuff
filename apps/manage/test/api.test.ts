@@ -29,7 +29,7 @@ describe("publishing through the API", () => {
       visibility: "private",
       shareUrl: null,
       versionUrl: null,
-      manageUrl: "https://manage.example/items/lesson",
+      manageUrl: "https://manage.example/artifact/lesson",
       journalPending: false,
     });
     expect(result.body.publishedAt).toMatch(/Z$/);
@@ -49,12 +49,12 @@ describe("publishing through the API", () => {
       visibility: "link",
       expectedVersion: 1,
     });
-    expect(shared.body.shareUrl).toMatch(/^https:\/\/manage\.example\/a\/shared-\w{16}\/$/);
+    const shareUrl = String(shared.body.shareUrl);
+    expect(shareUrl).toMatch(/^https:\/\/manage\.example\/a\/shared\?sk=\w{16}$/);
     const { body } = await publish(agent, "shared", 1, "two");
-    expect(body.shareUrl).toBe(shared.body.shareUrl);
-    expect(body.versionUrl).toBe(
-      `${String(shared.body.shareUrl).replace("manage.example", "pages.example")}v/2/`,
-    );
+    expect(body.shareUrl).toBe(shareUrl);
+    const key = new URL(shareUrl).searchParams.get("sk");
+    expect(body.versionUrl).toBe(`https://pages.example/a/${key}/v/2/`);
 
     const detail = await agent.call<{ versions: { version: number; publishedAt: string }[] }>(
       "GET",

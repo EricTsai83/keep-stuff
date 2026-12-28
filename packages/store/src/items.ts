@@ -13,7 +13,7 @@ import { type Actor, getItemState, type Store } from "./store.ts";
 
 export type LibraryItem = {
   id: string;
-  publicId: string | null;
+  shareKey: string | null;
   visibility: Visibility;
   latestVersion: number;
   draftRevision: number;
@@ -62,7 +62,7 @@ const ITEMS = `
 
 const toItem = (row: ItemRow): LibraryItem => ({
   id: row.id,
-  publicId: row.public_id,
+  shareKey: row.public_id,
   visibility: row.visibility,
   latestVersion: row.latest_version,
   draftRevision: row.draft_revision,

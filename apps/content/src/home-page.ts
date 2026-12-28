@@ -5,8 +5,8 @@ import { pageResponse, timeElement } from "./page.ts";
 
 export function homePage(origins: Origins, items: PublicItem[]): Response {
   const entries = items.map(
-    ({ publicId, title, summary, tags, version, publishedAt }) => html`<li>
-<a href="${sharePath(publicId)}"><h2>${title}</h2></a>
+    ({ title, summary, tags, version, publishedAt, ...address }) => html`<li>
+<a href="${sharePath(address)}"><h2>${title}</h2></a>
 <p>${summary}</p>
 <p class="meta"><span>v${version} · ${timeElement(publishedAt)}</span>${tags.map((tag) => html`<span class="tag">${tag}</span>`)}</p>
 </li>`,

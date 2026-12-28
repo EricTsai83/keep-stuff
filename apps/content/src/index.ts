@@ -3,6 +3,7 @@ import {
   type PreviewClaims,
   previewPath,
   sharedFrameAncestors,
+  sharePath,
   verifyPreviewToken,
   versionPath,
 } from "@keepstuff/core";
@@ -35,7 +36,7 @@ export default {
       // author-made files off the host where the owner is signed in.
       const response =
         url.origin === origins.site
-          ? await handleSite(parseSiteRoute(url), request, origins, env)
+          ? await handleSite(parseSiteRoute(url), url, request, origins, env)
           : await handleContent(parseContentRoute(url), request, url.origin, origins, env);
       return response ?? notFound(origins);
     } catch (error) {
@@ -49,6 +50,7 @@ export default {
 /** Returns null when there is nothing the reader may see. */
 async function handleSite(
   route: SiteRoute | null,
+  url: URL,
   request: Request,
   origins: Origins,
   env: Env,
@@ -56,21 +58,22 @@ async function handleSite(
   switch (route?.type) {
     case undefined:
       return null;
-    case "redirect":
-      return redirect(route.location);
     case "home":
       return homePage(origins, await listPublicItems(env.DB));
     case "index":
       return jsonResponse(request, indexDocument(origins, await listPublicItems(env.DB)));
     case "share": {
-      const item = await findSharedItem(env.DB, route.publicId);
-      return item && sharePage(origins, item);
+      const item = await findSharedItem(env.DB, route.address);
+      if (!item) return null;
+      // Links from before the key moved to the query. The address bar gets the current form.
+      const isCurrent = url.pathname === new URL(sharePath(item), url).pathname;
+      return isCurrent ? sharePage(origins, item) : redirect(sharePath(item));
     }
     case "versions": {
-      const versions = await listSharedVersions(env.DB, route.publicId);
+      const versions = await listSharedVersions(env.DB, route.address);
       const [latest] = versions;
       if (!latest) return null;
-      const document = versionsDocument(origins, route.publicId, versions);
+      const document = versionsDocument(origins, latest.id, versions);
       return jsonResponse(request, document, { visibility: latest.visibility });
     }
   }
@@ -90,16 +93,18 @@ async function handleContent(
     case "redirect":
       return redirect(route.location);
     case "manifest": {
-      const manifest = await findSharedManifest(env.DB, route.publicId, route.version);
+      const address = { name: route.name, key: null };
+      const manifest = await findSharedManifest(env.DB, address, route.version);
       if (!manifest) return null;
       const document = manifestDocument(origins, manifest);
       return jsonResponse(request, document, { visibility: manifest.visibility });
     }
     case "file": {
-      const file = await findSharedFile(env.DB, route.publicId, route.version, route.path);
+      const address = { name: route.name, key: null };
+      const file = await findSharedFile(env.DB, address, route.version, route.path);
       if (!file) return null;
       return serveFile(request, env.BUCKET, file, {
-        baseUrl: origin + versionPath(route.publicId, route.version),
+        baseUrl: origin + versionPath(route.name, route.version),
         frameAncestors: sharedFrameAncestors(origins.site),
         cacheControl: "no-cache",
         noindex: file.visibility !== "public",
@@ -131,7 +136,12 @@ function readPreviewToken(token: string, env: Env): Promise<PreviewClaims | null
 
 /** The same answer whether a page never existed, is private, or was withdrawn. */
 function notFound(origins: Origins): Response {
-  return errorPage(origins, 404, "找不到這個頁面", "連結可能有誤，或作者已停止分享。");
+  return errorPage(
+    origins,
+    404,
+    "找不到這個頁面",
+    "連結可能不完整，或作者已停止分享。請向分享的人索取完整連結。",
+  );
 }
 
 function unavailable(origins: Origins): Response {

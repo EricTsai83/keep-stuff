@@ -41,7 +41,14 @@ export class Cli {
     });
   }
 
-  async publish(id: string, page: string, expectedVersion = 0): Promise<Json> {
+  /** Publishes a new page. The CLI picks its ID. */
+  async create(page: string, ...options: string[]): Promise<Json> {
+    const result = await this.run("publish", page, ...options);
+    expect(result).toMatchObject({ ok: true, version: 1, visibility: "private" });
+    return result;
+  }
+
+  async publish(id: string, page: string, expectedVersion: number): Promise<Json> {
     const expectation = ["--expected-version", String(expectedVersion)];
     const result = await this.run("publish", page, "--id", id, ...expectation);
     expect(result).toMatchObject({ ok: true, version: expectedVersion + 1 });
@@ -70,8 +77,8 @@ export async function createToken(
 }
 
 type TestFixtures = {
-  /** An item ID that no other test uses. */
-  id: string;
+  /** A word that no other test uses, to find this test's pages by. */
+  word: string;
   /** Writes a one-file page and returns its path. */
   writePage: (title: string, body?: string) => Promise<string>;
   folder: string;
@@ -92,7 +99,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
   ],
 
   // biome-ignore lint/correctness/noEmptyPattern: Playwright reads the fixture names from here
-  id: async ({}, use, info) => {
+  word: async ({}, use, info) => {
     await use(`${info.project.name}-${info.testId.slice(-10)}-${Date.now().toString(36)}`);
   },
 
