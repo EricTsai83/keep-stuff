@@ -108,7 +108,11 @@ export type SharingRow = {
   visibility: Visibility;
   sharing_revision: number;
 };
-type SharingDecision = Omit<SharingRow, "id">;
+/**
+ * Its revision alone does not identify a decision. Once one is dropped because the journal is ahead
+ * of D1, the next one can have the same number.
+ */
+export type SharingDecision = Omit<SharingRow, "id">;
 type DeletionRow = { id: string; latest_version: number; deleted_at: string; deleted_by: string };
 
 export const recordOf = {
@@ -188,8 +192,7 @@ export const journalVersion = Effect.fn("journalVersion")(function* (
  * after the restore point, so it is dropped, and D1 stays behind the journal until a rebuild.
  *
  * Returns the revision it was written as, or null if there was nothing to write. With `only`,
- * that is so for every other decision. Its number alone does not tell: once a decision is dropped,
- * the next one can have the same.
+ * that is so for every other decision.
  */
 export const journalSharing = Effect.fn("journalSharing")(function* (
   itemId: string,

@@ -384,14 +384,15 @@ SET visibility = :visibility,
     sharing_revision = sharing_revision + 1
 WHERE id = :id AND workspace_id = :workspace AND deleted_at IS NULL
   AND (:visibility = 'private' OR (visibility <> :visibility
-         AND sharing_revision = :last_seen AND sharing_revision <= sharing_journaled
+         AND sharing_revision = :seen_revision AND visibility = :seen_visibility
+         AND public_id IS :seen_key AND sharing_revision <= sharing_journaled
          AND latest_version > 0 AND latest_version = :expected));
 ```
 
 - 分享時檢查最新版本，避免公開作者還沒看過的內容。**停止分享時省略其他檢查**，並將 `:new_key` 設為 `NULL`，讓撤回不會被新版本阻擋。作品已經是 `private` 時也照樣記下，因為 D1 還原後，`journal/` 裡可能仍是分享中。
 - 早期直接公開的作品以 ID 作為 `public_id`。ID 不是秘密，所以下次變更可見範圍時換成真正的金鑰。
 - 前一次變更還沒寫入 `journal/` 時，先寫入再處理停止分享以外的變更。寫不進去就回傳 `UNAVAILABLE`，原因見 4.3 節。
-- 處理分享期間若又有新的決定，例如停止分享，就回傳 `VERSION_CONFLICT`，不蓋過它。這裡不用 `UNAVAILABLE`，因為它要求以相同參數重試，會把剛停止分享的作品再次公開。
+- 處理分享期間若又有新的決定，例如停止分享，就回傳 `VERSION_CONFLICT`，不蓋過它。比對時不能只看修訂號，因為 `journal/` 較新時，被捨棄的決定會讓出號碼，下一個決定可能同號。這裡不用 `UNAVAILABLE`，因為它要求以相同參數重試，會把剛停止分享的作品再次公開。
 - 更新 0 列時重新讀取作品。可見範圍已符合要求就回傳成功，其餘依狀態回傳衝突、尚未發布或已刪除。
 - 變更後寫入 `journal/sharing/{id}/{rev}.json`。失敗時由排程補記，並在管理介面警告。
 

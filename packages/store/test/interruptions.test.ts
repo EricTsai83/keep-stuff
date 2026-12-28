@@ -448,3 +448,28 @@ it("does not drop a withdrawal in place of an earlier decision with the same num
   await rebuild();
   expect(await visibilityOf("a")).toBe("private");
 });
+
+it.each(["link", "public"] as const)(
+  "does not share over a withdrawal that the journal has with the same number, as %s",
+  async (visibility) => {
+    await publish("a", 0, "one");
+    const share = (to: typeof store, as: "link" | "public") =>
+      setSharing(to, actor, "a", { visibility: as, expectedVersion: 1 });
+    const withdraw = () => setSharing(store, actor, "a", { visibility: "private" });
+    await share(store, "link");
+    const rewind = await takeSnapshot();
+    await withdraw();
+    await rewind();
+    // Going from one to the other makes a second revision, which the journal has as a withdrawal.
+    const offline = failingStore("list", startsWith("journal/sharing/"));
+    await share(offline, "public");
+    const overtaken = interruptedQuery("after", "FROM items", async () => {
+      await runHourlyMaintenance(store);
+      expect((await withdraw()).journalPending).toBe(false);
+    });
+    await share(overtaken, visibility).catch(() => undefined);
+    expect(await visibilityOf("a")).toBe("private");
+    await rebuild();
+    expect(await visibilityOf("a")).toBe("private");
+  },
+);

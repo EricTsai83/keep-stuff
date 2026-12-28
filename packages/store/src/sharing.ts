@@ -8,7 +8,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { run } from "./database.ts";
-import { attemptJournal, journalSharing, tryJournal } from "./journal.ts";
+import { attemptJournal, journalSharing, type SharingDecision, tryJournal } from "./journal.ts";
 import { type Actor, getItemState, type ItemState } from "./state.ts";
 
 /**
@@ -24,13 +24,16 @@ export const setSharing = Effect.fn("setSharing")(function* (
   const { visibility } = input;
   const expectedVersion = input.visibility === "private" ? null : input.expectedVersion;
   const before = yield* getItemState(actor, itemId);
-  let changes = yield* changeSharing(actor, itemId, input, before.sharing_revision);
+  let changes = yield* changeSharing(actor, itemId, input, before);
   if (changes === 0 && before.visibility !== visibility && isPending(before)) {
     // The journal tells whether D1 went back in time, but only as long as a single decision is
     // open. Two in a row could pass over a withdrawal that D1 has forgotten, and revive its link.
     const write = journalSharing(itemId, before);
     const recorded = Option.getOrNull(yield* attemptJournal("sharing", itemId, write));
-    if (recorded !== null) changes = yield* changeSharing(actor, itemId, input, recorded);
+    if (recorded !== null) {
+      const last = { ...before, sharing_revision: recorded };
+      changes = yield* changeSharing(actor, itemId, input, last);
+    }
   }
   const item = yield* getItemState(actor, itemId);
   if (changes === 0 && item.visibility !== visibility) {
@@ -72,10 +75,10 @@ const isLaterDecision = (item: ItemState, before: ItemState) =>
  * A withdrawal always counts, also of what is private already. After D1 was restored, the journal
  * may still share the item, and it would come back with a rebuild.
  *
- * Anything else changes nothing unless `last` still is the last revision. What the owner has
+ * Anything else changes nothing unless `last` still is the last decision. What the owner has
  * decided since the request to share read the item is later than that request.
  */
-const changeSharing = (actor: Actor, itemId: string, input: ShareInput, last: number) => {
+const changeSharing = (actor: Actor, itemId: string, input: ShareInput, last: SharingDecision) => {
   const { visibility } = input;
   return run(
     `UPDATE items
@@ -84,7 +87,8 @@ const changeSharing = (actor: Actor, itemId: string, input: ShareInput, last: nu
                           THEN ?4 ELSE public_id END,
          sharing_revision = sharing_revision + 1
      WHERE id = ?1 AND workspace_id = ?2 AND deleted_at IS NULL
-       AND (?3 = 'private' OR (visibility <> ?3 AND sharing_revision = ?6
+       AND (?3 = 'private' OR (visibility <> ?3 AND sharing_revision = ?6 AND visibility = ?7
+                               AND public_id IS ?8
                                AND sharing_revision <= sharing_journaled
                                AND latest_version > 0 AND latest_version = ?5))`,
     itemId,
@@ -94,7 +98,9 @@ const changeSharing = (actor: Actor, itemId: string, input: ShareInput, last: nu
     // dead. Items that were public before keys existed have their ID here, which is no secret.
     visibility === "private" ? null : createShareKey(),
     input.visibility === "private" ? null : input.expectedVersion,
-    last,
+    last.sharing_revision,
+    last.visibility,
+    last.public_id,
   );
 };
 
