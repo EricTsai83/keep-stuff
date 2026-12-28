@@ -161,8 +161,12 @@ export function failingStore(
   };
 }
 
-/** A store where something else happens right before the first query that contains some SQL. */
-export function interruptedQuery(sql: string, event: () => Promise<unknown>): Store {
+/** A store where something else happens around the first query that contains some SQL. */
+export function interruptedQuery(
+  when: "before" | "after",
+  sql: string,
+  event: () => Promise<unknown>,
+): Store {
   let hasHappened = false;
   const pausing = (statement: D1PreparedStatement): D1PreparedStatement =>
     new Proxy(statement, {
@@ -171,11 +175,12 @@ export function interruptedQuery(sql: string, event: () => Promise<unknown>): St
         if (typeof value !== "function") return value;
         if (property === "bind") return (...input: unknown[]) => pausing(target.bind(...input));
         return async (...input: unknown[]) => {
-          if (!hasHappened) {
-            hasHappened = true;
-            await event();
-          }
-          return value.apply(target, input);
+          const isNow = !hasHappened;
+          hasHappened = true;
+          if (isNow && when === "before") await event();
+          const result = await value.apply(target, input);
+          if (isNow && when === "after") await event();
+          return result;
         };
       },
     });

@@ -236,7 +236,8 @@ export const importRecord = Effect.fn("importRecord")(function* (
       const last = yield* findLastSharing(record.itemId);
       if (last && last.revision >= record.revision) return;
       yield* replaySharing(actor, record, "backup");
-      return yield* journalSharing(record.itemId);
+      yield* journalSharing(record.itemId);
+      return;
     }
   }
 });
@@ -410,14 +411,16 @@ const replayVersion = Effect.fn("replayVersion")(function* (
 
 /**
  * Applies a sharing record if D1 does not have a later one. After a conflict, the record was made
- * for other content, so it may only close the item, and its key does not open this one. The state
- * that results is then a new decision, which stays pending until the journal has it.
+ * for other content, so it may only close the item, and its key does not open this one. If D1 has
+ * another key than the record, a withdrawal came between the two, and that one still holds. The
+ * state that results is then a new decision, which stays pending until the journal has it.
  *
  * Nor does it undo a withdrawal that is still pending. That one goes behind the record, whatever
  * its number is now.
  */
 function replaySharing(actor: Actor, record: SharingRecord, origin: Origin) {
-  const closes = "(?3 = 'private' OR (?3 = 'link' AND visibility = 'public'))";
+  const closes = `(?3 = 'private' OR (?3 = 'link' AND visibility = 'public')
+                   OR public_id IS NOT ?4)`;
   const unlessForOther = (value: string, current: string, closed: string) =>
     `CASE WHEN has_conflict = 0 THEN ${value} WHEN ${closes} THEN ${closed} ELSE ${current} END`;
   return replay(origin, [

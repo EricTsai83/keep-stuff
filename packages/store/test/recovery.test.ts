@@ -432,17 +432,15 @@ it("does not lead the link of other content to an item with a conflict", async (
   for (const id of ["linked", "closed"]) await publish(id, 0, "something private");
   const offline = failingStore("put", (key) => key.startsWith("journal/"));
   await setSharing(offline, actor, "linked", { visibility: "link", expectedVersion: 1 });
-  const { shareKey } = (await getItem(store, actor, "linked")).item;
 
   await rebuild();
-  expect((await getItem(store, actor, "linked")).item).toMatchObject({
-    visibility: "link",
-    shareKey,
-  });
-  expect((await getItem(store, actor, "closed")).item).toMatchObject({
-    visibility: "private",
-    shareKey: null,
-  });
+  for (const id of ["linked", "closed"]) {
+    // Its own link closes as well. It looks just like one that was withdrawn after a restore point.
+    expect((await getItem(store, actor, id)).item).toMatchObject({
+      visibility: "private",
+      shareKey: null,
+    });
+  }
 });
 
 it("remembers a conflict that only the journal shows", async () => {
@@ -499,6 +497,29 @@ it("still withdraws an item that has a conflict", async () => {
   await publish("narrowed", 1, "another two");
   expect((await rebuild()).conflicts).toEqual(["narrowed v2"]);
   expect(await visibilityOf("narrowed")).toBe("private");
+});
+
+it("lets no withdrawn key work again on an item that has a conflict", async () => {
+  const link = { visibility: "link" as const, expectedVersion: 1 };
+  await publish("revived", 0, "one");
+  await setSharing(store, actor, "revived", link);
+  const goBack = await takeSnapshot();
+  await setSharing(store, actor, "revived", { visibility: "private" });
+  await publish("revived", 1, "two");
+  await setSharing(store, actor, "revived", { ...link, expectedVersion: 2 });
+  await goBack();
+  await publish("revived", 1, "another two");
+
+  // The last record shares the item again, but with another key than D1 has gone back to.
+  expect((await rebuild()).conflicts).toEqual(["revived v2"]);
+  for (const prepare of [async () => {}, wipeDatabase]) {
+    await prepare();
+    await rebuild();
+    expect((await getItem(store, actor, "revived")).item).toMatchObject({
+      visibility: "private",
+      shareKey: null,
+    });
+  }
 });
 
 it("puts a decision made after a rewind behind the ones the journal knows", async () => {

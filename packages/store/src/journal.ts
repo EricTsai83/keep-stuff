@@ -185,14 +185,22 @@ export const journalVersion = Effect.fn("journalVersion")(function* (
  * Writes the current sharing. If the journal is ahead, D1 was restored and not rebuilt since. Then
  * a withdrawal moves behind everything the journal knows. Anything else may show what was withdrawn
  * after the restore point, so it is dropped, and D1 stays behind the journal until a rebuild.
+ *
+ * Returns the revision it was written as, or null if there was nothing to write. With `only`,
+ * that is so for every other revision.
  */
-export const journalSharing = Effect.fn("journalSharing")(function* (itemId: string) {
+export const journalSharing = Effect.fn("journalSharing")(function* (
+  itemId: string,
+  only: number | null = null,
+) {
   const row = yield* first<SharingRow>(
     `SELECT id, public_id, visibility, sharing_revision FROM items
-     WHERE id = ?1 AND sharing_revision > sharing_journaled`,
+     WHERE id = ?1 AND sharing_revision > sharing_journaled
+       AND (?2 IS NULL OR sharing_revision = ?2)`,
     itemId,
+    only,
   );
-  if (!row) return;
+  if (!row) return null;
   const last = yield* findLastSharing(itemId);
   const isAhead = last !== null && !(yield* isWritten(last, row));
   const isWithdrawal = row.visibility === "private";
@@ -228,6 +236,7 @@ export const journalSharing = Effect.fn("journalSharing")(function* (itemId: str
   if (isAhead && !isWithdrawal) {
     return yield* new StoreFault({ message: "The database has to be rebuilt first" });
   }
+  return revision;
 });
 
 type LastSharing = { key: string; revision: number };
@@ -304,23 +313,28 @@ export const applyRevocations = Effect.fn("applyRevocations")(function* (cursor?
 type RecordType = DurableRecord["type"] | "revocation";
 type ListedRecord = [id: string, number: number, mark: string | null];
 
-/**
- * Runs a journal write that must not fail the operation it belongs to. Tells whether it worked.
- */
-export const tryJournal = <E, R>(
+/** Runs a journal write that must not fail the operation it belongs to. */
+export const attemptJournal = <A, E, R>(
   record: RecordType,
   itemId: string,
-  write: Effect.Effect<void, E, R>,
-): Effect.Effect<boolean, never, R> =>
+  write: Effect.Effect<A, E, R>,
+): Effect.Effect<Option.Option<A>, never, R> =>
   write.pipe(
-    Effect.as(true),
+    Effect.map(Option.some),
     Effect.catchCause((cause) =>
       Effect.as(
         Console.error({ event: "journal_failed", record, itemId, error: Cause.pretty(cause) }),
-        false,
+        Option.none(),
       ),
     ),
   );
+
+/** The same, for those who only need to know whether it worked. */
+export const tryJournal = <A, E, R>(
+  record: RecordType,
+  itemId: string,
+  write: Effect.Effect<A, E, R>,
+) => Effect.map(attemptJournal(record, itemId, write), Option.isSome);
 
 const PENDING = {
   versions: `SELECT v.item_id AS id, v.version FROM versions v JOIN items i ON i.id = v.item_id

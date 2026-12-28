@@ -6,8 +6,9 @@ import {
   VersionConflict,
 } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { run } from "./database.ts";
-import { journalSharing, tryJournal } from "./journal.ts";
+import { attemptJournal, journalSharing, tryJournal } from "./journal.ts";
 import { type Actor, getItemState, type ItemState } from "./state.ts";
 
 /**
@@ -21,15 +22,17 @@ export const setSharing = Effect.fn("setSharing")(function* (
 ) {
   const { visibility } = input;
   const expectedVersion = input.visibility === "private" ? null : input.expectedVersion;
+  const before = yield* getItemState(actor, itemId);
   let changes = yield* changeSharing(actor, itemId, input);
-  let item = yield* getItemState(actor, itemId);
-  if (changes === 0 && item.visibility !== visibility && isPending(item)) {
+  if (changes === 0 && before.visibility !== visibility && isPending(before)) {
     // The journal tells whether D1 went back in time, but only as long as a single decision is
     // open. Two in a row could pass over a withdrawal that D1 has forgotten, and revive its link.
-    yield* tryJournal("sharing", itemId, journalSharing(itemId));
-    changes = yield* changeSharing(actor, itemId, input);
-    item = yield* getItemState(actor, itemId);
+    const write = journalSharing(itemId, before.sharing_revision);
+    const recorded = Option.getOrNull(yield* attemptJournal("sharing", itemId, write));
+    // That can take a while. Whatever the owner has decided since then is later than this.
+    if (recorded !== null) changes = yield* changeSharing(actor, itemId, input, recorded);
   }
+  const item = yield* getItemState(actor, itemId);
   if (changes === 0 && item.visibility !== visibility) {
     if (item.latest_version === 0) {
       return yield* new NotPublished({ message: "Publish a version before sharing" });
@@ -58,8 +61,15 @@ const isPending = (item: ItemState) => item.sharing_revision > item.sharing_jour
 /**
  * A withdrawal always counts, also of what is private already. After D1 was restored, the journal
  * may still share the item, and it would come back with a rebuild.
+ *
+ * With `onlyAfter`, nothing changes unless that revision is still the last one.
  */
-const changeSharing = (actor: Actor, itemId: string, input: ShareInput) => {
+const changeSharing = (
+  actor: Actor,
+  itemId: string,
+  input: ShareInput,
+  onlyAfter: number | null = null,
+) => {
   const { visibility } = input;
   return run(
     `UPDATE items
@@ -69,7 +79,8 @@ const changeSharing = (actor: Actor, itemId: string, input: ShareInput) => {
          sharing_revision = sharing_revision + 1
      WHERE id = ?1 AND workspace_id = ?2 AND deleted_at IS NULL
        AND (?3 = 'private' OR (visibility <> ?3 AND sharing_revision <= sharing_journaled
-                               AND latest_version > 0 AND latest_version = ?5))`,
+                               AND latest_version > 0 AND latest_version = ?5))
+       AND (?6 IS NULL OR sharing_revision = ?6)`,
     itemId,
     actor.workspaceId,
     visibility,
@@ -77,6 +88,7 @@ const changeSharing = (actor: Actor, itemId: string, input: ShareInput) => {
     // dead. Items that were public before keys existed have their ID here, which is no secret.
     visibility === "private" ? null : createShareKey(),
     input.visibility === "private" ? null : input.expectedVersion,
+    onlyAfter,
   );
 };
 

@@ -214,7 +214,7 @@ it("does not erase the copy that a rebuild has just moved a file to", async () =
     .prepare("UPDATE blobs SET created_at = ?1")
     .bind(new Date(later() + DAY).toISOString())
     .run();
-  const overtaken = interruptedQuery("SELECT sha256, r2_key FROM blobs", async () => {
+  const overtaken = interruptedQuery("before", "SELECT sha256, r2_key FROM blobs", async () => {
     await db.prepare("UPDATE blobs SET created_at = ?1").bind(new Date(0).toISOString()).run();
     await rebuild();
   });
@@ -359,6 +359,8 @@ it.each(["at once", "one after the other, while R2 cannot be read"])(
       const offline = failingStore("list", startsWith("journal/sharing/"));
       await setSharing(offline, actor, "a", everyone);
       await expectCode(setSharing(offline, actor, "a", link), "UNAVAILABLE");
+      // The journal has later decisions than the one that waits, which is dropped for them.
+      await expectCode(setSharing(store, actor, "a", link), "UNAVAILABLE");
       await setSharing(store, actor, "a", link);
     }
     await rebuild();
@@ -378,4 +380,33 @@ it("shares again after a withdrawal that had to wait, once that is recorded", as
   expect(journalPending).toBe(false);
   expect(shareKey).not.toBe(withdrawn);
   expect(await keysUnder("journal/sharing/a/")).toHaveLength(3);
+});
+
+it.each(["link", "private"] as const)(
+  "lets a withdrawal win over a share that waits for the journal, of what was %s",
+  async (visibility) => {
+    await publish("a", 0, "one");
+    const offline = failingStore("put", startsWith("journal/sharing/"));
+    await setSharing(offline, actor, "a", { visibility, expectedVersion: 1 });
+    const overtaken = interrupted("list", "before", hasPrefix("journal/sharing/a/"), () =>
+      setSharing(store, actor, "a", { visibility: "private" }),
+    );
+    const everyone = { visibility: "public" as const, expectedVersion: 1 };
+    await expectCode(setSharing(overtaken, actor, "a", everyone), "UNAVAILABLE");
+    expect(await visibilityOf("a")).toBe("private");
+    // Asking once more is a new decision.
+    expect((await setSharing(store, actor, "a", everyone)).visibility).toBe("public");
+  },
+);
+
+it("does not share again what is withdrawn while a share finds nothing to change", async () => {
+  await publish("a", 0, "one");
+  const everyone = { visibility: "public" as const, expectedVersion: 1 };
+  await setSharing(store, actor, "a", everyone);
+  const offline = failingStore("put", startsWith("journal/sharing/"));
+  const overtaken = interruptedQuery("after", "UPDATE items", () =>
+    setSharing(offline, actor, "a", { visibility: "private" }),
+  );
+  await expectCode(setSharing(overtaken, actor, "a", everyone), "UNAVAILABLE");
+  expect(await visibilityOf("a")).toBe("private");
 });
