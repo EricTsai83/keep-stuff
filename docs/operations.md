@@ -102,8 +102,8 @@ token 在管理介面的「設定」建立，並存入 macOS 鑰匙圈。其他�
 安裝教 Agent 使用 CLI 的 Skill。它編譯在 CLI 裡，所以內容一定符合目前的 CLI 版本：
 
 ```sh
-keepstuff skill install                          # Claude Code，所有專案都能用
-keepstuff skill install --dir ~/.codex/skills    # 其他 Agent 的 skills 資料夾
+keepstuff skill install                             # 電腦上的 Claude Code 與 Codex，所有專案都能用
+keepstuff skill install --dir ~/.cursor/skills      # 其他 Agent 的 skills 資料夾
 ```
 
 更新時在 `main` 執行：
@@ -112,9 +112,9 @@ keepstuff skill install --dir ~/.codex/skills    # 其他 Agent 的 skills 資�
 git pull && pnpm install && pnpm --filter @keepstuff/cli build && keepstuff skill install
 ```
 
-- 用 `--dir` 裝過的資料夾記在 `~/.config/keepstuff/skills.json`。之後不帶 `--dir` 執行，會更新 Claude Code 和所有記住的資料夾。
+- 有 `~/.claude` 就裝到 `~/.claude/skills`，有 `~/.codex` 就裝到 `~/.agents/skills`。後者也有其他 Agent 會讀。
+- 用 `--dir` 裝過的資料夾記在 `~/.config/keepstuff/skills.json`，之後不帶 `--dir` 執行也會一起更新。不想再更新就刪除裡面的 `keepstuff` 資料夾。
 - 任何一處的 Skill 過期時，CLI 會在 stderr 提醒。
-- 不想再更新某個 Agent，刪除它的 `keepstuff` Skill 資料夾即可。
 - 安裝的 Skill 由 CLI 管理，更新時直接取代。要修改就改 `skills/keepstuff`，不要改安裝後的檔案。
 - 開發 Skill 時可以把 `skills/keepstuff` 連結到 skills 資料夾，修改立即生效。CLI 不會改動連結。
 

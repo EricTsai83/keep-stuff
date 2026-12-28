@@ -104,12 +104,11 @@ command("login", "connect to your KeepStuff")
 
 command("manage", "open the management UI").action(manageCommand);
 
-command(
-  "install",
-  "install the skill of this version, or update it everywhere it was installed",
-  skill,
-)
-  .option("--dir <folder>", "skills folder of another agent. Remembered for later updates")
+command("install", "install or update the skill for Claude Code and Codex", skill)
+  .option(
+    "--dir <folder>",
+    "only this skills folder, for another agent. Remembered for later updates",
+  )
   .action(installSkillCommand);
 
 try {
