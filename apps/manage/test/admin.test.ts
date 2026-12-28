@@ -260,6 +260,28 @@ describe("the system", () => {
     expect([...phases]).toEqual(["revocations", "deletions", "versions", "sharing", "files"]);
   });
 
+  it("names a damaged journal record to the owner and in the log", async () => {
+    const closed = { MAINTENANCE: "true" };
+    const key = "journal/deletions/damaged.json";
+    await env.BUCKET.put(key, "{");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const rebuild = (query: string) =>
+        owner("POST", `/system/rebuild${query}`, undefined, closed);
+      // The first step handles the revoked tokens, and the second one the deletions.
+      const { nextCursor } = (await rebuild("")).body;
+      const { status, body } = await rebuild(`?cursor=${encodeURIComponent(String(nextCursor))}`);
+      const message = `Journal record ${key} is not readable`;
+      expect([status, body]).toEqual([500, { ok: false, error: { code: "INTERNAL", message } }]);
+      expect(log).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ code: "INTERNAL", error: expect.stringContaining(message) }),
+      );
+    } finally {
+      log.mockRestore();
+      await env.BUCKET.delete(key);
+    }
+  });
+
   it("reports status, backups and scheduled work", async () => {
     await agent.call("POST", "/backups");
     const { body } = await owner("GET", "/system");

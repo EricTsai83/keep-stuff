@@ -92,8 +92,9 @@ const normalized = <Item extends string>(
     Schema.decode(SchemaTransformation.transform({ decode: normalize, encode: (items) => items })),
   );
 
+/** May be left out, but not sent as `null`. That would hide a mistake of the caller. */
 const optionally = <S extends Schema.Top>(schema: S, value: S["Encoded"]) =>
-  schema.pipe(Schema.withDecodingDefault(Effect.succeed(value)));
+  schema.pipe(Schema.withDecodingDefaultKey(Effect.succeed(value)));
 
 export const VersionContent = Schema.Struct({
   title: text(1, LIMITS.titleLength),
@@ -149,7 +150,7 @@ export const CreateTokenInput = Schema.Struct({
 });
 export const ListItemsInput = Schema.Struct({
   query: optionally(text(0, 200), ""),
-  cursor: Schema.optional(
+  cursor: Schema.optionalKey(
     Schema.String.check(
       Schema.makeFilter((cursor) => cursor.length <= 300 || "must have at most 300 characters"),
     ),
@@ -203,7 +204,7 @@ export const VersionRecord = Schema.Struct({
   fingerprint: Sha256,
   publishedAt: Timestamp,
   publishedBy: Schema.String,
-  files: Schema.Array(Schema.Struct({ ...storedFile, r2Key: Schema.optional(Schema.String) })),
+  files: Schema.Array(Schema.Struct({ ...storedFile, r2Key: Schema.optionalKey(Schema.String) })),
 });
 export const SharingRecord = Schema.Struct({
   ...recordBase,

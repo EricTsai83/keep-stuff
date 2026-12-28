@@ -96,6 +96,8 @@ describe("publishing through the API", () => {
       ["GET", "/items/errors/versions/x", undefined, 422, "INVALID_INPUT"],
       ["GET", "/items/errors/draft", undefined, 404, "NOT_FOUND"],
       ["GET", "/nowhere", undefined, 404, "NOT_FOUND"],
+      ["GET", "/items/", undefined, 404, "NOT_FOUND"],
+      ["GET", "/items//draft", undefined, 404, "NOT_FOUND"],
     ];
     for (const [method, path, body, status, code] of cases) {
       const response = await agent.call(method, path, body);
@@ -108,12 +110,17 @@ describe("publishing through the API", () => {
     const { headers } = agent;
     const notJson = await send("/api/v1/blobs/missing", { method: "POST", headers, body: "{" });
     expect(notJson.status).toBe(422);
+    for (const path of ["/api", "/api/v2/items"]) {
+      const unknown = await send(path);
+      expect([unknown.status, unknown.headers.get("Cache-Control")]).toEqual([404, "no-store"]);
+    }
     const huge = await send("/api/v1/blobs/missing", {
       method: "POST",
       headers,
       body: "x".repeat(1_000_001),
     });
     expect(huge.status).toBe(422);
+    expect(await huge.json()).toMatchObject({ error: { message: "The request is too large" } });
   });
 
   it("reads JSON whatever its content type says, also where there is nothing to read", async () => {
@@ -143,6 +150,57 @@ describe("publishing through the API", () => {
     );
     expect(status).toBe(200);
     expect(body.items.map(({ id }) => id)).toEqual(["repeated"]);
+  });
+
+  it("takes a semicolon in a path for a part of the name", async () => {
+    const { sha256 } = await agent.upload("semicolon");
+    const content = await contentOf(agent, "page");
+    const files = [...content.files, { kind: "source", path: "a;b/c;d.txt", sha256 }];
+    const input = { expectedVersion: 0, content: { ...content, files } };
+    expect((await agent.call("POST", "/items/semicolon/versions", input)).status).toBe(201);
+    const { headers } = agent;
+    const folder = "/api/v1/items/semicolon/versions/1/files/source";
+    for (const path of ["a;b/c;d.txt", "a%3Bb%2Fc%3Bd.txt"]) {
+      const file = await send(`${folder}/${path}`, { headers });
+      expect([path, file.status, await file.text()]).toEqual([path, 200, "semicolon"]);
+    }
+    expect((await send(`${folder}/a;b/c`, { headers })).status).toBe(404);
+    expect((await agent.call("GET", "/items/semicolon;x=1")).status).toBe(422);
+  });
+
+  it("does not take null for a field that was left out", async () => {
+    const content = await contentOf(agent, "page");
+    const { summary: _, tags: __, ...required } = content;
+    const publishing = (fields: object) => ({
+      expectedVersion: 0,
+      content: { ...required, ...fields },
+    });
+    const drafting = { expectedRevision: 0, baseVersion: null, content };
+    const refused = [
+      await agent.call("POST", "/items/nulls/versions", publishing({ summary: null })),
+      await agent.call("POST", "/items/nulls/versions", publishing({ tags: null })),
+      await agent.call("PUT", "/items/nulls/draft", drafting),
+    ];
+    for (const { status, body } of refused) {
+      expect([status, body]).toMatchObject([422, { error: { code: "INVALID_INPUT" } }]);
+    }
+    const accepted = await agent.call("POST", "/items/nulls/versions", publishing({}));
+    expect(accepted.status).toBe(201);
+  });
+
+  it("calls a request too large only if it is", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const body = new ReadableStream({
+        pull: (controller) => controller.error(new Error("Network connection lost.")),
+      });
+      const init = { method: "POST", headers: agent.headers, body, duplex: "half" };
+      const response = await send("/api/v1/blobs/missing", init);
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({ error: { code: "UNAVAILABLE" } });
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it("rejects an upload whose bytes do not match", async () => {

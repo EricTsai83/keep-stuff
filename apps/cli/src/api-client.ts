@@ -62,7 +62,7 @@ const make = Effect.fn("ApiClient.make")(function* ({ url, token }: Connection) 
     url,
     // An empty cursor is none. Taken for one, it would ask for what comes after the last page.
     listItems: ({ query = "", cursor, limit = 50, sort = "updated" }: ListQuery) =>
-      call(client.listItems({ query: { query, cursor: cursor || undefined, limit, sort } })),
+      call(client.listItems({ query: { query, limit, sort, ...(cursor && { cursor }) } })),
     getItem: (id: string) => call(client.getItem({ params: { id } })),
     getVersion: (id: string, version: number) =>
       call(client.getVersion({ params: { id, version } })),

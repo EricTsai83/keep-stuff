@@ -15,12 +15,14 @@ import { Presenter } from "../present.ts";
 /** What the token API and the management UI share. */
 
 /**
- * Keeps only the failures that are part of the API. The rest are faults of KeepStuff or outages of
- * its storage, which the app turns into an answer in one place.
+ * Keeps only the failures that a caller can do something about. The rest are faults of KeepStuff or
+ * outages of its storage, which the app logs and turns into an answer in one place.
  */
 export const answer = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.catch(effect, (error) =>
-    isAppError(error) ? Effect.fail(error as Extract<E, AppError>) : Effect.die(error),
+    isAppError(error) && error._tag !== "INTERNAL"
+      ? Effect.fail(error as Extract<E, AppError>)
+      : Effect.die(error),
   );
 
 type ItemRequest = { readonly params: { readonly id: string } };

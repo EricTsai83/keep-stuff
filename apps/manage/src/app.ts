@@ -157,7 +157,11 @@ const routerConfig = Layer.succeed(HttpRouter.RouterConfig, {
   ignoreDuplicateSlashes: false,
   ignoreTrailingSlash: false,
   maxParamLength: 10_000,
+  // A semicolon is part of a name. The router would drop it and everything after it.
+  useSemicolonDelimiter: false,
 });
+/** A path with an empty part, such as an ID that was left out. */
+const EMPTY_PART = /\/(?:\/|$)/;
 
 /** Built once for all requests. What belongs to a single request is provided to each run. */
 const routesOf = <A, E, R>(api: Layer.Layer<A, E, R>) =>
@@ -202,6 +206,7 @@ const callApi = Effect.fn("callApi")(function* <E>(
 });
 
 const readRequest = Effect.fn("readRequest")(function* ({ request, path }: Visit) {
+  if (EMPTY_PART.test(path)) return yield* notFound;
   if (isRead(request)) {
     // The path is a single parameter to the router, so its slashes must not separate anything.
     const [, folder, file] = FILE_PATH.exec(path) ?? [];
@@ -216,7 +221,11 @@ const readRequest = Effect.fn("readRequest")(function* ({ request, path }: Visit
   // The request keeps what was read here for the handler.
   yield* json.text.pipe(
     Effect.provideService(HttpServerRequest.MaxBodySize, JSON_LIMIT),
-    Effect.mapError(() => new InvalidInput({ message: "The request is too large" })),
+    Effect.mapError(({ reason }) =>
+      reason._tag === "RequestParseError" && reason.reason === "BodyTooLarge"
+        ? new InvalidInput({ message: "The request is too large" })
+        : reason,
+    ),
   );
   return json;
 });
@@ -257,7 +266,7 @@ const failed = ({ path }: Visit, cause: Cause.Cause<unknown>) =>
       const details = { path: loggable, code: failure._tag, error: Cause.pretty(cause) };
       console.error({ event: "request_failed", ...details });
     }
-    const headers = new Headers();
+    const headers = new Headers({ "Cache-Control": "no-store" });
     if (failure._tag === "UNAVAILABLE") headers.set("Retry-After", RETRY_AFTER_SECONDS);
     return Response.json(toErrorBody(failure), { status: ERROR_STATUS[failure._tag], headers });
   });
