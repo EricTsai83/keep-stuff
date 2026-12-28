@@ -8,18 +8,22 @@ const OLD = "# Old\n";
 const NEW = "# New\n";
 
 describe("the agent skill", () => {
+  let home: string;
   let claude: string;
   let codex: string;
+  let other: string;
   const read = (skills: string) => readFile(join(skills, "keepstuff/SKILL.md"), "utf8");
   const states = async (skill: string, folder?: string) =>
     (await installSkills(skill, folder)).map(({ before }) => before);
 
   beforeEach(async () => {
-    const root = await mkdtemp(join(tmpdir(), "keepstuff-skill-"));
-    vi.stubEnv("CLAUDE_CONFIG_DIR", join(root, "claude"));
-    vi.stubEnv("XDG_CONFIG_HOME", join(root, "config"));
-    claude = join(root, "claude/skills");
-    codex = join(root, "codex/skills");
+    home = await mkdtemp(join(tmpdir(), "keepstuff-skill-"));
+    vi.stubEnv("HOME", home);
+    for (const name of ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME"]) vi.stubEnv(name, "");
+    claude = join(home, ".claude/skills");
+    codex = join(home, ".agents/skills");
+    other = join(home, "other/skills");
+    await mkdir(join(home, ".claude"));
   });
   afterEach(() => vi.unstubAllEnvs());
 
@@ -34,22 +38,38 @@ describe("the agent skill", () => {
     expect(await hasOutdatedSkill(NEW)).toBe(false);
   });
 
+  it("installs for the agents on this computer", async () => {
+    await installSkills(NEW);
+    await expect(access(codex)).rejects.toThrow(); // Codex is not here yet.
+
+    await mkdir(join(home, ".codex"));
+    expect(await states(NEW)).toEqual(["current", "missing"]);
+    expect(await read(codex)).toBe(NEW);
+
+    vi.stubEnv("CLAUDE_CONFIG_DIR", home);
+    await installSkills(NEW);
+    expect(await read(join(home, "skills"))).toBe(NEW);
+  });
+
+  it("asks for a folder when it finds no agent", async () => {
+    await rm(join(home, ".claude"), { recursive: true });
+    await expect(installSkills(NEW)).rejects.toThrow("--dir");
+  });
+
   it("remembers the folders of other agents", async () => {
-    await installSkills(OLD, codex);
+    await installSkills(OLD, other);
     await expect(access(claude)).rejects.toThrow(); // Only the requested folder is touched.
     expect(await hasOutdatedSkill(NEW)).toBe(true);
 
     expect(await states(NEW)).toEqual(["missing", "outdated"]);
-    expect(await read(codex)).toBe(NEW);
-    expect(await states(NEW, codex)).toEqual(["current"]);
-    expect(await states(NEW)).toEqual(["current", "current"]);
+    expect(await read(other)).toBe(NEW);
   });
 
-  it("does not bring back a skill that was removed", async () => {
-    await installSkills(OLD, codex);
-    await rm(join(codex, "keepstuff"), { recursive: true });
+  it("does not bring back a skill that was removed from a remembered folder", async () => {
+    await installSkills(OLD, other);
+    await rm(join(other, "keepstuff"), { recursive: true });
     expect(await states(NEW)).toEqual(["missing"]);
-    await expect(read(codex)).rejects.toThrow("ENOENT");
+    await expect(read(other)).rejects.toThrow("ENOENT");
   });
 
   it("never writes through a link", async () => {
