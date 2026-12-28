@@ -1,6 +1,6 @@
 # 部署、備份與還原
 
-第一次部署照順序做第 1 到 4 節。之後更新只需要執行 `pnpm release`。
+第一次部署照順序做第 1 到 4 節。之後更新只需要執行 `pnpm release`，或依第 9 節設定自動部署。
 
 ## 1. 需要申請的服務
 
@@ -131,7 +131,7 @@ keepstuff export --out ~/Backups/keepstuff
 
 **A．還原資料庫**
 
-1. `pnpm release --maintenance`，讀者會看到 503，所有寫入停止。
+1. `pnpm release --maintenance`，讀者會看到 503，所有寫入停止。有設定自動部署時，還原完成前不要合併任何改動，否則網站會重新開放。
 2. 在 `apps/manage` 執行 `pnpm wrangler d1 time-travel restore DB --env production --timestamp=<時間>`。若 D1 已遺失，改為建立新的 D1、更新 `database_id`，再執行一次第 1 步。
 3. 開啟管理介面的「設定」，按「開始重建」。它會依序套用刪除、版本與分享紀錄，再檢查檔案。
 4. 顯示「所有檔案都在」後，抽查幾件作品，再執行 `pnpm release` 重新開放。
@@ -152,3 +152,25 @@ keepstuff export --out ~/Backups/keepstuff
 - 管理 Worker 的紀錄在 Cloudflare 後台的 Workers Logs。兩個 Worker 都不記錄共同連結的網址，因為連結本身就是存取權限。
 - 每小時的排程補寫備份紀錄。每天 03:30（台北時間）清除刪除滿 30 天的作品，以及沒有任何版本使用的檔案。
 - 程式出錯時，可用 `pnpm wrangler rollback --env production` 回到上一版。這不會還原資料庫。
+
+## 9. 自動部署（選用）
+
+[Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/) 會在 `main` 更新時執行測試，通過後執行 `pnpm release`。
+
+**只連接 `keepstuff-manage`。** `pnpm release` 會依序部署兩個 Worker，若兩個都連接，每次會重複部署。
+
+1. 在 Cloudflare 後台開啟 **Workers & Pages → keepstuff-manage → Settings → Builds**，按 **Connect**，選擇 GitHub repo。
+2. 填入以下設定：
+
+   | 欄位                  | 值                             |
+   | --------------------- | ------------------------------ |
+   | Git branch            | `main`                         |
+   | Build command         | `pnpm check`                   |
+   | Deploy command        | `pnpm release`                 |
+   | Root directory        | 留空或 `/`                     |
+   | Enable Preview Builds | 關閉。其他分支不應使用正式資料 |
+   | API token             | Create new token               |
+
+3. 到 **My Profile → API Tokens** 編輯剛建立的 token，加上 **Account → D1 → Edit**。自動產生的 token 沒有這項權限，無法更新資料庫。
+
+部署紀錄在 `keepstuff-manage` 的 **Deployments → View build history**。測試失敗時不會部署，線上維持原本的版本。

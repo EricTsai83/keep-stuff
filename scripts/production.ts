@@ -31,8 +31,12 @@ export function requireSettings(): void {
 
 export function run(app: AppName, tool: "vite" | "wrangler", args: string[], input?: string): void {
   const cwd = join(root, "apps", app);
+  // Workers Builds makes Wrangler deploy everything under the name of the one Worker it is connected
+  // to. A release covers both Workers, so that would replace one with the code of the other.
+  const { WRANGLER_CI_OVERRIDE_NAME, WRANGLER_CI_MATCH_TAG, ...env } = process.env;
   const { status } = spawnSync(join(cwd, "node_modules/.bin", tool), args, {
     cwd,
+    env,
     input,
     stdio: [input === undefined ? "inherit" : "pipe", "inherit", "inherit"],
   });
