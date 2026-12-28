@@ -1,0 +1,185 @@
+import { describe, expect, it } from "vitest";
+import {
+  createPublicId,
+  findPathCollision,
+  fingerprint,
+  isItemId,
+  pathProblem,
+  publicUrls,
+  schemas,
+  signPreviewToken,
+  siteMediaType,
+  type VersionContent,
+  verifyPreviewToken,
+  workHeaders,
+} from "../src/index.ts";
+
+const hash = (char: string) => char.repeat(64);
+const file = (path: string, sha = hash("a"), kind: "site" | "source" = "site") => ({
+  kind,
+  path,
+  sha256: sha,
+});
+const content = (over: Partial<VersionContent> = {}): VersionContent => ({
+  title: "T",
+  summary: "",
+  tags: [],
+  files: [file("index.html")],
+  ...over,
+});
+
+describe("item IDs", () => {
+  it.each(["a", "nextjs-loading", "a1-b2", "x".repeat(64)])("accepts %s", (id) => {
+    expect(isItemId(id)).toBe(true);
+  });
+  it.each(["", "A", "a--b", "-a", "a-", "a_b", "a/b", "a\n", "x".repeat(65)])(
+    "rejects %j",
+    (id) => {
+      expect(isItemId(id)).toBe(false);
+    },
+  );
+  it("adds an unguessable suffix to public IDs", () => {
+    const ids = new Set(Array.from({ length: 200 }, () => createPublicId("lesson")));
+    expect(ids.size).toBe(200);
+    for (const id of ids) expect(id).toMatch(/^lesson-[0-9a-hjkmnp-tv-z]{16}$/);
+  });
+});
+
+describe("paths", () => {
+  it.each(["index.html", "assets/app.js", "圖片/瀑布圖.png", "a b.txt"])("accepts %s", (path) => {
+    expect(pathProblem("site", path)).toBeNull();
+  });
+  it.each([
+    "",
+    "/etc/passwd",
+    "../x",
+    "a/../b",
+    "a//b",
+    "a/",
+    "./a",
+    "a\\b",
+    "C:/x",
+    "a\0b",
+    ".env",
+    ".git/config",
+    "a/.DS_Store",
+    "node_modules/x.js",
+    "server.pem",
+    "id_rsa",
+    "manifest.json",
+    "e\u0301.txt",
+    "x".repeat(401),
+  ])("rejects %j", (path) => {
+    expect(pathProblem("site", path)).not.toBeNull();
+  });
+  it("allows a manifest below the top level and harmless dotfiles in source", () => {
+    expect(pathProblem("site", "data/manifest.json")).toBeNull();
+    expect(pathProblem("source", ".gitignore")).toBeNull();
+    expect(pathProblem("source", ".env")).not.toBeNull();
+  });
+  it("finds letter-case collisions", () => {
+    expect(findPathCollision(["a/B.js", "a/b.js"])).toEqual(["a/B.js", "a/b.js"]);
+    expect(findPathCollision(["a", "b"])).toBeNull();
+  });
+  it("only serves known file types", () => {
+    expect(siteMediaType("a/B.HTML")).toBe("text/html; charset=utf-8");
+    expect(siteMediaType("run.sh")).toBeNull();
+    expect(siteMediaType("folder.js/README")).toBeNull();
+    expect(siteMediaType("constructor")).toBeNull();
+    expect(siteMediaType("a.constructor")).toBeNull();
+  });
+});
+
+describe("fingerprint", () => {
+  it("ignores file order", async () => {
+    const files = [file("index.html"), file("b.js", hash("b"))];
+    expect(await fingerprint(content({ files }))).toBe(
+      await fingerprint(content({ files: files.toReversed() })),
+    );
+  });
+  it("changes with content, metadata, paths and source files", async () => {
+    const all = await Promise.all(
+      [
+        content(),
+        content({ title: "U" }),
+        content({ summary: "s" }),
+        content({ tags: ["t"] }),
+        content({ files: [file("index.html", hash("b"))] }),
+        content({ files: [file("index.html"), file("x.ts", hash("c"), "source")] }),
+      ].map(fingerprint),
+    );
+    expect(new Set(all).size).toBe(all.length);
+  });
+});
+
+describe("input schemas", () => {
+  const parse = (value: unknown) =>
+    schemas.publish.safeParse({ expectedVersion: 0, content: value });
+  it("normalizes tags and fills defaults", () => {
+    const result = parse({ title: " T ", tags: ["b", "a", "b"], files: [file("index.html")] });
+    expect(result.data).toMatchObject({ content: { title: "T", summary: "", tags: ["a", "b"] } });
+  });
+  it.each([
+    ["no entry file", { title: "T", files: [file("a.html")] }],
+    ["blank title", { title: "  ", files: [file("index.html")] }],
+    ["bad hash", { title: "T", files: [file("index.html", "nope")] }],
+    ["unsupported type", { title: "T", files: [file("index.html"), file("x.exe")] }],
+    ["traversal", { title: "T", files: [file("index.html"), file("../x.js")] }],
+    ["case collision", { title: "T", files: [file("index.html"), file("Index.html")] }],
+  ])("rejects %s", (_name, value) => {
+    expect(parse(value).success).toBe(false);
+  });
+  it("needs the reviewed version when widening access, but not when revoking it", () => {
+    expect(schemas.share.safeParse({ visibility: "public" }).success).toBe(false);
+    expect(schemas.share.safeParse({ visibility: "private" }).success).toBe(true);
+  });
+});
+
+describe("preview tokens", () => {
+  const claims = {
+    itemId: "lesson",
+    target: { type: "draft" as const, number: 3 },
+    expiresAt: 100,
+  };
+  it("round-trips", async () => {
+    const token = await signPreviewToken(claims, "secret");
+    expect(token).toMatch(/^[\w-]+\.[\w-]+$/);
+    expect(await verifyPreviewToken(token, "secret", 99)).toEqual(claims);
+  });
+  it("rejects expired, forged and malformed tokens", async () => {
+    const token = await signPreviewToken(claims, "secret");
+    const other = await signPreviewToken({ ...claims, itemId: "other" }, "wrong");
+    const spliced = `${other.split(".")[0]}.${token.split(".")[1]}`;
+    expect(await verifyPreviewToken(token, "secret", 100)).toBeNull();
+    for (const bad of [other, spliced, "", "a", "a.b", "a.b.c", "!.!", `${token}.x`]) {
+      expect(await verifyPreviewToken(bad, "secret", 0)).toBeNull();
+    }
+  });
+});
+
+describe("security headers", () => {
+  const policy = { baseUrl: "https://pages.example/a/x/v/1/" };
+  it("sandboxes everything the browser can render as a document", () => {
+    for (const type of [
+      "text/html; charset=utf-8",
+      "image/svg+xml",
+      "application/xml; charset=utf-8",
+    ]) {
+      const csp = workHeaders(type, policy).get("Content-Security-Policy");
+      expect(csp).toContain("sandbox allow-scripts");
+      expect(csp).not.toContain("allow-same-origin");
+    }
+    expect(workHeaders("image/png", policy).has("Content-Security-Policy")).toBe(false);
+  });
+});
+
+it("has no public links while private", () => {
+  const item = { publicId: "x-1", visibility: "private" as const };
+  const origins = { site: "https://s", content: "https://p" };
+  expect(publicUrls(origins, item, 1).shareUrl).toBeNull();
+  expect(publicUrls(origins, { ...item, visibility: "link" }, 2)).toEqual({
+    shareUrl: "https://s/a/x-1/",
+    versionUrl: "https://p/a/x-1/v/2/",
+    manifestUrl: "https://p/a/x-1/v/2/manifest.json",
+  });
+});
