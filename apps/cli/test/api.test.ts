@@ -1,5 +1,15 @@
 import { spawnSync } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { hostname, tmpdir } from "node:os";
@@ -787,11 +797,16 @@ it("goes on after an export that was killed, but not next to one on another comp
   await exportCommand(api, { out: folder, json: true });
   expect((await readdir(folder)).sort()).toEqual(["backup.json", "deletions.json"]);
 
-  await writeFile(join(folder, `.in-use-${pid}-elsewhere-${id}`), "");
+  const elsewhere = join(folder, `.in-use-${pid}-elsewhere-${id}`);
+  await writeFile(elsewhere, "");
   await expect(exportCommand(api, { out: folder, json: true })).rejects.toMatchObject({
     code: "UNAVAILABLE",
     message: expect.stringContaining("elsewhere"),
   });
+  const longAgo = new Date(Date.now() - 25 * 60 * 60 * 1000);
+  await utimes(elsewhere, longAgo, longAgo);
+  await exportCommand(api, { out: folder, json: true });
+  expect((await readdir(folder)).sort()).toEqual(["backup.json", "deletions.json"]);
 });
 
 it("leaves a backup alone when the server is too old to compare it with", async () => {

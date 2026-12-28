@@ -110,6 +110,17 @@ it.each(["--json", "--json=true"])("reports a failure as JSON with %s", async (f
   expect(JSON.parse(out)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
 });
 
+it.each([".", ".."])("does not take %j for a page", async (id) => {
+  for (const args of [
+    ["history", id],
+    ["share", id, "--to", "private"],
+  ]) {
+    const { code, out, requests } = await run(...args, "--json");
+    expect({ code, requests }).toEqual({ code: 1, requests: [] });
+    expect(JSON.parse(out)).toMatchObject({ error: { code: "NOT_FOUND" } });
+  }
+});
+
 it("does not take the page for the value of the flag before it", async () => {
   expect(await run("history", "--json", "0")).toMatchObject({
     code: 1,
@@ -123,6 +134,9 @@ it("explains itself on request, and mistakes where they cannot pass for a result
   expect(help).toMatchObject({ code: 0, err: "" });
   expect(help.out).toContain("--expected-version");
   expect(await run("help", "publish")).toEqual(help);
+  const install = await run("skill", "install", "--help");
+  expect(await run("skill", "help", "install")).toEqual(install);
+  expect(await run("skill", "help")).toMatchObject({ code: 0, err: "" });
   for (const args of [[], ["skill"], ["nonsense"], ["list", "--nonsense"], ["history"]]) {
     const mistake = await run(...args);
     expect(mistake).toMatchObject({ code: 1, out: "", requests: [] });

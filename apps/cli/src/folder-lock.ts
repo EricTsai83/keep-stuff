@@ -1,14 +1,22 @@
 import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { join } from "node:path";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import { orNull } from "./disk.ts";
 import { CliError } from "./errors.ts";
 
 /** An empty file whose name says which process on which computer is at work. */
 const LOCK = /^\.in-use-(\d+)-(.+)-[0-9a-f-]{36}$/;
 export const isLock = (name: string) => LOCK.test(name);
 const host = encodeURIComponent(hostname());
+/**
+ * No export takes this long. A computer may have a new name since, or have given the number of the
+ * killed process to another one, and then nothing else would tell that nobody is at work.
+ */
+const LONGEST_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Keeps other processes that ask for the same out of a folder, until the scope closes. Each one
@@ -26,7 +34,7 @@ export const lockFolder = Effect.fn("lockFolder")(function* (folder: string) {
     const [, pid, owner] = LOCK.exec(name) ?? [];
     if (!pid || name === own) continue;
     const path = join(folder, name);
-    if (owner === host && !isRunning(Number(pid))) {
+    if ((owner === host && !isRunning(Number(pid))) || (yield* isOutdated(path))) {
       yield* fs.remove(path, { force: true });
       continue;
     }
@@ -35,6 +43,14 @@ export const lockFolder = Effect.fn("lockFolder")(function* (folder: string) {
       message: `Another export to ${folder} is running. If that is wrong, delete ${path}`,
     });
   }
+});
+
+const isOutdated = Effect.fn("isOutdated")(function* (path: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const info = yield* orNull(fs.stat(path));
+  if (info === null) return true;
+  const since = Option.getOrUndefined(info.mtime);
+  return since !== undefined && since.getTime() < (yield* Clock.currentTimeMillis) - LONGEST_MS;
 });
 
 function isRunning(pid: number): boolean {

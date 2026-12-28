@@ -93,9 +93,9 @@ export function requireRebuild(state: "closed" | { problem: string }): void {
   process.exit(1);
 }
 
-/** Every closing of the site needs its own rebuild. */
+/** Every closing of the site needs its own rebuild, and all of its steps. */
 export function forgetRebuild(): void {
-  queryDatabase("DELETE FROM system_state WHERE key = 'rebuilt_at'");
+  queryDatabase("DELETE FROM system_state WHERE key IN ('rebuilt_at', 'rebuild_run')");
 }
 
 /** Stops before anything is deployed with the example values of the repository. */

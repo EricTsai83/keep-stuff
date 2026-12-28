@@ -4,7 +4,16 @@ import { fingerprint, SCOPES, type Scope } from "@keepstuff/core";
 import { revokeToken } from "@keepstuff/store";
 import * as Effect from "effect/Effect";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { type Client, client, contentOf, inStore, owner, publish, send } from "./helpers.ts";
+import {
+  accessToken,
+  type Client,
+  client,
+  contentOf,
+  inStore,
+  owner,
+  publish,
+  send,
+} from "./helpers.ts";
 
 let agent: Client;
 beforeAll(async () => {
@@ -264,10 +273,17 @@ describe("outages and logs", () => {
       await publish(agent, "logged", 0, "secret words");
       await owner("PUT", "/items/logged/sharing", { visibility: "public", expectedVersion: 1 });
       await send("/api/v1/items/logged/versions", { method: "POST", body: "{}" });
+      const foreign = {
+        "Cf-Access-Jwt-Assertion": await accessToken(),
+        Origin: "https://evil.example",
+        "X-KeepStuff": "1",
+      };
+      await send("/admin/api/items/logged", { method: "DELETE", headers: foreign, body: "{}" });
       const writes = log.mock.calls.map(([entry]) => entry).filter((e) => e?.event === "write");
       expect(writes).toMatchObject([
         { by: "token:read-write-publish", path: "/api/v1/items/logged/versions", status: 201 },
         { by: "owner", method: "PUT", path: "/admin/api/items/logged/sharing", status: 200 },
+        { by: "owner", method: "DELETE", path: "/admin/api/items/logged", status: 403 },
       ]);
       expect(JSON.stringify(writes)).not.toMatch(/example\.com|secret words|ks_/);
     } finally {

@@ -58,12 +58,18 @@ const make = Effect.fn("ApiClient.make")(function* ({ url, token }: Connection) 
         : internal("The server's answer is not what this CLI expects. Update the older of the two"),
     );
 
+  /** A URL would lose these, so Effect dies instead of putting them into a path. */
+  const checkId = (id: string) =>
+    id === "." || id === ".."
+      ? Effect.fail(new CliError({ code: "NOT_FOUND", message: `"${id}" does not exist` }))
+      : Effect.void;
+
   return {
     url,
     // An empty cursor is none. Taken for one, it would ask for what comes after the last page.
     listItems: ({ query = "", cursor, limit = 50, sort = "updated" }: ListQuery) =>
       call(client.listItems({ query: { query, limit, sort, ...(cursor && { cursor }) } })),
-    getItem: (id: string) => call(client.getItem({ params: { id } })),
+    getItem: (id: string) => Effect.andThen(checkId(id), call(client.getItem({ params: { id } }))),
     getVersion: (id: string, version: number) =>
       call(client.getVersion({ params: { id, version } })),
     getDraft: (id: string) => call(client.getDraft({ params: { id } })),
@@ -94,12 +100,13 @@ const make = Effect.fn("ApiClient.make")(function* ({ url, token }: Connection) 
     ) => call(client.publish({ params: { id }, payload: input })),
     share: (id: string, visibility: Visibility, expectedVersion = 0) => {
       if (visibility === "private") {
-        return call(client.setSharing({ params: { id }, payload: { visibility } }));
+        const payload = { visibility };
+        return Effect.andThen(checkId(id), call(client.setSharing({ params: { id }, payload })));
       }
       // If the answer gets lost, the owner may have stopped sharing before a repeat arrives, which
       // would then undo that. Going private again harms nobody.
       const payload = { visibility, expectedVersion };
-      return call(client.setSharing({ params: { id }, payload })).pipe(
+      return Effect.andThen(checkId(id), call(client.setSharing({ params: { id }, payload }))).pipe(
         Effect.provideService(Attempts, 1),
       );
     },

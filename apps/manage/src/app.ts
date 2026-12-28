@@ -109,8 +109,7 @@ const route = Effect.fn("route")(function* (visit: Visit, accessKeys: AccessKeys
   // Everything below, including the UI's own files, needs the owner's sign-in.
   const authenticate = authenticateOwner(request, env, accessKeys);
   if (isUnder(path, "/admin/api")) {
-    const authenticateWrite = Effect.tap(authenticate, () => requireSameOrigin(request));
-    return yield* callApi(visit, ownerRoutes, authenticateWrite);
+    return yield* callApi(visit, ownerRoutes, authenticate, requireSameOrigin(request));
   }
   yield* authenticate;
   if (isUnder(path, "/admin") || !isRead(request)) return yield* notFound;
@@ -176,12 +175,15 @@ const callApi = Effect.fn("callApi")(function* <E>(
   visit: Visit,
   routes: typeof agentRoutes | typeof ownerRoutes,
   authenticate: Effect.Effect<Session, E, Store>,
+  /** Comes after signing in, so that the log shows what it turns away. */
+  checkRequest: Effect.Effect<void, AppError> = Effect.void,
 ) {
   const { request, env } = visit;
   const started = Date.now();
   let session: Session | null = null;
   const response = yield* Effect.gen(function* () {
     session = yield* authenticate;
+    yield* checkRequest;
     const answer = yield* routes.pipe(
       Effect.mapError((error) => (error.reason._tag === "RouteNotFound" ? NO_ENDPOINT : error)),
       Effect.provideService(HttpServerRequest.HttpServerRequest, yield* readRequest(visit)),

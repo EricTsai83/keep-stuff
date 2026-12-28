@@ -141,13 +141,17 @@ export const compareBlobs = Effect.fn("compareBlobs")(function* (
   ];
   const newlyLost = lost.filter((row) => row.missing_since === null);
   if (newlyLost.length + found.length + copies.size > 0) {
-    const moved = JSON.stringify([...copies]);
+    const moved = JSON.stringify(
+      absent.map((row) => [row.sha256, copies.get(row.sha256), row.r2_key]).filter(([, to]) => to),
+    );
     yield* batch([
       mark(newlyLost, yield* now),
       mark(found, null),
+      // An upload may have repaired the file since, and then it stays where that one put it.
       [
         `UPDATE blobs SET r2_key = moved.value ->> 1, missing_since = NULL
-         FROM json_each(?1) AS moved WHERE sha256 = moved.value ->> 0`,
+         FROM json_each(?1) AS moved
+         WHERE sha256 = moved.value ->> 0 AND r2_key = moved.value ->> 2`,
         moved,
       ],
       // The journal may still name the absent copy, so those versions are written to it again.

@@ -298,8 +298,9 @@ const teardown: Runtime.Teardown = (exit, onExit) =>
   received ? void process.kill(process.pid, received) : Runtime.defaultTeardown(exit, onExit);
 
 const given = process.argv.slice(2);
-/** `keepstuff help publish` asks for the same as `keepstuff publish --help`. */
-const args = given[0] === "help" ? [...given.slice(1), "--help"] : given;
+/** `keepstuff help publish` asks for the same as `keepstuff publish --help`. So does `skill help`. */
+const helpAt = given[0] === "skill" ? 1 : 0;
+const args = given[helpAt] === "help" ? [...given.toSpliced(helpAt, 1), "--help"] : given;
 
 Command.runWith(keepstuff, { version: manifest.version })(attachValues(keepstuff, args)).pipe(
   Effect.catchCause(fail),
