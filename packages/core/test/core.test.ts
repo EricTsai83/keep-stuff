@@ -1,3 +1,6 @@
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vitest";
 import {
   createItemId,
@@ -5,17 +8,20 @@ import {
   findPathCollision,
   fingerprint,
   isItemId,
+  PublishInput,
   pathProblem,
   publicUrls,
-  schemas,
+  ShareInput,
   signPreviewToken,
   siteMediaType,
+  toInvalidInput,
   type VersionContent,
   verifyPreviewToken,
   versionsUrl,
   workHeaders,
 } from "../src/index.ts";
 
+const run = Effect.runPromise;
 const hash = (char: string) => char.repeat(64);
 const file = (path: string, sha = hash("a"), kind: "site" | "source" = "site") => ({
   kind,
@@ -101,8 +107,8 @@ describe("paths", () => {
 describe("fingerprint", () => {
   it("ignores file order", async () => {
     const files = [file("index.html"), file("b.js", hash("b"))];
-    expect(await fingerprint(content({ files }))).toBe(
-      await fingerprint(content({ files: files.toReversed() })),
+    expect(await run(fingerprint(content({ files })))).toBe(
+      await run(fingerprint(content({ files: files.toReversed() }))),
     );
   });
   it("changes with content, metadata, paths and source files", async () => {
@@ -114,7 +120,7 @@ describe("fingerprint", () => {
         content({ tags: ["t"] }),
         content({ files: [file("index.html", hash("b"))] }),
         content({ files: [file("index.html"), file("x.ts", hash("c"), "source")] }),
-      ].map(fingerprint),
+      ].map((value) => run(fingerprint(value))),
     );
     expect(new Set(all).size).toBe(all.length);
   });
@@ -122,10 +128,12 @@ describe("fingerprint", () => {
 
 describe("input schemas", () => {
   const parse = (value: unknown) =>
-    schemas.publish.safeParse({ expectedVersion: 0, content: value });
+    Schema.decodeUnknownExit(PublishInput)({ expectedVersion: 0, content: value });
   it("normalizes tags and fills defaults", () => {
     const result = parse({ title: " T ", tags: ["b", "a", "b"], files: [file("index.html")] });
-    expect(result.data).toMatchObject({ content: { title: "T", summary: "", tags: ["a", "b"] } });
+    expect(result).toMatchObject({
+      value: { content: { title: "T", summary: "", tags: ["a", "b"] } },
+    });
   });
   it.each([
     ["no entry file", { title: "T", files: [file("a.html")] }],
@@ -135,11 +143,12 @@ describe("input schemas", () => {
     ["traversal", { title: "T", files: [file("index.html"), file("../x.js")] }],
     ["case collision", { title: "T", files: [file("index.html"), file("Index.html")] }],
   ])("rejects %s", (_name, value) => {
-    expect(parse(value).success).toBe(false);
+    expect(Exit.isFailure(parse(value))).toBe(true);
   });
   it("needs the reviewed version when widening access, but not when revoking it", () => {
-    expect(schemas.share.safeParse({ visibility: "public" }).success).toBe(false);
-    expect(schemas.share.safeParse({ visibility: "private" }).success).toBe(true);
+    const isValid = Schema.is(ShareInput);
+    expect(isValid({ visibility: "public" })).toBe(false);
+    expect(isValid({ visibility: "private" })).toBe(true);
   });
 });
 
@@ -150,17 +159,17 @@ describe("preview tokens", () => {
     expiresAt: 100,
   };
   it("round-trips", async () => {
-    const token = await signPreviewToken(claims, "secret");
+    const token = await run(signPreviewToken(claims, "secret"));
     expect(token).toMatch(/^[\w-]+\.[\w-]+$/);
-    expect(await verifyPreviewToken(token, "secret", 99)).toEqual(claims);
+    expect(await run(verifyPreviewToken(token, "secret", 99))).toEqual(claims);
   });
   it("rejects expired, forged and malformed tokens", async () => {
-    const token = await signPreviewToken(claims, "secret");
-    const other = await signPreviewToken({ ...claims, itemId: "other" }, "wrong");
+    const token = await run(signPreviewToken(claims, "secret"));
+    const other = await run(signPreviewToken({ ...claims, itemId: "other" }, "wrong"));
     const spliced = `${other.split(".")[0]}.${token.split(".")[1]}`;
-    expect(await verifyPreviewToken(token, "secret", 100)).toBeNull();
+    expect(await run(verifyPreviewToken(token, "secret", 100))).toBeNull();
     for (const bad of [other, spliced, "", "a", "a.b", "a.b.c", "!.!", `${token}.x`]) {
-      expect(await verifyPreviewToken(bad, "secret", 0)).toBeNull();
+      expect(await run(verifyPreviewToken(bad, "secret", 0))).toBeNull();
     }
   });
 });
@@ -179,6 +188,34 @@ describe("security headers", () => {
     }
     expect(workHeaders("image/png", policy).has("Content-Security-Policy")).toBe(false);
   });
+});
+
+it("explains an input by the alternative that was meant", () => {
+  const explain = (schema: Schema.Codec<unknown, unknown>, value: unknown) =>
+    run(
+      Schema.decodeUnknownEffect(schema, { errors: "all" })(value).pipe(
+        Effect.flip,
+        Effect.map((error) => toInvalidInput(error).message),
+      ),
+    );
+  const files = [file("index.html")];
+  const untitled = { expectedVersion: 0, content: { title: "", files } };
+  return Promise.all([
+    expect(explain(PublishInput, untitled)).resolves.toBe("content.title: must not be empty"),
+    expect(explain(PublishInput, { expectedVersion: 1, draftRevision: 0 })).resolves.toBe(
+      "draftRevision: must be at least 1",
+    ),
+    expect(explain(ShareInput, { visibility: "world" })).resolves.toBe(
+      "visibility: must be one of private, link, public",
+    ),
+  ]);
+});
+
+it("keeps the fingerprint that stored versions and backups have", async () => {
+  // Changing it would make every saved copy look like something else.
+  expect(await run(fingerprint(content({ summary: "S", tags: ["a", "b"] })))).toBe(
+    "3cf3d849b9ee425849a6fb3f2dc6958b37f47b702d1f22c183309ee6f424e82a",
+  );
 });
 
 it("has no public links while private", () => {

@@ -1,15 +1,21 @@
 import {
-  AppError,
   type DeletionRecord,
-  type DurableRecord,
-  durableRecordSchema,
+  DurableRecord,
   RECORD_SCHEMA_VERSION,
   type SharingRecord,
+  VersionConflict,
   type VersionRecord,
   type Visibility,
 } from "@keepstuff/core";
+import * as Cause from "effect/Cause";
+import * as Console from "effect/Console";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { fromStorage, inBucket } from "./bucket.ts";
+import { all, first, run } from "./database.ts";
 import { type FileRow, toStoredFile } from "./files.ts";
-import { now, type Store } from "./store.ts";
+import { now, StoreFault } from "./state.ts";
 
 /**
  * The journal keeps a second copy of what must survive losing or rewinding D1: every version,
@@ -44,55 +50,58 @@ export function journalKey(record: DurableRecord): string {
  */
 const markOf = (record: DurableRecord) => (record.type === "version" ? record.fingerprint : null);
 
-const put = (store: Store, key: string, value: unknown, options?: R2PutOptions) =>
-  store.bucket.put(key, JSON.stringify(value), {
-    httpMetadata: { contentType: "application/json" },
-    ...options,
-  });
-const putRecord = (store: Store, record: DurableRecord, onlyIf?: R2PutOptions["onlyIf"]) => {
+const put = (key: string, value: unknown, options?: R2PutOptions) =>
+  inBucket(
+    (bucket): Promise<R2Object | null> =>
+      bucket.put(key, JSON.stringify(value), {
+        httpMetadata: { contentType: "application/json" },
+        ...options,
+      }),
+  );
+/** Succeeds with null if `onlyIf` did not hold, and then nothing was written. */
+const putRecord = (record: DurableRecord, onlyIf?: R2PutOptions["onlyIf"]) => {
   const mark = markOf(record);
-  return put(store, journalKey(record), record, {
+  return put(journalKey(record), record, {
     ...(mark && { customMetadata: { mark } }),
     ...(onlyIf && { onlyIf }),
   });
 };
 const IF_ABSENT = new Headers({ "If-None-Match": "*" });
 
-/** Reads a record. A failed download throws. Null means that the content makes no sense. */
-export async function parseRecord(object: R2ObjectBody): Promise<DurableRecord | null> {
-  const text = await object.text();
-  try {
-    const { data = null } = durableRecordSchema.safeParse(JSON.parse(text));
-    return data;
-  } catch {
-    return null;
-  }
-}
+const decodeRecord = Schema.decodeUnknownOption(Schema.fromJsonString(DurableRecord));
+
+/** Reads a record. A download may fail. Null means that the content makes no sense. */
+export const parseRecord = (object: R2ObjectBody) =>
+  Effect.map(
+    fromStorage(() => object.text()),
+    (text) => Option.getOrNull(decodeRecord(text)),
+  );
 
 /**
  * A version may be written again, but never replaced by another one. That happens only when D1 was
  * rewound and its version numbers were used again, and then this record is the last trace.
  */
-export async function findVersionRecord({ bucket }: Store, record: VersionRecord) {
+export const findVersionRecord = Effect.fn("findVersionRecord")(function* (record: VersionRecord) {
   const key = journalKey(record);
-  const existing = await bucket.get(key);
+  const existing = yield* inBucket((bucket) => bucket.get(key));
   if (!existing) return null;
-  const stored = await parseRecord(existing);
+  const stored = yield* parseRecord(existing);
   if (stored?.type !== "version" || stored.fingerprint !== record.fingerprint) {
-    throw new AppError("VERSION_CONFLICT", `${key} holds a different version`);
+    return yield* new VersionConflict({ message: `${key} holds a different version` });
   }
   return existing;
-}
+});
 
-async function writeVersionRecord(store: Store, record: VersionRecord): Promise<void> {
-  const existing = await findVersionRecord(store, record);
+const writeVersionRecord = Effect.fn("writeVersionRecord")(function* (record: VersionRecord) {
+  const existing = yield* findVersionRecord(record);
   const unchanged = existing ? { etagMatches: existing.etag } : IF_ABSENT;
-  if (!(await putRecord(store, record, unchanged))) {
-    throw new Error(`${journalKey(record)} changed while it was being written`);
+  if (!(yield* putRecord(record, unchanged))) {
+    const message = `${journalKey(record)} changed while it was being written`;
+    return yield* new StoreFault({ message });
   }
-}
+});
 
-type SharingRow = {
+export type SharingRow = {
   id: string;
   public_id: string | null;
   visibility: Visibility;
@@ -119,35 +128,38 @@ export const recordOf = {
   }),
 };
 
-export async function journalVersion(store: Store, itemId: string, version: number) {
-  const { db } = store;
-  const [row, { results: files }] = await Promise.all([
-    db
-      .prepare(
-        `SELECT title, summary, tags, fingerprint, published_at, published_by
-         FROM versions WHERE item_id = ?1 AND version = ?2`,
-      )
-      .bind(itemId, version)
-      .first<{
+export const journalVersion = Effect.fn("journalVersion")(function* (
+  itemId: string,
+  version: number,
+) {
+  const [row, files] = yield* Effect.all(
+    [
+      first<{
         title: string;
         summary: string;
         tags: string;
         fingerprint: string;
         published_at: string;
         published_by: string;
-      }>(),
-    db
-      .prepare(
+      }>(
+        `SELECT title, summary, tags, fingerprint, published_at, published_by
+         FROM versions WHERE item_id = ?1 AND version = ?2`,
+        itemId,
+        version,
+      ),
+      all<FileRow & { r2_key: string }>(
         `SELECT f.kind, f.path, f.sha256, b.size, f.media_type, b.r2_key
          FROM version_files f JOIN blobs b ON b.sha256 = f.sha256
          WHERE f.item_id = ?1 AND f.version = ?2 ORDER BY f.kind, f.path`,
-      )
-      .bind(itemId, version)
-      .all<FileRow & { r2_key: string }>(),
-  ]);
+        itemId,
+        version,
+      ),
+    ],
+    { concurrency: "unbounded" },
+  );
   if (!row) return;
 
-  const record: VersionRecord = {
+  yield* writeVersionRecord({
     schemaVersion: RECORD_SCHEMA_VERSION,
     type: "version",
     itemId,
@@ -159,143 +171,155 @@ export async function journalVersion(store: Store, itemId: string, version: numb
     publishedAt: row.published_at,
     publishedBy: row.published_by,
     files: files.map((file) => ({ ...toStoredFile(file), r2Key: file.r2_key })),
-  };
-  await writeVersionRecord(store, record);
-  await db
-    .prepare("UPDATE versions SET journaled_at = ?3 WHERE item_id = ?1 AND version = ?2")
-    .bind(itemId, version, now())
-    .run();
-}
+  });
+  yield* run(
+    "UPDATE versions SET journaled_at = ?3 WHERE item_id = ?1 AND version = ?2",
+    itemId,
+    version,
+    yield* now,
+  );
+});
 
 /**
  * Writes the current sharing. If the journal is ahead, D1 was restored and not rebuilt since. Then
  * a withdrawal moves behind everything the journal knows. Anything else may show what was withdrawn
  * after the restore point, so it is dropped, and D1 stays behind the journal until a rebuild.
  */
-export async function journalSharing(store: Store, itemId: string) {
-  const row = await store.db
-    .prepare(
-      `SELECT id, public_id, visibility, sharing_revision FROM items
-       WHERE id = ?1 AND sharing_revision > sharing_journaled`,
-    )
-    .bind(itemId)
-    .first<SharingRow>();
+export const journalSharing = Effect.fn("journalSharing")(function* (itemId: string) {
+  const row = yield* first<SharingRow>(
+    `SELECT id, public_id, visibility, sharing_revision FROM items
+     WHERE id = ?1 AND sharing_revision > sharing_journaled`,
+    itemId,
+  );
   if (!row) return;
-  const last = await findLastSharing(store, itemId);
-  const isAhead = last !== null && !(await isWritten(store, last, row));
+  const last = yield* findLastSharing(itemId);
+  const isAhead = last !== null && !(yield* isWritten(last, row));
   const isWithdrawal = row.visibility === "private";
   let revision = row.sharing_revision;
   if (isAhead) revision = isWithdrawal ? last.revision + 1 : Math.min(revision, last.revision - 1);
 
   if (revision !== row.sharing_revision) {
-    const { meta } = await store.db
-      .prepare("UPDATE items SET sharing_revision = ?2 WHERE id = ?1 AND sharing_revision = ?3")
-      .bind(itemId, revision, row.sharing_revision)
-      .run();
-    if (meta.changes === 0) throw new Error("The sharing changed while it was being written");
+    const changes = yield* run(
+      "UPDATE items SET sharing_revision = ?2 WHERE id = ?1 AND sharing_revision = ?3",
+      itemId,
+      revision,
+      row.sharing_revision,
+    );
+    if (changes === 0) {
+      return yield* new StoreFault({
+        message: "The sharing changed while it was being written",
+      });
+    }
   }
   if (!isAhead || isWithdrawal) {
     const record = recordOf.sharing({ ...row, sharing_revision: revision });
     // If the first answer got lost, the record is there already.
-    if (last?.revision !== revision && !(await putRecord(store, record, IF_ABSENT))) {
-      throw new Error(`${journalKey(record)} appeared while it was being written`);
+    if (last?.revision !== revision && !(yield* putRecord(record, IF_ABSENT))) {
+      const message = `${journalKey(record)} appeared while it was being written`;
+      return yield* new StoreFault({ message });
     }
   }
-  await store.db
-    .prepare("UPDATE items SET sharing_journaled = MAX(sharing_journaled, ?2) WHERE id = ?1")
-    .bind(itemId, revision)
-    .run();
-  if (isAhead && !isWithdrawal) throw new Error("The database has to be rebuilt first");
-}
+  yield* run(
+    "UPDATE items SET sharing_journaled = MAX(sharing_journaled, ?2) WHERE id = ?1",
+    itemId,
+    revision,
+  );
+  if (isAhead && !isWithdrawal) {
+    return yield* new StoreFault({ message: "The database has to be rebuilt first" });
+  }
+});
 
 type LastSharing = { key: string; revision: number };
 
 /** Tells whether the journal has nothing that D1 lacks: at most this very decision. */
-async function isWritten(store: Store, last: LastSharing, row: SharingRow): Promise<boolean> {
+const isWritten = Effect.fn("isWritten")(function* (last: LastSharing, row: SharingRow) {
   if (last.revision !== row.sharing_revision) return last.revision < row.sharing_revision;
-  const object = await store.bucket.get(last.key);
-  const stored = object && (await parseRecord(object));
+  const object = yield* inBucket((bucket) => bucket.get(last.key));
+  const stored = object && (yield* parseRecord(object));
   return (
     stored?.type === "sharing" &&
     stored.visibility === row.visibility &&
     stored.publicId === row.public_id
   );
-}
+});
 
 /** Finds the last decision the journal has about an item. Keys are listed in order. */
-export async function findLastSharing({ bucket }: Store, itemId: string) {
+export const findLastSharing = Effect.fn("findLastSharing")(function* (itemId: string) {
   let last: LastSharing | null = null;
   let cursor: string | undefined;
   do {
-    const page: R2Objects = await bucket.list({ prefix: `${JOURNAL.sharing}${itemId}/`, cursor });
+    const page: R2Objects = yield* inBucket((bucket) =>
+      bucket.list({ prefix: `${JOURNAL.sharing}${itemId}/`, cursor }),
+    );
     const key = page.objects.at(-1)?.key;
     if (key) last = { key, revision: Number(LISTED.sharing.key.exec(key)?.[2]) };
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
   return last;
-}
+});
 
-export async function journalDeletion(store: Store, itemId: string) {
-  const row = await store.db
-    .prepare(
-      `SELECT id, latest_version, deleted_at, deleted_by FROM items
-       WHERE id = ?1 AND deleted_at IS NOT NULL`,
-    )
-    .bind(itemId)
-    .first<DeletionRow>();
+export const journalDeletion = Effect.fn("journalDeletion")(function* (itemId: string) {
+  const row = yield* first<DeletionRow>(
+    `SELECT id, latest_version, deleted_at, deleted_by FROM items
+     WHERE id = ?1 AND deleted_at IS NOT NULL`,
+    itemId,
+  );
   if (!row) return;
-  await putRecord(store, recordOf.deletion(row));
-  await store.db
-    .prepare("UPDATE items SET tombstoned_at = ?2 WHERE id = ?1")
-    .bind(itemId, now())
-    .run();
-}
+  yield* putRecord(recordOf.deletion(row));
+  yield* run("UPDATE items SET tombstoned_at = ?2 WHERE id = ?1", itemId, yield* now);
+});
 
 const revocationKey = (tokenId: string) => `${JOURNAL.revocations}${tokenId}.json`;
 
 /** Restoring D1 to an earlier time would let a revoked token in again. R2 remembers it. */
-export async function journalRevocation(store: Store, tokenId: string) {
-  await put(store, revocationKey(tokenId), { schemaVersion: RECORD_SCHEMA_VERSION, tokenId });
-  await store.db
-    .prepare("UPDATE api_tokens SET revocation_journaled_at = ?2 WHERE id = ?1")
-    .bind(tokenId, now())
-    .run();
-}
+export const journalRevocation = Effect.fn("journalRevocation")(function* (tokenId: string) {
+  yield* put(revocationKey(tokenId), { schemaVersion: RECORD_SCHEMA_VERSION, tokenId });
+  yield* run(
+    "UPDATE api_tokens SET revocation_journaled_at = ?2 WHERE id = ?1",
+    tokenId,
+    yield* now,
+  );
+});
 
-export const isRevocationJournaled = async ({ bucket }: Store, tokenId: string) =>
-  (await bucket.head(revocationKey(tokenId))) !== null;
+export const isRevocationJournaled = (tokenId: string) =>
+  Effect.map(
+    inBucket((bucket) => bucket.head(revocationKey(tokenId))),
+    (object) => object !== null,
+  );
 
 /** Revokes the tokens of a page of records. That is always right, because nothing undoes it. */
-export async function applyRevocations(store: Store, cursor?: string) {
-  const page = await listRecords(store, "revocations", cursor);
-  await store.db
-    .prepare(
-      `UPDATE api_tokens SET revoked_at = COALESCE(revoked_at, ?2), revocation_journaled_at = ?2
-       WHERE id IN (SELECT value FROM json_each(?1))
-         AND (revoked_at IS NULL OR revocation_journaled_at IS NULL)`,
-    )
-    .bind(JSON.stringify(page.records.map(([id]) => id)), now())
-    .run();
+export const applyRevocations = Effect.fn("applyRevocations")(function* (cursor?: string) {
+  const page = yield* listRecords("revocations", cursor);
+  yield* run(
+    `UPDATE api_tokens SET revoked_at = COALESCE(revoked_at, ?2), revocation_journaled_at = ?2
+     WHERE id IN (SELECT value FROM json_each(?1))
+       AND (revoked_at IS NULL OR revocation_journaled_at IS NULL)`,
+    JSON.stringify(page.records.map(([id]) => id)),
+    yield* now,
+  );
   return { processed: page.records.length, cursor: page.cursor };
-}
+});
 
 type RecordType = DurableRecord["type"] | "revocation";
 type ListedRecord = [id: string, number: number, mark: string | null];
 
-/** Runs a journal write that must not fail the operation it belongs to. */
-export async function tryJournal(
+/**
+ * Runs a journal write that must not fail the operation it belongs to. Tells whether it worked.
+ */
+export const tryJournal = <E, R>(
   record: RecordType,
   itemId: string,
-  write: () => Promise<void>,
-): Promise<boolean> {
-  try {
-    await write();
-    return true;
-  } catch (error) {
-    console.error({ event: "journal_failed", record, itemId, error: String(error) });
-    return false;
-  }
-}
+  write: Effect.Effect<void, E, R>,
+): Effect.Effect<boolean, never, R> =>
+  write.pipe(
+    Effect.as(true),
+    Effect.catchCause((cause) =>
+      Effect.as(
+        Console.error({ event: "journal_failed", record, itemId, error: Cause.pretty(cause) }),
+        false,
+      ),
+    ),
+  );
 
 const PENDING = {
   versions: `SELECT v.item_id AS id, v.version FROM versions v JOIN items i ON i.id = v.item_id
@@ -307,37 +331,33 @@ const PENDING = {
 };
 
 /** Writes the records that an earlier operation could not. Withdrawals go first. */
-export async function retryPendingJournal(store: Store): Promise<{ failed: number }> {
-  const pending = async <Row>(sql: string) =>
-    (await store.db.prepare(`${sql} LIMIT ${RETRY_BATCH}`).all<Row>()).results;
+export const retryPendingJournal = Effect.fn("retryPendingJournal")(function* () {
+  const pending = <Row extends { id: string }>(sql: string) =>
+    all<Row>(`${sql} LIMIT ${RETRY_BATCH}`);
 
   let failed = 0;
-  const attempt = async (type: RecordType, id: string, write: () => Promise<void>) => {
-    if (!(await tryJournal(type, id, write))) failed++;
-  };
-  for (const { id } of await pending<{ id: string }>(PENDING.revocations)) {
-    await attempt("revocation", id, () => journalRevocation(store, id));
+  for (const { id } of yield* pending(PENDING.revocations)) {
+    if (!(yield* tryJournal("revocation", id, journalRevocation(id)))) failed++;
   }
-  for (const { id } of await pending<{ id: string }>(PENDING.deletions)) {
-    await attempt("deletion", id, () => journalDeletion(store, id));
+  for (const { id } of yield* pending(PENDING.deletions)) {
+    if (!(yield* tryJournal("deletion", id, journalDeletion(id)))) failed++;
   }
-  for (const { id } of await pending<{ id: string }>(PENDING.sharing)) {
-    await attempt("sharing", id, () => journalSharing(store, id));
+  for (const { id } of yield* pending(PENDING.sharing)) {
+    if (!(yield* tryJournal("sharing", id, journalSharing(id)))) failed++;
   }
-  for (const { id, version } of await pending<{ id: string; version: number }>(PENDING.versions)) {
-    await attempt("version", id, () => journalVersion(store, id, version));
+  for (const { id, version } of yield* pending<{ id: string; version: number }>(PENDING.versions)) {
+    if (!(yield* tryJournal("version", id, journalVersion(id, version)))) failed++;
   }
   return { failed };
-}
+});
 
-export async function countPendingJournal(
-  { db }: Store,
+export const countPendingJournal = Effect.fn("countPendingJournal")(function* (
   kinds: (keyof typeof PENDING)[] = ["revocations", "deletions", "sharing", "versions"],
-): Promise<number> {
+) {
   const counts = kinds.map((kind) => PENDING[kind]).map((sql) => `(SELECT COUNT(*) FROM (${sql}))`);
-  const row = await db.prepare(`SELECT ${counts.join(" + ")} AS total`).first<{ total: number }>();
+  const row = yield* first<{ total: number }>(`SELECT ${counts.join(" + ")} AS total`);
   return row?.total ?? 0;
-}
+});
 
 /** Finds the item of a record, unless it was deleted, which settles every other record. */
 const unlessItem = (condition: string) => `
@@ -378,25 +398,23 @@ const LISTED_NAMES = ["revocations", "deletions", "sharing", "versions"] as cons
  * Counts journal records that D1 does not know. Any at all means D1 was lost or rewound and not
  * rebuilt yet. Files that look unused may then belong to versions D1 has forgotten.
  */
-export async function countUnknownRecords(store: Store): Promise<number> {
+export const countUnknownRecords = Effect.fn("countUnknownRecords")(function* () {
   let total = 0;
   for (const name of LISTED_NAMES) {
     let cursor: string | undefined;
     do {
-      const page = await listRecords(store, name, cursor);
+      const page = yield* listRecords(name, cursor);
       // D1 is asked after R2 was listed, so an operation finishing in between is known to both.
-      const row = await store.db
-        .prepare(
-          `SELECT COUNT(*) AS total FROM json_each(?1) AS record WHERE ${LISTED[name].unknown}`,
-        )
-        .bind(JSON.stringify(page.records))
-        .first<{ total: number }>();
+      const row = yield* first<{ total: number }>(
+        `SELECT COUNT(*) AS total FROM json_each(?1) AS record WHERE ${LISTED[name].unknown}`,
+        JSON.stringify(page.records),
+      );
       total += row?.total ?? 0;
       cursor = page.cursor;
     } while (cursor);
   }
   return total;
-}
+});
 
 /** True for rows whose record belongs between the ends of a listed page, but is not in it. */
 const isMissing = (key: string) => `
@@ -424,50 +442,47 @@ const MARK_PENDING = {
  * Finds records that D1 counts on but R2 has lost, so that the hourly job writes them again. A
  * record written after its page was listed is marked too, which only makes the job confirm it.
  */
-export async function markLostRecords({ db, bucket }: Store): Promise<number> {
+export const markLostRecords = Effect.fn("markLostRecords")(function* () {
   let lost = 0;
   for (const name of LISTED_NAMES) {
     let after: string | null = "";
     while (after !== null) {
       const startAfter: string = after;
-      const page: R2Objects = await bucket.list({
-        prefix: JOURNAL[name],
-        ...(startAfter && { startAfter }),
-      });
+      const page: R2Objects = yield* inBucket((bucket) =>
+        bucket.list({ prefix: JOURNAL[name], ...(startAfter && { startAfter }) }),
+      );
       const keys = page.objects.map(({ key }) => key);
       const last: string | null = page.truncated ? (keys.at(-1) ?? null) : null;
-      const { meta } = await db
-        .prepare(MARK_PENDING[name])
-        .bind(startAfter, last, JSON.stringify(keys))
-        .run();
-      lost += meta.changes;
+      lost += yield* run(MARK_PENDING[name], startAfter, last, JSON.stringify(keys));
       after = last;
     }
   }
   return lost;
-}
+});
 
 /** Lists what records are about, as ID, number and mark, without opening them. */
-export async function listRecords(
-  { bucket }: Store,
+const listRecords = Effect.fn("listRecords")(function* (
   name: keyof typeof JOURNAL,
   cursor: string | undefined,
 ) {
-  const page = await bucket.list({ prefix: JOURNAL[name], cursor, include: ["customMetadata"] });
+  const page = yield* inBucket((bucket) =>
+    bucket.list({ prefix: JOURNAL[name], cursor, include: ["customMetadata"] }),
+  );
   const records = page.objects.flatMap(({ key, customMetadata }): ListedRecord[] => {
     const [, id, number] = LISTED[name].key.exec(key) ?? [];
     return id === undefined ? [] : [[id, Number(number), customMetadata?.mark ?? null]];
   });
   return { records, cursor: page.truncated ? page.cursor : undefined };
-}
+});
 
 /** Drops an item's version and sharing records. Its deletion record stays forever. */
-export async function removeItemJournal({ bucket }: Store, itemId: string): Promise<void> {
+export const removeItemJournal = Effect.fn("removeItemJournal")(function* (itemId: string) {
   for (const prefix of [JOURNAL.versions, JOURNAL.sharing]) {
     let page: R2Objects;
     do {
-      page = await bucket.list({ prefix: `${prefix}${itemId}/` });
-      if (page.objects.length > 0) await bucket.delete(page.objects.map((object) => object.key));
+      page = yield* inBucket((bucket) => bucket.list({ prefix: `${prefix}${itemId}/` }));
+      const keys = page.objects.map((object) => object.key);
+      if (keys.length > 0) yield* inBucket((bucket) => bucket.delete(keys));
     } while (page.truncated);
   }
-}
+});

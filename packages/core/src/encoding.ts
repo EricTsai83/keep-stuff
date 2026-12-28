@@ -1,12 +1,15 @@
+import * as Effect from "effect/Effect";
+
 const encoder = new TextEncoder();
 
 export function toHex(bytes: ArrayBuffer): string {
   return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export async function sha256Hex(data: string | Uint8Array<ArrayBuffer>): Promise<string> {
-  const bytes = typeof data === "string" ? encoder.encode(data) : data;
-  return toHex(await crypto.subtle.digest("SHA-256", bytes));
+export function sha256Hex(data: string | Uint8Array): Effect.Effect<string> {
+  // Nothing here uses shared memory, the only other kind of buffer behind such an array.
+  const bytes = typeof data === "string" ? encoder.encode(data) : (data as Uint8Array<ArrayBuffer>);
+  return Effect.promise(() => crypto.subtle.digest("SHA-256", bytes)).pipe(Effect.map(toHex));
 }
 
 export function toBase64Url(bytes: Uint8Array): string {

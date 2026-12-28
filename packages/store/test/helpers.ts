@@ -1,8 +1,9 @@
 import { applyD1Migrations } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { type AppError, type FileRef, sha256Hex, type VersionContent } from "@keepstuff/core";
+import * as Effect from "effect/Effect";
 import { beforeAll, expect } from "vitest";
-import { type Actor, publishVersion, putBlob, type Store } from "../src/index.ts";
+import { type Actor, publishVersion, putBlob, type Store } from "./promised.ts";
 
 export const store: Store = { db: env.DB, bucket: env.BUCKET };
 export const actor: Actor = { workspaceId: "default", name: "eric" };
@@ -13,7 +14,7 @@ export function useDatabase() {
 
 export async function upload(text: string): Promise<string> {
   const bytes = new TextEncoder().encode(text);
-  const hash = await sha256Hex(bytes);
+  const hash = await Effect.runPromise(sha256Hex(bytes));
   await putBlob(store, hash, streamOf(bytes), bytes.length);
   return hash;
 }
@@ -39,8 +40,8 @@ export async function publish(itemId: string, expectedVersion: number, html: str
   return publishVersion(to, actor, itemId, { expectedVersion, content: await content(html) });
 }
 
-export async function expectCode(promise: Promise<unknown>, code: AppError["code"]) {
-  await expect(promise).rejects.toMatchObject({ code });
+export async function expectCode(promise: Promise<unknown>, code: AppError["_tag"]) {
+  await expect(promise).rejects.toMatchObject({ _tag: code });
 }
 
 export async function count(table: string, where = "true"): Promise<number> {

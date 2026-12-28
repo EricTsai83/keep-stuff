@@ -1,5 +1,6 @@
-import { AppError, type SharingRecord, type VersionRecord, type Visibility } from "@keepstuff/core";
+import type { AppError, SharingRecord, VersionRecord, Visibility } from "@keepstuff/core";
 import { expect, it } from "vitest";
+import { actor, publish, store, storeWithoutJournal, upload, useDatabase } from "./helpers.ts";
 import {
   countPendingJournal,
   getItem,
@@ -11,8 +12,7 @@ import {
   runDailyMaintenance,
   runHourlyMaintenance,
   setSharing,
-} from "../src/index.ts";
-import { actor, publish, store, storeWithoutJournal, upload, useDatabase } from "./helpers.ts";
+} from "./promised.ts";
 
 /**
  * Runs random operations on one item. Among them are restoring D1 to any earlier time, losing it,
@@ -75,8 +75,8 @@ function randomNumbers(seed: number) {
   };
 }
 
-const ignoring = (code: AppError["code"]) => (error: unknown) => {
-  if (!(error instanceof AppError && error.code === code)) throw error;
+const ignoring = (code: AppError["_tag"]) => (error: { _tag?: string }) => {
+  if (error._tag !== code) throw error;
   return null;
 };
 const findItem = () => getItem(store, actor, ITEM).catch(ignoring("NOT_FOUND"));

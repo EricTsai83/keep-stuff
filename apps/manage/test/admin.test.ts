@@ -5,8 +5,9 @@ import {
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { verifyPreviewToken } from "@keepstuff/core";
-import { errors } from "jose";
-import { beforeAll, describe, expect, it } from "vitest";
+import * as Effect from "effect/Effect";
+import * as JoseError from "effect/jose/JoseError";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
 import type { AccessKeys } from "../src/auth/access.ts";
 import worker from "../src/index.ts";
@@ -15,6 +16,7 @@ import {
   type Client,
   client,
   contentOf,
+  keySet,
   ORIGIN,
   owner,
   publish,
@@ -89,23 +91,59 @@ describe("signing in", () => {
 
   it("reports an outage of the sign-in keys as one, and still lets nobody in", async () => {
     const token = await accessToken();
-    const attempt = (keys: AccessKeys) =>
-      createApp({ accessKeys: keys }).fetch(
+    const attempt = (reason: JoseError.JoseErrorReason) => {
+      const keys: AccessKeys = () => ({
+        resolve: () => Effect.fail(new JoseError.JoseError({ reason })),
+      });
+      return createApp({ accessKeys: keys }).fetch(
         new Request(`${ORIGIN}/admin/api/items`, { headers: { "Cf-Access-Jwt-Assertion": token } }),
         env,
         createExecutionContext(),
       );
-    const failures = [
-      new TypeError("fetch failed"),
-      new errors.JWKSTimeout(),
-      new errors.JOSEError("Expected 200 OK from the JSON Web Key Set HTTP response"),
-    ];
-    for (const failure of failures) {
-      const response = await attempt(() => () => Promise.reject(failure));
-      expect(response.status).toBe(503);
+    };
+    const outage = await attempt(new JoseError.KeySetUnavailable({ description: "fetch failed" }));
+    expect(outage.status).toBe(503);
+    expect(outage.headers.get("Retry-After")).toBe("2");
+    expect((await attempt(new JoseError.KeyNotFound())).status).toBe(401);
+  });
+
+  it("fetches Cloudflare's keys, shares them, and recovers from an outage", async () => {
+    const team = "https://other-team.cloudflareaccess.com";
+    const token = await accessToken({ issuer: team });
+    const app = createApp();
+    const attempt = async (assertion = token) => {
+      const headers = { "Cf-Access-Jwt-Assertion": assertion };
+      const request = new Request(`${ORIGIN}/admin/api/items`, { headers });
+      const bindings = { ...env, ACCESS_TEAM_DOMAIN: team };
+      return (await app.fetch(request, bindings, createExecutionContext())).status;
+    };
+    const answers: (() => Promise<Response>)[] = [];
+    const from = (url: string, response: Response) =>
+      Object.defineProperty(response, "url", { value: url });
+    const fetching = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      const response = await (answers.shift() ?? (() => Promise.reject(new Error("no answer"))))();
+      return from(String(url), response);
+    });
+    try {
+      answers.push(
+        () => Promise.reject(new TypeError("fetch failed")),
+        async () => new Response("Bad gateway", { status: 502 }),
+        async () => new Response(null, { status: 302, headers: { Location: "https://evil.test" } }),
+        async () => new Response("<html>"),
+      );
+      for (let i = 0; i < 4; i++) expect(await attempt()).toBe(503);
+
+      answers.push(async () => Response.json(keySet));
+      expect(await attempt()).toBe(200);
+      expect(fetching).toHaveBeenCalledTimes(5);
+      expect(fetching.mock.calls[4]?.[0]).toMatchObject(new URL(`${team}/cdn-cgi/access/certs`));
+      // The keys are here now, so nobody has to fetch them again, not even for a forged token.
+      expect(await Promise.all([attempt(), attempt()])).toEqual([200, 200]);
+      expect(await attempt(await accessToken({ issuer: team, forged: true }))).toBe(401);
+      expect(fetching).toHaveBeenCalledTimes(5);
+    } finally {
+      fetching.mockRestore();
     }
-    const unknownKey = await attempt(() => () => Promise.reject(new errors.JWKSNoMatchingKey()));
-    expect(unknownKey.status).toBe(401);
   });
 
   it("lets browsers keep hashed assets, but never the fallback page under their name", async () => {
@@ -156,7 +194,9 @@ describe("managing items", () => {
         number: 1,
       });
       const token = /^https:\/\/pages\.example\/p\/([^/]+)\/$/.exec(body.url)?.[1] ?? "";
-      const claims = await verifyPreviewToken(token, "test-key", Date.now() / 1000);
+      const claims = await Effect.runPromise(
+        verifyPreviewToken(token, "test-key", Date.now() / 1000),
+      );
       expect(claims).toMatchObject({ itemId: "previewed", target: { type, number: 1 } });
     }
     const missing = { type: "version", number: 5 };

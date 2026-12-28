@@ -1,17 +1,27 @@
 import { applyD1Migrations, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { sha256Hex, signPreviewToken } from "@keepstuff/core";
-import { deleteItem, publishVersion, putBlob, saveDraft, setSharing } from "@keepstuff/store";
+import {
+  deleteItem,
+  publishVersion,
+  putBlob,
+  type Store,
+  saveDraft,
+  setSharing,
+  storeLayer,
+} from "@keepstuff/store";
+import * as Effect from "effect/Effect";
 import { beforeAll, describe, expect, it } from "vitest";
 import worker from "../src/index.ts";
 
 const ORIGIN = "https://pages.example";
 const SITE = "https://site.example";
-const store = { db: env.DB, bucket: env.BUCKET };
 const actor = { workspaceId: "default", name: "eric" };
 
 const fetchFrom = (origin: string) => (path: string, init?: RequestInit) =>
   exports.default.fetch(new Request(origin + path, { redirect: "manual", ...init }));
+const inStore = <A, E>(operation: Effect.Effect<A, E, Store>) =>
+  Effect.runPromise(Effect.provide(operation, storeLayer(env)));
 /** The content host, with author-made pages. */
 const get = fetchFrom(ORIGIN);
 /** The site, as the management Worker passes it on. */
@@ -19,8 +29,8 @@ const getSite = fetchFrom(SITE);
 
 async function upload(text: string) {
   const bytes = new TextEncoder().encode(text);
-  const hash = await sha256Hex(bytes);
-  await putBlob(store, hash, new Response(bytes).body as ReadableStream, bytes.length);
+  const hash = await Effect.runPromise(sha256Hex(bytes));
+  await inStore(putBlob(hash, new Response(bytes).body as ReadableStream, bytes.length));
   return hash;
 }
 
@@ -44,11 +54,11 @@ async function publish(
   title?: string,
 ) {
   const content = await contentOf(files, title);
-  await publishVersion(store, actor, id, { expectedVersion, content });
+  await inStore(publishVersion(actor, id, { expectedVersion, content }));
 }
 
 const share = (id: string, visibility: "link" | "public", expectedVersion = 1) =>
-  setSharing(store, actor, id, { visibility, expectedVersion }).then((s) => s.shareKey ?? "");
+  inStore(setSharing(actor, id, { visibility, expectedVersion })).then((s) => s.shareKey ?? "");
 
 beforeAll(async () => {
   await applyD1Migrations(env.DB, env.MIGRATIONS);
@@ -214,11 +224,13 @@ describe("what readers cannot see", () => {
     await publish("private-one", 0, { "index.html": "x" });
     await publish("deleted-one", 0, { "index.html": "x" });
     await share("deleted-one", "public");
-    await deleteItem(store, actor, "deleted-one", { expectedVersion: 1, expectedDraftRevision: 0 });
+    await inStore(
+      deleteItem(actor, "deleted-one", { expectedVersion: 1, expectedDraftRevision: 0 }),
+    );
     await publish("stopped-one", 0, { "index.html": "x" });
     await share("stopped-one", "public");
     const etag = (await get("/a/stopped-one/v/1/")).headers.get("ETag") ?? "";
-    await setSharing(store, actor, "stopped-one", { visibility: "private" });
+    await inStore(setSharing(actor, "stopped-one", { visibility: "private" }));
     // A browser that cached the page asks again and must be refused.
     const cached = await get("/a/stopped-one/v/1/", { headers: { "If-None-Match": etag } });
     expect(cached.status).toBe(404);
@@ -256,7 +268,9 @@ describe("what readers cannot see", () => {
   it("never serves author-made files from the site, where the owner is signed in", async () => {
     const expiresAt = Math.floor(Date.now() / 1000) + 60;
     const target = { type: "version" as const, number: 1 };
-    const token = await signPreviewToken({ itemId: "lesson", target, expiresAt }, "test-key");
+    const token = await Effect.runPromise(
+      signPreviewToken({ itemId: "lesson", target, expiresAt }, "test-key"),
+    );
     for (const path of [`/a/lesson/v/1/`, `/a/lesson/v/1/assets/app.js`, `/p/${token}/`]) {
       expect((await get(path)).status, path).toBe(200);
       expect((await getSite(path)).status, path).toBe(404);
@@ -277,7 +291,9 @@ describe("what readers cannot see", () => {
 describe("author previews", () => {
   const later = Math.floor(Date.now() / 1000) + 60;
   const sign = (itemId: string, type: "draft" | "version", number: number, expiresAt = later) =>
-    signPreviewToken({ itemId, target: { type, number }, expiresAt }, "test-key");
+    Effect.runPromise(
+      signPreviewToken({ itemId, target: { type, number }, expiresAt }, "test-key"),
+    );
 
   it("shows private versions and drafts, framed only by the management UI", async () => {
     await publish("peek", 0, { "index.html": "private page", "a.css": "x" });
@@ -290,14 +306,16 @@ describe("author previews", () => {
     expect(policy).not.toContain("https:;");
 
     const content = await contentOf({ "index.html": "draft page" });
-    await saveDraft(store, actor, "peek", { expectedRevision: 0, baseVersion: 1, content });
+    await inStore(saveDraft(actor, "peek", { expectedRevision: 0, baseVersion: 1, content }));
     expect(await (await get(`/p/${await sign("peek", "draft", 1)}/`)).text()).toBe("draft page");
   });
 
   it("refuses expired, forged and mismatched tokens", async () => {
-    const forged = await signPreviewToken(
-      { itemId: "lesson", target: { type: "version", number: 1 }, expiresAt: later },
-      "another-key",
+    const forged = await Effect.runPromise(
+      signPreviewToken(
+        { itemId: "lesson", target: { type: "version", number: 1 }, expiresAt: later },
+        "another-key",
+      ),
     );
     const tokens = [
       await sign("lesson", "version", 1, 1),
@@ -372,7 +390,7 @@ describe("outages", () => {
     for (let i = 0; i < 2; i++) await (await open(`${url}big.txt`, counting)).arrayBuffer();
     expect(reads).toBe(3);
 
-    await setSharing(store, actor, "cached", { visibility: "private" });
+    await inStore(setSharing(actor, "cached", { visibility: "private" }));
     expect((await open(url, counting)).status).toBe(404);
   });
 });

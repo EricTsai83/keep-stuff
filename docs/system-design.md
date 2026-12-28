@@ -76,6 +76,8 @@ flowchart TD
 
 D1 與 R2 的連結沒有唯讀選項，因此內容 Worker 的唯讀由程式保證，不是由平台強制。
 
+CLI 與兩個 Worker 都以 [Effect](https://effect.website) 撰寫，錯誤、重試與並行都用同一種方式表達。API 的路徑、輸入、回應與權限只在 `packages/core/src/api.ts` 定義一次：管理 Worker 依它實作，CLI 的用戶端由它產生。其中 `effect/http-api`、`effect/cli` 與 `effect/sql` 仍標示為 unstable，小版本也可能改變用法，因此所有 Effect 套件固定在同一個確切版本，升級時一起更新並跑完全部測試。管理介面只用 React，不載入 Effect。
+
 系統使用**兩個不同的主機名稱**：
 
 | 主機名稱                   | 內容                                                          |

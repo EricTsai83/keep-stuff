@@ -1,268 +1,397 @@
-import { z } from "zod";
-import { SCOPES, type Scope, VISIBILITIES, type Visibility } from "./access.ts";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import * as SchemaTransformation from "effect/SchemaTransformation";
+import { SCOPES, VISIBILITIES } from "./access.ts";
 import { isItemId } from "./ids.ts";
 import { LIMITS } from "./limits.ts";
 import { siteMediaType } from "./media-types.ts";
 import { ENTRY_FILE, FILE_KINDS, findPathCollision, pathProblem } from "./paths.ts";
 
+// ── Building blocks ──────────────────────────────────────────────────────────────────────────
+
+export const ItemId = Schema.String.check(
+  Schema.makeFilter((id) => isItemId(id) || "must be lowercase letters, digits and single hyphens"),
+);
+export const Sha256 = Schema.String.check(
+  Schema.makeFilter(
+    (hash) => /^[0-9a-f]{64}$/.test(hash) || "must be a lowercase SHA-256 hex digest",
+  ),
+);
+const wholeNumber = (minimum: number) =>
+  Schema.Int.check(Schema.makeFilter((value) => value >= minimum || `must be at least ${minimum}`));
+const Counter = wholeNumber(0);
+const Position = wholeNumber(1);
+
+/** In UTC and with seconds, as `Date.toISOString` writes it. */
+const TIMESTAMP = /^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?Z$/;
+const isTimestamp = (text: string) => {
+  if (!TIMESTAMP.test(text)) return false;
+  // Date.parse accepts February 30 and moves it to March.
+  const day = new Date(`${text.slice(0, 10)}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(text.slice(0, 10));
+};
+const Timestamp = Schema.String.check(
+  Schema.makeFilter((text) => isTimestamp(text) || "must be an ISO 8601 time in UTC"),
+);
+
+/** Outer spaces never count, neither for the limits nor for the fingerprint. */
+const text = (minimum: number, maximum: number) =>
+  Schema.String.pipe(
+    Schema.decode(SchemaTransformation.trim()),
+    Schema.check(
+      Schema.makeFilter((value) => {
+        if (value.length < minimum) return "must not be empty";
+        return value.length <= maximum || `must have at most ${maximum} characters`;
+      }),
+    ),
+  );
+const atMost = (count: number) =>
+  Schema.makeFilter<{ readonly length: number }>(
+    (list) => list.length <= count || `must have at most ${count} entries`,
+  );
+
+const FileKindSchema = Schema.Literals(FILE_KINDS);
+const VisibilitySchema = Schema.Literals(VISIBILITIES);
+
 // ── Input ────────────────────────────────────────────────────────────────────────────────────
 
-const itemId = z.string().refine(isItemId, "must be lowercase letters, digits and single hyphens");
-const sha256 = z.string().regex(/^[0-9a-f]{64}$/, "must be a lowercase SHA-256 hex digest");
-const counter = z.int().min(0);
-const timestamp = z.iso.datetime();
-const text = (max: number) => z.string().trim().max(max);
-
-const fileRef = z
-  .object({ kind: z.enum(FILE_KINDS), path: z.string(), sha256 })
-  .superRefine(({ kind, path }, context) => {
+const FileRef = Schema.Struct({
+  kind: FileKindSchema,
+  path: Schema.String,
+  sha256: Sha256,
+}).check(
+  Schema.makeFilter(({ kind, path }) => {
     const problem =
       pathProblem(kind, path) ??
       (kind === "site" && siteMediaType(path) === null ? "file type is not supported" : null);
-    if (problem) context.addIssue({ code: "custom", message: `${path}: ${problem}` });
-  });
+    return problem === null || `${path}: ${problem}`;
+  }),
+);
 
-const files = z
-  .array(fileRef)
-  .max(LIMITS.filesPerVersion)
-  .superRefine((list, context) => {
-    const issue = (message: string) => context.addIssue({ code: "custom", message });
+const Files = Schema.Array(FileRef).check(
+  atMost(LIMITS.filesPerVersion),
+  Schema.makeFilter((list) => {
+    const issues: string[] = [];
     for (const kind of FILE_KINDS) {
       const collision = findPathCollision(list.filter((f) => f.kind === kind).map((f) => f.path));
-      if (collision) issue(`${collision[0]} and ${collision[1]} differ only by letter case`);
+      if (collision) issues.push(`${collision[0]} and ${collision[1]} differ only by letter case`);
     }
     if (!list.some((file) => file.kind === "site" && file.path === ENTRY_FILE)) {
-      issue(`${ENTRY_FILE} is required at the top level`);
+      issues.push(`${ENTRY_FILE} is required at the top level`);
     }
-  });
+    return issues;
+  }),
+);
 
-const versionContent = z.object({
-  title: text(LIMITS.titleLength).min(1),
-  summary: text(LIMITS.summaryLength).default(""),
-  tags: z
-    .array(text(LIMITS.tagLength).min(1))
-    .max(LIMITS.tags)
-    .default([])
-    .transform((tags) => [...new Set(tags)].sort()),
-  files,
+/** Decodes a list, and then changes it in a way that needs no undoing. */
+const normalized = <Item extends string>(
+  list: Schema.Codec<readonly Item[], readonly string[]>,
+  normalize: (items: readonly Item[]) => readonly Item[],
+) =>
+  list.pipe(
+    Schema.decode(SchemaTransformation.transform({ decode: normalize, encode: (items) => items })),
+  );
+
+const optionally = <S extends Schema.Top>(schema: S, value: S["Encoded"]) =>
+  schema.pipe(Schema.withDecodingDefault(Effect.succeed(value)));
+
+export const VersionContent = Schema.Struct({
+  title: text(1, LIMITS.titleLength),
+  summary: optionally(text(0, LIMITS.summaryLength), ""),
+  tags: optionally(
+    normalized(Schema.Array(text(1, LIMITS.tagLength)).check(atMost(LIMITS.tags)), (tags) =>
+      [...new Set(tags)].sort(),
+    ),
+    [],
+  ),
+  files: Files,
 });
 
-export const schemas = {
-  itemId,
-  sha256,
-  versionContent,
-  missingBlobs: z.object({ sha256: z.array(sha256).max(LIMITS.filesPerVersion) }),
-  saveDraft: z.object({
-    expectedRevision: counter,
-    baseVersion: counter.default(0),
-    content: versionContent,
+export const MissingBlobsInput = Schema.Struct({
+  sha256: Schema.Array(Sha256).check(atMost(LIMITS.filesPerVersion)),
+});
+export const SaveDraftInput = Schema.Struct({
+  expectedRevision: Counter,
+  baseVersion: optionally(Counter, 0),
+  content: VersionContent,
+});
+export const PublishInput = Schema.Union([
+  Schema.Struct({ expectedVersion: Counter, content: VersionContent }),
+  Schema.Struct({ expectedVersion: Counter, draftRevision: Position }),
+]);
+export const ShareInput = Schema.Union([
+  Schema.Struct({ visibility: Schema.Literal("private") }),
+  Schema.Struct({
+    // Only a value that fits neither gets here, so the message names all of them.
+    visibility: Schema.Literals(["link", "public"]).annotate({
+      message: `must be one of ${VISIBILITIES.join(", ")}`,
+    }),
+    expectedVersion: Position,
   }),
-  publish: z.union([
-    z.object({ expectedVersion: counter, content: versionContent }),
-    z.object({ expectedVersion: counter, draftRevision: z.int().min(1) }),
-  ]),
-  share: z.discriminatedUnion("visibility", [
-    z.object({ visibility: z.literal("private") }),
-    z.object({ visibility: z.enum(["link", "public"]), expectedVersion: z.int().min(1) }),
-  ]),
-  deleteItem: z.object({ expectedVersion: counter, expectedDraftRevision: counter }),
-  restoreVersion: z.object({ expectedVersion: z.int().min(1) }),
-  createPreview: z.object({ type: z.enum(["version", "draft"]), number: z.int().min(1) }),
-  createToken: z.object({
-    name: text(80).min(1),
-    scopes: z
-      .array(z.enum(SCOPES))
-      .min(1)
-      .transform((scopes) => [...new Set(scopes)]),
-  }),
-  listItems: z.object({
-    query: text(200).default(""),
-    cursor: z.string().max(300).optional(),
-    /** "id" keeps its order while items change, so an export cannot skip one. */
-    sort: z.enum(["updated", "id"]).default("updated"),
-    limit: z.coerce.number().int().min(1).max(LIMITS.pageSize).default(50),
-  }),
-  backupCompleted: z.object({ items: counter, versions: counter }),
-};
+]);
+export const DeleteItemInput = Schema.Struct({
+  expectedVersion: Counter,
+  expectedDraftRevision: Counter,
+});
+export const RestoreVersionInput = Schema.Struct({ expectedVersion: Position });
+export const CreatePreviewInput = Schema.Struct({
+  type: Schema.Literals(["version", "draft"]),
+  number: Position,
+});
+export const CreateTokenInput = Schema.Struct({
+  name: text(1, 80),
+  scopes: normalized(
+    Schema.Array(Schema.Literals(SCOPES)).check(
+      Schema.makeFilter((scopes) => scopes.length > 0 || "must not be empty"),
+    ),
+    (scopes) => [...new Set(scopes)],
+  ),
+});
+export const ListItemsInput = Schema.Struct({
+  query: optionally(text(0, 200), ""),
+  cursor: Schema.optional(
+    Schema.String.check(
+      Schema.makeFilter((cursor) => cursor.length <= 300 || "must have at most 300 characters"),
+    ),
+  ),
+  /** "id" keeps its order while items change, so an export cannot skip one. */
+  sort: optionally(Schema.Literals(["updated", "id"]), "updated"),
+  limit: optionally(
+    Schema.FiniteFromString.check(
+      Schema.makeFilter(
+        (limit) =>
+          (Number.isInteger(limit) && limit >= 1 && limit <= LIMITS.pageSize) ||
+          `must be a whole number from 1 to ${LIMITS.pageSize}`,
+      ),
+    ),
+    "50",
+  ),
+});
 
-export type FileRef = z.output<typeof fileRef>;
-export type VersionContent = z.output<typeof versionContent>;
-export type SaveDraftInput = z.output<typeof schemas.saveDraft>;
-export type PublishInput = z.output<typeof schemas.publish>;
-export type ShareInput = z.output<typeof schemas.share>;
-export type DeleteItemInput = z.output<typeof schemas.deleteItem>;
-export type ListItemsInput = z.output<typeof schemas.listItems>;
-export type CreateTokenInput = z.output<typeof schemas.createToken>;
+export type FileRef = typeof FileRef.Type;
+export type VersionContent = typeof VersionContent.Type;
+export type SaveDraftInput = typeof SaveDraftInput.Type;
+export type PublishInput = typeof PublishInput.Type;
+export type ShareInput = typeof ShareInput.Type;
+export type DeleteItemInput = typeof DeleteItemInput.Type;
+export type ListItemsInput = typeof ListItemsInput.Type;
+export type CreateTokenInput = typeof CreateTokenInput.Type;
 
 // ── Durable records ──────────────────────────────────────────────────────────────────────────
 // Written to R2 next to the files and to exports. D1 can be rebuilt from them alone.
 
 export const RECORD_SCHEMA_VERSION = 1;
-const recordBase = { schemaVersion: z.literal(RECORD_SCHEMA_VERSION), itemId };
+const recordBase = { schemaVersion: Schema.Literal(RECORD_SCHEMA_VERSION) };
 
-const storedFile = z.object({
-  kind: z.enum(FILE_KINDS),
-  path: z.string(),
-  sha256,
-  size: counter,
-  mediaType: z.string(),
-});
+const storedFile = {
+  kind: FileKindSchema,
+  path: Schema.String,
+  sha256: Sha256,
+  size: Counter,
+  mediaType: Schema.String,
+};
+const StoredFile = Schema.Struct(storedFile);
 
-export const versionRecordSchema = z.object({
+export const VersionRecord = Schema.Struct({
   ...recordBase,
-  type: z.literal("version"),
-  version: z.int().min(1),
-  title: z.string(),
-  summary: z.string(),
-  tags: z.array(z.string()),
-  fingerprint: sha256,
-  publishedAt: timestamp,
-  publishedBy: z.string(),
-  files: z.array(storedFile.extend({ r2Key: z.string().optional() })),
+  type: Schema.Literal("version"),
+  itemId: ItemId,
+  version: Position,
+  title: Schema.String,
+  summary: Schema.String,
+  tags: Schema.Array(Schema.String),
+  fingerprint: Sha256,
+  publishedAt: Timestamp,
+  publishedBy: Schema.String,
+  files: Schema.Array(Schema.Struct({ ...storedFile, r2Key: Schema.optional(Schema.String) })),
 });
-export const sharingRecordSchema = z.object({
+export const SharingRecord = Schema.Struct({
   ...recordBase,
-  type: z.literal("sharing"),
-  revision: z.int().min(1),
-  visibility: z.enum(VISIBILITIES),
+  type: Schema.Literal("sharing"),
+  itemId: ItemId,
+  revision: Position,
+  visibility: VisibilitySchema,
   /** The share key. Existing journals and backups know it by this name. */
-  publicId: z.string().nullable(),
+  publicId: Schema.NullOr(Schema.String),
 });
-export const deletionRecordSchema = z.object({
+export const DeletionRecord = Schema.Struct({
   ...recordBase,
-  type: z.literal("deletion"),
-  latestVersion: counter,
-  deletedAt: timestamp,
-  deletedBy: z.string(),
+  type: Schema.Literal("deletion"),
+  itemId: ItemId,
+  latestVersion: Counter,
+  deletedAt: Timestamp,
+  deletedBy: Schema.String,
 });
-export const durableRecordSchema = z.discriminatedUnion("type", [
-  versionRecordSchema,
-  sharingRecordSchema,
-  deletionRecordSchema,
-]);
+export const DurableRecord = Schema.Union([VersionRecord, SharingRecord, DeletionRecord]);
 
-export type StoredFile = z.output<typeof storedFile>;
-export type VersionRecord = z.output<typeof versionRecordSchema>;
-export type SharingRecord = z.output<typeof sharingRecordSchema>;
-export type DeletionRecord = z.output<typeof deletionRecordSchema>;
-export type DurableRecord = z.output<typeof durableRecordSchema>;
+export type StoredFile = typeof StoredFile.Type;
+export type VersionRecord = typeof VersionRecord.Type;
+export type SharingRecord = typeof SharingRecord.Type;
+export type DeletionRecord = typeof DeletionRecord.Type;
+export type DurableRecord = typeof DurableRecord.Type;
 
 // ── Output ───────────────────────────────────────────────────────────────────────────────────
+// The CLI holds the answers of a server to these, so they ask for no more than it relies on.
 
-export type ItemSummary = {
-  id: string;
-  title: string;
-  summary: string;
-  tags: string[];
-  visibility: Visibility;
-  latestVersion: number;
-  publishedAt: string | null;
-  draftRevision: number;
-  draftUpdatedAt: string | null;
-  draftFingerprint: string | null;
+const NullableString = Schema.NullOr(Schema.String);
+const Ok = Schema.Literal(true);
+
+const itemSummary = {
+  id: Schema.String,
+  visibility: VisibilitySchema,
+  latestVersion: Schema.Int,
+  draftRevision: Schema.Int,
+  title: Schema.String,
+  summary: Schema.String,
+  tags: Schema.Array(Schema.String),
+  publishedAt: NullableString,
+  draftUpdatedAt: NullableString,
+  draftFingerprint: NullableString,
   /** The draft differs from the latest version. */
-  hasUnpublishedChanges: boolean;
-  updatedAt: string;
-  shareUrl: string | null;
-  manageUrl: string;
+  hasUnpublishedChanges: Schema.Boolean,
+  updatedAt: Schema.String,
+  shareUrl: NullableString,
+  manageUrl: Schema.String,
 };
+export const ItemSummary = Schema.Struct(itemSummary);
 
-export type VersionSummary = {
-  version: number;
-  fingerprint: string;
-  title: string;
-  publishedAt: string;
-  publishedBy: string;
-  versionUrl: string | null;
-};
+export const VersionSummary = Schema.Struct({
+  version: Schema.Int,
+  fingerprint: Schema.String,
+  title: Schema.String,
+  publishedAt: Schema.String,
+  publishedBy: Schema.String,
+  versionUrl: NullableString,
+});
+export const ItemDetail = Schema.Struct({
+  ...itemSummary,
+  versions: Schema.Array(VersionSummary),
+});
+export const ItemPage = Schema.Struct({
+  items: Schema.Array(ItemSummary),
+  nextCursor: NullableString,
+});
 
-export type ItemDetail = ItemSummary & { versions: VersionSummary[] };
-export type ItemPage = { items: ItemSummary[]; nextCursor: string | null };
+export const VersionDetail = Schema.Struct({
+  itemId: Schema.String,
+  version: Schema.Int,
+  title: Schema.String,
+  summary: Schema.String,
+  tags: Schema.Array(Schema.String),
+  fingerprint: Schema.String,
+  publishedAt: Schema.String,
+  publishedBy: Schema.String,
+  files: Schema.Array(StoredFile),
+});
+export const DraftDetail = Schema.Struct({
+  itemId: Schema.String,
+  revision: Schema.Int,
+  baseVersion: Schema.Int,
+  title: Schema.String,
+  summary: Schema.String,
+  tags: Schema.Array(Schema.String),
+  fingerprint: Schema.String,
+  updatedAt: Schema.String,
+  updatedBy: Schema.String,
+  files: Schema.Array(StoredFile),
+});
 
-export type VersionDetail = {
-  itemId: string;
-  version: number;
-  title: string;
-  summary: string;
-  tags: string[];
-  fingerprint: string;
-  publishedAt: string;
-  publishedBy: string;
-  files: StoredFile[];
-};
+export const PublishResult = Schema.Struct({
+  ok: Ok,
+  id: Schema.String,
+  version: Schema.Int,
+  publishedAt: Schema.String,
+  visibility: VisibilitySchema,
+  shareUrl: NullableString,
+  versionUrl: NullableString,
+  manifestUrl: NullableString,
+  manageUrl: Schema.String,
+  journalPending: Schema.Boolean,
+});
+export const SaveDraftResult = Schema.Struct({
+  ok: Ok,
+  id: Schema.String,
+  revision: Schema.Int,
+  updatedAt: Schema.String,
+  manageUrl: Schema.String,
+});
+export const ShareResult = Schema.Struct({
+  ok: Ok,
+  id: Schema.String,
+  visibility: VisibilitySchema,
+  shareUrl: NullableString,
+  versionUrl: NullableString,
+  manageUrl: Schema.String,
+  journalPending: Schema.Boolean,
+});
+export const DeleteItemResult = Schema.Struct({
+  ok: Ok,
+  deletedAt: Schema.String,
+  journalPending: Schema.Boolean,
+});
+export const PreviewResult = Schema.Struct({ url: Schema.String, expiresAt: Schema.String });
+export const Done = Schema.Struct({ ok: Ok });
 
-export type DraftDetail = {
-  itemId: string;
-  revision: number;
-  baseVersion: number;
-  title: string;
-  summary: string;
-  tags: string[];
-  fingerprint: string;
-  updatedAt: string;
-  updatedBy: string;
-  files: StoredFile[];
-};
-
-export type PublishResult = {
-  ok: true;
-  id: string;
-  version: number;
-  publishedAt: string;
-  visibility: Visibility;
-  shareUrl: string | null;
-  versionUrl: string | null;
-  manifestUrl: string | null;
-  manageUrl: string;
-  journalPending: boolean;
-};
-
-export type SaveDraftResult = {
-  ok: true;
-  id: string;
-  revision: number;
-  updatedAt: string;
-  manageUrl: string;
-};
-
-export type ShareResult = {
-  ok: true;
-  id: string;
-  visibility: Visibility;
-  shareUrl: string | null;
-  versionUrl: string | null;
-  manageUrl: string;
-  journalPending: boolean;
-};
-
-export type ApiTokenSummary = {
-  id: string;
-  name: string;
-  scopes: Scope[];
-  createdAt: string;
-  lastUsedAt: string | null;
-};
+export const ApiTokenSummary = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  scopes: Schema.Array(Schema.Literals(SCOPES)),
+  createdAt: Schema.String,
+  lastUsedAt: NullableString,
+});
+export const CreatedToken = Schema.Struct({ token: Schema.String, summary: ApiTokenSummary });
 
 /**
  * Why the daily cleanup did not finish. DATABASE_BEHIND: the journal knows records that D1 does
  * not, so nothing is erased until the database is rebuilt.
  */
-export type CleanupProblem = "DATABASE_BEHIND" | "FAILED";
+const CleanupProblem = Schema.Literals(["DATABASE_BEHIND", "FAILED"]);
 
-export type SystemStatus = {
-  maintenance: boolean;
-  items: number;
-  versions: number;
-  storedBytes: number;
-  pendingRecords: number;
+export const SystemStatus = Schema.Struct({
+  items: Schema.Int,
+  versions: Schema.Int,
+  storedBytes: Schema.Int,
   /** Files that a version or draft needs but storage has lost. */
-  missingFiles: number;
+  missingFiles: Schema.Int,
   /** Some of the items those files belong to. */
-  damagedItems: string[];
-  lastBackupAt: string | null;
-  lastMaintenanceAt: string | null;
-  cleanupProblem: CleanupProblem | null;
-};
+  damagedItems: Schema.Array(Schema.String),
+  lastBackupAt: NullableString,
+  pendingRecords: Schema.Int,
+  lastMaintenanceAt: NullableString,
+  cleanupProblem: Schema.NullOr(CleanupProblem),
+  maintenance: Schema.Boolean,
+});
 
-export type DeletionEntry = { record: DeletionRecord; purgedAt: string | null };
-export type ExportState = { sharing: SharingRecord | null };
+export const REBUILD_PHASES = ["revocations", "deletions", "versions", "sharing", "files"] as const;
+
+export const RebuildStep = Schema.Struct({
+  phase: Schema.Literals(REBUILD_PHASES),
+  processed: Schema.Int,
+  /** Files a live version or draft needs that are missing from R2. */
+  missingFiles: Schema.Array(Schema.String),
+  /** Versions, as "id v2", that were left out because D1 has used the number for other content. */
+  conflicts: Schema.Array(Schema.String),
+  nextCursor: NullableString,
+});
+
+export const DeletionEntry = Schema.Struct({
+  record: DeletionRecord,
+  purgedAt: NullableString,
+});
+
+export type ItemSummary = typeof ItemSummary.Type;
+export type VersionSummary = typeof VersionSummary.Type;
+export type ItemDetail = typeof ItemDetail.Type;
+export type ItemPage = typeof ItemPage.Type;
+export type VersionDetail = typeof VersionDetail.Type;
+export type DraftDetail = typeof DraftDetail.Type;
+export type PublishResult = typeof PublishResult.Type;
+export type SaveDraftResult = typeof SaveDraftResult.Type;
+export type ShareResult = typeof ShareResult.Type;
+export type ApiTokenSummary = typeof ApiTokenSummary.Type;
+export type CreatedToken = typeof CreatedToken.Type;
+export type CleanupProblem = typeof CleanupProblem.Type;
+export type SystemStatus = typeof SystemStatus.Type;
+export type RebuildPhase = (typeof REBUILD_PHASES)[number];
+export type RebuildStep = typeof RebuildStep.Type;
+export type DeletionEntry = typeof DeletionEntry.Type;

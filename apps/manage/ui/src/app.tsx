@@ -85,7 +85,7 @@ function SystemNotice() {
   );
 }
 
-const ItemLinks = ({ ids }: { ids: string[] }) =>
+const ItemLinks = ({ ids }: { ids: readonly string[] }) =>
   ids.map((id, i) => (
     <Fragment key={id}>
       {i > 0 && "、"}

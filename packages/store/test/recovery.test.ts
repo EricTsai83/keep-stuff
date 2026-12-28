@@ -1,5 +1,16 @@
 import { fingerprint } from "@keepstuff/core";
+import * as Effect from "effect/Effect";
 import { beforeEach, expect, it } from "vitest";
+import {
+  actor,
+  content,
+  count,
+  expectCode,
+  publish,
+  store,
+  upload,
+  useDatabase,
+} from "./helpers.ts";
 import {
   authenticateToken,
   type BlobPage,
@@ -10,6 +21,7 @@ import {
   createToken,
   deleteItem,
   findMissingBlobs,
+  getDraft,
   getItem,
   getSystemStatus,
   getVersion,
@@ -30,17 +42,7 @@ import {
   saveDraft,
   setSharing,
   sweepBlobs,
-} from "../src/index.ts";
-import {
-  actor,
-  content,
-  count,
-  expectCode,
-  publish,
-  store,
-  upload,
-  useDatabase,
-} from "./helpers.ts";
+} from "./promised.ts";
 
 useDatabase();
 const DAY = 24 * 60 * 60 * 1000;
@@ -183,7 +185,7 @@ it("does not mix the files of two versions with the same number", async () => {
     itemId: "mixed",
     version: 1,
     ...other,
-    fingerprint: await fingerprint(other),
+    fingerprint: await Effect.runPromise(fingerprint(other)),
     publishedAt: "2026-01-02T03:04:05.000Z",
     publishedBy: "eric",
     files: other.files.map((file) => ({ ...file, size: 1, mediaType: "text/html" })),
@@ -316,7 +318,7 @@ it("stops a rebuild at a record it cannot read", async () => {
   await publish("ok", 0, "ok");
   await bucket.put("journal/deletions/unreadable.json", "{");
   await expect(rebuild()).rejects.toMatchObject({
-    code: "INTERNAL",
+    _tag: "INTERNAL",
     message: expect.stringContaining("journal/deletions/unreadable.json"),
   });
   expect((await getItem(store, actor, "ok")).item.latestVersion).toBe(1);
@@ -329,7 +331,7 @@ it("stops a rebuild at a record that is not about what its key says", async () =
   const record = await (await bucket.get(key))?.json<Record<string, unknown>>();
   await bucket.put(key, JSON.stringify({ ...record, itemId: "other" }));
   await wipeDatabase();
-  const stopped = { code: "INTERNAL", message: expect.stringContaining(key) };
+  const stopped = { _tag: "INTERNAL", message: expect.stringContaining(key) };
   await expect(rebuild()).rejects.toMatchObject(stopped);
   expect(await count("items")).toBe(0);
 
@@ -368,6 +370,25 @@ it.each([
 ])("knows whether %s passes on its own", (message, expected) => {
   expect(isTransientFailure(new Error(message))).toBe(expected);
   expect(isTransientFailure(new Error("Failed", { cause: new Error(message) }))).toBe(expected);
+});
+
+it("recognizes an outage of D1 and of R2 in the errors of the store", async () => {
+  await publish("outage", 0, "one");
+  const lost = () => Promise.reject(new Error("D1_ERROR: Network connection lost."));
+  const statement = { bind: () => ({ all: lost, raw: lost }) };
+  const offline = { prepare: () => statement, batch: lost } as unknown as D1Database;
+  const flaky = { db, bucket: { get: lost } as unknown as R2Bucket };
+  for (const failing of [
+    getItem({ db: offline, bucket }, actor, "outage"),
+    getDraft({ db: offline, bucket }, actor, "outage"),
+    openLibraryFile(flaky, actor, "outage", { version: 1 }, "site", "index.html"),
+  ]) {
+    const error = await failing.then(
+      () => null,
+      (reason: unknown) => reason,
+    );
+    expect(isTransientFailure(error), String(error)).toBe(true);
+  }
 });
 
 /** What a backup says about a version. */

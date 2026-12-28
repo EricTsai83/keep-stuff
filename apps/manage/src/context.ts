@@ -1,20 +1,26 @@
 import type { Scope } from "@keepstuff/core";
-import type { Actor, Store } from "@keepstuff/store";
-import type { Context } from "hono";
+import type { Actor } from "@keepstuff/store";
+import * as Context from "effect/Context";
 
 /** Not in wrangler.jsonc on purpose: only a local .dev.vars file may set it. */
 type LocalOnly = { DEV_USER_EMAIL?: string };
+export type Bindings = Env & LocalOnly;
 
-export type AppEnv = {
-  Bindings: Env & LocalOnly;
-  Variables: {
-    actor: Actor;
-    /** Null for the signed-in owner, who may do everything the management UI offers. */
-    scopes: Scope[] | null;
-  };
+/** The variables and services that Cloudflare hands to the Worker with every request. */
+export class WorkerEnv extends Context.Service<WorkerEnv, Bindings>()("keepstuff/WorkerEnv") {}
+
+/** Who makes the request. */
+export type Session = {
+  readonly actor: Actor;
+  /** Null for the signed-in owner, who may do everything the management UI offers. */
+  readonly scopes: readonly Scope[] | null;
 };
+export class CurrentActor extends Context.Service<CurrentActor, Actor>()("keepstuff/Actor") {}
 
-export type AppContext = Context<AppEnv>;
+/** What the rule of an endpoint is held against. Until it is known, nobody may do anything. */
+export const Caller = Context.Reference<{
+  readonly scopes: Session["scopes"];
+  readonly inMaintenance: boolean;
+}>("keepstuff/Caller", { defaultValue: () => ({ scopes: [], inMaintenance: true }) });
 
-export const storeOf = (c: AppContext): Store => ({ db: c.env.DB, bucket: c.env.BUCKET });
 export const inMaintenance = (env: Env) => env.MAINTENANCE === "true";

@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { actor, content, expectCode, publish, store, upload, useDatabase } from "./helpers.ts";
 import {
   authenticateToken,
   createToken,
@@ -13,10 +14,10 @@ import {
   listTokens,
   publishVersion,
   revokeToken,
+  run,
   saveDraft,
   setSharing,
-} from "../src/index.ts";
-import { actor, content, expectCode, publish, store, upload, useDatabase } from "./helpers.ts";
+} from "./promised.ts";
 
 useDatabase();
 const { db } = store;
@@ -205,7 +206,7 @@ it("authenticates API tokens until they are revoked", async () => {
     actor: { workspaceId: "default", name: "token:laptop" },
     scopes: ["read"],
   });
-  await session?.recordUse?.();
+  if (session?.recordUse) await run(store, session.recordUse);
   expect((await authenticateToken(store, token))?.recordUse).toBeNull();
   expect(JSON.stringify(await listTokens(store, actor))).not.toContain(token);
 

@@ -2,8 +2,9 @@ import { applyD1Migrations } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { fingerprint, SCOPES, type Scope } from "@keepstuff/core";
 import { revokeToken } from "@keepstuff/store";
+import * as Effect from "effect/Effect";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { type Client, client, contentOf, owner, publish, send, store } from "./helpers.ts";
+import { type Client, client, contentOf, inStore, owner, publish, send } from "./helpers.ts";
 
 let agent: Client;
 beforeAll(async () => {
@@ -248,7 +249,9 @@ describe("maintenance mode", () => {
       title: "T",
       summary: "",
       tags: [],
-      fingerprint: await fingerprint({ title: "T", summary: "", tags: [], files: [file] }),
+      fingerprint: await Effect.runPromise(
+        fingerprint({ title: "T", summary: "", tags: [], files: [file] }),
+      ),
       publishedAt: "2026-01-02T03:04:05.000Z",
       publishedBy: "owner",
       files: [{ ...file, size: 13, mediaType: "text/html" }],
@@ -276,7 +279,7 @@ describe("maintenance mode", () => {
 
   it("refuses a revoked token that an older database would let in again", async () => {
     const revoked = await client("read");
-    await revokeToken(store, { workspaceId: "default", name: "owner" }, revoked.tokenId);
+    await inStore(revokeToken({ workspaceId: "default", name: "owner" }, revoked.tokenId));
     await env.DB.prepare("UPDATE api_tokens SET revoked_at = NULL WHERE id = ?1")
       .bind(revoked.tokenId)
       .run();

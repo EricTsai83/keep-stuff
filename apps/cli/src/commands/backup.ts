@@ -1,24 +1,28 @@
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  type DeletionEntry,
-  type DraftDetail,
+  DeletionEntry,
+  DraftDetail,
   fingerprint,
   type ItemDetail,
   isItemId,
   RECORD_SCHEMA_VERSION,
-  type SharingRecord,
+  SharingRecord,
   type StoredFile,
-  schemas,
   sha256Hex,
-  sharingRecordSchema,
-  type VersionRecord,
-  versionRecordSchema,
+  VersionContent,
+  type VersionDetail,
+  VersionRecord,
 } from "@keepstuff/core";
-import type { ApiClient } from "../api-client.ts";
-import { forEachLimit } from "../concurrency.ts";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import type { PlatformError } from "effect/PlatformError";
+import * as Schema from "effect/Schema";
+import { ApiClient } from "../api-client.ts";
 import { uploadMissing } from "../content.ts";
-import { CliError, type CliErrorCode } from "../errors.ts";
+import { orNull, readJson, writeJson } from "../disk.ts";
+import { CliError, type CliErrorCode, hasCode, internal, invalidInput } from "../errors.ts";
 import { printResult, progress } from "../output.ts";
 import { downloadFiles } from "./library.ts";
 
@@ -41,59 +45,70 @@ const COPY_ATTEMPTS = 3;
 const MARKER = "backup.json";
 const DELETIONS = "deletions.json";
 
-type Marker = { schemaVersion: number; completedAt: string | null };
+const Marker = Schema.Struct({ schemaVersion: Schema.Number });
+const Deletions = Schema.Array(DeletionEntry);
 
-export async function exportCommand(
-  api: ApiClient,
-  options: { out: string; json: boolean; verify?: boolean },
-) {
+export const exportCommand = Effect.fn("export")(function* (options: {
+  out: string;
+  json: boolean;
+  verify?: boolean;
+}) {
+  const api = yield* ApiClient;
   const { out } = options;
-  await openBackup(out);
+  yield* openBackup(out);
   const counts = { items: 0, newVersions: 0, removed: 0 };
   const replaced: string[] = [];
   const failed: FailedItem[] = [];
-  const copyDeletions = async () => {
+  const copyDeletions = Effect.gen(function* () {
     // A deletion is forever. One the server no longer knows was forgotten by its database.
-    const known = (await readJson<DeletionEntry[]>(join(out, DELETIONS))) ?? [];
-    const listed = await api.listDeletions();
+    const known = (yield* readJson(join(out, DELETIONS), Deletions)) ?? [];
+    const listed = yield* api.listDeletions();
     const byItem = new Map([...known, ...listed].map((entry) => [entry.record.itemId, entry]));
     const deletions = [...byItem.values()];
-    await writeJson(join(out, DELETIONS), deletions);
+    yield* writeJson(join(out, DELETIONS), deletions);
     for (const { record, purgedAt } of deletions) {
-      if (purgedAt && (await removeItem(out, record.itemId))) counts.removed++;
+      if (purgedAt && (yield* removeItem(out, record.itemId))) counts.removed++;
     }
-  };
+  });
 
   // The server refuses this while it is being restored, see `exportItem`.
-  const isOpen = () => api.listDeletions();
+  const checkOpen = api.listDeletions();
   // Deletions first, so content that was withdrawn does not linger if this run stops early.
-  await copyDeletions();
+  yield* copyDeletions;
 
   let cursor: string | undefined;
   do {
-    const page = await api.listItems({ sort: "id", limit: "100", cursor });
+    const page = yield* api.listItems({ sort: "id", limit: 100, cursor });
     const ids = page.items.map(({ id }) => id);
-    await forEachItem(ids, failed, isOpen, async (id) => {
-      const added = await copyItem(api, out, id, replaced, options.verify ?? false);
-      if (added === null) return;
-      counts.newVersions += added;
-      counts.items++;
-    });
+    yield* forEachItem(
+      ids,
+      failed,
+      checkOpen,
+      Effect.fnUntraced(function* (id) {
+        const added = yield* copyItem(out, id, replaced, options.verify ?? false);
+        if (added === null) return;
+        counts.newVersions += added;
+        counts.items++;
+      }),
+    );
     cursor = page.nextCursor ?? undefined;
   } while (cursor);
   // And last, or an item deleted in the meantime would come back with this backup.
-  await copyDeletions();
+  yield* copyDeletions;
 
   if (failed.length > 0) {
-    const message = `${failed.length} items could not be backed up. The other ${counts.items} are`;
-    throw new CliError("BACKUP_INCOMPLETE", message, { out, ...counts, replaced, failed });
+    return yield* new CliError({
+      code: "BACKUP_INCOMPLETE",
+      message: `${failed.length} items could not be backed up. The other ${counts.items} are`,
+      details: { out, ...counts, replaced, failed },
+    });
   }
-  const completedAt = new Date().toISOString();
-  await writeJson(join(out, MARKER), { schemaVersion: RECORD_SCHEMA_VERSION, completedAt });
-  await api.recordBackup();
+  const completedAt = new Date(yield* Clock.currentTimeMillis).toISOString();
+  yield* writeJson(join(out, MARKER), { schemaVersion: RECORD_SCHEMA_VERSION, completedAt });
+  yield* api.recordBackup();
   const text = `Backed up ${counts.items} items (${counts.newVersions} new versions) to ${out}`;
-  printResult(options.json, { ok: true, out, completedAt, ...counts, replaced }, text);
-}
+  yield* printResult(options.json, { ok: true, out, completedAt, ...counts, replaced }, text);
+});
 
 type FailedItem = { id: string; message: string };
 /** Without permission, every other item would fail the same way. */
@@ -101,134 +116,125 @@ const STOPS_EVERYTHING = new Set<CliErrorCode>(["UNAUTHORIZED", "FORBIDDEN"]);
 
 /**
  * Copies a few items at a time. A damaged one is noted and does not keep out the others. Whether
- * the server is unavailable for all of them is what `checkServer` finds out: it throws then.
+ * the server is unavailable for all of them is what `checkServer` finds out: it fails then.
  */
-function forEachItem(
-  ids: string[],
+const forEachItem = <R>(
+  ids: readonly string[],
   failed: FailedItem[],
-  checkServer: () => Promise<unknown>,
-  copy: (id: string) => Promise<void>,
-) {
-  return forEachLimit(ids, PARALLEL_ITEMS, async (id) => {
-    try {
-      await copy(id);
-    } catch (error) {
-      if (error instanceof CliError && STOPS_EVERYTHING.has(error.code)) throw error;
-      if (error instanceof CliError && error.code === "UNAVAILABLE") await checkServer();
-      const message = error instanceof Error ? error.message : String(error);
-      failed.push({ id, message });
-      progress(`${id}: ${message}`);
-    }
-  });
-}
+  checkServer: Effect.Effect<unknown, CliError>,
+  copy: (id: string) => Effect.Effect<void, CliError | PlatformError, R>,
+) =>
+  Effect.forEach(
+    ids,
+    (id) =>
+      Effect.catch(
+        copy(id),
+        Effect.fnUntraced(function* (error) {
+          if (error instanceof CliError && STOPS_EVERYTHING.has(error.code)) return yield* error;
+          if (hasCode(error, "UNAVAILABLE")) yield* checkServer;
+          failed.push({ id, message: error.message });
+          yield* progress(`${id}: ${error.message}`);
+        }),
+      ),
+    { concurrency: PARALLEL_ITEMS, discard: true },
+  );
 
 /** Copies what is new about an item. Returns null if it is gone by now. */
-async function copyItem(
-  api: ApiClient,
+const copyItem = Effect.fn("copyItem")(function* (
   out: string,
   id: string,
   replaced: string[],
   verify: boolean,
-): Promise<number | null> {
+) {
   for (let attempt = 1; ; attempt++) {
-    const item = await findItem(api, id);
+    const item = yield* findItem(id);
     if (typeof item === "string") return null;
-    try {
-      return await exportItem(api, out, item, replaced, verify);
-    } catch (error) {
-      const current = await findItem(api, id);
-      if (typeof current === "string") return null;
-      const hasChanged =
-        current.draftRevision !== item.draftRevision ||
-        current.latestVersion !== item.latestVersion;
-      if (!hasChanged || attempt === COPY_ATTEMPTS) throw error;
-    }
+    const result = yield* Effect.result(exportItem(out, item, replaced, verify));
+    if (result._tag === "Success") return result.success;
+    const current = yield* findItem(id);
+    if (typeof current === "string") return null;
+    const hasChanged =
+      current.draftRevision !== item.draftRevision || current.latestVersion !== item.latestVersion;
+    if (!hasChanged || attempt === COPY_ATTEMPTS) return yield* Effect.fail(result.failure);
   }
-}
+});
 
 /** Refuses folders that are not backups, because an export also removes purged items. */
-async function openBackup(out: string): Promise<void> {
-  const entries = await readdir(out).catch(ignoreMissing);
-  if (!entries?.length) {
-    await mkdir(out, { recursive: true });
-    await writeJson(join(out, MARKER), { schemaVersion: RECORD_SCHEMA_VERSION, completedAt: null });
-    return;
-  }
-  await readMarker(out);
-}
+const openBackup = Effect.fn("openBackup")(function* (out: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const entries = yield* orNull(fs.readDirectory(out));
+  if (entries?.length) return yield* checkMarker(out);
+  yield* fs.makeDirectory(out, { recursive: true });
+  const marker = { schemaVersion: RECORD_SCHEMA_VERSION, completedAt: null };
+  yield* writeJson(join(out, MARKER), marker);
+});
 
-async function readMarker(folder: string): Promise<Marker> {
-  const marker = await readJson<Marker>(join(folder, MARKER));
-  if (!marker) throw new CliError("INVALID_INPUT", `${folder} is not a KeepStuff backup`);
+const checkMarker = Effect.fn("checkMarker")(function* (folder: string) {
+  const marker = yield* readJson(join(folder, MARKER), Marker);
+  if (!marker) return yield* invalidInput(`${folder} is not a KeepStuff backup`);
   if (marker.schemaVersion !== RECORD_SCHEMA_VERSION) {
-    throw new CliError("INVALID_INPUT", "This backup was made by another version of KeepStuff");
+    return yield* invalidInput("This backup was made by another version of KeepStuff");
   }
-  return marker;
-}
+});
 
-async function removeItem(out: string, itemId: string): Promise<boolean> {
-  if (!isItemId(itemId)) throw new CliError("INTERNAL", "The server sent an invalid item ID");
+const removeItem = Effect.fn("removeItem")(function* (out: string, itemId: string) {
+  if (!isItemId(itemId)) return yield* internal("The server sent an invalid item ID");
+  const fs = yield* FileSystem.FileSystem;
   const folder = join(out, "items", itemId);
-  const existed = (await readdir(folder).catch(ignoreMissing)) !== null;
-  await rm(folder, { recursive: true, force: true });
+  const existed = (yield* orNull(fs.readDirectory(folder))) !== null;
+  yield* fs.remove(folder, { recursive: true, force: true });
   return existed;
-}
+});
 
-async function findItem(api: ApiClient, id: string): Promise<ItemDetail | "deleted" | "unknown"> {
-  try {
-    return await api.getItem(id);
-  } catch (error) {
-    if (error instanceof CliError && error.code === "ITEM_DELETED") return "deleted";
-    if (error instanceof CliError && error.code === "NOT_FOUND") return "unknown";
-    throw error;
-  }
-}
+const findItem = Effect.fn("findItem")(function* (id: string) {
+  const api = yield* ApiClient;
+  return yield* api.getItem(id).pipe(
+    Effect.catch((error): Effect.Effect<ItemDetail | "deleted" | "unknown", CliError> => {
+      if (error.code === "ITEM_DELETED") return Effect.succeed("deleted");
+      if (error.code === "NOT_FOUND") return Effect.succeed("unknown");
+      return Effect.fail(error);
+    }),
+  );
+});
 
-async function exportItem(
-  api: ApiClient,
+const exportItem = Effect.fn("exportItem")(function* (
   out: string,
   item: ItemDetail,
   replaced: string[],
   verify: boolean,
-): Promise<number> {
-  if (!isItemId(item.id)) throw new CliError("INTERNAL", "The server sent an invalid item ID");
-  // Without these, every saved copy would seem to be of something else and be set aside.
-  const isComparable =
-    item.versions.every((version) => typeof version.fingerprint === "string") &&
-    (item.draftRevision === 0 || typeof item.draftFingerprint === "string");
-  if (!isComparable) {
-    throw new CliError("INTERNAL", "The server is older than this CLI. Update the server first");
-  }
+) {
+  const api = yield* ApiClient;
+  const fs = yield* FileSystem.FileSystem;
+  if (!isItemId(item.id)) return yield* internal("The server sent an invalid item ID");
   const folder = join(out, "items", item.id);
   const versionsFolder = join(folder, "versions");
   // Asked first, because the server refuses it while it is being restored. What a database went
   // back to must not replace the copies here.
-  const sharing = await api.getSharing(item.id);
+  const sharing = yield* api.getSharing(item.id);
   // It may be about a version published just now, which this copy would then share without having.
-  const { latestVersion } = await api.getItem(item.id);
-  if (latestVersion !== item.latestVersion) throw changedMeanwhile();
+  const { latestVersion } = yield* api.getItem(item.id);
+  if (latestVersion !== item.latestVersion) return yield* changedMeanwhile();
 
   // Everything that belongs to something else goes away before anything is added. If this run
   // stops halfway, the folder lacks something, but it never shares what nobody agreed to.
   const sharingPath = join(folder, "sharing.json");
-  const savedSharing = await readSaved(sharingPath, (json) => {
-    const { data } = sharingRecordSchema.safeParse(json);
-    return data?.itemId === item.id ? data : null;
-  });
+  const savedSharing = yield* readSaved(sharingPath, SharingRecord, (record) =>
+    Effect.succeed(record.itemId === item.id),
+  );
   if (savedSharing && !isSameDecision(savedSharing, sharing)) {
     if (savedSharing !== DAMAGED && sharing && sharing.revision > savedSharing.revision) {
-      await rm(sharingPath);
-    } else await setAside(sharingPath, `${item.id} sharing`, replaced);
+      yield* fs.remove(sharingPath);
+    } else yield* setAside(sharingPath, `${item.id} sharing`, replaced);
   }
   const listed = new Map(item.versions.map((version) => [version.version, version]));
   const saved = new Set<number>();
-  for (const number of await versionNumbers(versionsFolder)) {
+  for (const number of yield* versionNumbers(versionsFolder)) {
     const target = join(versionsFolder, String(number));
-    const record = await readSaved(join(target, "version.json"), async (json) => {
-      const { data } = versionRecordSchema.safeParse(json);
-      const isThis = data?.itemId === item.id && data.version === number;
-      return isThis && (await isGenuine(data)) ? data : null;
-    });
+    const record = yield* readSaved(join(target, "version.json"), VersionRecord, (version) =>
+      version.itemId === item.id && version.version === number
+        ? isGenuine(version)
+        : Effect.succeed(false),
+    );
     const current = listed.get(number);
     const isCurrent =
       record !== null &&
@@ -237,94 +243,96 @@ async function exportItem(
       record.publishedAt === current.publishedAt;
     if (isCurrent) {
       // A copy that lacks something is made again, or the backup would only look complete.
-      if (await isComplete(target, record.files, verify)) saved.add(number);
-    } else await setAside(target, `${item.id} v${number}`, replaced);
+      if (yield* isComplete(target, record.files, verify)) saved.add(number);
+    } else yield* setAside(target, `${item.id} v${number}`, replaced);
   }
   const draftFolder = join(folder, "draft");
   const isSameDraft = (draft: DraftDetail) =>
     draft.revision === item.draftRevision && draft.fingerprint === item.draftFingerprint;
-  const savedDraft = await readSaved(join(draftFolder, "draft.json"), (json) =>
-    asDraftOf(item.id, json),
+  const savedDraft = yield* readSaved(join(draftFolder, "draft.json"), DraftDetail, (draft) =>
+    isDraftOf(item.id, draft),
   );
   let hasDraft = false;
-  if (savedDraft === DAMAGED) await setAside(draftFolder, `${item.id} draft`, replaced);
+  if (savedDraft === DAMAGED) yield* setAside(draftFolder, `${item.id} draft`, replaced);
   else if (savedDraft && isSameDraft(savedDraft)) {
-    hasDraft = await isComplete(draftFolder, savedDraft.files, verify);
+    hasDraft = yield* isComplete(draftFolder, savedDraft.files, verify);
   } else if (savedDraft && savedDraft.revision >= item.draftRevision) {
-    await setAside(draftFolder, `${item.id} draft`, replaced);
+    yield* setAside(draftFolder, `${item.id} draft`, replaced);
   }
 
   let added = 0;
   for (const { version, fingerprint } of item.versions) {
     if (saved.has(version)) continue;
-    const detail = await api.getVersion(item.id, version);
-    if (detail.fingerprint !== fingerprint) throw changedMeanwhile();
-    if (!(await isGenuine(detail))) throw damagedOnServer(`v${version}`);
+    const detail = yield* api.getVersion(item.id, version);
+    if (detail.fingerprint !== fingerprint) return yield* changedMeanwhile();
+    if (!(yield* isGenuine(detail))) return yield* damagedOnServer(`v${version}`);
     const record: VersionRecord = {
       schemaVersion: RECORD_SCHEMA_VERSION,
       type: "version",
       ...detail,
     };
-    const target = join(versionsFolder, String(version));
-    await writeFolder(api, target, "version.json", record, detail);
+    yield* writeFolder(join(versionsFolder, String(version)), "version.json", record, detail);
     added++;
-    progress(`${item.id} v${version}`);
+    yield* progress(`${item.id} v${version}`);
   }
   if (item.draftRevision > 0 && !hasDraft) {
-    const draft = await api.getDraft(item.id);
-    if (!isSameDraft(draft)) throw changedMeanwhile();
-    if (!(await isGenuine(draft))) throw damagedOnServer("draft");
-    await writeFolder(api, draftFolder, "draft.json", draft, draft);
+    const draft = yield* api.getDraft(item.id);
+    if (!isSameDraft(draft)) return yield* changedMeanwhile();
+    if (!(yield* isGenuine(draft))) return yield* damagedOnServer("draft");
+    yield* writeFolder(draftFolder, "draft.json", draft, draft);
   }
-  if (sharing) await writeJson(sharingPath, sharing);
+  if (sharing) yield* writeJson(sharingPath, sharing);
   return added;
-}
+});
 
 /** What was read belongs to another state than the item did, so the copy starts again. */
 const changedMeanwhile = () =>
-  new CliError("VERSION_CONFLICT", "The item changed during the backup. Run it again");
+  new CliError({
+    code: "VERSION_CONFLICT",
+    message: "The item changed during the backup. Run it again",
+  });
 
 const damagedOnServer = (name: string) =>
-  new CliError("INTERNAL", `The server's list of files for ${name} is damaged`);
+  internal(`The server's list of files for ${name} is damaged`);
 
 /** Recomputes what identifies the content. A list that lost a file would look complete without. */
-async function isGenuine(content: { fingerprint: string }): Promise<boolean> {
-  const { success, data } = schemas.versionContent.safeParse(content);
-  return success && (await fingerprint(data)) === content.fingerprint;
-}
+const isGenuine = Effect.fn("isGenuine")(function* (content: { readonly fingerprint: string }) {
+  const known = Schema.decodeUnknownOption(VersionContent)(content);
+  return Option.isSome(known) && (yield* fingerprint(known.value)) === content.fingerprint;
+});
 
-async function asDraftOf(id: string, json: unknown): Promise<DraftDetail | null> {
-  const draft = json as DraftDetail | null;
-  return draft?.itemId === id && Number.isInteger(draft.revision) && (await isGenuine(draft))
-    ? draft
-    : null;
-}
+const isDraftOf = (id: string, draft: DraftDetail) =>
+  draft.itemId === id ? isGenuine(draft) : Effect.succeed(false);
 
 const DAMAGED = "damaged";
 /** Reads what an earlier export wrote. One that makes no sense is made again, not trusted. */
-async function readSaved<T>(
+const readSaved = Effect.fn("readSaved")(function* <A>(
   path: string,
-  check: (json: unknown) => T | null | Promise<T | null>,
-): Promise<T | typeof DAMAGED | null> {
-  try {
-    const json = await readJson<unknown>(path);
-    return json === null ? null : ((await check(json)) ?? DAMAGED);
-  } catch (error) {
-    if (error instanceof CliError) return DAMAGED;
-    throw error;
-  }
-}
+  schema: Schema.ConstraintDecoder<A>,
+  isRight: (record: A) => Effect.Effect<boolean>,
+) {
+  const record = yield* readJson(path, schema).pipe(
+    Effect.catchTag("CliError", () => Effect.succeed(DAMAGED as typeof DAMAGED)),
+  );
+  if (record === null || record === DAMAGED) return record;
+  return (yield* isRight(record as A)) ? (record as A) : DAMAGED;
+});
 
 /** Tells whether all files of a saved copy are there. Comparing sizes is quick, hashes are sure. */
-async function isComplete(folder: string, files: StoredFile[], verify: boolean): Promise<boolean> {
+const isComplete = Effect.fn("isComplete")(function* (
+  folder: string,
+  files: readonly StoredFile[],
+  verify: boolean,
+) {
+  const fs = yield* FileSystem.FileSystem;
   for (const { kind, path, size, sha256 } of files) {
     const target = join(folder, kind, path);
-    const info = await stat(target).catch(ignoreMissing);
-    if (info?.size !== size) return false;
-    if (verify && (await sha256Hex(await readFile(target))) !== sha256) return false;
+    const info = yield* orNull(fs.stat(target));
+    if (info === null || Number(info.size) !== size) return false;
+    if (verify && (yield* sha256Hex(yield* fs.readFile(target))) !== sha256) return false;
   }
   return true;
-}
+});
 
 function isSameDecision(a: SharingRecord | typeof DAMAGED, b: SharingRecord | null): boolean {
   if (a === DAMAGED) return false;
@@ -337,112 +345,129 @@ function isSameDecision(a: SharingRecord | typeof DAMAGED, b: SharingRecord | nu
  * Version and revision numbers are used again after the server's database went back in time. The
  * older copy may be the last one, so it is kept, under a name that an import passes over.
  */
-async function setAside(target: string, name: string, replaced: string[]): Promise<void> {
-  await rename(target, `${target}.replaced-${Date.now()}`);
+const setAside = Effect.fn("setAside")(function* (
+  target: string,
+  name: string,
+  replaced: string[],
+) {
+  const fs = yield* FileSystem.FileSystem;
+  yield* fs.rename(target, `${target}.replaced-${yield* Clock.currentTimeMillis}`);
   replaced.push(name);
-  progress(`${name}: the saved copy is not what the server has. It was set aside`);
-}
+  yield* progress(`${name}: the saved copy is not what the server has. It was set aside`);
+});
 
-async function versionNumbers(versionsFolder: string): Promise<number[]> {
-  const names = await readdir(versionsFolder).catch(ignoreMissing);
-  const numbers = (names ?? []).filter((name) => /^\d+$/.test(name)).map(Number);
+const versionNumbers = Effect.fn("versionNumbers")(function* (versionsFolder: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const names = (yield* orNull(fs.readDirectory(versionsFolder))) ?? [];
+  const numbers = names.filter((name) => /^\d+$/.test(name)).map(Number);
   return numbers.sort((a, b) => a - b);
-}
+});
 
 /** Builds the folder aside and moves it into place, so a half-written one is never trusted. */
-async function writeFolder(
-  api: ApiClient,
+const writeFolder = Effect.fn("writeFolder")(function* (
   target: string,
   recordName: string,
-  record: unknown,
-  content: Parameters<typeof downloadFiles>[1],
-): Promise<void> {
+  record: VersionRecord | DraftDetail,
+  content: VersionDetail | DraftDetail,
+) {
+  const fs = yield* FileSystem.FileSystem;
   const partial = `${target}.partial`;
-  await rm(partial, { recursive: true, force: true });
-  await mkdir(partial, { recursive: true });
-  await downloadFiles(api, content, content.files, (kind) => join(partial, kind));
-  await writeJson(join(partial, recordName), record);
-  await rm(target, { recursive: true, force: true });
-  await rename(partial, target);
-}
+  yield* fs.remove(partial, { recursive: true, force: true });
+  yield* fs.makeDirectory(partial, { recursive: true });
+  yield* downloadFiles(content, content.files, (kind) => join(partial, kind));
+  yield* writeJson(join(partial, recordName), record);
+  yield* fs
+    .remove(target, { recursive: true, force: true })
+    .pipe(Effect.andThen(fs.rename(partial, target)), Effect.uninterruptible);
+});
 
 /** Loads a backup into an installation that is in maintenance mode. Safe to run again. */
-export async function importCommand(api: ApiClient, folder: string, options: { json: boolean }) {
-  await readMarker(folder);
-  const deletions = await readJson<DeletionEntry[]>(join(folder, DELETIONS));
+export const importCommand = Effect.fn("import")(function* (
+  folder: string,
+  options: { json: boolean },
+) {
+  const api = yield* ApiClient;
+  const fs = yield* FileSystem.FileSystem;
+  yield* checkMarker(folder);
+  const deletions = yield* readJson(join(folder, DELETIONS), Deletions);
   if (!deletions) {
-    throw new CliError(
-      "INVALID_INPUT",
-      `${DELETIONS} is missing, so deleted items could come back`,
-    );
+    return yield* invalidInput(`${DELETIONS} is missing, so deleted items could come back`);
   }
-  for (const { record } of deletions) await api.restoreRecord(record);
+  for (const { record } of deletions) yield* api.restoreRecord(record);
 
   const deleted = new Set(deletions.map(({ record }) => record.itemId));
-  const ids = ((await readdir(join(folder, "items")).catch(ignoreMissing)) ?? []).filter(
-    (id) => isItemId(id) && !deleted.has(id),
-  );
+  const names = (yield* orNull(fs.readDirectory(join(folder, "items")))) ?? [];
+  const ids = names.filter((id) => isItemId(id) && !deleted.has(id));
   const counts = { items: 0, versions: 0, deletions: deletions.length };
   const conflicts: string[] = [];
   const failed: FailedItem[] = [];
-  const isReachable = () => api.listItems({ sort: "id", limit: "1" });
-  await forEachItem(ids, failed, isReachable, async (id) => {
-    // Deleted after this backup was made, so there is nothing to restore.
-    if ((await findItem(api, id)) === "deleted") return progress(`${id}: deleted, skipped`);
-    const versions = await importItem(api, join(folder, "items", id), id, conflicts);
-    counts.versions += versions;
-    counts.items++;
-    progress(id);
-  });
+  yield* forEachItem(
+    ids,
+    failed,
+    api.listItems({ sort: "id", limit: 1 }),
+    Effect.fnUntraced(function* (id) {
+      // Deleted after this backup was made, so there is nothing to restore.
+      if ((yield* findItem(id)) === "deleted") return yield* progress(`${id}: deleted, skipped`);
+      const versions = yield* importItem(join(folder, "items", id), id, conflicts);
+      counts.versions += versions; // Not in one step: others count while this one is waited for.
+      counts.items++;
+      yield* progress(id);
+    }),
+  );
   if (failed.length > 0) {
-    const message = `${failed.length} items could not be restored. The other ${counts.items} are`;
-    throw new CliError("RESTORE_INCOMPLETE", message, { ...counts, conflicts, failed });
+    return yield* new CliError({
+      code: "RESTORE_INCOMPLETE",
+      message: `${failed.length} items could not be restored. The other ${counts.items} are`,
+      details: { ...counts, conflicts, failed },
+    });
   }
   const result = { ok: true, ...counts, conflicts };
   const text = `Restored ${counts.items} items and ${counts.versions} versions`;
   const kept = `Kept what was already there: ${conflicts.join(", ")}`;
   const lines = [text, ...(conflicts.length ? [kept] : [])];
-  printResult(options.json, result, lines.join("\n"));
-}
+  yield* printResult(options.json, result, lines.join("\n"));
+});
 
 /**
  * Adds to an installation that still has data. What it already holds is newer and stays. Returns
  * whether the backup's was added.
  */
-async function unlessConflict(
+const unlessConflict = <E, R>(
   code: "VERSION_CONFLICT" | "DRAFT_CONFLICT",
   name: string,
   conflicts: string[],
-  restore: () => Promise<unknown>,
-): Promise<boolean> {
-  try {
-    await restore();
-    return true;
-  } catch (error) {
-    if (!(error instanceof CliError && error.code === code)) throw error;
-    conflicts.push(name);
-    progress(`${name}: kept the one that is already there`);
-    return false;
-  }
-}
+  restore: Effect.Effect<unknown, E, R>,
+) =>
+  restore.pipe(
+    Effect.as(true),
+    Effect.catchIf(
+      (error) => hasCode(error, code),
+      () => {
+        conflicts.push(name);
+        return Effect.as(progress(`${name}: kept the one that is already there`), false);
+      },
+    ),
+  );
 
-async function importItem(
-  api: ApiClient,
+const importItem = Effect.fn("importItem")(function* (
   folder: string,
   id: string,
   conflicts: string[],
-): Promise<number> {
+) {
+  const api = yield* ApiClient;
   const versionsFolder = join(folder, "versions");
   let restored = 0;
   let hasConflict = false;
-  for (const number of await versionNumbers(versionsFolder)) {
+  for (const number of yield* versionNumbers(versionsFolder)) {
     const versionFolder = join(versionsFolder, String(number));
     const name = `v${number}/version.json`;
-    const json = await readJson(join(versionFolder, "version.json"));
-    const record = readRecord(versionRecordSchema, json, id, name);
-    if (record.version !== number) throw new CliError("INVALID_INPUT", `${name} is damaged`);
-    await uploadMissing(api, localFiles(versionFolder, record.files));
-    const isRestored = await unlessConflict("VERSION_CONFLICT", `${id} v${number}`, conflicts, () =>
+    const record = yield* readRecord(join(versionFolder, "version.json"), VersionRecord, id, name);
+    if (record?.version !== number) return yield* invalidInput(`${name} is damaged`);
+    yield* uploadMissing(localFiles(versionFolder, record.files));
+    const isRestored = yield* unlessConflict(
+      "VERSION_CONFLICT",
+      `${id} v${number}`,
+      conflicts,
       api.restoreRecord(record),
     );
     if (!isRestored) {
@@ -452,68 +477,55 @@ async function importItem(
     }
     restored++;
   }
-  const sharing = await readJson(join(folder, "sharing.json"));
-  if (sharing && !hasConflict) {
-    await api.restoreRecord(readRecord(sharingRecordSchema, sharing, id, "sharing.json"));
-  }
+  const name = "sharing.json";
+  const sharing = hasConflict
+    ? null
+    : yield* readRecord(join(folder, name), SharingRecord, id, name);
+  if (sharing) yield* api.restoreRecord(sharing);
 
   const draftFolder = join(folder, "draft");
-  const json = await readJson<unknown>(join(draftFolder, "draft.json"));
-  if (json) {
+  const draftName = "draft/draft.json";
+  const draft = yield* readRecord(join(folder, draftName), DraftDetail, id, draftName);
+  if (draft) {
     // Nothing else checks this: the server takes it for a draft that was just written.
-    const draft = await asDraftOf(id, json);
-    if (!draft) throw new CliError("INVALID_INPUT", "draft/draft.json is damaged");
-    await unlessConflict("DRAFT_CONFLICT", `${id} draft`, conflicts, () =>
-      importDraft(api, draftFolder, id, draft),
-    );
+    if (!(yield* isGenuine(draft))) return yield* invalidInput(`${draftName} is damaged`);
+    const restore = importDraft(draftFolder, id, draft);
+    yield* unlessConflict("DRAFT_CONFLICT", `${id} draft`, conflicts, restore);
   }
   return restored;
-}
+});
 
-/** Files in the wrong folder would restore one item as another. */
-function readRecord<T extends { itemId: string }>(
-  schema: { safeParse(value: unknown): { success: true; data: T } | { success: false } },
-  json: unknown,
+/** Null if there is none. Files in the wrong folder would restore one item as another. */
+const readRecord = Effect.fn("readRecord")(function* <A extends { readonly itemId: string }>(
+  path: string,
+  schema: Schema.ConstraintDecoder<A>,
   id: string,
   name: string,
-): T {
-  const parsed = schema.safeParse(json);
-  if (parsed.success && parsed.data.itemId === id) return parsed.data;
-  throw new CliError("INVALID_INPUT", `${name} is damaged`);
-}
+) {
+  const damaged = () => invalidInput(`${name} is damaged`);
+  const record = yield* readJson(path, schema).pipe(Effect.catchTag("CliError", damaged));
+  if (record !== null && record.itemId !== id) return yield* damaged();
+  return record;
+});
 
-async function importDraft(api: ApiClient, folder: string, id: string, draft: DraftDetail) {
-  const { title, summary, tags, baseVersion } = draft;
-  const files = draft.files.map(({ kind, path, sha256 }) => ({ kind, path, sha256 }));
-  await uploadMissing(api, localFiles(folder, draft.files));
-  await api.saveDraft(id, {
+const importDraft = Effect.fn("importDraft")(function* (
+  folder: string,
+  id: string,
+  { title, summary, tags, baseVersion, files }: DraftDetail,
+) {
+  const api = yield* ApiClient;
+  yield* uploadMissing(localFiles(folder, files));
+  yield* api.saveDraft(id, {
     expectedRevision: 0,
     baseVersion,
-    content: { title, summary, tags, files },
+    content: {
+      title,
+      summary,
+      tags,
+      files: files.map(({ kind, path, sha256 }) => ({ kind, path, sha256 })),
+    },
   });
-}
+});
 
-const localFiles = (folder: string, files: StoredFile[]) =>
+const localFiles = (folder: string, files: readonly StoredFile[]) =>
   files.map(({ kind, path, sha256 }) => ({ path, sha256, absolutePath: join(folder, kind, path) }));
-
-async function writeJson(path: string, value: unknown): Promise<void> {
-  const partial = `${path}.partial`;
-  await writeFile(partial, `${JSON.stringify(value, null, 2)}\n`);
-  await rename(partial, path);
-}
-
-/** Null only if the file does not exist. A damaged one must not pass for an item without it. */
-async function readJson<T>(path: string): Promise<T | null> {
-  const text = await readFile(path, "utf8").catch(ignoreMissing);
-  if (text === null) return null;
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new CliError("INVALID_INPUT", `${path} is damaged`);
-  }
-}
-
-function ignoreMissing(error: NodeJS.ErrnoException): null {
-  if (error.code === "ENOENT") return null;
-  throw error;
-}

@@ -2,8 +2,7 @@ import { chmod, mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { buildContent, readPage } from "../src/content.ts";
-import { startPreview } from "../src/preview-server.ts";
+import { buildContent, readPage, startPreview } from "./promised.ts";
 
 async function folder(files: Record<string, string>): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "keepstuff-"));
@@ -92,15 +91,14 @@ describe("checking a page", () => {
     const root = await folder({ "lesson.html": "<title>L</title>", "secret.txt": "x" });
     const page = await readPage(join(root, "lesson.html"));
     expect(page.files.map((file) => file.path)).toEqual(["index.html"]);
-    expect(buildContent(page, { tag: ["b", "a"] }, null)).toMatchObject({
+    expect(await buildContent(page, { tag: ["b", "a"] }, null)).toMatchObject({
       title: "L",
       tags: ["a", "b"],
     });
     const existing = { title: "Kept", summary: "S", tags: ["t"] };
-    expect(buildContent(page, {}, existing)).toMatchObject(existing);
-    expect(() =>
-      buildContent({ ...page, metadata: { title: null, description: null } }, {}, null),
-    ).toThrow("--title");
+    expect(await buildContent(page, {}, existing)).toMatchObject(existing);
+    const untitled = { ...page, metadata: { title: null, description: null } };
+    await expect(buildContent(untitled, {}, null)).rejects.toThrow("--title");
   });
 
   it("stops at a folder that is far too big, without reading its files", async () => {

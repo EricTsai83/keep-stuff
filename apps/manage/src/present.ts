@@ -28,7 +28,7 @@ export class Presenter {
     return { ...item, shareUrl, manageUrl: this.manageUrl(item.id) };
   }
 
-  itemDetail(item: LibraryItem, versions: LibraryVersion[]): ItemDetail {
+  itemDetail(item: LibraryItem, versions: readonly LibraryVersion[]): ItemDetail {
     return {
       ...this.item(item),
       versions: versions.map(

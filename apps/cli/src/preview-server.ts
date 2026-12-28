@@ -1,43 +1,58 @@
-import { open } from "node:fs/promises";
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { pipeline } from "node:stream/promises";
 import { ENTRY_FILE, siteMediaType, workHeaders } from "@keepstuff/core";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import { CliError } from "./errors.ts";
 import { findSite } from "./local-files.ts";
 
-/** Serves a local page with the same restrictions it will have once published. */
-export async function startPreview(
-  input: string,
-  port = 0,
-): Promise<{ url: string; server: Server }> {
-  const server = createServer(async (request, response) => {
-    try {
+/**
+ * Serves a local page with the same restrictions it will have once published, until the scope
+ * closes. Built on Node's own server, because the one of Effect brings WebSockets along.
+ */
+export const startPreview = Effect.fn("startPreview")(function* (input: string, port = 0) {
+  const run = Effect.runForkWith(yield* Effect.context<FileSystem.FileSystem>());
+  const server = yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      createServer((request, response) => void run(answer(input, request, response))),
+    ),
+    (server) =>
+      Effect.sync(() => {
+        server.close();
+        server.closeAllConnections();
+      }),
+  );
+  yield* Effect.callback<void, CliError>((resume) => {
+    server.once("error", ({ message }) =>
+      resume(Effect.fail(new CliError({ code: "INTERNAL", message }))),
+    );
+    server.listen(port, "127.0.0.1", () => resume(Effect.void));
+  });
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+});
+
+const answer = (input: string, request: IncomingMessage, response: ServerResponse) =>
+  Effect.gen(function* () {
+    const requested = yield* Effect.try(() => {
       const { pathname } = new URL(request.url ?? "/", "http://localhost");
-      const requested = decodeURIComponent(pathname.slice(1));
-      const path = requested === "" || requested.endsWith("/") ? requested + ENTRY_FILE : requested;
-      // Listed again for every request, so a reload shows the latest edit. The lookup only finds
-      // files that would be published, which keeps everything else on the disk out of reach.
-      const file = (await findSite(input)).files.find((candidate) => candidate.path === path);
-      if (!file) {
-        response.writeHead(404, { "Content-Type": "text/plain" }).end("Not found");
-        return;
-      }
-      const baseUrl = `http://${request.headers.host}/`;
-      const headers = workHeaders(siteMediaType(path) ?? "application/octet-stream", { baseUrl });
-      headers.set("Cache-Control", "no-store");
-      const content = await open(file.absolutePath); // Fails before an answer has begun.
-      response.writeHead(200, Object.fromEntries(headers));
-      await pipeline(content.createReadStream(), response);
-    } catch {
-      // The file cannot be read, or the browser left before it got everything.
-      if (response.headersSent) response.destroy();
-      else response.writeHead(400).end();
+      return decodeURIComponent(pathname.slice(1));
+    });
+    const path = requested === "" || requested.endsWith("/") ? requested + ENTRY_FILE : requested;
+    // Listed again for every request, so a reload shows the latest edit. The lookup only finds
+    // files that would be published, which keeps everything else on the disk out of reach.
+    const site = yield* findSite(input);
+    const file = site.files.find((candidate) => candidate.path === path);
+    if (!file) {
+      response.writeHead(404, { "Content-Type": "text/plain" }).end("Not found");
+      return;
     }
-  });
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(port, "127.0.0.1", resolve);
-  });
-  const { port: actualPort } = server.address() as AddressInfo;
-  return { url: `http://127.0.0.1:${actualPort}/`, server };
-}
+    const fs = yield* FileSystem.FileSystem;
+    const content = yield* fs.readFile(file.absolutePath);
+    const baseUrl = `http://${request.headers.host}/`;
+    const headers = workHeaders(siteMediaType(path) ?? "application/octet-stream", { baseUrl });
+    headers.set("Cache-Control", "no-store");
+    response.writeHead(200, Object.fromEntries(headers)).end(content);
+  }).pipe(
+    // The path makes no sense, or the file cannot be read.
+    Effect.catch(() => Effect.sync(() => void response.writeHead(400).end())),
+  );

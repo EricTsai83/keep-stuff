@@ -4,10 +4,16 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
-import { type DraftDetail, fingerprint, sha256Hex, type VersionDetail } from "@keepstuff/core";
+import type { DraftDetail, ItemDetail, VersionDetail } from "@keepstuff/core";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ApiClient } from "../src/api-client.ts";
-import { exportCommand, importCommand } from "../src/commands/backup.ts";
+import {
+  type Api,
+  connect,
+  exportCommand,
+  fingerprint,
+  importCommand,
+  sha256Hex,
+} from "./promised.ts";
 
 type Handler = (request: IncomingMessage, response: ServerResponse) => void;
 type Route = (attempt: number, body: string) => unknown;
@@ -22,12 +28,12 @@ afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
 });
 
-async function serve(handler: Handler): Promise<ApiClient> {
+async function serve(handler: Handler): Promise<Api> {
   const server = createServer(handler);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   cleanups.push(() => server.close());
   const { port } = server.address() as AddressInfo;
-  return new ApiClient({ url: `http://127.0.0.1:${port}`, token: "ks_test" });
+  return connect({ url: `http://127.0.0.1:${port}`, token: "ks_test" });
 }
 
 const failure = (code: string) => ({ ok: false, error: { code, message: code } });
@@ -38,6 +44,40 @@ class Answer {
     this.status = status;
     this.body = body;
   }
+}
+
+const time = "2026-01-02T03:04:05.000Z";
+const anItem: Omit<ItemDetail, "id" | "versions"> = {
+  visibility: "private",
+  latestVersion: 0,
+  draftRevision: 0,
+  title: "",
+  summary: "",
+  tags: [],
+  publishedAt: null,
+  draftUpdatedAt: null,
+  draftFingerprint: null,
+  hasUnpublishedChanges: false,
+  updatedAt: time,
+  shareUrl: null,
+  manageUrl: "",
+};
+/** Adds what a server always sends, so that a route only has to name what a test is about. */
+function complete(name: string, body: unknown): unknown {
+  if (typeof body !== "object" || body === null) return body;
+  if (name === "GET /items") {
+    const { items, ...page } = body as { items: object[] };
+    return { ...page, items: items.map((item) => ({ ...anItem, ...item })) };
+  }
+  if (/^GET \/items\/[^/]+$/.test(name)) {
+    const { versions, ...item } = body as { versions: object[] };
+    const aVersion = { title: "", publishedBy: "eric", versionUrl: null };
+    return { ...anItem, ...item, versions: versions.map((own) => ({ ...aVersion, ...own })) };
+  }
+  if (/^PUT .*\/draft$/.test(name)) {
+    return { ok: true, id: "", revision: 1, updatedAt: time, manageUrl: "", ...body };
+  }
+  return body;
 }
 
 /** Serves an API from a table. Routes receive how often they were asked, and the request's body. */
@@ -54,7 +94,7 @@ async function serveRoutes(routes: Record<string, Route>) {
         ? result
         : result === undefined
           ? { status: 404, body: failure("NOT_FOUND") }
-          : { status: 200, body: result };
+          : { status: 200, body: complete(name, result) };
     response.writeHead(status);
     response.end(typeof body === "string" ? body : JSON.stringify(body));
   });
@@ -87,7 +127,6 @@ it("does not repeat a request that would fail again", async () => {
   expect(calls).toHaveLength(1);
 });
 
-const time = "2026-01-02T03:04:05.000Z";
 async function versionOf(itemId: string, page: string): Promise<VersionDetail> {
   const sha256 = await sha256Hex(page);
   const file = { kind: "site" as const, path: "index.html", size: page.length };
@@ -338,7 +377,11 @@ it("restores no sharing for an item whose versions are not the ones in the backu
 
 it("forgets no deletion that a rewound server no longer knows", async () => {
   const folder = await backupOf();
-  const entry = (itemId: string) => ({ record: { itemId, type: "deletion" }, purgedAt: null });
+  const record = { schemaVersion: 1, type: "deletion", latestVersion: 1, deletedAt: time };
+  const entry = (itemId: string) => ({
+    record: { ...record, itemId, deletedBy: "eric" },
+    purgedAt: null,
+  });
   await writeFile(join(folder, "deletions.json"), JSON.stringify([entry("old")]));
   const { api } = await serveRoutes({
     "GET /deletions": () => ({ deletions: [entry("new")] }),

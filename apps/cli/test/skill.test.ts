@@ -2,7 +2,7 @@ import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { hasOutdatedSkill, installSkills } from "../src/skill.ts";
+import { hasOutdatedSkill, installSkills } from "./promised.ts";
 
 const OLD = "# Old\n";
 const NEW = "# New\n";

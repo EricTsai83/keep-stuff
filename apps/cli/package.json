@@ -12,8 +12,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@effect/platform-node": "4.2.2",
     "@keepstuff/core": "workspace:*",
-    "commander": "^15.1.0",
+    "effect": "4.2.2",
     "parse5": "^8.1.1"
   },
   "devDependencies": {

@@ -1,5 +1,6 @@
 import { workHeaders } from "@keepstuff/core";
 import type { PublicFile } from "@keepstuff/store";
+import * as Effect from "effect/Effect";
 import { openFile } from "./file-cache.ts";
 
 export type ServeOptions = {
@@ -10,13 +11,12 @@ export type ServeOptions = {
 };
 
 /** Streams a file. The caller has already checked in D1 that the reader may see it. */
-export async function serveFile(
+export const serveFile = Effect.fnUntraced(function* (
   request: Request,
-  bucket: R2Bucket,
   context: ExecutionContext,
   file: PublicFile,
   { baseUrl, frameAncestors, cacheControl, noindex }: ServeOptions,
-): Promise<Response> {
+) {
   const etag = `"${file.sha256}"`;
   const headers = workHeaders(file.mediaType, { baseUrl, frameAncestors });
   headers.set("ETag", etag);
@@ -37,14 +37,14 @@ export async function serveFile(
     headers.set("Content-Range", `bytes */${file.size}`);
     return new Response(null, { status: 416, headers });
   }
-  const body = await openFile(bucket, context, file, range);
+  const body = yield* openFile(context, file, range);
   if (range) {
     const last = range.offset + range.length - 1;
     headers.set("Content-Range", `bytes ${range.offset}-${last}/${file.size}`);
   }
   headers.set("Content-Length", String(range ? range.length : file.size));
   return new Response(body, { status: range ? 206 : 200, headers });
-}
+});
 
 export function matchesEtag(ifNoneMatch: string | null, etag: string): boolean {
   if (!ifNoneMatch) return false;

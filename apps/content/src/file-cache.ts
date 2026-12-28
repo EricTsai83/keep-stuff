@@ -1,4 +1,5 @@
-import type { PublicFile } from "@keepstuff/store";
+import { inBucket, type PublicFile, StoreFault } from "@keepstuff/store";
+import * as Effect from "effect/Effect";
 import type { Range } from "./files.ts";
 
 /**
@@ -15,19 +16,20 @@ const LIFETIME_SECONDS = 24 * 60 * 60;
 /** A file's name is the hash of its content, so an entry can never be outdated. */
 const cacheKey = ({ sha256 }: PublicFile) => `https://files.keepstuff.invalid/${sha256}`;
 
-export async function openFile(
-  bucket: R2Bucket,
+export const openFile = Effect.fnUntraced(function* (
   context: ExecutionContext,
   file: PublicFile,
   range: Range | null,
-): Promise<ReadableStream | null> {
+) {
   const isCacheable = !range && file.size > 0 && file.size <= LARGEST_CACHED_BYTES;
-  const cache = isCacheable ? await openCache() : null;
-  const cached = await cache?.match(cacheKey(file)).catch(() => undefined);
+  const cache = isCacheable ? yield* openCache : null;
+  const cached = cache && (yield* orNull(() => cache.match(cacheKey(file))));
   if (cached?.body) return cached.body;
 
-  const object = await bucket.get(file.r2Key, range ? { range } : undefined);
-  if (!object) throw new Error(`File ${file.sha256} is missing from storage`);
+  const object = yield* inBucket((bucket) => bucket.get(file.r2Key, range ? { range } : undefined));
+  if (!object) {
+    return yield* new StoreFault({ message: `File ${file.sha256} is missing from storage` });
+  }
   if (!cache) return object.body;
 
   const [body, copy] = object.body.tee();
@@ -42,7 +44,9 @@ export async function openFile(
   });
   context.waitUntil(store);
   return body;
-}
+});
 
 /** The cache only saves time. Without it, files come from R2. */
-const openCache = () => caches.open(CACHE_NAME).catch(() => null);
+const orNull = <A>(operation: () => Promise<A>) =>
+  Effect.orElseSucceed(Effect.tryPromise(operation), () => null);
+const openCache = orNull(() => caches.open(CACHE_NAME));

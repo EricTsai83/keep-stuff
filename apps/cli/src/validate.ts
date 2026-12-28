@@ -1,5 +1,6 @@
-import { readFile } from "node:fs/promises";
 import { ENTRY_FILE } from "@keepstuff/core";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import { type DefaultTreeAdapterTypes, parse } from "parse5";
 import type { LocalFile } from "./local-files.ts";
 
@@ -11,7 +12,6 @@ export type Issue = {
 };
 
 export type PageMetadata = { title: string | null; description: string | null };
-export type SiteCheck = { issues: Issue[]; metadata: PageMetadata };
 
 type Element = DefaultTreeAdapterTypes.Element;
 type Node = DefaultTreeAdapterTypes.Node;
@@ -63,14 +63,21 @@ const SCRIPT_WARNINGS: [RegExp, string, string][] = [
 ];
 
 /** Finds what would be missing or blocked once the page is published. */
-export async function checkSite(files: LocalFile[]): Promise<SiteCheck> {
+export const checkSite = Effect.fn("checkSite")(function* (files: readonly LocalFile[]) {
+  const fs = yield* FileSystem.FileSystem;
   const checker = new SiteChecker(new Set(files.map((file) => file.path)));
   for (const { path, absolutePath } of files) {
-    if (/\.html?$/i.test(path)) checker.checkHtml(path, await readFile(absolutePath, "utf8"));
-    else if (/\.css$/i.test(path)) checker.checkCss(path, await readFile(absolutePath, "utf8"));
-    else if (/\.m?js$/i.test(path)) checker.checkScript(path, await readFile(absolutePath, "utf8"));
+    const check = checkFor(checker, path);
+    if (check) check(yield* fs.readFileString(absolutePath));
   }
   return { issues: checker.issues, metadata: checker.metadata };
+});
+
+function checkFor(checker: SiteChecker, path: string): ((text: string) => void) | null {
+  if (/\.html?$/i.test(path)) return (text) => checker.checkHtml(path, text);
+  if (/\.css$/i.test(path)) return (text) => checker.checkCss(path, text);
+  if (/\.m?js$/i.test(path)) return (text) => checker.checkScript(path, text);
+  return null;
 }
 
 class SiteChecker {

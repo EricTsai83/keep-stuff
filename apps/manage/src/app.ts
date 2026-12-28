@@ -1,132 +1,260 @@
-import { AppError, httpsLocation, managePolicy } from "@keepstuff/core";
-import { isTransientFailure } from "@keepstuff/store";
-import { Hono, type MiddlewareHandler } from "hono";
-import { bodyLimit } from "hono/body-limit";
-import { type AccessKeys, remoteAccessKeys, requireOwner } from "./auth/access.ts";
-import type { AppEnv } from "./context.ts";
-import { admin } from "./routes/admin.ts";
-import { api } from "./routes/api.ts";
+import {
+  type AppError,
+  ERROR_STATUS,
+  httpsLocation,
+  Internal,
+  InvalidInput,
+  isAppError,
+  managePolicy,
+  NotFound,
+  toErrorBody,
+  Unavailable,
+} from "@keepstuff/core";
+import { isTransientFailure, storeLayer } from "@keepstuff/store";
+import * as ByteSize from "effect/ByteSize";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as Layer from "effect/Layer";
+import * as Scope from "effect/Scope";
+import {
+  type AccessKeys,
+  authenticateOwner,
+  remoteAccessKeys,
+  requireSameOrigin,
+} from "./auth/access.ts";
+import { requireToken } from "./auth/tokens.ts";
+import {
+  type Bindings,
+  Caller,
+  CurrentActor,
+  inMaintenance,
+  type Session,
+  WorkerEnv,
+} from "./context.ts";
+import { agentApi } from "./routes/agent-api.ts";
+import { ownerApi } from "./routes/owner-api.ts";
 
 /** Large enough for the file list of a full version. Files themselves are streamed. */
-const JSON_LIMIT_BYTES = 1_000_000;
+const JSON_LIMIT = ByteSize.bytes(1_000_000);
 /** Open to everyone. Cloudflare Access must let the same paths through. See docs/operations.md. */
-const PUBLIC_PATHS = ["/a/*", "/explore/*", "/_keepstuff/*"];
+const PUBLIC_PATHS = ["/a", "/explore", "/_keepstuff"];
 const UPLOAD_PATH = /^\/api\/v1\/blobs\/[^/]+$/;
+/** The path of a file inside a version or draft, with slashes of its own. */
+const FILE_PATH = /^(\/api\/v1\/items\/[^/]+\/(?:versions\/[^/]+|draft)\/files\/[^/]+\/)(.+)$/;
 const RETRY_AFTER_SECONDS = "2";
 /** Vite puts a hash of the content in these names. */
 const HASHED_ASSET = /^\/assets\/.+\.(?:js|css|svg|png|woff2)$/;
 
+type Visit = {
+  readonly request: Request;
+  readonly path: string;
+  readonly env: Bindings;
+  readonly context: ExecutionContext;
+};
+
 export function createApp({ accessKeys = remoteAccessKeys }: { accessKeys?: AccessKeys } = {}) {
-  const app = new Hono<AppEnv>();
-  const limitJson = bodyLimit({
-    maxSize: JSON_LIMIT_BYTES,
-    onError: () => {
-      throw new AppError("INVALID_INPUT", "The request is too large");
+  return {
+    fetch: (request: Request, env: Bindings, context: ExecutionContext): Promise<Response> => {
+      const visit = { request, path: new URL(request.url).pathname, env, context };
+      // Runs to its end even if the caller hangs up, so a write is never left half done.
+      return Effect.runPromise(respond(visit, accessKeys));
     },
-  });
+  };
+}
 
-  app.onError((error, c) => {
-    const failure = error instanceof AppError ? error : toAppError(error);
-    if (failure !== error || failure.code === "INTERNAL") {
-      const path = loggablePath(c.req.path);
-      console.error({ event: "request_failed", path, code: failure.code, error: error.stack });
-    }
-    if (failure.code === "UNAVAILABLE") c.header("Retry-After", RETRY_AFTER_SECONDS);
-    return c.json(failure.toBody(), failure.status);
-  });
-
+const respond = Effect.fn("respond")(function* (visit: Visit, accessKeys: AccessKeys) {
+  const { request, env } = visit;
   // Sign-ins and tokens must never travel in the clear, not even to be refused.
-  app.use(async (c, next) => {
-    const secure = httpsLocation(c.req.url, c.env.SITE_ORIGIN);
-    if (secure) return c.redirect(secure, 308);
-    await next();
-    if (c.env.SITE_ORIGIN.startsWith("https:")) {
-      c.res.headers.set("Strict-Transport-Security", "max-age=31536000");
-    }
-  });
+  const secure = httpsLocation(request.url, env.SITE_ORIGIN);
+  if (secure) return new Response(null, { status: 308, headers: { Location: secure } });
 
-  app.use(async (c, next) => {
-    await next();
-    c.res.headers.set("X-Content-Type-Options", "nosniff");
-    c.res.headers.set("Referrer-Policy", "no-referrer");
-  });
-  app.use((c, next) => (UPLOAD_PATH.test(c.req.path) ? next() : limitJson(c, next)));
-  app.use("/api/*", noStore);
-  app.use("/admin/api/*", noStore);
-  app.use("/api/*", logWrites);
-  app.use("/admin/api/*", logWrites);
+  const response = yield* route(visit, accessKeys).pipe(
+    Effect.catchCause((cause) => failed(visit, cause)),
+  );
+  response.headers.set("X-Content-Type-Options", "nosniff");
+  response.headers.set("Referrer-Policy", "no-referrer");
+  if (env.SITE_ORIGIN.startsWith("https:")) {
+    response.headers.set("Strict-Transport-Security", "max-age=31536000");
+  }
+  return response;
+});
 
-  // Share pages and the public list. A Worker that can only read renders them, so nothing that
-  // readers can reach runs with write access.
-  app.on(["GET", "HEAD"], PUBLIC_PATHS, async (c) => {
-    try {
-      const page = await c.env.PUBLIC_PAGES.fetch(c.req.raw);
-      return new Response(page.body, page);
-    } catch (error) {
-      console.error({ event: "public_pages_failed", error: String(error) });
-      // Open share pages keep their content on a 503 and ask again later.
-      return c.text("暫時無法開啟，請稍後再試。", 503, {
-        "Cache-Control": "no-store",
-        "Retry-After": RETRY_AFTER_SECONDS,
-      });
-    }
-  });
+const isUnder = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
+const isRead = ({ method }: Request) => method === "GET" || method === "HEAD";
 
-  app.route("/api/v1", api);
-  app.all("/api/*", notFound);
+/** Decides who may come in, from the most public address to the most private one. */
+const route = Effect.fn("route")(function* (visit: Visit, accessKeys: AccessKeys) {
+  const { request, path, env, context } = visit;
+  if (isRead(request) && PUBLIC_PATHS.some((folder) => isUnder(path, folder))) {
+    return yield* publicPage(visit);
+  }
+
+  if (isUnder(path, "/api/v1")) {
+    const authenticate = Effect.gen(function* () {
+      const session = yield* requireToken(request, env);
+      if (session.recordUse) {
+        const store = storeLayer(env);
+        context.waitUntil(Effect.runPromise(Effect.provide(session.recordUse, store)));
+      }
+      return session;
+    }).pipe(Effect.provide(storeLayer(env)));
+    return yield* callApi(visit, agentRoutes, authenticate);
+  }
+  if (isUnder(path, "/api")) return yield* notFound;
 
   // Everything below, including the UI's own files, needs the owner's sign-in.
-  app.use(requireOwner(accessKeys));
-  app.route("/admin/api", admin);
-  app.all("/admin/*", notFound);
-  app.get("*", async (c) => {
-    const asset = await c.env.ASSETS.fetch(c.req.raw);
-    const response = new Response(asset.body, asset);
-    response.headers.set("Content-Security-Policy", managePolicy(c.env.CONTENT_ORIGIN));
-    // An unknown path answers with the UI's HTML, which must not be kept under an asset's name.
-    const isHtml = response.headers.get("Content-Type")?.startsWith("text/html") ?? true;
-    if (response.ok && HASHED_ASSET.test(c.req.path) && !isHtml) {
-      response.headers.set("Cache-Control", "private, max-age=31536000, immutable");
-    }
-    return response;
-  });
-  return app;
-}
+  const authenticate = authenticateOwner(request, env, accessKeys);
+  if (isUnder(path, "/admin/api")) {
+    const authenticateWrite = Effect.tap(authenticate, () => requireSameOrigin(request));
+    return yield* callApi(visit, ownerRoutes, authenticateWrite);
+  }
+  yield* authenticate;
+  if (isUnder(path, "/admin") || !isRead(request)) return yield* notFound;
+  return yield* asset(visit);
+});
 
-/** A share link is what grants access to its page, so links stay out of the logs. */
-const loggablePath = (path: string) => (path.startsWith("/a/") ? "/a/" : path);
+const NO_ENDPOINT = new NotFound({ message: "This endpoint does not exist" });
+const notFound = Effect.fail(NO_ENDPOINT);
 
-/** An outage is worth a retry with the same input. Anything else would fail again. */
-function toAppError(error: Error): AppError {
-  return isTransientFailure(error)
-    ? new AppError("UNAVAILABLE", "Storage is not available right now. Try again")
-    : new AppError("INTERNAL", "Something went wrong. Try again");
-}
+/**
+ * Share pages and the public list. A Worker that can only read renders them, so nothing that
+ * readers can reach runs with write access.
+ */
+const publicPage = ({ request, env }: Visit) =>
+  Effect.tryPromise(async () => copyOf(await env.PUBLIC_PAGES.fetch(request))).pipe(
+    Effect.catch(({ cause }) => {
+      console.error({ event: "public_pages_failed", error: String(cause) });
+      // Open share pages keep their content on a 503 and ask again later.
+      const headers = { "Cache-Control": "no-store", "Retry-After": RETRY_AFTER_SECONDS };
+      return Effect.succeed(new Response("暫時無法開啟，請稍後再試。", { status: 503, headers }));
+    }),
+  );
+
+/** A file of the management UI. */
+const asset = Effect.fn("asset")(function* ({ request, path, env }: Visit) {
+  const response = copyOf(yield* Effect.promise(() => env.ASSETS.fetch(request)));
+  response.headers.set("Content-Security-Policy", managePolicy(env.CONTENT_ORIGIN));
+  // An unknown path answers with the UI's HTML, which must not be kept under an asset's name.
+  const isHtml = response.headers.get("Content-Type")?.startsWith("text/html") ?? true;
+  if (response.ok && HASHED_ASSET.test(path) && !isHtml) {
+    response.headers.set("Cache-Control", "private, max-age=31536000, immutable");
+  }
+  return response;
+});
+
+/** The headers of a fetched response cannot be changed. */
+const copyOf = (response: Response) => new Response(response.body, response);
+
+// ── The two APIs ─────────────────────────────────────────────────────────────────────────────
+
+/** Paths mean exactly what they say, and a file's path fits into one even when it is encoded. */
+const routerConfig = Layer.succeed(HttpRouter.RouterConfig, {
+  caseSensitive: true,
+  ignoreDuplicateSlashes: false,
+  ignoreTrailingSlash: false,
+  maxParamLength: 10_000,
+});
+
+/** Built once for all requests. What belongs to a single request is provided to each run. */
+const routesOf = <A, E, R>(api: Layer.Layer<A, E, R>) =>
+  HttpRouter.toHttpEffect(api).pipe(
+    Effect.provide(Layer.merge(HttpServer.layerServices, routerConfig)),
+    Scope.provide(Scope.makeUnsafe()),
+  );
+const agentRoutes = Effect.runSync(routesOf(agentApi));
+const ownerRoutes = Effect.runSync(routesOf(ownerApi));
+
+const callApi = Effect.fn("callApi")(function* <E>(
+  visit: Visit,
+  routes: typeof agentRoutes | typeof ownerRoutes,
+  authenticate: Effect.Effect<Session, E>,
+) {
+  const { request, env } = visit;
+  const started = Date.now();
+  let session: Session | null = null;
+  const response = yield* Effect.gen(function* () {
+    session = yield* authenticate;
+    const answer = yield* routes.pipe(
+      Effect.mapError((error) => (error.reason._tag === "RouteNotFound" ? NO_ENDPOINT : error)),
+      Effect.provideService(HttpServerRequest.HttpServerRequest, yield* readRequest(visit)),
+      Effect.provideService(CurrentActor, session.actor),
+      Effect.provideService(Caller, { scopes: session.scopes, inMaintenance: inMaintenance(env) }),
+      Effect.provideService(WorkerEnv, env),
+      Effect.provide(storeLayer(env)),
+      Effect.scoped,
+    );
+    return HttpServerResponse.toWeb(answer, { withoutBody: request.method === "HEAD" });
+  }).pipe(Effect.catchCause((cause) => failed(visit, cause)));
+
+  response.headers.set("Cache-Control", "no-store");
+  if (response.status === ERROR_STATUS.UNAVAILABLE) {
+    response.headers.set("Retry-After", RETRY_AFTER_SECONDS);
+  }
+  // Strangers have no session, so they cannot fill the log.
+  if (session) logWrite(visit, session, response.status, Date.now() - started);
+  return response;
+});
+
+const readRequest = Effect.fn("readRequest")(function* ({ request, path }: Visit) {
+  const isUpload = request.method === "PUT" && UPLOAD_PATH.test(path);
+  if (isUpload || !request.body) {
+    const plain = HttpServerRequest.fromWeb(request);
+    // The path is a single parameter to the router, so its slashes must not separate anything.
+    const [, folder, file] = FILE_PATH.exec(path) ?? [];
+    return folder && file ? plain.modify({ url: folder + file.replaceAll("/", "%2F") }) : plain;
+  }
+  // Everything else is JSON, whatever the caller calls it.
+  const headers = new Headers(request.headers);
+  headers.set("Content-Type", "application/json");
+  const json = HttpServerRequest.fromWeb(new Request(request, { headers }));
+  // The request keeps what was read here for the handler.
+  yield* json.text.pipe(
+    Effect.provideService(HttpServerRequest.MaxBodySize, JSON_LIMIT),
+    Effect.mapError(() => new InvalidInput({ message: "The request is too large" })),
+  );
+  return json;
+});
 
 /** Who changed what, without its content. Uploads are left out: a publish names its files. */
-const logWrites: MiddlewareHandler<AppEnv> = async (c, next) => {
-  const started = Date.now();
-  await next();
-  const isWrite = c.req.method !== "GET" && c.req.method !== "HEAD";
-  const scopes = c.get("scopes"); // Undefined for strangers, who cannot fill the log.
-  if (!isWrite || scopes === undefined || c.req.path.startsWith("/api/v1/blobs/")) return;
+function logWrite({ request, path }: Visit, session: Session, status: number, duration: number) {
+  if (isRead(request) || path.startsWith("/api/v1/blobs/")) return;
   // Token names tell agents apart. The owner's name is an email address and stays out.
-  const by = scopes === null ? "owner" : c.get("actor").name;
+  const by = session.scopes === null ? "owner" : session.actor.name;
   console.log({
     event: "write",
-    method: c.req.method,
-    path: c.req.path,
+    method: request.method,
+    path,
     by,
-    status: c.res.status,
-    milliseconds: Date.now() - started,
+    status,
+    milliseconds: duration,
   });
-};
+}
 
-const noStore: MiddlewareHandler<AppEnv> = async (c, next) => {
-  await next();
-  c.res.headers.set("Cache-Control", "no-store");
-};
+// ── Failures ─────────────────────────────────────────────────────────────────────────────────
 
-function notFound(): never {
-  throw new AppError("NOT_FOUND", "This endpoint does not exist");
+const failed = ({ path }: Visit, cause: Cause.Cause<unknown>) =>
+  Effect.sync(() => {
+    const error = Cause.squash(cause);
+    const failure = toAppError(error);
+    if (failure !== error || failure._tag === "INTERNAL") {
+      // A share link is what grants access to its page, so links stay out of the logs.
+      const loggable = path.startsWith("/a/") ? "/a/" : path;
+      const details = { path: loggable, code: failure._tag, error: Cause.pretty(cause) };
+      console.error({ event: "request_failed", ...details });
+    }
+    const headers = new Headers();
+    if (failure._tag === "UNAVAILABLE") headers.set("Retry-After", RETRY_AFTER_SECONDS);
+    return Response.json(toErrorBody(failure), { status: ERROR_STATUS[failure._tag], headers });
+  });
+
+/** An outage is worth a retry with the same input. Anything else would fail again. */
+function toAppError(error: unknown): AppError {
+  if (isAppError(error)) return error;
+  return isTransientFailure(error)
+    ? new Unavailable({ message: "Storage is not available right now. Try again" })
+    : new Internal({ message: "Something went wrong. Try again" });
 }

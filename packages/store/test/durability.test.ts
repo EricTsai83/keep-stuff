@@ -1,5 +1,17 @@
 import { expect, it } from "vitest";
 import {
+  actor,
+  content,
+  count,
+  expectCode,
+  publish,
+  store,
+  storeWithoutJournal,
+  streamOf,
+  upload,
+  useDatabase,
+} from "./helpers.ts";
+import {
   countPendingJournal,
   deleteItem,
   findMissingBlobs,
@@ -17,19 +29,7 @@ import {
   retryPendingJournal,
   setSharing,
   sweepBlobs,
-} from "../src/index.ts";
-import {
-  actor,
-  content,
-  count,
-  expectCode,
-  publish,
-  store,
-  storeWithoutJournal,
-  streamOf,
-  upload,
-  useDatabase,
-} from "./helpers.ts";
+} from "./promised.ts";
 
 useDatabase();
 const DAY = 24 * 60 * 60 * 1000;
@@ -88,7 +88,7 @@ it("never publishes a version whose files a simultaneous cleanup removed", async
     const publishing = publishVersion(store, actor, id, input);
     const [published] = await Promise.allSettled([publishing, sweepBlobs(store, later)]);
     if (published.status === "rejected") {
-      expect(published.reason).toMatchObject({ code: "MISSING_BLOB" });
+      expect(published.reason).toMatchObject({ _tag: "MISSING_BLOB" });
       expect(await count("versions", `item_id = '${id}'`)).toBe(0);
     }
   }

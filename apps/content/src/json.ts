@@ -1,14 +1,15 @@
 import { type Origins, publicUrls, sha256Hex, type Visibility } from "@keepstuff/core";
 import type { findSharedManifest, PublicItem, SharedVersion } from "@keepstuff/store";
+import * as Effect from "effect/Effect";
 import { matchesEtag } from "./files.ts";
 
-export async function jsonResponse(
+export const jsonResponse = Effect.fnUntraced(function* (
   request: Request,
   document: unknown,
   { visibility = "public" }: { visibility?: Visibility } = {},
-): Promise<Response> {
+) {
   const body = JSON.stringify(document);
-  const etag = `"${(await sha256Hex(body)).slice(0, 32)}"`;
+  const etag = `"${(yield* sha256Hex(body)).slice(0, 32)}"`;
   const headers = new Headers({
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-cache",
@@ -21,9 +22,9 @@ export async function jsonResponse(
     return new Response(null, { status: 304, headers });
   }
   return new Response(request.method === "HEAD" ? null : body, { headers });
-}
+});
 
-export function indexDocument(origins: Origins, items: PublicItem[]) {
+export function indexDocument(origins: Origins, items: readonly PublicItem[]) {
   return {
     items: items.map((item) => ({
       id: item.id,
@@ -37,7 +38,7 @@ export function indexDocument(origins: Origins, items: PublicItem[]) {
   };
 }
 
-export function versionsDocument(origins: Origins, id: string, versions: SharedVersion[]) {
+export function versionsDocument(origins: Origins, id: string, versions: readonly SharedVersion[]) {
   return {
     id,
     latestVersion: versions[0]?.version,
@@ -50,7 +51,7 @@ export function versionsDocument(origins: Origins, id: string, versions: SharedV
   };
 }
 
-type Manifest = NonNullable<Awaited<ReturnType<typeof findSharedManifest>>>;
+type Manifest = NonNullable<Effect.Success<ReturnType<typeof findSharedManifest>>>;
 
 export function manifestDocument(origins: Origins, manifest: Manifest) {
   const { id, version, title, summary, tags, publishedAt, fingerprint, files } = manifest;

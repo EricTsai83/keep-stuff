@@ -14,7 +14,10 @@ const TRANSIENT = [
   /\((?:10001|10043|10058)\)/, // R2: internal error, service unavailable, too many requests.
 ];
 
-/** Tells an outage, which is worth a retry, from a fault in KeepStuff, which is not. */
+/**
+ * Tells an outage, which is worth a retry, from a fault in KeepStuff, which is not. The message of
+ * D1 or R2 is the innermost cause: a client of Effect puts its own errors around it.
+ */
 export function isTransientFailure(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   return (

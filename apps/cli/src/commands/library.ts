@@ -1,4 +1,3 @@
-import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   createItemId,
@@ -11,133 +10,137 @@ import {
   type VersionDetail,
   type Visibility,
 } from "@keepstuff/core";
-import type { ApiClient } from "../api-client.ts";
-import { forEachLimit } from "../concurrency.ts";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import { ApiClient } from "../api-client.ts";
 import { buildContent, type MetadataFlags, readPublishablePage, submit } from "../content.ts";
-import { CliError } from "../errors.ts";
+import { CliError, internal, invalidInput } from "../errors.ts";
 import { localTime, printResult, progress } from "../output.ts";
 import { verifyPublished } from "../verify.ts";
 
 const PARALLEL_DOWNLOADS = 8;
 
 type Json = { json: boolean };
-type Upload = MetadataFlags & { id?: string; source?: string };
+type Upload = MetadataFlags & { id?: string | undefined; source?: string | undefined };
 type Target = { id: string; item: ItemDetail | null; expected: number };
 
 /**
  * Without an ID this is a new page and gets a random one, so it cannot end up in another page.
  * With an ID the page must exist, and the caller says which state of it they are replacing.
  */
-async function findTarget(
-  api: ApiClient,
+const findTarget = Effect.fn("findTarget")(function* (
   id: string | undefined,
   expected: number | undefined,
   flag: string,
-): Promise<Target> {
+) {
   if (id === undefined) {
-    if (expected === undefined) return { id: createItemId(), item: null, expected: 0 };
-    throw new CliError("INVALID_INPUT", `${flag} needs --id. Leave out both to make a new page`);
+    if (expected === undefined) {
+      return { id: createItemId(), item: null, expected: 0 } satisfies Target as Target;
+    }
+    return yield* invalidInput(`${flag} needs --id. Leave out both to make a new page`);
   }
   if (expected === undefined) {
-    throw new CliError(
-      "INVALID_INPUT",
-      `Changing ${id} needs ${flag}. To make a new page, leave out --id`,
-    );
+    return yield* invalidInput(`Changing ${id} needs ${flag}. To make a new page, leave out --id`);
   }
-  return { id, item: await api.getItem(id), expected };
-}
+  const api = yield* ApiClient;
+  const target: Target = { id, item: yield* api.getItem(id), expected };
+  return target;
+});
 
-export async function saveCommand(
-  api: ApiClient,
+export const saveCommand = Effect.fn("save")(function* (
   input: string,
-  options: Upload & Json & { expectedRevision?: number },
+  options: Upload & Json & { expectedRevision?: number | undefined },
 ) {
-  const page = await readPublishablePage(input, options.source);
-  const target = await findTarget(api, options.id, options.expectedRevision, "--expected-revision");
+  const api = yield* ApiClient;
+  const page = yield* readPublishablePage(input, options.source);
+  const target = yield* findTarget(options.id, options.expectedRevision, "--expected-revision");
   const { id, item, expected: expectedRevision } = target;
-  const existing = item && item.draftRevision > 0 ? await api.getDraft(id) : item;
-  const content = buildContent(page, options, existing);
+  const existing = item && item.draftRevision > 0 ? yield* api.getDraft(id) : item;
+  const content = yield* buildContent(page, options, existing);
   const baseVersion = item?.latestVersion ?? 0;
-  const result = await submit(api, page.files, () =>
-    api.saveDraft(id, { expectedRevision, baseVersion, content }),
-  );
+  const save = api.saveDraft(id, { expectedRevision, baseVersion, content });
+  const result = yield* submit(page.files, save);
   const text = `Saved draft ${result.revision} of ${id}. Only you can see it.\n${result.manageUrl}`;
-  printResult(options.json, result, text);
-}
+  yield* printResult(options.json, result, text);
+});
 
-export async function publishCommand(
-  api: ApiClient,
+export const publishCommand = Effect.fn("publish")(function* (
   input: string | undefined,
-  options: Upload & Json & { expectedVersion?: number; draft?: boolean },
+  options: Upload & Json & { expectedVersion?: number | undefined; draft?: boolean },
 ) {
+  const api = yield* ApiClient;
   if (Boolean(input) === Boolean(options.draft)) {
-    throw new CliError("INVALID_INPUT", "Pass either a page to publish or --draft");
+    return yield* invalidInput("Pass either a page to publish or --draft");
   }
   if (options.draft && options.id === undefined) {
-    throw new CliError("INVALID_INPUT", "--draft needs the --id of the page it belongs to");
+    return yield* invalidInput("--draft needs the --id of the page it belongs to");
   }
-  const target = await findTarget(api, options.id, options.expectedVersion, "--expected-version");
+  const target = yield* findTarget(options.id, options.expectedVersion, "--expected-version");
   const { id, item, expected: expectedVersion } = target;
   if (item && item.visibility !== "private") {
-    progress(`${id} is shared (${item.visibility}). Readers will see this version immediately.`);
+    yield* progress(
+      `${id} is shared (${item.visibility}). Readers will see this version immediately.`,
+    );
   }
 
-  const prepare = async () => {
-    if (!input) {
-      const draft = await api.getDraft(id);
-      const publish = () => api.publish(id, { expectedVersion, draftRevision: draft.revision });
-      return { content: draft, publish };
-    }
-    const page = await readPublishablePage(input, options.source);
+  const publishDraft = Effect.gen(function* () {
+    const { revision, files } = yield* api.getDraft(id);
+    const result = yield* api.publish(id, { expectedVersion, draftRevision: revision });
+    return { result, files };
+  });
+  const publishPage = Effect.fnUntraced(function* (path: string) {
+    const page = yield* readPublishablePage(path, options.source);
     const existing = item && item.latestVersion > 0 ? item : null;
-    const content = buildContent(page, options, existing);
-    const publish = () =>
-      submit(api, page.files, () => api.publish(id, { expectedVersion, content }));
-    return { content, publish };
-  };
-  const { content, publish } = await prepare();
-  const result = await publish();
-  await verifyPublished(result, content);
+    const content = yield* buildContent(page, options, existing);
+    const result = yield* submit(page.files, api.publish(id, { expectedVersion, content }));
+    return { result, files: content.files };
+  });
+  const { result, files } = yield* input ? publishPage(input) : publishDraft;
+  yield* verifyPublished(result, files);
 
   const headline = `Published ${id} v${result.version} at ${localTime(result.publishedAt)}`;
   const text = result.shareUrl
     ? `${headline}\nShare link:    ${result.shareUrl}\nFixed version: ${result.versionUrl}`
     : `${headline}\nOnly you can see it. Share it here: ${result.manageUrl}`;
-  printResult(options.json, result, text);
-}
+  yield* printResult(options.json, result, text);
+});
 
-export async function shareCommand(
-  api: ApiClient,
+export const shareCommand = Effect.fn("share")(function* (
   id: string,
-  options: Json & { to: Visibility; expectedVersion?: number },
+  options: Json & { to: Visibility; expectedVersion?: number | undefined },
 ) {
+  const api = yield* ApiClient;
   if (options.to !== "private" && options.expectedVersion === undefined) {
-    throw new CliError("INVALID_INPUT", "Pass --expected-version with the version you reviewed");
+    return yield* invalidInput("Pass --expected-version with the version you reviewed");
   }
-  const result = await api.share(id, options.to, options.expectedVersion);
+  const result = yield* api.share(id, options.to, options.expectedVersion);
   const text = result.shareUrl
     ? `${id} is shared (${result.visibility}): ${result.shareUrl}`
     : `${id} is private. Its links no longer work.`;
-  printResult(options.json, result, text);
-}
+  yield* printResult(options.json, result, text);
+});
 
-export async function listCommand(
-  api: ApiClient,
-  options: Json & { query?: string; cursor?: string; limit?: string },
+export const listCommand = Effect.fn("list")(function* (
+  options: Json & {
+    query?: string | undefined;
+    cursor?: string | undefined;
+    limit?: number | undefined;
+  },
 ) {
-  const { query, cursor, limit } = options;
-  const page = await api.listItems({ query, cursor, limit });
+  const api = yield* ApiClient;
+  const page = yield* api.listItems(options);
   const lines = page.items.map((item) => {
     const version = item.latestVersion > 0 ? `v${item.latestVersion}` : "draft";
     const time = localTime(item.publishedAt ?? item.draftUpdatedAt);
     return [item.id, version, time, item.visibility, item.title].join("\t");
   });
   if (page.nextCursor) lines.push(`More: --cursor "${page.nextCursor}"`);
-  printResult(options.json, page, lines.join("\n") || "Nothing found");
-}
+  yield* printResult(options.json, page, lines.join("\n") || "Nothing found");
+});
 
-export async function historyCommand(api: ApiClient, id: string, options: Json) {
-  const item = await api.getItem(id);
+export const historyCommand = Effect.fn("history")(function* (id: string, options: Json) {
+  const api = yield* ApiClient;
+  const item = yield* api.getItem(id);
   const lines = item.versions.map((version) =>
     [
       `v${version.version}`,
@@ -146,31 +149,41 @@ export async function historyCommand(api: ApiClient, id: string, options: Json) 
       version.versionUrl ?? "private",
     ].join("\t"),
   );
-  printResult(options.json, item, lines.join("\n") || "Nothing is published yet");
-}
+  yield* printResult(options.json, item, lines.join("\n") || "Nothing is published yet");
+});
 
-export async function getCommand(
-  api: ApiClient,
+export const getCommand = Effect.fn("get")(function* (
   id: string,
-  options: Json & { out: string; draft?: boolean; version?: number; source?: boolean },
+  options: Json & {
+    out: string;
+    draft?: boolean;
+    version?: number | undefined;
+    source?: boolean;
+  },
 ) {
+  const api = yield* ApiClient;
+  const fs = yield* FileSystem.FileSystem;
   const { out } = options;
   if (options.draft && options.version !== undefined) {
-    throw new CliError("INVALID_INPUT", "Pass either --draft or --version");
+    return yield* invalidInput("Pass either --draft or --version");
   }
-  if ((await readdir(out).catch(() => [])).length > 0) {
-    throw new CliError("OUTPUT_NOT_EMPTY", `${out} is not empty`);
+  const present = yield* fs.readDirectory(out).pipe(Effect.catch(() => Effect.succeed([])));
+  if (present.length > 0) {
+    return yield* new CliError({ code: "OUTPUT_NOT_EMPTY", message: `${out} is not empty` });
   }
-  const item = await api.getItem(id);
+  const item = yield* api.getItem(id);
   const useDraft = options.draft || (item.latestVersion === 0 && options.version === undefined);
   const content = useDraft
-    ? await api.getDraft(id)
-    : await api.getVersion(id, options.version ?? item.latestVersion);
+    ? yield* api.getDraft(id)
+    : yield* api.getVersion(id, options.version ?? item.latestVersion);
 
   const kind: FileKind = options.source ? "source" : "site";
   const files = content.files.filter((file) => file.kind === kind);
-  if (files.length === 0) throw new CliError("NOT_FOUND", `${id} was saved without source files`);
-  await downloadFiles(api, content, files, () => out);
+  if (files.length === 0) {
+    const message = `${id} was saved without source files`;
+    return yield* new CliError({ code: "NOT_FOUND", message });
+  }
+  yield* downloadFiles(content, files, () => out);
 
   const result = {
     ok: true,
@@ -187,27 +200,31 @@ export async function getCommand(
     files: files.map((file) => file.path),
   };
   const text = `Wrote ${files.length} files to ${out}\nPublish changes with --expected-version ${item.latestVersion}`;
-  printResult(options.json, result, text);
-}
+  yield* printResult(options.json, result, text);
+});
 
 /** Downloads files into the folder chosen for their kind, and checks every byte. */
-export async function downloadFiles(
-  api: ApiClient,
+export const downloadFiles = Effect.fn("downloadFiles")(function* (
   content: VersionDetail | DraftDetail,
-  files: StoredFile[],
+  files: readonly StoredFile[],
   folderFor: (kind: FileKind) => string,
-): Promise<void> {
+) {
+  const api = yield* ApiClient;
+  const fs = yield* FileSystem.FileSystem;
   const from = "version" in content ? content.version : "draft";
-  await forEachLimit(files, PARALLEL_DOWNLOADS, async ({ kind, path, sha256 }) => {
+  const download = Effect.fnUntraced(function* ({ kind, path, sha256 }: StoredFile) {
     // The server checks paths too, but nothing it sends may write outside the folder.
     const problem = pathProblem(kind, path);
-    if (problem) throw new CliError("INTERNAL", `The server sent an unsafe path: ${problem}`);
-    const bytes = await api.download(content.itemId, from, kind, path);
-    if ((await sha256Hex(bytes)) !== sha256) {
-      throw new CliError("INTERNAL", `${path} was damaged during the download`);
+    if (problem) return yield* internal(`The server sent an unsafe path: ${problem}`);
+    const bytes = yield* api.download(content.itemId, from, kind, path);
+    if ((yield* sha256Hex(bytes)) !== sha256) {
+      return yield* internal(`${path} was damaged during the download`);
     }
     const target = join(folderFor(kind), path);
-    await mkdir(dirname(target), { recursive: true });
-    await writeFile(target, bytes);
+    // Once a write has begun, others that failed wait for it, so it cannot disturb a retry.
+    yield* fs
+      .makeDirectory(dirname(target), { recursive: true })
+      .pipe(Effect.andThen(fs.writeFile(target, bytes)), Effect.uninterruptible);
   });
-}
+  yield* Effect.forEach(files, download, { concurrency: PARALLEL_DOWNLOADS, discard: true });
+});

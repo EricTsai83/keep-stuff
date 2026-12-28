@@ -1,26 +1,24 @@
+import * as Effect from "effect/Effect";
 import { CliError } from "./errors.ts";
 
+const write = (stream: NodeJS.WriteStream, text: string) =>
+  Effect.sync(() => void stream.write(`${text}\n`));
+
 /** Results go to stdout. Everything meant for a watching person goes to stderr. */
-export function progress(message: string): void {
-  process.stderr.write(`${message}\n`);
-}
+export const progress = (message: string) => write(process.stderr, message);
 
-export function printJson(value: unknown): void {
-  process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
-}
+const printJson = (value: unknown) => write(process.stdout, JSON.stringify(value, null, 2));
 
-export function printResult(json: boolean, value: unknown, text: string): void {
-  if (json) printJson(value);
-  else process.stdout.write(`${text}\n`);
-}
+export const printResult = (json: boolean, value: unknown, text: string) =>
+  json ? printJson(value) : write(process.stdout, text);
 
-export function printError(json: boolean, error: unknown): void {
+export function printError(json: boolean, error: unknown): Effect.Effect<void> {
   const known = error instanceof CliError;
   const code = known ? error.code : "INTERNAL";
   const message = error instanceof Error ? error.message : String(error);
   const details = known ? error.details : undefined;
-  if (json) printJson({ ok: false, error: { code, message, ...(details && { details }) } });
-  else progress(`${code}: ${message}`);
+  if (json) return printJson({ ok: false, error: { code, message, ...(details && { details }) } });
+  return progress(`${code}: ${message}`);
 }
 
 /** Shows a stored UTC time in the local time zone. */

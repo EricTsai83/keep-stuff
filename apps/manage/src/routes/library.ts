@@ -1,60 +1,71 @@
-import { AppError, FILE_KINDS, schemas } from "@keepstuff/core";
 import {
-  getDraft,
-  getItem,
-  getVersion,
-  listItems,
-  openLibraryFile,
-  setSharing,
-} from "@keepstuff/store";
-import { type AppContext, storeOf } from "../context.ts";
-import { parse, parseBody, parseVersion } from "../input.ts";
+  type AppError,
+  FILE_KINDS,
+  isAppError,
+  type ListItemsInput,
+  NotFound,
+  type ShareInput,
+} from "@keepstuff/core";
+import { getItem, getVersion, listItems, openLibraryFile, setSharing } from "@keepstuff/store";
+import * as Effect from "effect/Effect";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import { CurrentActor, WorkerEnv } from "../context.ts";
 import { Presenter } from "../present.ts";
 
-/** Handlers that the token API and the management UI share. */
+/** What the token API and the management UI share. */
 
-export const itemIdOf = (c: AppContext) => parse(schemas.itemId, c.req.param("id"));
+/**
+ * Keeps only the failures that are part of the API. The rest are faults of KeepStuff or outages of
+ * its storage, which the app turns into an answer in one place.
+ */
+export const answer = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.catch(effect, (error) =>
+    isAppError(error) ? Effect.fail(error as Extract<E, AppError>) : Effect.die(error),
+  );
 
-export async function listItemsHandler(c: AppContext) {
-  const input = parse(schemas.listItems, c.req.query());
-  const { items, nextCursor } = await listItems(storeOf(c), c.get("actor"), input);
-  const present = new Presenter(c.env);
-  return c.json({ items: items.map((item) => present.item(item)), nextCursor });
-}
+type ItemRequest = { readonly params: { readonly id: string } };
+type VersionRequest = { readonly params: { readonly id: string; readonly version: number } };
 
-export async function getItemHandler(c: AppContext) {
-  const { item, versions } = await getItem(storeOf(c), c.get("actor"), itemIdOf(c));
-  return c.json(new Presenter(c.env).itemDetail(item, versions));
-}
+export const readHandlers = {
+  listItems: ({ query }: { readonly query: ListItemsInput }) =>
+    answer(
+      Effect.gen(function* () {
+        const { items, nextCursor } = yield* listItems(yield* CurrentActor, query);
+        const present = new Presenter(yield* WorkerEnv);
+        return { items: items.map((item) => present.item(item)), nextCursor };
+      }),
+    ),
+  getItem: ({ params }: ItemRequest) =>
+    answer(
+      Effect.gen(function* () {
+        const { item, versions } = yield* getItem(yield* CurrentActor, params.id);
+        return new Presenter(yield* WorkerEnv).itemDetail(item, versions);
+      }),
+    ),
+  getVersion: ({ params }: VersionRequest) =>
+    answer(Effect.flatMap(CurrentActor, (actor) => getVersion(actor, params.id, params.version))),
+};
 
-export async function getVersionHandler(c: AppContext) {
-  const version = parseVersion(c.req.param("version"));
-  return c.json(await getVersion(storeOf(c), c.get("actor"), itemIdOf(c), version));
-}
-
-export async function getDraftHandler(c: AppContext) {
-  return c.json(await getDraft(storeOf(c), c.get("actor"), itemIdOf(c)));
-}
-
-export async function setSharingHandler(c: AppContext) {
-  const input = await parseBody(c, schemas.share);
-  const itemId = itemIdOf(c);
-  const sharing = await setSharing(storeOf(c), c.get("actor"), itemId, input);
-  return c.json(new Presenter(c.env).shared(itemId, sharing));
-}
+export const changeSharing = Effect.fn("changeSharing")(function* (
+  itemId: string,
+  input: ShareInput,
+) {
+  const sharing = yield* setSharing(yield* CurrentActor, itemId, input);
+  return new Presenter(yield* WorkerEnv).shared(itemId, sharing);
+});
 
 /** Always a download: author files must never render on the management domain. */
-export async function downloadHandler(c: AppContext) {
-  const kind = FILE_KINDS.find((value) => value === c.req.param("kind"));
-  const path = c.req.param("path");
-  if (!kind || !path) throw new AppError("NOT_FOUND", "The file does not exist");
-  const version = c.req.param("version");
-  const from = version === undefined ? "draft" : { version: parseVersion(version) };
-  const opened = await openLibraryFile(storeOf(c), c.get("actor"), itemIdOf(c), from, kind, path);
-  return c.body(opened.body, 200, {
-    "Content-Type": "application/octet-stream",
-    "Content-Disposition": "attachment",
-    "Content-Length": String(opened.file.size),
-    ETag: `"${opened.file.sha256}"`,
+export const download = Effect.fn("download")(function* (
+  itemId: string,
+  from: { version: number } | "draft",
+  file: { readonly kind: string; readonly path: string },
+) {
+  const kind = FILE_KINDS.find((value) => value === file.kind);
+  if (!kind) return yield* new NotFound({ message: "The file does not exist" });
+  const opened = yield* openLibraryFile(yield* CurrentActor, itemId, from, kind, file.path);
+  return HttpServerResponse.raw(opened.body, {
+    contentType: "application/octet-stream",
+    contentLength: opened.file.size,
+    headers: { "Content-Disposition": "attachment", ETag: `"${opened.file.sha256}"` },
   });
-}
+});
