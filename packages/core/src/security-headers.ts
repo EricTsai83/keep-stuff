@@ -1,0 +1,87 @@
+import { isActiveDocument } from "./media-types.ts";
+
+/** What a page may do, both as an iframe attribute and as a response policy. */
+export const WORK_SANDBOX = "allow-scripts allow-popups allow-popups-to-escape-sandbox";
+
+/** Any HTTPS site may embed a shared page. */
+const ANY_HTTPS_SITE = "https:";
+
+type WorkPolicy = {
+  /** Absolute URL of the version's own folder. The page can load nothing outside it. */
+  baseUrl: string;
+  /** Who may frame the page. The share pages need a mention of their own on local HTTP servers. */
+  frameAncestors?: string;
+};
+
+/**
+ * Policy for author-made HTML. Inline script is allowed because single-file pages depend on it.
+ * Isolation comes from the opaque origin (`sandbox` without `allow-same-origin`), the separate
+ * content domain, and blocking every connection outside the version's folder.
+ */
+export function workPolicy({ baseUrl, frameAncestors = ANY_HTTPS_SITE }: WorkPolicy): string {
+  return [
+    "default-src 'none'",
+    `script-src 'unsafe-inline' 'wasm-unsafe-eval' ${baseUrl}`,
+    `style-src 'unsafe-inline' ${baseUrl}`,
+    `img-src ${baseUrl} data: blob:`,
+    `font-src ${baseUrl} data:`,
+    `media-src ${baseUrl} data: blob:`,
+    `connect-src ${baseUrl}`,
+    `worker-src ${baseUrl} blob:`,
+    "base-uri 'none'",
+    "form-action 'none'",
+    `frame-ancestors ${frameAncestors}`,
+    `sandbox ${WORK_SANDBOX}`,
+  ].join("; ");
+}
+
+/** Headers for one file of a version. Used by the content Worker and by the local preview. */
+export function workHeaders(mediaType: string, policy: WorkPolicy): Headers {
+  const headers = new Headers({
+    "Content-Type": mediaType,
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    // The sandbox gives pages an opaque origin, so their own fonts, modules and fetches are
+    // cross-origin. The files are already public and no response depends on cookies.
+    "Access-Control-Allow-Origin": "*",
+    "Cross-Origin-Resource-Policy": "cross-origin",
+  });
+  if (isActiveDocument(mediaType)) {
+    headers.set("Content-Security-Policy", workPolicy(policy));
+    headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  }
+  return headers;
+}
+
+/** Who may frame a shared version: the share page around it, and any site that embeds it. */
+export const sharedFrameAncestors = (siteOrigin: string) => `${siteOrigin} ${ANY_HTTPS_SITE}`;
+
+/** Policy for KeepStuff's own public pages: share pages, the public list and error pages. */
+export function sitePolicy(contentOrigin: string): string {
+  return [
+    "default-src 'none'",
+    "script-src 'self'",
+    "style-src 'self'",
+    "img-src 'self'",
+    "connect-src 'self'",
+    `frame-src ${contentOrigin}`,
+    "base-uri 'none'",
+    "form-action 'none'",
+    `frame-ancestors ${ANY_HTTPS_SITE}`,
+  ].join("; ");
+}
+
+/** Policy for the management UI. Only previews from the content domain may be framed in it. */
+export function managePolicy(contentOrigin: string): string {
+  return [
+    "default-src 'none'",
+    "script-src 'self'",
+    "style-src 'self'",
+    "img-src 'self' data:",
+    "connect-src 'self'",
+    `frame-src ${contentOrigin}`,
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join("; ");
+}
