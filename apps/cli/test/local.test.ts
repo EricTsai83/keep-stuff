@@ -1,0 +1,129 @@
+import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { buildContent, readPage } from "../src/content.ts";
+import { startPreview } from "../src/preview-server.ts";
+
+async function folder(files: Record<string, string>): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), "keepstuff-"));
+  for (const [path, text] of Object.entries(files)) {
+    await mkdir(dirname(join(root, path)), { recursive: true });
+    await writeFile(join(root, path), text);
+  }
+  return root;
+}
+const codes = async (files: Record<string, string>) =>
+  (await readPage(await folder(files))).issues.map((issue) => `${issue.level} ${issue.code}`);
+
+describe("checking a page", () => {
+  it("accepts a complete folder", async () => {
+    const files = {
+      "index.html": `<!doctype html><title>T</title><meta name="description" content="D">
+        <link rel="stylesheet" href="css/a.css?v=1"><link rel="canonical" href="https://x.example/">
+        <img src="./img/a%20b.png" srcset="img/a%20b.png 1x, img/2.png 2x">
+        <a href="https://example.com">out</a><a href="#top">top</a><a href="sub/">sub</a>
+        <script type="module" src="app.js"></script><img src="data:image/png;base64,AA">`,
+      "css/a.css": `/* url(gone.png) */ @import "b.css"; a { background: url('../img/2.png') }`,
+      "css/b.css": "",
+      "img/a b.png": "",
+      "img/2.png": "",
+      "sub/index.html": `<a href="../">up</a>`,
+      "app.js": `fetch("./data.json")`,
+      ".DS_Store": "",
+    };
+    const page = await readPage(await folder(files));
+    expect(page.issues).toEqual([]);
+    expect(page.metadata).toEqual({ title: "T", description: "D" });
+    expect(page.files.map((file) => file.path)).not.toContain(".DS_Store");
+  });
+
+  it.each([
+    [`<script src="gone.js"></script>`, "error MISSING_FILE"],
+    [`<script src="/assets/app.js"></script>`, "error ABSOLUTE_PATH"],
+    [`<script src="https://cdn.example.com/x.js"></script>`, "error EXTERNAL_RESOURCE"],
+    [`<link rel="stylesheet" href="//fonts.example.com/css">`, "error EXTERNAL_RESOURCE"],
+    [`<style>@import url(https://x.example/a.css);</style>`, "error EXTERNAL_RESOURCE"],
+    [`<p style="background:url(gone.png)">`, "error MISSING_FILE"],
+    [`<template><img src="gone.png"></template>`, "error MISSING_FILE"],
+    [`<base href="/x/">`, "error BASE_BLOCKED"],
+    [`<a href="gone.html">x</a>`, "warning BROKEN_LINK"],
+    [`<script>localStorage.a = 1</script>`, "warning STORAGE_UNAVAILABLE"],
+    [`<script>eval("1")</script>`, "warning EVAL_BLOCKED"],
+    [`<script>alert(1)</script>`, "warning DIALOG_BLOCKED"],
+    [
+      `<script type="module">import x from "https://esm.example/x"</script>`,
+      "warning EXTERNAL_REQUEST",
+    ],
+    [`<form action="/submit"></form>`, "warning FORM_BLOCKED"],
+  ])("reports %s", async (html, expected) => {
+    expect(await codes({ "index.html": html })).toEqual([expected]);
+  });
+
+  it("does not mistake methods for browser dialogs", async () => {
+    expect(await codes({ "index.html": "<script>ui.alert(1); myAlert(2)</script>" })).toEqual([]);
+  });
+
+  it("rejects folders that would leak or break", async () => {
+    expect(await codes({ "a.html": "" })).toEqual(["error MISSING_ENTRY"]);
+    expect(await codes({ "index.html": "", ".env": "SECRET=1" })).toEqual(["error FORBIDDEN_FILE"]);
+    expect(await codes({ "index.html": "", "run.sh": "" })).toEqual(["error FORBIDDEN_FILE"]);
+    expect(await codes({ "index.html": "", "node_modules/a/b.js": "" })).toEqual([
+      "error FORBIDDEN_FILE",
+    ]);
+
+    const linked = await folder({ "index.html": "" });
+    await symlink("/etc/hosts", join(linked, "hosts.txt"));
+    expect((await readPage(linked)).issues).toMatchObject([{ code: "FORBIDDEN_FILE" }]);
+  });
+
+  it("leaves private files out of the source with a warning", async () => {
+    const site = await folder({ "index.html": "" });
+    const source = await folder({ "App.tsx": "x", ".env": "SECRET=1", "node_modules/a.js": "" });
+    const page = await readPage(site, source);
+    expect(page.files.map((file) => `${file.kind}:${file.path}`)).toEqual([
+      "site:index.html",
+      "source:App.tsx",
+    ]);
+    expect(page.issues.map((issue) => issue.level)).toEqual(["warning", "warning"]);
+  });
+
+  it("publishes a single HTML file as the entry", async () => {
+    const root = await folder({ "lesson.html": "<title>L</title>", "secret.txt": "x" });
+    const page = await readPage(join(root, "lesson.html"));
+    expect(page.files.map((file) => file.path)).toEqual(["index.html"]);
+    expect(buildContent(page, { tag: ["b", "a"] }, null)).toMatchObject({
+      title: "L",
+      tags: ["a", "b"],
+    });
+    const existing = { title: "Kept", summary: "S", tags: ["t"] };
+    expect(buildContent(page, {}, existing)).toMatchObject(existing);
+    expect(() =>
+      buildContent({ ...page, metadata: { title: null, description: null } }, {}, null),
+    ).toThrow("--title");
+  });
+
+  it("explains input that does not exist", async () => {
+    expect((await readPage("/nowhere/at/all")).issues[0]?.code).toBe("INVALID_INPUT");
+  });
+});
+
+describe("the local preview", async () => {
+  const root = await folder({ "index.html": "<p>hi</p>", "a.js": "1", ".env": "SECRET" });
+  const { url, server } = await startPreview(root);
+  afterAll(() => server.close());
+
+  it("applies the published restrictions", async () => {
+    const response = await fetch(url);
+    expect(await response.text()).toBe("<p>hi</p>");
+    expect(response.headers.get("Content-Security-Policy")).toContain(
+      `script-src 'unsafe-inline' 'wasm-unsafe-eval' ${url}`,
+    );
+  });
+
+  it("serves only what would be published", async () => {
+    for (const path of [".env", "..%2f..%2fetc%2fpasswd", "gone.js"]) {
+      expect((await fetch(url + path)).status).toBe(404);
+    }
+  });
+});

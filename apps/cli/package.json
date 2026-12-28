@@ -1,0 +1,22 @@
+{
+  "name": "@keepstuff/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "keepstuff": "dist/keepstuff.js"
+  },
+  "scripts": {
+    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/keepstuff.js && chmod +x dist/keepstuff.js",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@keepstuff/core": "workspace:*",
+    "commander": "^15.1.0",
+    "parse5": "^8.1.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
