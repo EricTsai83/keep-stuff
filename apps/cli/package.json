@@ -7,7 +7,7 @@
     "keepstuff": "dist/keepstuff.js"
   },
   "scripts": {
-    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/keepstuff.js && chmod +x dist/keepstuff.js",
+    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --loader:.md=text --outfile=dist/keepstuff.js && chmod +x dist/keepstuff.js",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

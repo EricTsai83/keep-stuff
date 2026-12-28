@@ -31,7 +31,7 @@ apps/cli/dist/keepstuff.js publish ./page.html --id my-first-page --expect-new
 
 ## Run your own
 
-See [部署、備份與還原](docs/operations.md) for the services you need, the setup, and how to back up and restore. [`skills/keepstuff`](skills/keepstuff/SKILL.md) teaches an AI agent to use the CLI.
+See [部署、備份與還原](docs/operations.md) for the services you need, the setup, and how to back up and restore. `keepstuff skill install` teaches [an AI agent](skills/keepstuff/SKILL.md) to use the CLI.
 
 ## How it is built
 

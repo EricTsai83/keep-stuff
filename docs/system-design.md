@@ -242,6 +242,7 @@ keepstuff export --out ./backup
 keepstuff import ./backup                             # 只能在維護模式執行
 keepstuff login --url https://ks.ericts.com
 keepstuff manage                                      # 開啟遠端管理介面
+keepstuff skill install                               # 安裝或更新 Agent Skill
 ```
 
 - `save` 更新草稿，不產生版本。`publish` 建立版本，但不改變可見範圍。`share` 才會變更誰看得到。
@@ -253,6 +254,7 @@ keepstuff manage                                      # 開啟遠端管理介面
 - `preview` 在本機以和正式環境相同的安全標頭顯示作品。管理介面可預覽任一版本與目前草稿。
 - 不代為執行專案的安裝或建置指令。框架專案先由作者或 Agent 建置，再把成品作為輸入。
 - `--json` 的結果寫到 stdout，進度寫到 stderr，失敗時回傳非零退出碼。輸出不含憑證。
+- Skill 編譯在 CLI 裡，兩者一起更新。安裝的檔案由 CLI 管理，更新時直接取代。CLI 記住裝過的資料夾，一次更新全部。過期時只提醒，由使用者決定何時更新。
 - **CLI 與 token API 不提供刪除功能。**
 
 已用連結分享的作品發布 v2 後，回傳以下資訊：

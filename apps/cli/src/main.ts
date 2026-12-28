@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { VISIBILITIES } from "@keepstuff/core";
 import { Command, InvalidArgumentError, Option } from "commander";
+import manifest from "../package.json" with { type: "json" };
 import { ApiClient } from "./api-client.ts";
 import { exportCommand, importCommand } from "./commands/backup.ts";
 import { loginCommand, manageCommand } from "./commands/connection.ts";
@@ -13,6 +14,7 @@ import {
   shareCommand,
 } from "./commands/library.ts";
 import { previewCommand, validateCommand } from "./commands/local.ts";
+import { installSkillCommand, warnAboutOldSkill } from "./commands/skill.ts";
 import { loadConnection } from "./credentials.ts";
 import { printError } from "./output.ts";
 
@@ -25,11 +27,17 @@ const api = async () => new ApiClient(await loadConnection());
 
 const program = new Command("keepstuff")
   .description("Keep, publish and share AI-made web pages")
-  .showHelpAfterError();
+  .version(manifest.version)
+  .enablePositionalOptions() // Keeps `get --version <number>` apart from `keepstuff --version`.
+  .showHelpAfterError()
+  .hook("preAction", async (_program, action) => {
+    if (action.parent !== skill) await warnAboutOldSkill();
+  });
+const skill = program.command("skill").description("teach AI agents to use this CLI");
 
 /** Adds a command. `--json` makes both its result and its errors machine-readable. */
-const command = (usage: string, description: string) =>
-  program.command(usage).description(description).option("--json", "print JSON", false);
+const command = (usage: string, description: string, parent = program) =>
+  parent.command(usage).description(description).option("--json", "print JSON", false);
 
 const upload = (target: Command) =>
   target
@@ -95,6 +103,14 @@ command("login", "connect to your KeepStuff")
   .action(loginCommand);
 
 command("manage", "open the management UI").action(manageCommand);
+
+command(
+  "install",
+  "install the skill of this version, or update it everywhere it was installed",
+  skill,
+)
+  .option("--dir <folder>", "skills folder of another agent. Remembered for later updates")
+  .action(installSkillCommand);
 
 try {
   await program.parseAsync();

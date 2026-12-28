@@ -7,7 +7,7 @@ description: Save, publish, find and update AI-made web pages (tutorials, diagra
 
 KeepStuff stores web pages as numbered versions that never change. One share link always shows the latest version. Pages are private until the user shares them.
 
-Add `--json` to every command. Results go to stdout and progress to stderr. If the CLI reports `NOT_CONFIGURED`, ask the user to run `keepstuff login --url <KeepStuff URL>`. Never ask for the token in the conversation.
+Add `--json` to every command. Results go to stdout and progress to stderr. If the CLI reports `NOT_CONFIGURED`, ask the user to run `keepstuff login --url <KeepStuff URL>`. Never ask for the token in the conversation. If it says that the installed skill is out of date, finish the task, then ask the user to run `keepstuff skill install`.
 
 ## Do only what was asked
 
