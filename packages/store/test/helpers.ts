@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { type AppError, type FileRef, sha256Hex, type VersionContent } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
 import { beforeAll, expect } from "vitest";
-import { type Actor, publishVersion, putBlob, type Store } from "./promised.ts";
+import { type Actor, publishVersion, putBlob, rebuildStep, type Store } from "./promised.ts";
 
 export const store: Store = { db: env.DB, bucket: env.BUCKET };
 export const actor: Actor = { workspaceId: "default", name: "eric" };
@@ -67,3 +67,96 @@ export const storeWithoutJournal: Store = {
     },
   }),
 };
+
+const TABLES = ["version_files", "versions", "draft_files", "drafts", "items", "blobs"];
+export async function wipeDatabase() {
+  for (const table of TABLES) await store.db.prepare(`DELETE FROM ${table}`).run();
+}
+
+export async function rebuild() {
+  const missing: string[] = [];
+  const conflicts: string[] = [];
+  let cursor: string | null = null;
+  do {
+    const step = await rebuildStep(store, actor, cursor);
+    missing.push(...step.missingFiles);
+    conflicts.push(...step.conflicts);
+    cursor = step.nextCursor;
+  } while (cursor);
+  return { missing, conflicts };
+}
+
+/** Remembers D1 as it is. The result puts it back, as restoring it to a point in time would. */
+export async function takeSnapshot() {
+  const tables = TABLES.toReversed();
+  const rows = await Promise.all(
+    tables.map((table) =>
+      store.db.prepare(`SELECT * FROM ${table}`).all<Record<string, unknown>>(),
+    ),
+  );
+  return async () => {
+    await wipeDatabase();
+    for (const [i, { results }] of rows.entries()) {
+      for (const row of results) {
+        const columns = Object.keys(row);
+        const values = columns.map((_, n) => `?${n + 1}`);
+        await store.db
+          .prepare(`INSERT INTO ${tables[i]} (${columns}) VALUES (${values})`)
+          .bind(...Object.values(row))
+          .run();
+      }
+    }
+  };
+}
+
+/** A store where something else happens at the first matching call, before or after it. */
+export function interrupted(
+  method: "get" | "put" | "list" | "delete",
+  when: "before" | "after",
+  isMeant: (first: unknown) => boolean,
+  event: () => Promise<unknown>,
+): Store {
+  let hasHappened = false;
+  return {
+    db: store.db,
+    bucket: new Proxy(store.bucket, {
+      get(target, property) {
+        const value = Reflect.get(target, property);
+        if (typeof value !== "function") return value;
+        return async (...input: unknown[]) => {
+          const isNow = property === method && !hasHappened && isMeant(input[0]);
+          if (isNow) hasHappened = true;
+          if (isNow && when === "before") await event();
+          const result = await value.apply(target, input);
+          if (isNow && when === "after") await event();
+          return result;
+        };
+      },
+    }),
+  };
+}
+
+/** A store in which reading or writing some keys fails. */
+export function failingStore(
+  method: "get" | "put" | "list",
+  isAffected: (key: string) => boolean,
+): Store {
+  const lost = () => Promise.reject(new Error("Network connection lost."));
+  return {
+    db: store.db,
+    bucket: new Proxy(store.bucket, {
+      get(target, property) {
+        const value = Reflect.get(target, property);
+        if (typeof value !== "function") return value;
+        if (property !== method) return value.bind(target);
+        return async (first: unknown, ...rest: unknown[]) => {
+          const key = typeof first === "string" ? first : ((first as R2ListOptions).prefix ?? "");
+          if (!isAffected(key)) return value.call(target, first, ...rest);
+          if (method !== "get") return lost();
+          const object = await target.get(key);
+          return object && { ...object, etag: object.etag, text: lost, json: lost };
+        };
+      },
+    }),
+  };
+}

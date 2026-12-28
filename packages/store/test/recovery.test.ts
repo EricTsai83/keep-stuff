@@ -6,10 +6,14 @@ import {
   content,
   count,
   expectCode,
+  failingStore,
   publish,
+  rebuild,
   store,
+  takeSnapshot,
   upload,
   useDatabase,
+  wipeDatabase,
 } from "./helpers.ts";
 import {
   authenticateToken,
@@ -49,30 +53,12 @@ const DAY = 24 * 60 * 60 * 1000;
 const { db, bucket } = store;
 const later = () => Date.now() + 2 * DAY;
 
-const TABLES = ["version_files", "versions", "draft_files", "drafts", "items", "blobs"];
-async function wipeDatabase() {
-  for (const table of TABLES) await db.prepare(`DELETE FROM ${table}`).run();
-}
-
 beforeEach(async () => {
   await wipeDatabase();
   await clearCleanupProblem(store);
   const { objects } = await bucket.list();
   if (objects.length > 0) await bucket.delete(objects.map((object) => object.key));
 });
-
-async function rebuild() {
-  const missing: string[] = [];
-  const conflicts: string[] = [];
-  let cursor: string | null = null;
-  do {
-    const step = await rebuildStep(store, actor, cursor);
-    missing.push(...step.missingFiles);
-    conflicts.push(...step.conflicts);
-    cursor = step.nextCursor;
-  } while (cursor);
-  return { missing, conflicts };
-}
 
 const storedFiles = async () => (await bucket.list({ prefix: "blobs/" })).objects.length;
 
@@ -337,6 +323,7 @@ it("stops a rebuild at a record that is not about what its key says", async () =
 
   // Listed, but not there any more: that may be a withdrawal as well.
   await bucket.put(key, JSON.stringify(record));
+  const { nextCursor } = await rebuildStep(store, actor, null);
   const vanishing: Store = {
     db,
     bucket: new Proxy(bucket, {
@@ -347,7 +334,7 @@ it("stops a rebuild at a record that is not about what its key says", async () =
       },
     }),
   };
-  await expectCode(rebuildStep(vanishing, actor, "deletions:"), "UNAVAILABLE");
+  await expectCode(rebuildStep(vanishing, actor, nextCursor), "UNAVAILABLE");
 });
 
 it("stops a rebuild at a version whose files are somewhere else", async () => {
@@ -397,25 +384,6 @@ async function recordOf(itemId: string, version = 1) {
   return { schemaVersion: 1 as const, type: "version" as const, ...detail };
 }
 /** Takes D1 back to the time this was called, for everything a point-in-time restore covers. */
-async function takeSnapshot() {
-  const tables = ["items", "blobs", "versions", "version_files", "drafts", "draft_files"];
-  const rows = await Promise.all(
-    tables.map((table) => db.prepare(`SELECT * FROM ${table}`).all<Record<string, unknown>>()),
-  );
-  return async () => {
-    await wipeDatabase();
-    for (const [i, { results }] of rows.entries()) {
-      for (const row of results) {
-        const columns = Object.keys(row);
-        const values = columns.map((_, n) => `?${n + 1}`);
-        await db
-          .prepare(`INSERT INTO ${tables[i]} (${columns}) VALUES (${values})`)
-          .bind(...Object.values(row))
-          .run();
-      }
-    }
-  };
-}
 const sharingRecord = (itemId: string, revision: number, visibility: "private" | "public") => ({
   schemaVersion: 1 as const,
   type: "sharing" as const,
@@ -426,27 +394,6 @@ const sharingRecord = (itemId: string, revision: number, visibility: "private" |
 });
 const visibilityOf = async (itemId: string) =>
   (await getItem(store, actor, itemId)).item.visibility;
-
-/** A store in which reading or writing some keys fails. */
-function failingStore(method: "get" | "put", isAffected: (key: string) => boolean): Store {
-  const lost = () => Promise.reject(new Error("Network connection lost."));
-  return {
-    db,
-    bucket: new Proxy(bucket, {
-      get(target, property) {
-        const value = Reflect.get(target, property);
-        if (typeof value !== "function") return value;
-        if (property !== method) return value.bind(target);
-        return async (key: string, ...rest: unknown[]) => {
-          if (!isAffected(key)) return value.call(target, key, ...rest);
-          if (method === "put") return lost();
-          const object = await target.get(key);
-          return object && { ...object, etag: object.etag, text: lost, json: lost };
-        };
-      },
-    }),
-  };
-}
 
 it("never shows an item to more people because of records made for other content", async () => {
   await publish("reborn", 0, "the public page");

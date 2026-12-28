@@ -1,7 +1,7 @@
 import { createShareKey, NotPublished, type ShareInput, VersionConflict } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
 import { run } from "./database.ts";
-import { journalSharing, tryJournal } from "./journal.ts";
+import { hasLaterSharing, journalSharing, tryJournal } from "./journal.ts";
 import { type Actor, getItemState } from "./state.ts";
 
 /**
@@ -43,6 +43,20 @@ export const setSharing = Effect.fn("setSharing")(function* (
       message: "A newer version was published. Review it first",
       details: { currentVersion: item.latest_version },
     });
+  }
+
+  // After D1 was restored, the item may be private here and shared in the journal. Then this is a
+  // new decision, which the journal has to learn, or the rebuild would share the item again.
+  if (changes === 0 && visibility === "private") {
+    const { sharing_revision: revision } = item;
+    if (yield* hasLaterSharing(itemId, revision)) {
+      yield* run(
+        `UPDATE items SET sharing_revision = sharing_revision + 1
+         WHERE id = ?1 AND visibility = 'private' AND sharing_revision = ?2`,
+        itemId,
+        revision,
+      );
+    }
   }
 
   const journaled = yield* tryJournal("sharing", itemId, journalSharing(itemId));

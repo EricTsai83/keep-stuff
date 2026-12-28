@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { BLOB_PREFIX, sweepBlobs } from "./blobs.ts";
 import { inBucket } from "./bucket.ts";
-import { all, first, run } from "./database.ts";
+import { all, batch, first, run } from "./database.ts";
 import { purgeDeletedItems } from "./deletion.ts";
 import {
   applyRevocations,
@@ -14,11 +14,19 @@ import {
   markLostRecords,
   retryPendingJournal,
 } from "./journal.ts";
-import { now, StoreFault } from "./state.ts";
+import { now } from "./state.ts";
+import {
+  confirmRebuild,
+  isLatestRebuild,
+  REBUILD_RUN,
+  readState,
+  setState,
+  startCleanup,
+  writeState,
+} from "./system-state.ts";
 
 const LAST_RUN = "last_maintenance_at";
 const CLEANUP_PROBLEM = "cleanup_problem";
-const CLEANUP_RUN = "cleanup_run";
 export const LAST_BACKUP = "last_backup_at";
 /** `pnpm release` reads this before it opens the site again. See scripts/production.ts. */
 const REBUILT_AT = "rebuilt_at";
@@ -31,11 +39,18 @@ export const runHourlyMaintenance = Effect.fn("runHourlyMaintenance")(function* 
     cursor = (yield* applyRevocations(cursor)).cursor;
   } while (cursor);
 
+  const rebuild = yield* readState(REBUILD_RUN);
   // Someone who opens the site without a rebuild should not have to wait a day for the warning.
   const state = yield* compareWithJournal(failed);
   if (state === "behind") yield* writeState(CLEANUP_PROBLEM, "DATABASE_BEHIND");
   if (state === "current") {
-    yield* forgetConflicts;
+    // While the journal agrees with D1, no item has a conflict. A rebuild that was started since
+    // the comparison may have found one.
+    yield* run(
+      `${FORGET_CONFLICTS} AND NOT EXISTS (
+         SELECT 1 FROM system_state WHERE key = '${REBUILD_RUN}' AND value <> ?1)`,
+      rebuild ?? "",
+    );
     const { cleanupProblem } = yield* getMaintenanceState();
     if (cleanupProblem === "DATABASE_BEHIND") yield* clearCleanupProblem;
   }
@@ -50,21 +65,14 @@ const cleanUp = Effect.fn("cleanUp")(function* (time: number) {
   const nothing = { purged: 0, removed: 0 };
   // Restoring D1 takes this back as well. A cleanup that is under way then notices, instead of
   // erasing the files of versions that D1 has just forgotten. So it comes before the comparison.
-  const cleanupRun = crypto.randomUUID();
-  yield* writeState(CLEANUP_RUN, cleanupRun);
-  const confirm = Effect.gen(function* () {
-    if ((yield* readState(CLEANUP_RUN)) === cleanupRun) return;
-    return yield* new StoreFault({
-      message: "The database was restored while the cleanup was running",
-    });
-  });
+  const cleanup = yield* startCleanup;
   const { failed: unwritten } = yield* retryPendingJournal();
   const state = yield* compareWithJournal(unwritten);
   if (state === "behind") return { problem: "DATABASE_BEHIND" as const, ...nothing };
   if (state === "waiting") return { problem: null, ...nothing };
 
-  const { purged, failed } = yield* purgeDeletedItems(time, confirm);
-  const { removed } = yield* sweepBlobs(time, confirm);
+  const { purged, failed } = yield* purgeDeletedItems(time, cleanup);
+  const { removed } = yield* sweepBlobs(time, cleanup);
   const lostRecords = yield* markLostRecords();
   if (lostRecords > 0) yield* Console.error({ event: "journal_records_lost", lostRecords });
   return { problem: failed === 0 ? null : ("FAILED" as const), purged, removed };
@@ -90,8 +98,7 @@ const compareWithJournal = Effect.fn("compareWithJournal")(function* (unwritten:
   return "behind";
 });
 
-/** While the journal agrees with D1, no item has a conflict. A rebuild finds them again. */
-export const forgetConflicts = run("UPDATE items SET has_conflict = 0 WHERE has_conflict = 1");
+const FORGET_CONFLICTS = "UPDATE items SET has_conflict = 0 WHERE has_conflict = 1";
 
 /** Drafts leave no journal records. Without any item, files can only belong to lost ones. */
 const isDatabaseBlank = Effect.gen(function* () {
@@ -114,28 +121,32 @@ export const getMaintenanceState = Effect.fn("getMaintenanceState")(function* ()
   };
 });
 
-/** A finished rebuild answers the last complaint. The next cleanup checks again. */
-export const noteRebuild = Effect.fn("noteRebuild")(function* () {
-  yield* clearCleanupProblem;
-  yield* writeState(REBUILT_AT, yield* now);
+/**
+ * Starts over and returns the ID that every later step has to give. Conflicts are forgotten in the
+ * same transaction, because they are what keeps an earlier rebuild, which may still be running,
+ * from sharing the wrong content. From here on, that one shares nothing.
+ */
+export const startRebuild = Effect.gen(function* () {
+  const rebuild = crypto.randomUUID();
+  yield* batch([setState(REBUILD_RUN, rebuild), [FORGET_CONFLICTS]]);
+  return rebuild;
 });
 
-const readState = (key: string) =>
-  Effect.map(
-    first<{ value: string }>("SELECT value FROM system_state WHERE key = ?1", key),
-    (row) => row?.value,
-  );
-
-export const writeState = (key: string, value: string | null) =>
-  Effect.asVoid(
-    value === null
-      ? run("DELETE FROM system_state WHERE key = ?1", key)
-      : run(
-          `INSERT INTO system_state (key, value) VALUES (?1, ?2)
-           ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-          key,
-          value,
-        ),
-  );
+/** A finished rebuild answers the last complaint. The next cleanup checks again. */
+export const finishRebuild = Effect.fn("finishRebuild")(function* (rebuild: string) {
+  yield* batch([
+    [
+      `DELETE FROM system_state WHERE key = '${CLEANUP_PROBLEM}' AND ${isLatestRebuild("?1")}`,
+      rebuild,
+    ],
+    [
+      `INSERT INTO system_state (key, value) SELECT '${REBUILT_AT}', ?2 WHERE ${isLatestRebuild("?1")}
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+      rebuild,
+      yield* now,
+    ],
+  ]);
+  yield* confirmRebuild(rebuild);
+});
 
 export const clearCleanupProblem = writeState(CLEANUP_PROBLEM, null);

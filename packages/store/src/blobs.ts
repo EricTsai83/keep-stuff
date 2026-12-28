@@ -1,9 +1,10 @@
-import { InvalidInput, LIMITS } from "@keepstuff/core";
+import { InvalidInput, LIMITS, toHex } from "@keepstuff/core";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import { inBucket } from "./bucket.ts";
-import { all, batch, type Statement } from "./database.ts";
+import { all, batch, first, type Statement } from "./database.ts";
 import { now, StoreFault } from "./state.ts";
+import { confirmCleanup, isLatestCleanup, startCleanup } from "./system-state.ts";
 
 export const BLOB_PREFIX = "blobs/";
 
@@ -37,23 +38,26 @@ export const putBlob = Effect.fn("putBlob")(function* (
     const message = `A file can hold at most ${LIMITS.fileBytes} bytes`;
     return yield* new InvalidInput({ message });
   }
+  const mismatch = () =>
+    new InvalidInput({ message: "The uploaded bytes do not match their SHA-256" });
+  if (yield* isStored(sha256)) {
+    if ((yield* hashOfStream(body)) !== sha256) return yield* mismatch();
+    return;
+  }
   const key = `${BLOB_PREFIX}${sha256}/${crypto.randomUUID()}`;
   yield* inBucket((bucket) => bucket.put(key, body, { sha256 })).pipe(
-    Effect.catchIf(
-      // R2 reports a failed integrity check as error 10037.
-      (error) => error.message.includes("(10037)"),
-      () => new InvalidInput({ message: "The uploaded bytes do not match their SHA-256" }),
-    ),
+    // R2 reports a failed integrity check as error 10037.
+    Effect.catchIf((error) => error.message.includes("(10037)"), mismatch),
   );
-  const [stored] = yield* batch([
+  yield* batch([
     // A row whose bytes were lost moves to the new copy, which repairs every version using it.
-    // Any other known file returns no row, because it needs no second copy.
+    // Any other row means that a simultaneous upload was faster. This copy then stays until the
+    // daily cleanup: a rebuild may just have begun to use it, so it must not be removed here.
     [
       `INSERT INTO blobs (sha256, r2_key, size, created_at) VALUES (?1, ?2, ?3, ?4)
        ON CONFLICT (sha256) DO UPDATE
          SET r2_key = excluded.r2_key, created_at = excluded.created_at, missing_since = NULL
-         WHERE missing_since IS NOT NULL
-       RETURNING sha256`,
+         WHERE missing_since IS NOT NULL`,
       sha256,
       key,
       size,
@@ -68,8 +72,20 @@ export const putBlob = Effect.fn("putBlob")(function* (
       key,
     ],
   ]);
-  if (stored?.length === 0) yield* inBucket((bucket) => bucket.delete(key));
 });
+
+const isStored = (sha256: string) =>
+  Effect.map(
+    first("SELECT 1 FROM blobs WHERE sha256 = ?1 AND missing_since IS NULL", sha256),
+    (row) => row !== null,
+  );
+
+const hashOfStream = (body: ReadableStream) =>
+  Effect.promise(async () => {
+    const digest = new crypto.DigestStream("SHA-256");
+    await body.pipeTo(digest);
+    return toHex(await digest.digest);
+  });
 
 type BlobRow = { sha256: string; r2_key: string; created_at: string; missing_since: string | null };
 export type BlobPage = {
@@ -163,7 +179,7 @@ const findCopies = Effect.fn("findCopies")(function* (
 ) {
   const copies = new Map<string, string>();
   if (absent.length === 0) return copies;
-  // An upload that is still under way removes its copy again if D1 does not need it.
+  // The caller decides from when on a copy may still belong to an upload that is under way.
   const settled = (objects: R2Object[]) =>
     objects.filter(({ uploaded }) => uploaded.toISOString() < uploadedBefore);
   const nearby = new Map(settled(listed).map(({ key }) => [hashOf(key), key]));
@@ -181,17 +197,11 @@ const findCopies = Effect.fn("findCopies")(function* (
   return copies;
 });
 
-/**
- * Removes files no version or draft uses, then R2 objects D1 does not know about.
- *
- * `confirm` runs before every deletion, and fails if D1 is no longer the one that was asked.
- */
-export const sweepBlobs = Effect.fn("sweepBlobs")(function* <E = never, R = never>(
-  at?: number,
-  confirm: Effect.Effect<void, E, R> = Effect.void as Effect.Effect<void, E, R>,
-) {
+/** Removes files no version or draft uses, then R2 objects D1 does not know about. */
+export const sweepBlobs = Effect.fn("sweepBlobs")(function* (at?: number, partOf?: string) {
+  const cleanup = partOf ?? (yield* startCleanup);
   const cutoff = new Date((at ?? (yield* Clock.currentTimeMillis)) - GRACE_MS);
-  let removed = yield* deleteUnreferencedBlobs(cutoff, confirm);
+  let removed = yield* deleteUnreferencedBlobs(cutoff, cleanup);
   let lost = 0;
   let after: string | null = "";
   while (after !== null) {
@@ -200,7 +210,7 @@ export const sweepBlobs = Effect.fn("sweepBlobs")(function* <E = never, R = neve
       page.orphans.filter((object) => object.uploaded < cutoff).map((object) => object.key),
     );
     if (old.length > 0) {
-      yield* confirm;
+      yield* confirmCleanup(cleanup);
       yield* inBucket((bucket) => bucket.delete(old));
     }
     removed += old.length;
@@ -235,22 +245,23 @@ const withoutLastCopies = Effect.fn("withoutLastCopies")(function* (keys: string
   return keys.filter((key) => !needed.has(hashOf(key)));
 });
 
-const deleteUnreferencedBlobs = Effect.fn("deleteUnreferencedBlobs")(function* <E, R>(
+const deleteUnreferencedBlobs = Effect.fn("deleteUnreferencedBlobs")(function* (
   cutoff: Date,
-  confirm: Effect.Effect<void, E, R>,
+  cleanup: string,
 ) {
   // The row goes first. A publish racing with this fails on its foreign key and uploads again.
   const rows = yield* all<{ r2_key: string }>(
     `DELETE FROM blobs
-     WHERE created_at < ?1
+     WHERE created_at < ?1 AND ${isLatestCleanup("?2")}
        AND NOT EXISTS (SELECT 1 FROM version_files f WHERE f.sha256 = blobs.sha256)
        AND NOT EXISTS (SELECT 1 FROM draft_files f WHERE f.sha256 = blobs.sha256)
      RETURNING r2_key`,
     cutoff.toISOString(),
+    cleanup,
   );
   const keys = rows.map((row) => row.r2_key);
-  if (keys.length > 0) yield* confirm;
   for (let i = 0; i < keys.length; i += PAGE) {
+    yield* confirmCleanup(cleanup);
     yield* inBucket((bucket) => bucket.delete(keys.slice(i, i + PAGE)));
   }
   return keys.length;

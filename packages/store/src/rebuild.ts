@@ -33,8 +33,9 @@ import {
   parseRecord,
   retryPendingJournal,
 } from "./journal.ts";
-import { forgetConflicts, noteRebuild } from "./maintenance.ts";
+import { finishRebuild, startRebuild } from "./maintenance.ts";
 import { type Actor, now } from "./state.ts";
+import { confirmRebuild, isLatestRebuild } from "./system-state.ts";
 
 /**
  * Rebuilding replays journal records into D1 after it was lost or rewound. Every step can run
@@ -52,17 +53,20 @@ export const rebuildStep = Effect.fn("rebuildStep")(function* (
   actor: Actor,
   cursor: string | null,
 ) {
-  if (cursor === null) yield* prepareRebuild;
-  const { phase, position } = yield* parseCursor(cursor);
-  const step: StepResult = yield* runPhase(actor, phase, position);
+  const { phase, rebuild, position } =
+    cursor !== null
+      ? yield* parseCursor(cursor)
+      : { phase: REBUILD_PHASES[0], rebuild: yield* prepareRebuild, position: undefined };
+  yield* confirmRebuild(rebuild);
+  const step: StepResult = yield* runPhase(actor, rebuild, phase, position);
 
   const nextPhase = REBUILD_PHASES[REBUILD_PHASES.indexOf(phase) + 1];
   const nextCursor = step.nextPosition
-    ? `${phase}:${step.nextPosition}`
+    ? `${phase}:${rebuild}:${step.nextPosition}`
     : nextPhase
-      ? `${nextPhase}:`
+      ? `${nextPhase}:${rebuild}:`
       : null;
-  if (nextCursor === null) yield* noteRebuild();
+  if (nextCursor === null) yield* finishRebuild(rebuild);
   const { processed, missingFiles, conflicts } = step;
   const result: RebuildStep = { phase, processed, missingFiles, conflicts, nextCursor };
   return result;
@@ -76,15 +80,19 @@ const prepareRebuild = Effect.gen(function* () {
       message: "Some withdrawals are not in the journal yet. Try again",
     });
   }
-  yield* forgetConflicts;
+  return yield* startRebuild;
 });
 
-const parseCursor = Effect.fnUntraced(function* (cursor: string | null) {
-  if (cursor === null) return { phase: REBUILD_PHASES[0], position: undefined };
-  const separator = cursor.indexOf(":");
-  const phase = REBUILD_PHASES.find((name) => name === cursor.slice(0, separator));
-  if (!phase) return yield* new InvalidInput({ message: "The rebuild cursor is not valid" });
-  return { phase, position: cursor.slice(separator + 1) || undefined };
+/** Names the phase, the rebuild, and where in the phase to go on. */
+const CURSOR = /^([a-z]+):([0-9a-f-]{36}):(.*)$/s;
+
+const parseCursor = Effect.fnUntraced(function* (cursor: string) {
+  const [, name, rebuild, position] = CURSOR.exec(cursor) ?? [];
+  const phase = REBUILD_PHASES.find((known) => known === name);
+  if (!phase || !rebuild) {
+    return yield* new InvalidInput({ message: "The rebuild cursor is not valid" });
+  }
+  return { phase, rebuild, position: position || undefined };
 });
 
 type StepResult = Omit<RebuildStep, "phase" | "nextCursor"> & { nextPosition: string | undefined };
@@ -92,6 +100,7 @@ const NOTHING_FOUND = { missingFiles: [], conflicts: [] };
 
 const runPhase = Effect.fn("runPhase")(function* (
   actor: Actor,
+  rebuild: string,
   phase: RebuildPhase,
   position: string | undefined,
 ) {
@@ -101,7 +110,7 @@ const runPhase = Effect.fn("runPhase")(function* (
       return { ...NOTHING_FOUND, processed, nextPosition: cursor };
     }
     case "sharing":
-      return yield* replaySharingPage(actor, position);
+      return yield* replaySharingPage(actor, rebuild, position);
     case "files":
       return yield* checkFiles(position ?? "");
     default:
@@ -139,6 +148,7 @@ const replayJournalPage = Effect.fn("replayJournalPage")(function* (
 /** Applies the last decision about each item. The ones before it no longer matter. */
 const replaySharingPage = Effect.fn("replaySharingPage")(function* (
   actor: Actor,
+  rebuild: string,
   cursor: string | undefined,
 ) {
   const page = yield* inBucket((bucket) =>
@@ -150,7 +160,7 @@ const replaySharingPage = Effect.fn("replaySharingPage")(function* (
       const last = yield* findLastSharing(prefix.split("/")[2] ?? "");
       if (!last) return;
       const record = yield* readRecord(last.key);
-      if (record.type === "sharing") yield* replaySharing(actor, record, "journal");
+      if (record.type === "sharing") yield* replaySharing(actor, record, { rebuild });
     }),
     { concurrency: "unbounded", discard: true },
   );
@@ -186,7 +196,7 @@ const isIntact = Effect.fnUntraced(function* (record: VersionRecord) {
 });
 
 const checkFiles = Effect.fn("checkFiles")(function* (after: string) {
-  // Nothing uploads files while a rebuild runs, so there is no upload in progress to allow for.
+  // Uploads never remove a copy again, so one that has just arrived can be used as well.
   const { lost, next, checked } = yield* compareBlobs(after, yield* now);
   const rows = yield* all<{ sha256: string }>(
     `SELECT DISTINCT sha256 FROM (${DAMAGED_ITEMS})
@@ -393,8 +403,14 @@ const replayVersion = Effect.fn("replayVersion")(function* (
  * Applies a sharing record if D1 does not have a later one. After a conflict, the record was made
  * for other content, so it may only close the item, and its key does not open this one. The state
  * that results is then a new decision, which stays pending until the journal has it.
+ *
+ * A rebuild knows the conflicts it has found itself. One that was replaced meanwhile knows nothing.
  */
-function replaySharing(actor: Actor, record: SharingRecord, origin: Origin) {
+function replaySharing(
+  actor: Actor,
+  record: SharingRecord,
+  origin: { readonly rebuild: string } | "backup",
+) {
   const closes = "(?3 = 'private' OR (?3 = 'link' AND visibility = 'public'))";
   const unlessForOther = (value: string, current: string, closed: string) =>
     `CASE WHEN has_conflict = 0 THEN ${value} WHEN ${closes} THEN ${closed} ELSE ${current} END`;
@@ -403,15 +419,15 @@ function replaySharing(actor: Actor, record: SharingRecord, origin: Origin) {
        visibility = ${unlessForOther("?3", "visibility", "'private'")},
        public_id = ${unlessForOther("?4", "public_id", "NULL")},
        sharing_revision = ?5 + has_conflict,
-       sharing_journaled = CASE WHEN has_conflict = 0 AND ?6 THEN ?5 ELSE ?5 + has_conflict - 1 END
+       sharing_journaled = CASE WHEN has_conflict = 0 AND ?6 IS NOT NULL THEN ?5 ELSE ?5 + has_conflict - 1 END
      WHERE id = ?1 AND workspace_id = ?2 AND deleted_at IS NULL AND sharing_revision < ?5
-       AND (?3 = 'private' OR latest_version > 0)`,
+       AND (?3 = 'private' OR latest_version > 0) AND (?6 IS NULL OR ${isLatestRebuild("?6")})`,
     record.itemId,
     actor.workspaceId,
     record.visibility,
     // Older records of a withdrawal still hold the key, which must not come back with it.
     record.visibility === "private" ? null : record.publicId,
     record.revision,
-    origin === "journal" ? 1 : 0,
+    origin === "backup" ? null : origin.rebuild,
   );
 }

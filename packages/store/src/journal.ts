@@ -16,6 +16,7 @@ import { fromStorage, inBucket } from "./bucket.ts";
 import { all, first, run } from "./database.ts";
 import { type FileRow, toStoredFile } from "./files.ts";
 import { now, StoreFault } from "./state.ts";
+import { confirmCleanup } from "./system-state.ts";
 
 /**
  * The journal keeps a second copy of what must survive losing or rewinding D1: every version,
@@ -258,6 +259,13 @@ export const findLastSharing = Effect.fn("findLastSharing")(function* (itemId: s
   return last;
 });
 
+/** Without an answer, it is taken to be so. One withdrawal too many in the journal does no harm. */
+export const hasLaterSharing = (itemId: string, revision: number) =>
+  findLastSharing(itemId).pipe(
+    Effect.map((last) => last !== null && last.revision > revision),
+    Effect.catch(() => Effect.succeed(true)),
+  );
+
 export const journalDeletion = Effect.fn("journalDeletion")(function* (itemId: string) {
   const row = yield* first<DeletionRow>(
     `SELECT id, latest_version, deleted_at, deleted_by FROM items
@@ -476,13 +484,19 @@ const listRecords = Effect.fn("listRecords")(function* (
 });
 
 /** Drops an item's version and sharing records. Its deletion record stays forever. */
-export const removeItemJournal = Effect.fn("removeItemJournal")(function* (itemId: string) {
+export const removeItemJournal = Effect.fn("removeItemJournal")(function* (
+  itemId: string,
+  cleanup: string,
+) {
   for (const prefix of [JOURNAL.versions, JOURNAL.sharing]) {
     let page: R2Objects;
     do {
       page = yield* inBucket((bucket) => bucket.list({ prefix: `${prefix}${itemId}/` }));
       const keys = page.objects.map((object) => object.key);
-      if (keys.length > 0) yield* inBucket((bucket) => bucket.delete(keys));
+      if (keys.length > 0) {
+        yield* confirmCleanup(cleanup);
+        yield* inBucket((bucket) => bucket.delete(keys));
+      }
     } while (page.truncated);
   }
 });

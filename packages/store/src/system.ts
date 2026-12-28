@@ -3,8 +3,9 @@ import * as Effect from "effect/Effect";
 import { DAMAGED_ITEMS } from "./blobs.ts";
 import { first } from "./database.ts";
 import { countPendingJournal } from "./journal.ts";
-import { getMaintenanceState, LAST_BACKUP, writeState } from "./maintenance.ts";
+import { getMaintenanceState, LAST_BACKUP } from "./maintenance.ts";
 import { now } from "./state.ts";
+import { writeState } from "./system-state.ts";
 
 export const recordBackup = Effect.fn("recordBackup")(function* () {
   yield* writeState(LAST_BACKUP, yield* now);

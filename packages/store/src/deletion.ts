@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import { all, batch, run, type Statement } from "./database.ts";
 import { journalDeletion, recordOf, removeItemJournal, tryJournal } from "./journal.ts";
 import { type Actor, getItemState, now } from "./state.ts";
+import { confirmCleanup, isLatestCleanup, startCleanup } from "./system-state.ts";
 
 /** Private copies are kept this long after deletion, for manual rescue only. */
 export const RETENTION_DAYS = 30;
@@ -60,13 +61,12 @@ export const listDeletions = Effect.fn("listDeletions")(function* (actor: Actor)
 /**
  * Erases the private copies of items deleted longer ago than the retention period. An item that
  * fails is left for the next run and does not hold up the others.
- *
- * `confirm` runs before each item, and fails if D1 is no longer the one that was asked.
  */
-export const purgeDeletedItems = Effect.fn("purgeDeletedItems")(function* <E = never, R = never>(
+export const purgeDeletedItems = Effect.fn("purgeDeletedItems")(function* (
   at?: number,
-  confirm: Effect.Effect<void, E, R> = Effect.void as Effect.Effect<void, E, R>,
+  partOf?: string,
 ) {
+  const cleanup = partOf ?? (yield* startCleanup);
   const time = at ?? (yield* Clock.currentTimeMillis);
   const cutoff = new Date(time - RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const expired = yield* all<{ id: string }>(
@@ -79,24 +79,36 @@ export const purgeDeletedItems = Effect.fn("purgeDeletedItems")(function* <E = n
 
   let failed = 0;
   for (const { id } of expired) {
-    yield* confirm;
-    yield* purgeItem(id).pipe(
-      Effect.catchCause((cause) => {
-        failed++;
-        return Console.error({ event: "purge_failed", itemId: id, error: Cause.pretty(cause) });
-      }),
+    yield* confirmCleanup(cleanup);
+    yield* purgeItem(id, cleanup).pipe(
+      Effect.catchCause(
+        Effect.fnUntraced(function* (cause) {
+          yield* confirmCleanup(cleanup); // Once that fails, it is over for the others as well.
+          failed++;
+          yield* Console.error({ event: "purge_failed", itemId: id, error: Cause.pretty(cause) });
+        }),
+      ),
     );
   }
   return { purged: expired.length - failed, failed };
 });
 
-const purgeItem = Effect.fn("purgeItem")(function* (itemId: string) {
+const purgeItem = Effect.fn("purgeItem")(function* (itemId: string, cleanup: string) {
   // R2 first: if this stops halfway, the row still says there is something left to purge.
-  yield* removeItemJournal(itemId);
+  yield* removeItemJournal(itemId, cleanup);
   yield* batch([
     ...["draft_files", "drafts", "version_files", "versions"].map(
-      (table): Statement => [`DELETE FROM ${table} WHERE item_id = ?1`, itemId],
+      (table): Statement => [
+        `DELETE FROM ${table} WHERE item_id = ?1 AND ${isLatestCleanup("?2")}`,
+        itemId,
+        cleanup,
+      ],
     ),
-    ["UPDATE items SET purged_at = ?2 WHERE id = ?1", itemId, yield* now],
+    [
+      `UPDATE items SET purged_at = ?3 WHERE id = ?1 AND ${isLatestCleanup("?2")}`,
+      itemId,
+      cleanup,
+      yield* now,
+    ],
   ]);
 });
