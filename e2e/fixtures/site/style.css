@@ -1,0 +1,7 @@
+@font-face {
+  font-family: "Probe";
+  src: url("probe.ttf");
+}
+h1 {
+  color: rgb(1, 2, 3);
+}
