@@ -16,7 +16,9 @@ import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import type { DraftDetail, ItemDetail, VersionDetail } from "@keepstuff/core";
+import * as Effect from "effect/Effect";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ApiClient } from "../src/api-client.ts";
 import {
   type Api,
   connect,
@@ -276,6 +278,33 @@ it("restores everything else when one item of a backup is damaged, and says so",
     details: { items: 1, failed: [{ id: "bad", message: "v1/version.json is damaged" }] },
   });
   expect(calls).toContain("PUT /items/good/draft");
+});
+
+it("backs up everything else when this CLI has a bug with one item", async () => {
+  const { api } = await serveRoutes({
+    "GET /deletions": () => ({ deletions: [] }),
+    "GET /items": () => list("bad", "good"),
+    "GET /items/good": () => ({ id: "good", draftRevision: 0, versions: [] }),
+    "GET /items/good/sharing": () => ({ sharing: null }),
+  });
+  const faulty: Api = {
+    ...api,
+    call: (effect) =>
+      api.call(
+        Effect.flatMap(ApiClient, (client) =>
+          Effect.provideService(effect, ApiClient, {
+            ...client,
+            getItem: (id) => (id === "bad" ? Effect.die(new Error("a bug")) : client.getItem(id)),
+          }),
+        ),
+      ),
+  };
+  await expect(exportCommand(faulty, { out: await newFolder(), json: true })).rejects.toMatchObject(
+    {
+      code: "BACKUP_INCOMPLETE",
+      details: { items: 1, failed: [{ id: "bad", message: "Error: a bug" }] },
+    },
+  );
 });
 
 it("does not let an item deleted during a backup come back with it", async () => {

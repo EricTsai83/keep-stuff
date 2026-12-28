@@ -117,8 +117,9 @@ type FailedItem = { id: string; message: string };
 const STOPS_EVERYTHING = new Set<CliErrorCode>(["UNAUTHORIZED", "FORBIDDEN"]);
 
 /**
- * Copies a few items at a time. A damaged one is noted and does not keep out the others. Whether
- * the server is unavailable for all of them is what `checkServer` finds out: it fails then.
+ * Copies a few items at a time. A damaged one is noted and does not keep out the others, nor does
+ * one that this CLI has a bug with. Whether the server is unavailable for all of them is what
+ * `checkServer` finds out: it fails then.
  */
 const forEachItem = <R>(
   ids: readonly string[],
@@ -130,7 +131,7 @@ const forEachItem = <R>(
     ids,
     (id) =>
       Effect.catch(
-        copy(id),
+        Effect.catchDefect(copy(id), (defect) => Effect.fail(internal(String(defect)))),
         Effect.fnUntraced(function* (error) {
           if (error instanceof CliError && STOPS_EVERYTHING.has(error.code)) return yield* error;
           if (hasCode(error, "UNAVAILABLE")) yield* checkServer;

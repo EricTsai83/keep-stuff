@@ -51,7 +51,8 @@ export const confirmRebuild = Effect.fn("confirmRebuild")(function* (rebuild: st
 
 /**
  * Runs all statements in one transaction, unless the rebuild is over. A step may have been waiting
- * for R2 since it was confirmed, so whatever a rebuild writes has to go through here.
+ * for R2 since it was confirmed, so whatever a rebuild adds or shares has to go through here. The
+ * rest is right at any time: revoking tokens, writing to the journal, and noting where files are.
  */
 export const rebuildBatch = <Row extends object = object>(
   rebuild: string,

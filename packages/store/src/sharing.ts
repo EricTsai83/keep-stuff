@@ -12,8 +12,9 @@ import { attemptJournal, journalSharing, tryJournal } from "./journal.ts";
 import { type Actor, getItemState, type ItemState } from "./state.ts";
 
 /**
- * Changes who can see an item. Widening access requires the version the author reviewed.
- * Going private never does, so a new version cannot get in the way of a withdrawal.
+ * Changes who can see an item. Sharing requires the version the author reviewed, and that the
+ * decision before is in the journal, also if fewer people can see the item then. Going private
+ * requires neither, so nothing can get in the way of a withdrawal.
  */
 export const setSharing = Effect.fn("setSharing")(function* (
   actor: Actor,
@@ -43,7 +44,7 @@ export const setSharing = Effect.fn("setSharing")(function* (
       });
     }
     if (isLaterDecision(item, before)) {
-      // Not UNAVAILABLE, or the CLI would ask again by itself and undo that decision.
+      // Not UNAVAILABLE, which asks for the same request again. That would undo the decision.
       return yield* new VersionConflict({
         message: "The sharing was changed in the meantime. Check it first",
         details: { currentVersion: item.latest_version },
