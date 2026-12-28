@@ -1,253 +1,576 @@
 # KeepStuff 系統設計
 
-> 討論稿 v0.1 · 2026-12-26 · 尚未實作
+> v0.5 · 2026-12-28 · 已部署到 `ks.ericts.com`。部署方式見[部署、備份與還原](operations.md)
 >
 > **Create with AI. Keep what matters.** 讓一次有價值的 AI 對話，留下一份能獨立閱讀、嵌入、再編輯的互動網頁。
 
-## 1. 先看使用者會得到什麼
+**相較 v0.1 的主要改變**
 
-Eric 請 Codex 解釋 Next.js 圖片和字型的載入順序。Codex 做出一份可操作的網路瀑布圖。Eric 試過後說「保存下來，公開給讀者」，AI 用一個指令發布。Eric 把**固定版**嵌入部落格，把**最新版**分享給朋友。
+| 項目         | v0.1                 | 目前                                         |
+| ------------ | -------------------- | -------------------------------------------- |
+| 分享連結     | 轉址到固定版本       | 共同連結網址不變，顯示最新版並提示更新       |
+| 可見範圍     | 發布即公開並列在清單 | 發布後只有作者看得到，再選擇以連結分享或公開 |
+| 版本時間     | 只存在紀錄中         | 所有顯示版本的地方都附上時間                 |
+| 資料來源     | 私有 Git 內容庫      | D1 存紀錄，R2 存檔案                         |
+| 讀者網站     | 每次發布重建整站     | Worker 依請求查 D1、從 R2 讀檔               |
+| 發布範圍     | 整站快照與部署切換   | 只上傳該作品的新檔案，一筆交易切換           |
+| 管理介面     | 只在本機             | 遠端網頁，需登入，手機可用                   |
+| 草稿         | Git 目錄             | `save` 是正式功能，和 `publish` 分開         |
+| 可編輯原始碼 | 未定義與版本的關係   | 可隨每一版私下保存                           |
 
-三個月後，Eric 換另一個 Agent，說「找出那篇教學，加上字型載入失敗的模擬」。Agent 找到原始 HTML 和資源，另存草稿、預覽、取得發布授權，再發布 v2。朋友的連結顯示 v2，原文章仍重現 v1。若 Eric 在管理介面刪除這篇教學，兩種連結都停止供應，其他教學不受影響。
+**代價：** 讀者開啟頁面會依賴 Worker、D1 和 R2 正常運作，寫入 API 也會放上網路。備份、匯出與登入因此列入第一版。
 
-**成功標準**是關掉 AI、CLI 和本機管理介面後，讀者仍能使用教學。作者換機、換模型或換託管商後，仍能取回檔案、理解內容並繼續編輯。
+## 1. 使用者會得到什麼
 
-| 狀態 | 範圍 |
-| --- | --- |
-| 已確認的第一版需求 | 單一 HTML 或完整目錄、一個指令發布、網站直接閱讀、第三方 iframe、穩定網址與固定版本、AI 查找和更新、管理介面刪除。優先低成本、可攜性與簡單維護。 |
-| 本稿建議，待討論 | 單一作者、公開讀者、私有 Git 內容庫、靜態發布、單機管理、預設草稿不公開。第一版只允許一個發布端寫入。 |
-| 延後 | 多人登入、私密分享、評論與任務指派、付費方案、向量搜尋、自建 MCP Server、多雲同步。若第一天就要私密連結或多人管理，須重選存取架構。 |
+Eric 請 Codex 解釋 Next.js 圖片和字型的載入順序。Codex 做出一份可操作的網路瀑布圖。Eric 說「先保存」，AI 把它存成草稿。Eric 試過後請 AI 發布成 v1，此時仍只有 Eric 看得到。他在管理介面選擇「知道連結的人」，把**共同連結**分享給朋友，再把**固定版**嵌入部落格。
 
-### 使用者與成本歸屬
+三個月後，Eric 換另一個 Agent，說「找出那篇教學，加上字型載入失敗的模擬」。Agent 找到作品，取回原始檔，修改、預覽，取得同意後發布 v2。朋友正開著的頁面會提示有新版，之後打開同一個連結也會看到 v2，原文章仍重現 v1。若 Eric 在管理介面刪除這篇教學，兩種連結都停止供應，其他作品不受影響。
 
-- **作者**用自己選擇的 AI 產生與修改成品，負擔模型用量、預覽與審稿時間。KeepStuff 不需要模型金鑰。
-- **讀者與嵌入者**只要瀏覽器和網址。一般互動由瀏覽器執行，打開靜態教學不會自動產生模型費用。
-- **營運者**負責內容來源備份、網域、部署、傳輸、快取與撤回。第一版驗證「保存後會再讀、再引用、再修改」的需求。託管訂閱、客製網域等留作商業假設。
+**成功標準：** 關掉 AI、CLI 和作者的電腦後，讀者仍能使用教學。作者換機、換模型或換託管商後，仍能取回全部檔案並繼續編輯。
 
-## 2. 為什麼先用 Git 和靜態託管
+| 狀態       | 範圍                                                                                                                                                                                                                                                                      |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 已確認     | 單一 HTML 或完整目錄、一個指令發布、直接閱讀、第三方 iframe、不變的共同連結與固定版本、開啟中的頁面提示更新、發布後預設只有自己可見、可用連結分享或完全公開、版本附上時間、AI 查找和更新、管理介面刪除。採用 D1 與 R2。第一版要能長期使用。以 Playwright 驗證瀏覽器行為。 |
+| 實作時採用 | `save` 與 `publish` 分開、遠端管理介面、Cloudflare Access 登入、刪除後的保留期限、每日異地備份。                                                                                                                                                                          |
+| 延後       | 多人登入與權限、限定特定人觀看、Email 或訂閱通知、評論、付費方案、草稿歷史、全文與語意搜尋、MCP Server、自動產生文字版。資料表已保留工作區與建立者欄位。                                                                                                                  |
 
-[Plannotator Artifact Server](https://artifactserver.com/) 已提供 CLI、MCP、版本與協作，適合需要審稿、權限或 Agent 接收評論的團隊。[本機模式](https://artifactserver.com/docs/get-started/)很適合單機試用，但只供本機存取。[遠端部署](https://github.com/plannotator/artifact-server/blob/v0.2.0/docs/deployment.md)還涉及身分供應商、應用網域、隔離的內容網域及資料備份。這些成本對單人公開發布較難攤提。
+第一版仍是單一作者。但同一位作者可能同時使用多個 Agent 和裝置，因此**從第一天就支援並行寫入**。
 
-| 路線 | 能直接解決的問題 | 需要自行承擔的工作 |
-| --- | --- | --- |
-| **私有 Git + 靜態託管（首選）** | 原始檔歷史、離線編輯、可重建與搬遷 | 產生固定版本、索引、發布檢查和刪除流程 |
-| CLI + R2 或 S3 | 大型檔案、增量上傳 | 版本目錄、並行更新、暫存清理、網址路由、快取撤回 |
-| 採用 Plannotator | 會員、評論、版本比較、MCP | 遠端部署與升級，另驗證外部嵌入和全文取回 |
+## 2. 為什麼用 D1 和 R2
 
-先沿用 [Git Artifact Pages](https://github.com/artifact-pages/artifact-pages) 可重建靜態網站的思路，借鏡 [Shimesu](https://github.com/michidk/shimesu) 的單指令發布。保留 Plannotator 的兩個設計原則，即版本一經發布便固定，以及更新前檢查目前版本。暫不 fork 或重寫它的整套服務。
+| 路線                                            | 優點                                         | 不選或選擇的原因                                                   |
+| ----------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------ |
+| 私有 Git + 靜態託管                             | 離線編輯、讀者端簡單                         | 發布成本隨歷史增加。寫入要鎖整個內容庫。舊部署和回滾會讓刪除變複雜 |
+| **D1 + R2 + Workers（採用）**                   | 交易、查詢、單篇發布、立即撤回，不必維護主機 | 綁定 Cloudflare，以匯出格式和集中的資料存取模組降低搬遷成本        |
+| PostgreSQL + S3                                 | 並行寫入與複雜查詢能力更強                   | 目前用量不需要，維護與費用較高                                     |
+| 採用 [Plannotator](https://artifactserver.com/) | 已有會員、評論、版本比較、MCP                | 適合團隊審稿，超出單人出版的需求                                   |
+
+D1 只存文字紀錄，HTML、圖片、字型和原始碼都放 R2。每個 D1 資料庫[一次處理一個查詢](https://developers.cloudflare.com/d1/platform/limits/)，以第 10 節的用量來說足夠。若查詢開始排隊、需要大量同時寫入或跨表統計，再評估 PostgreSQL。
+
+Git 仍用來管理 KeepStuff **工具本身的程式碼**，使用者的作品不進入這個 repository。
 
 ## 3. 系統邊界
 
 ```mermaid
 flowchart TD
-    A["作者與 AI Agent"] -->|"本機檔案、CLI"| B["KeepStuff 發布程式"]
-    U["本機管理介面"] -->|"列出、預覽、確認刪除"| B
-    B -->|"保存來源與發行紀錄"| G["私有 Git 內容庫"]
-    G -->|"從指定 commit 建置"| S["靜態站建置器"]
-    S -->|"只輸出允許公開的檔案"| D["完整部署快照"]
-    D --> H["獨立內容網域與靜態託管"]
-    H --> W["獨立網頁"]
-    H --> I["第三方 iframe"]
-    H --> R["AI 讀取索引與 HTML"]
+    A["作者與 AI Agent"] -->|"CLI + token"| P["管理 Worker：API 與管理介面"]
+    U["作者的瀏覽器"] -->|"Cloudflare Access 登入"| P
+    P -->|"作品、版本、草稿"| D[("D1")]
+    P -->|"檔案、重建紀錄"| R[("R2 私有 bucket")]
+    V["讀者、AI"] -->|"ks：共同連結、公開清單"| P
+    P -->|"轉交公開頁面"| C["內容 Worker：只能讀取"]
+    V -->|"ksusercontent：固定版、嵌入"| C
+    C -->|"查狀態與檔案位置"| D
+    C -->|"讀檔"| R
+    P -->|"每日匯出"| B["Cloudflare 以外的備份"]
 ```
 
-| 元件 | 職責與限制 |
-| --- | --- |
-| Agent Skill | 把對話整理成語意化 HTML，依模板預覽、查詢既有作品、呼叫 CLI，回報結果。實際檔案由本機傳遞。 |
-| CLI 與共用函式 | 以 Node.js、TypeScript 起步，負責輸入驗證、版本、建置與部署。管理介面呼叫相同函式，避免兩套規則。 |
-| 本機管理介面 | 需要時才啟動的本機服務，顯示作品、版本與部署狀態。刪除需在這裡明確確認。線上讀者無法存取這個服務。 |
-| 私有內容庫 | 保存可編輯來源、作品目錄、發布紀錄與刪除紀錄。KeepStuff 工具原始碼和使用者內容分開，未來開源工具時不會順帶公開內容。 |
-| 靜態站 | 首頁、可搜尋的清單、固定版本、最新入口。只提供公開讀取，無管理金鑰。第一版不需要遠端常駐 API、資料庫或模型。 |
+| 元件        | 職責與限制                                                                                                                                                          |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Agent Skill | 教 Agent 產生語意化 HTML、預覽、查詢既有作品和呼叫 CLI。使用者只說「保存」時不可發布。                                                                              |
+| CLI         | Node.js + TypeScript。驗證檔案、計算指紋、上傳、本機預覽、匯出。不直接存取 D1 或 R2。                                                                               |
+| 管理 Worker | 唯一的寫入入口。所有版本、權限和刪除規則都在這裡，CLI 與管理介面共用同一套函式。共同連結與公開清單的請求在登入檢查前轉交內容 Worker。另以排程執行補記與清理。       |
+| 內容 Worker | 產生共同連結、公開清單，並提供作品檔案。只接受 `GET` 與 `HEAD`，不含任何寫入路由，也不讀取 Cookie。依主機名稱決定有哪些路徑。                                       |
+| D1          | 作品目前狀態的唯一依據。建立時以 [`apac`](https://developers.cloudflare.com/d1/configuration/data-location/) 作為位置提示。                                         |
+| R2          | 不可變的檔案，以及可重建 D1 的紀錄。bucket 維持[預設的非公開狀態](https://developers.cloudflare.com/r2/buckets/public-buckets/)，讀者只能經由內容 Worker 取得檔案。 |
 
-**託管選擇尚未定案。** 先選一個能整站切換、允許自訂回應標頭、提供自有網域、能處理舊部署存取的供應商。優先驗證 [Cloudflare Pages 的靜態標頭](https://developers.cloudflare.com/pages/configuration/headers/)與部署清理流程。[GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) 是備選，需先核對方案、網站限制、隔離與撤回行為。不要把發布流程綁死在某家 SDK 上。
+系統使用**兩個不同的主機名稱**：
 
-## 4. 原始資料、產物與網址
+| 主機名稱                   | 內容                                                          |
+| -------------------------- | ------------------------------------------------------------- |
+| `ks.ericts.com`            | KeepStuff 自己的頁面：管理介面、API、共同連結外框、公開清單   |
+| `ksusercontent.ericts.com` | 作者做的 HTML：固定版、作者預覽。讀者通常只在 iframe 裡載入它 |
 
-### 4.1 一份內容，一個明確的來源
+**作者做的檔案在 `ks.ericts.com` 上一律是 404。** 共同連結外框和管理介面同源，因此外框只能執行 KeepStuff 自己的程式，見 9.2 節。作品的隔離來自沙箱與獨立主機名稱，日後開放其他人發布時，再把作品移到分開註冊的網域。兩者都關閉 [`workers.dev`](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/) 與[預覽網址](https://developers.cloudflare.com/workers/versions-and-deployments/version-urls/)，避免有人繞過正式網域的登入與設定。
 
-以下是使用者的**私有內容庫**範例。工作草稿可以保存在本機或私有 Git，建置器永遠不直接掃描草稿對外發布。
+SQL 集中在單一資料存取模組。第一版不另外建立多供應商抽象層。
+
+## 4. 資料模型
+
+### 4.1 規則
+
+- **作品 ID** 建立後不可改名，刪除後不可重用。格式為 `[a-z0-9]+(-[a-z0-9]+)*`，最長 64 字元。ID 全域唯一，供作者、CLI 和 Agent 使用。
+- **可見範圍**分成 `private`、`link`、`public`，預設為 `private`。發布不會改變可見範圍。
+- **公開代號**用於網址，在第一次分享時決定，之後永不改變。第一次選擇 `link` 時，使用 ID 加上至少 80 位元的隨機字元。第一次就選擇 `public` 時，直接使用 ID。
+- **版本**由 1 開始遞增，發布後內容不可修改。改標題或標籤也會產生新版。
+- **草稿**每件作品只有一份，保存時檢查修訂號，避免 Agent 互相覆蓋。
+- **檔案**分成 `site`（公開成品）和 `source`（選填的可編輯原始碼）。`source` 永遠不經內容 Worker 提供。
+- **入口**一律是最上層的 `index.html`。單一 HTML 檔上傳時會改用這個檔名。
+- **指紋**由排序後的檔案種類、路徑、SHA-256，以及標題、摘要、標籤計算，不含時間與本機路徑。
+- **版本時間**是該版發布成功的時間，由管理 Worker 產生，不採用作者電腦的時鐘。之後不可修改，重試也回傳原本的時間。
+- 時間一律存 UTC 的 ISO 8601 字串，顯示時轉成觀看者的當地時間。
+
+### 4.2 D1 資料表
+
+完整定義在 [`0001_initial.sql`](../packages/store/migrations/0001_initial.sql)。[D1 預設強制檢查外鍵](https://developers.cloudflare.com/d1/sql-api/foreign-keys/)，發布流程依賴這項行為。
+
+| 資料表                      | 內容                                         |
+| --------------------------- | -------------------------------------------- |
+| `items`                     | 每件作品一列：可見範圍、最新版號、草稿修訂號 |
+| `versions`、`version_files` | 不可修改的版本，以及每一版的檔案清單         |
+| `drafts`、`draft_files`     | 每件作品一份草稿                             |
+| `blobs`                     | SHA-256 對應到 R2 的位置                     |
+| `workspaces`、`api_tokens`  | 工作區，以及 token 的雜湊與權限              |
+| `system_state`              | 上次異地備份時間                             |
+
+| 欄位                                           | 用途                                                                                         |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `items.latest_version`                         | 0 表示只有草稿、尚未發布。已分享的作品只要更新這個欄位，讀者就會看到新版，沒有另外的部署狀態 |
+| `items.public_id`                              | 網址中的公開代號，從未分享時為空值                                                           |
+| `items.visibility`                             | 誰看得到這件作品，見 5.2 節                                                                  |
+| `items.sharing_revision`、`sharing_journaled`  | 分享設定的修訂號，以及已寫入重建紀錄的修訂號。兩者不同代表尚待補記                           |
+| `versions.published_at`                        | 版本時間                                                                                     |
+| `items.deleted_at`                             | 有值即撤回。這一列會永久保留，防止 ID 重用                                                   |
+| `versions.journaled_at`、`items.tombstoned_at` | 空值代表 R2 的重建紀錄尚未寫入，由排程補上                                                   |
+| `blobs.r2_key`                                 | 實際檔案位置。每次上傳使用新的位置，避免清理舊檔時誤刪剛上傳的檔案                           |
+
+### 4.3 R2 內容
 
 ```text
-library/
-  drafts/nextjs-loading/           # 可編輯草稿，可另存框架原始碼
-  items/nextjs-loading/
-    metadata.json                 # 穩定 ID、目前版本、狀態
-    versions/1/
-      manifest.json               # 此版標題、摘要、檔案清單、時間與指紋
-      site/
-        index.html
-        assets/waterfall.js
-    versions/2/
-      manifest.json
-      site/
-        index.html
-        assets/waterfall.js
-  .keepstuff/                     # 本機鎖、部署日誌，排除於 Git 和網站
-  dist/                           # 可刪除重建，不提交
+blobs/{sha256}/{uploadId}          # 檔案，寫入後不修改
+journal/versions/{id}/{n}.json     # 該版的完整紀錄、時間與檔案位置
+journal/sharing/{id}/{rev}.json    # 每次變更後的可見範圍與公開代號
+journal/deletions/{id}.json        # 刪除紀錄，永久保留
 ```
 
-作品的 `id` 一經建立不可改名或重用。可採 `[a-z0-9]+(-[a-z0-9]+)*`，全字串匹配，限制 64 字元並保留系統路徑。標題可改。版本為每件作品單調遞增的正整數。私有 Git commit 可包含管理變更，每次有意發布新內容才分配新版本號，失敗重試重用同一號碼。
+`journal/` 讓已發布版本、可見範圍與刪除狀態能在 D1 遺失或還原後重建。內容相同的檔案只存一份。
 
-`metadata.json` 的建議格式如下。
+## 5. 公開網址與分享
 
-```json
-{
-  "schemaVersion": 1,
-  "id": "nextjs-loading",
-  "state": "published",
-  "currentVersion": 2,
-  "updatedAt": "2026-12-26T09:00:00Z"
-}
-```
+以下以用連結分享的作品為例，`nextjs-loading-7k2m9x4qpt3vhd8w` 是它的公開代號。
 
-每個 `manifest.json` 至少包含 `schemaVersion`、`id`、`version`、`title`、`summary`、`tags`、`publishedAt`、`entry`、`files`。`files` 每項記錄相對路徑、媒體類型、位元組數與 SHA-256。由檔案內容、路徑及版本化的公開欄位產生可重算的指紋，排除執行時間與本機路徑。標題或標籤變更也可形成新版。未識別的 schema 版本應停止寫入，避免舊工具覆蓋新資料。
+| 主機名稱        | 路徑                                  | 意義                                                            | `Cache-Control` |
+| --------------- | ------------------------------------- | --------------------------------------------------------------- | --------------- |
+| `ks`            | `/a/nextjs-loading-7k2m9x4qpt3vhd8w/` | **共同連結**，網址不變，顯示目前最新版                          | `no-cache`      |
+| `ks`            | `/a/…/versions.json`                  | 最新版號，以及每一版的時間與固定連結                            | `no-cache`      |
+| `ks`            | `/explore/`                           | 可搜尋的公開清單，只含 `public` 作品，顯示最後更新時間          | `no-cache`      |
+| `ks`            | `/explore/index.json`                 | `public` 作品的公開代號、標題、摘要、標籤、版本、更新時間與連結 | `no-cache`      |
+| `ksusercontent` | `/a/…/v/2/`                           | **固定版連結**，v2 的互動網頁，適合引用和嵌入                   | `no-cache`      |
+| `ksusercontent` | `/a/…/v/2/manifest.json`              | v2 的時間與公開檔案清單，不含 `source`                          | `no-cache`      |
+| `ksusercontent` | `/p/{token}/`                         | 作者專用的臨時預覽，見 5.4 節                                   | `no-store`      |
 
-### 4.2 對外契約
+兩個主機名稱的路徑不重疊。例如固定版的路徑在 `ks` 上是 404，共同連結的路徑在 `ksusercontent` 上也是 404。資料夾網址保留結尾斜線，讓相對路徑正確。作品根目錄的 `manifest.json` 是保留檔名，驗證時會拒絕同名檔案。
 
-以下皆為內容網域下的示例路徑。資料夾 URL 一律保留結尾斜線，以便解析相對資源。
+### 5.1 共同連結
 
-| 路徑 | 意義 |
-| --- | --- |
-| `/` | 靜態知識庫，依標籤、標題與摘要搜尋 |
-| `/index.json` | 已公開作品的清單，包含 ID、標題、摘要、標籤、更新時間、版本及連結 |
-| `/a/nextjs-loading/` | 穩定入口，重新發布後跟隨最新版 |
-| `/a/nextjs-loading/versions.json` | 這份作品目前可讀的版本與固定連結 |
-| `/a/nextjs-loading/v/2/` | v2 的完整互動網頁，適合文章引用和嵌入 |
-| `/a/nextjs-loading/v/2/manifest.json` | v2 的公開檔案清單與摘要，省略私有欄位 |
+共同連結是 KeepStuff 提供的外框頁，以 iframe 顯示最新的固定版。**不轉址到固定版**，否則讀者重新整理、加入書籤或複製網址列後，就會停在舊版。最新版也不直接從這個路徑提供檔案，避免舊 HTML 載入新版資源。
 
-最新版入口建議用託管端可更新的暫時轉址指向固定版本，避免舊 HTML 混用新版資源。若供應商沒有轉址，產生靜態入口頁，提供自動導向和可點擊的備援連結。不要用永久轉址快取當前版本。**固定版本保證內容不被覆寫，作者刪除時仍會下架。**
+1. 伺服器產生外框時直接填入最新版的 iframe、標題、摘要、**版本與時間**，以及固定版連結。不執行 JavaScript 的讀者和 AI 仍能找到內容。
+2. 頁面顯示期間每 60 秒讀取一次 `versions.json`，切回分頁時也立即檢查。隱藏時停止檢查。
+3. 發現新版時顯示「有新版 v3，2026-12-28 15:30 更新」與更新按鈕。**不自動重新載入**，避免打斷閱讀或清除互動狀態。
+4. 按下更新後替換 iframe 與外框上的版本時間，網址不變。
+5. 檢查得到 404 時移除 iframe 並顯示「作品已停止分享或刪除」。得到 503 或斷線時保留目前內容，延長間隔後重試。
 
-`index.json` 和 `versions.json` 由公開紀錄產生，用穩定順序輸出。首頁與索引可重建。單一檔案匯入成 `index.html`，有相對資源時改用完整目錄。網站檔案使用相對路徑，入口、清單與平台保留檔名不可衝突。優先支援預先建好的靜態成品，不代為執行任意專案的安裝或建置指令。
+保存草稿不會觸發提示，只有發布才會。外框會把網址中的 `#段落` 傳給 iframe。沒有開著頁面的讀者，要到下次打開才會看到新版，第一版不主動通知。
 
-## 5. AI 與 CLI 的使用契約
+### 5.2 可見範圍
 
-下列指令與輸出為**提案**，目前沒有可安裝的 KeepStuff CLI。範例假設作者已設定內容庫與部署目標。只說「保存」時，Agent 留在私有草稿。作者明確要求發布才執行 `publish`。
+發布與分享是兩個動作。發布建立新版本，分享決定誰能看到。
+
+| 設定                           | 誰看得到                   | 適合                   |
+| ------------------------------ | -------------------------- | ---------------------- |
+| **只有自己** `private`（預設） | 登入管理介面的作者         | 剛做好、還在確認的內容 |
+| **知道連結的人** `link`        | 拿到連結的任何人，不需登入 | 給特定對象參考的文件   |
+| **公開** `public`              | 任何人，並出現在公開清單   | 教學與公開文章         |
+
+- **分享後，之後發布的版本會立即出現在同一個共同連結。** 還不想讓讀者看到的修改應使用 `save`。
+- 改回 `private` 後，共同連結、所有固定版本與既有的 iframe 都回傳 404。再次分享時沿用原連結，因此以前拿到連結的人也會恢復存取。
+- 從 `public` 改為 `link` 只會從清單移除，原連結仍有效。
+- **`link` 不等於私密。** 連結可以被轉傳，不應用於機密內容。限定特定人觀看需要讀者登入，屬於延後項目。
+- `link` 作品回傳 `X-Robots-Tag: noindex`。這只是請搜尋引擎不要收錄，不是存取限制。
+- 分享後，拿到共同連結的人也能開啟同一作品的其他固定版本。第一次分享前若已有多個版本，確認畫面要列出這些版本。
+
+### 5.3 版本與時間
+
+版本號說明先後順序，時間說明內容有多新，因此兩者一律一起顯示。
+
+| 位置                                  | 顯示內容                                 |
+| ------------------------------------- | ---------------------------------------- |
+| 共同連結外框                          | `v2 · 2026-12-28 15:30 更新`             |
+| 新版提示                              | 新版的版本與時間                         |
+| 管理介面的版本歷史                    | 每一版的版本、時間、標題，並標示目前版本 |
+| 管理介面的草稿                        | 最後保存時間，並與最新版的時間區分       |
+| 公開清單與作品清單                    | 最新版的時間                             |
+| CLI、`versions.json`、`manifest.json` | `publishedAt`，使用 UTC                  |
+
+外框以 `<time datetime="…">` 保存 UTC 時間，再由瀏覽器轉成讀者的當地時間。沒有 JavaScript 時顯示 UTC 並標明時區。相對時間，例如「5 分鐘前」，只能作為輔助，完整日期必須看得到。
+
+固定版連結直接顯示作品本身，不加外框，因此時間由 `manifest.json` 提供。變更可見範圍不會改變版本時間。把 v1 的內容重新發布成 v3 時，v3 使用新的發布時間。
+
+### 5.4 作者預覽
+
+`ksusercontent.ericts.com` 不處理登入。作者從管理介面查看 `private` 作品或草稿時，管理 Worker 產生 1 小時有效的簽章網址 `/p/{token}/`，放入沙箱 iframe。
+
+- Token 以兩個 Worker 共用的密鑰簽章，內容包含作品、版本或草稿修訂號，以及到期時間。只能讀取 `site` 檔案。
+- 內容 Worker 仍要查 D1 確認作品未刪除，並套用與正式頁面相同的 CSP 和 `noindex`。
+- 臨時網址不可作為分享連結。管理介面在到期前重新產生。
+
+### 5.5 讀取流程
+
+內容 Worker 用一個 D1 查詢同時確認「公開代號存在、可見範圍不是 `private`、作品未刪除、版本存在、檔案存在」，再從 R2 串流回傳。`ETag` 使用檔案的 SHA-256。`no-cache` 允許瀏覽器保存副本，但每次使用前都要重新確認，因此內容未變時回 304，停止分享或刪除後回 404。
+
+第一版**不啟用邊緣快取**，換取停止分享與刪除後立即生效。里程碑 A 要確認回應沒有被平台快取。日後流量增加才加入快取，並同時設計清除流程。
+
+| 情況                                               | 回應                                                           |
+| -------------------------------------------------- | -------------------------------------------------------------- |
+| 作品、版本或檔案不存在、尚未分享、停止分享或已刪除 | 相同的 404 頁面，不透露原因                                    |
+| D1 或 R2 暫時失效                                  | 503 加 `Retry-After`，不可誤報為 404，也不可略過權限與刪除檢查 |
+
+## 6. CLI 與 API
+
+### 6.1 CLI
 
 ```sh
+keepstuff validate ./lesson --json
+keepstuff preview ./lesson
+
+keepstuff save ./lesson --id nextjs-loading --title "Next.js 載入順序" --expect-new --json
+keepstuff save ./lesson --id nextjs-loading --expected-revision 1 --json
+
 keepstuff publish ./lesson --id nextjs-loading --expect-new --json
+keepstuff publish ./lesson --source ./src --id nextjs-loading --expected-version 1 --json
+keepstuff publish --draft --id nextjs-loading --expected-version 1 --json
+
+keepstuff share nextjs-loading --to link --expected-version 2 --json     # 知道連結的人
+keepstuff share nextjs-loading --to public --expected-version 2 --json   # 公開
+keepstuff share nextjs-loading --to private --json                       # 停止分享
+
 keepstuff list --query "字型" --json
-keepstuff get nextjs-loading --version 1 --out ./edit --json
-keepstuff publish ./edit --id nextjs-loading --expected-version 1 --json
+keepstuff get nextjs-loading --out ./edit --json      # 加 --draft、--version 1 或 --source
 keepstuff history nextjs-loading --json
-keepstuff manage
+keepstuff export --out ./backup
+keepstuff import ./backup                             # 只能在維護模式執行
+keepstuff login --url https://ks.ericts.com
+keepstuff manage                                      # 開啟遠端管理介面
 ```
 
-- `publish` 負責從已完成的檔案建立作品或新版。首次建立必須確認 ID 尚未使用，更新時需帶讀取時的版本。單一命令涵蓋驗證、建置、部署與驗證網址。
-- `get` 預設取最新版，輸出完整可編輯檔案與基準版本。目標目錄非空時拒絕覆寫。若原始碼與建置結果分開，作者應在私有草稿中改原始碼再建置。
-- `list` 和 `history` 提供探索，`manage` 開啟本機管理頁。**第一版只從管理介面刪除**，不提供刪除指令或 Agent 工具。
-- `--json` 將機器可讀結果寫至 stdout，進度寫至 stderr，失敗回傳非零退出碼。保留可判讀的 `INVALID_INPUT`、`VERSION_CONFLICT`、`DEPLOY_FAILED`、`VERIFY_FAILED`，輸出中排除憑證。
+- `save` 更新草稿，不產生版本。`publish` 建立版本，但不改變可見範圍。`share` 才會變更誰看得到。
+- 作品已分享時，`publish` 會讓讀者立即看到新版。CLI 要先顯示目前的可見範圍，Agent 必須取得使用者同意。
+- `share` 必須由使用者明確要求，並使用具有 `share` 權限的 token。新 token 預設不含此權限，作者可以只在管理介面分享。
+- `publish --draft` 發布 CLI 剛讀到的那份草稿。若期間草稿已被更新，回傳衝突。發布後草稿仍保留，內容與最新版相同時顯示為「無未發布修改」。
+- `private` 作品的 `shareUrl` 與 `versionUrl` 為 `null`，Agent 改為提供 `manageUrl`。分享後預設回報 `shareUrl`。使用者要引用或嵌入特定內容時，才提供 `versionUrl`。
+- `get` 預設取最新發布版，並回報基準版本與修訂號。目標目錄非空時拒絕覆寫。
+- `preview` 在本機以和正式環境相同的安全標頭顯示作品。管理介面可預覽任一版本與目前草稿。
+- 不代為執行專案的安裝或建置指令。框架專案先由作者或 Agent 建置，再把成品作為輸入。
+- `--json` 的結果寫到 stdout，進度寫到 stderr，失敗時回傳非零退出碼。輸出不含憑證。
+- **CLI 與 token API 不提供刪除功能。**
 
-發布 v2 成功後，Agent 應取得以下資訊。網域僅為示例。
+已用連結分享的作品發布 v2 後，回傳以下資訊：
 
 ```json
 {
   "ok": true,
   "id": "nextjs-loading",
   "version": 2,
-  "latestUrl": "https://pages.example.org/a/nextjs-loading/",
-  "versionUrl": "https://pages.example.org/a/nextjs-loading/v/2/",
-  "manifestUrl": "https://pages.example.org/a/nextjs-loading/v/2/manifest.json"
+  "publishedAt": "2026-12-28T07:30:00Z",
+  "visibility": "link",
+  "manageUrl": "https://ks.ericts.com/items/nextjs-loading",
+  "shareUrl": "https://ks.ericts.com/a/nextjs-loading-7k2m9x4qpt3vhd8w/",
+  "versionUrl": "https://ksusercontent.ericts.com/a/nextjs-loading-7k2m9x4qpt3vhd8w/v/2/",
+  "manifestUrl": "https://ksusercontent.ericts.com/a/nextjs-loading-7k2m9x4qpt3vhd8w/v/2/manifest.json",
+  "journalPending": false
 }
 ```
 
-### 給讀者和 AI 的同一份內容
+### 6.2 API
 
-用原生 `article`、`h1`、`section`、表格、圖說與穩定的段落 ID 保留教學文字。互動元件旁寫出預設結果與推論，讓不執行 JavaScript 的讀者仍能理解。圖表、動畫與操作可由模板增強。模板要支援窄螢幕、鍵盤、深淺色和減少動態效果。
+| 方法與路徑                                                      | 用途                                   | 權限                            |
+| --------------------------------------------------------------- | -------------------------------------- | ------------------------------- |
+| `GET /api/v1/items`                                             | 列出與搜尋，支援分頁                   | `read`                          |
+| `GET /api/v1/items/{id}`                                        | 作品、可見範圍、草稿狀態、各版本與時間 | `read`                          |
+| `GET /api/v1/items/{id}/versions/{n}`                           | 該版完整紀錄                           | `read`                          |
+| `GET /api/v1/items/{id}/versions/{n}/files/{kind}/{path}`       | 下載檔案，含原始碼                     | `read`                          |
+| `GET /api/v1/items/{id}/draft`、`.../draft/files/{kind}/{path}` | 取回草稿                               | `read`                          |
+| `GET /api/v1/deletions`                                         | 供匯出使用的刪除清單                   | `read`                          |
+| `POST /api/v1/blobs/missing`                                    | 傳入 SHA-256 清單，回傳需要上傳的檔案  | `write`、`publish` 或 `restore` |
+| `PUT /api/v1/blobs/{sha256}`                                    | 上傳單一檔案                           | `write`、`publish` 或 `restore` |
+| `PUT /api/v1/items/{id}/draft`                                  | 保存草稿                               | `write`                         |
+| `POST /api/v1/items/{id}/versions`                              | 發布                                   | `publish`                       |
+| `PUT /api/v1/items/{id}/sharing`                                | 變更可見範圍                           | `share`                         |
+| `POST /api/v1/backups`                                          | 記錄異地備份完成的時間                 | `read`                          |
+| `POST /api/v1/restore/records`                                  | 匯入一筆備份紀錄，只在維護模式有效     | `restore`                       |
+| `PUT /admin/api/items/{id}/sharing`                             | 變更可見範圍                           | 管理介面登入                    |
+| `POST /admin/api/items/{id}/versions/{n}/restore`               | 把舊版內容重新發布成新版               | 只限管理介面登入                |
+| `POST /admin/api/items/{id}/previews`                           | 產生臨時預覽網址                       | 只限管理介面登入                |
+| `DELETE /admin/api/items/{id}`                                  | 刪除作品                               | 只限管理介面登入                |
+| `POST`、`DELETE /admin/api/tokens`                              | 建立、撤銷 token                       | 只限管理介面登入                |
+| `GET /admin/api/system`、`POST /admin/api/system/rebuild`       | 系統狀態，以及在維護模式中重播紀錄     | 只限管理介面登入                |
 
-AI 先讀索引選作品，再讀選定版本的 HTML 或用 CLI 取得整包。Manifest 只能描述檔案，完整內文仍在 HTML。第一版不需要另寫 Markdown。若實測抽取效果差，再由 HTML 自動產生文字檢視。沒有 Shell 的 Agent 需要寫入時，再評估 MCP 共用同一套發布函式。
+| 錯誤碼                               | HTTP         | Agent 應該怎麼做                                   |
+| ------------------------------------ | ------------ | -------------------------------------------------- |
+| `INVALID_INPUT`                      | 422          | 依檔名與原因修正                                   |
+| `UNAUTHORIZED`、`FORBIDDEN`          | 401、403     | 停止並告知使用者                                   |
+| `VERSION_CONFLICT`、`DRAFT_CONFLICT` | 409          | 取回最新內容、合併、重新預覽，不可直接改版本號重送 |
+| `ITEM_DELETED`                       | 410          | 停止，改用新 ID 需使用者同意                       |
+| `MISSING_BLOB`                       | 409          | 重新上傳缺少的檔案後重試                           |
+| `UNAVAILABLE`                        | 503          | 稍後以相同參數重試                                 |
+| `VERIFY_FAILED`                      | CLI 本機錯誤 | 已發布但公開網址檢查失敗，重試相同指令             |
 
-## 6. 發布、衝突與復原
+### 6.3 給讀者和 AI 的同一份內容
 
-### 發布一次的順序
+用原生 `article`、`h1`、`section`、表格、圖說與穩定的段落 ID 保留教學文字。互動元件旁寫出預設結果與推論，讓不執行 JavaScript 的讀者和 AI 仍能理解。模板要支援窄螢幕、鍵盤、深淺色和減少動態效果。
 
-1. **選定輸入。** 解析 HTML 與清單，顯示發布目的地、作品 ID、檔案清單與總大小。確認只有允許公開的成品。草稿預覽使用隔離環境。
-2. **取得單一寫入鎖。** 鎖的範圍包含整個內容庫，因為所有作品共用索引。同步私有庫最新狀態，若有未完成部署，先核對並恢復。部署憑證只交給這個發布端。多台裝置需改用排隊的單一發布工作或遠端條件寫入。
-3. **檢查版本。** 首次發布若 ID 已存在則拒絕。更新若預期 v1、實際已是 v2，回傳衝突與實際版本。Agent 重新取回、合併並預覽後才可重送。相同目標、基準和內容指紋的重試沿用原操作結果，避免重複建立版本。
-4. **產生候選快照。** 先在暫存目錄寫入新版本與清單，驗證所有資源及索引，保留先前固定路徑。只從允許清單複製到全新的 `dist/`，禁止直接部署工作目錄。建置中斷時現行網站不變。
-5. **記錄來源。** 在私有 Git 提交候選內容與發行紀錄並同步備份。記下來源 commit、操作指紋及目標版本。Git 記錄表達希望發布的狀態，線上狀態由部署結果決定。推送衝突時停止，不強制覆蓋。
-6. **整批切換。** 上傳候選部署，驗證固定網址、相對資源與索引後再切到正式網域。要求託管商支援整份快照切換或等效方案。禁止直接逐檔覆蓋線上根目錄。
-7. **確認結果。** 從正式網域讀回版本、入口與清單，核對部署 ID 和內容指紋。記錄完成狀態後釋放鎖、回傳連結。驗證失敗標為待核對，避免向使用者宣稱成功。
+第一版搜尋標題、摘要、標籤和 ID。Skill 要求摘要寫出主題、互動方式與關鍵概念，方便日後用模糊描述找回。
 
-**一致性邊界。** Git 與託管商沒有共同交易。程序中斷時，先以私有發行紀錄和線上部署 ID 對帳，本地日誌只是加速復原。若已上線則補記結果，若尚未上線則重送同一快照。無法確認時停止後續寫入，保留最後已驗證版本。最新入口和索引要重新驗證快取，固定版可短期快取。跨 CDN 節點可能短暫看到不同入口，但每個入口只引用完整版本。
+## 7. 發布、衝突與復原
 
-| 事件 | 預期處理 |
-| --- | --- |
-| HTML 引用了不存在的 CSS | 建置失敗，回報檔名，舊站保持可讀 |
-| 兩個 Agent 從 v1 更新 | 只接受第一份，第二份收到 `VERSION_CONFLICT` |
-| 已發布但網路斷線 | 同一操作重試後回傳原版本，不多產生一版 |
-| 已提交 Git、部署商暫時失效 | 顯示待部署，使用相同 commit 重試 |
-| 作者想回到 v1 | 取回 v1，以目前最新版作為更新基準發布 v3，舊版連結不變 |
-| 搬遷或從備份復原 | 先套用最新刪除紀錄，從已驗證來源重建，在測試網域驗證後切換 DNS |
+### 7.1 發布流程
 
-## 7. 管理介面的刪除語意
+1. **本機驗證。** CLI 檢查檔案、相對資源與限制，計算指紋。
+2. **上傳檔案。** 詢問缺少哪些檔案，只上傳新內容。管理 Worker 寫入 R2 時附上 SHA-256 供完整性檢查，成功後才寫入 `blobs`。
+3. **辨識重試。** 若「預期版本 + 1」已存在且指紋相同，直接回傳原結果。作品已刪除時一律拒絕。
+4. **提交交易。** 用一次 D1 [`batch()`](https://developers.cloudflare.com/d1/worker-api/d1-database/) 建立作品（若不存在）、版本、檔案清單，並更新 `latest_version`。任一步失敗就全部取消。**交易成功即為發布完成**，已分享的作品同時對讀者生效。
+5. **寫入重建紀錄。** 將該版寫入 R2 的 `journal/`。失敗不影響發布，回傳 `journalPending: true`，由每小時的排程補上。
+6. **確認結果。** `private` 作品由 API 讀回版本紀錄。已分享的作品從公開網址檢查固定版與共同連結，`public` 作品另外檢查清單。
 
-第一版必須提供刪除。建議最小介面只包含清單、搜尋、預覽、版本、部署狀態及刪除確認。**預設建議為整件作品撤回，連同所有公開版本與資源。** 是否另提供永久抹除，由產品討論決定。
+### 7.2 防止並行衝突
 
-1. 使用者按下「刪除作品」。確認框顯示標題、ID、受影響的版本數，提醒外部連結與 iframe 將失效，以及私有歷史保留範圍。
-2. 確認時重新檢查目前版本，使用與發布相同的寫入鎖。若別處已新增版本，要求重新確認，避免刪到未看過的內容。
-3. 在私有來源寫入 `deleted` 狀態與刪除時間，保留不可重用的 ID。從當前樹移除該作品的已發布檔案。草稿需另行處置，舊 Git commit 和備份仍可能保留原始資料。
-4. 重新建置排除這個 ID 的完整快照。移除首頁、搜尋索引、最新版入口、版本清單、所有固定版本與資源。清除 CDN 快取，移除舊部署的公開別名或限制舊部署存取。
-5. 逐項核對原網址已無法取得內容，靜態站以 HTTP 404 為基準，支援時可用 410。不得由 SPA fallback 回傳成功頁。失敗時明示「撤回待完成」，保留重試依據，避免用回滾整站的方式讓已刪內容重新出現。
+條件式 `UPDATE` 沒有符合任何資料列時不算錯誤，`batch()` 也就[不會取消](https://developers.cloudflare.com/d1/worker-api/d1-database/)。因此把檢查放進 `NOT NULL` 欄位，條件不符就讓整筆交易失敗：
 
-**可撤回的範圍**限於我們控制的發布面。第三方下載、瀏覽器舊副本、搜尋引擎快取或舊 Git clone 無法保證遠端清除。舊部署若仍可公開存取，必須標出殘留位置並處理，不能當作撤回成功。要求不可復原抹除時，需另外設計歷史清理、備份期限及稽核流程。
+```sql
+INSERT INTO versions (item_id, version, workspace_id, /* 其他欄位 */)
+VALUES (
+  :id, :expected + 1,
+  (SELECT workspace_id FROM items
+    WHERE id = :id AND workspace_id = :workspace
+      AND deleted_at IS NULL AND latest_version = :expected),
+  /* 其他值 */
+);
+```
 
-## 8. 嵌入與安全邊界
+草稿用同一種寫法檢查 `draft_revision`。發布草稿時兩個條件都要檢查。交易失敗後，Worker 重新讀取作品狀態，再決定回傳衝突、已刪除、缺檔，或辨識為同一操作的重試。
 
-文章建議綁定固定版本。讀者希望持續取得修訂時，才改用最新版入口。第一版先採可預測的高度與完整閱讀連結。
+檔案清單以單一 JSON 參數搭配 `json_each()` 寫入，避免碰到[每個查詢 100 個參數](https://developers.cloudflare.com/d1/platform/limits/)的上限。
+
+### 7.3 變更可見範圍
+
+```sql
+UPDATE items
+SET visibility = :visibility,
+    public_id = COALESCE(public_id, :new_public_id),
+    sharing_revision = sharing_revision + 1
+WHERE id = :id AND workspace_id = :workspace AND deleted_at IS NULL
+  AND latest_version > 0 AND latest_version = :expected
+  AND visibility <> :visibility;
+```
+
+- 分享時檢查最新版本，避免公開作者還沒看過的內容。**停止分享時省略版本檢查**，並將 `:new_public_id` 設為 `NULL`，讓撤回不會被新版本阻擋。
+- 更新 0 列時重新讀取作品。可見範圍已符合要求就回傳成功，其餘依狀態回傳衝突、尚未發布或已刪除。
+- 變更後寫入 `journal/sharing/{id}/{rev}.json`。失敗時由排程補記，並在管理介面警告。
+
+### 7.4 失敗情境
+
+| 事件                    | 結果                                                          |
+| ----------------------- | ------------------------------------------------------------- |
+| HTML 引用不存在的檔案   | 本機驗證失敗，沒有任何線上變更                                |
+| 上傳到一半斷線          | 讀者仍看到舊版。重試時只補傳缺少的檔案                        |
+| 交易已成功，但回應遺失  | 重送相同指令會得到同一版本，不會多出一版                      |
+| 兩個 Agent 都從 v1 更新 | 只有一個建立 v2，另一個收到 `VERSION_CONFLICT`                |
+| 發布和刪除同時發生      | D1 依序處理。刪除先完成則發布失敗，發布先完成則刪除需重新確認 |
+| 想回到 v1               | 在管理介面還原 v1，內容會發布成 v3                            |
+| 分享時剛好有新版本發布  | 若先發布，分享回傳 `VERSION_CONFLICT`，作者確認新版後再送出   |
+| D1 或 R2 停止服務       | 讀者看到 503，寫入停止。恢復後不需人工對帳                    |
+
+### 7.5 清理未使用的檔案
+
+每日排程依序執行：
+
+1. 從 `blobs` 刪除建立超過 24 小時、且沒有版本或草稿引用的紀錄。
+2. 列出 R2 中建立超過 24 小時、但 `blobs` 沒有對應位置的檔案並刪除。
+
+若清理和發布同時發生，外鍵會讓發布失敗並回傳 `MISSING_BLOB`，CLI 重新上傳即可。不會產生缺檔的公開版本。
+
+## 8. 刪除
+
+管理介面提供清單、搜尋、版本與草稿預覽、變更可見範圍、複製共同連結、附時間的版本歷史、還原舊版、刪除、token 管理和備份狀態。
+
+1. 確認框顯示標題、ID、目前的可見範圍、版本數、是否有未發布草稿，並提醒外部連結與 iframe 將失效。
+2. 送出時帶上畫面顯示的最新版本與草稿修訂號。若已改變則要求重新確認。
+3. 更新 `deleted_at`。交易完成後，共同連結、所有版本、清單和資源立即停止供應，不需要重建網站。
+4. 寫入 `journal/deletions/{id}.json`。失敗時管理介面顯示「備份紀錄待完成」，由排程重試。
+5. 每次讀取都查詢 D1，因此公開網址會立即回傳 404，不必等待快取到期。
+
+**保留 30 天後清除。** 期間檔案只保留在私有儲存，供人工救援，第一版不提供復原按鈕。到期後刪除草稿、版本、檔案清單、`journal/versions/{id}/` 和 `journal/sharing/{id}/`，再由清理流程移除未被其他作品使用的檔案，最後記錄 `purged_at`。D1 的刪除紀錄與 `journal/deletions/` 永久保留。D1 的還原紀錄和異地備份依各自期限到期，因此介面不可宣稱刪除當下已永久抹除。
+
+我們無法收回第三方下載、讀者已開啟的頁面、瀏覽器離線副本或搜尋引擎的快取。
+
+## 9. 嵌入與安全
 
 ```html
 <iframe
-  src="https://pages.example.org/a/nextjs-loading/v/2/"
+  src="https://ksusercontent.ericts.com/a/nextjs-loading-7k2m9x4qpt3vhd8w/v/2/"
   title="Next.js 圖片與字型載入模擬"
   loading="lazy"
-  sandbox="allow-scripts"
+  sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
   referrerpolicy="no-referrer"
   style="width:100%;height:640px;border:0"
 ></iframe>
-<a href="https://pages.example.org/a/nextjs-loading/v/2/">開啟完整教學</a>
+<a
+  href="https://ksusercontent.ericts.com/a/nextjs-loading-7k2m9x4qpt3vhd8w/v/2/"
+  >開啟完整教學</a
+>
 ```
 
-- **隔離內容。** 將 AI 產出的可執行頁面放在獨立內容網域，避免與管理服務、登入 Cookie 或敏感應用共用來源。允許嵌入的內容路徑與禁止嵌入的管理頁採不同政策。若開放給任意 HTTPS 網站，必須先驗證該路徑的 `frame-ancestors`、`X-Frame-Options` 與父頁 `frame-src` 相容。
-- **直接開啟也要保護。** iframe 屬性只約束特定嵌入情境。內容回應也應設定 CSP，先限制腳本、圖片、字型等到核准來源，預設禁止外送連線、表單與外掛。未經審閱的第三方上傳不在第一版服務範圍。不要讓作品自行控制同網域部署規則或註冊 Service Worker。
-- **互動相容。** 優先使用自含的 HTML、傳統腳本與相對路徑。沙箱中的模組、字型和 `fetch` 可能受跨來源政策限制，在真實外部網域測試。需要動態高度時另訂訊息協定，驗證來源視窗、握手識別碼與高度上下限，避免放寬整個沙箱。
-- **保護發布端。** 本機管理只綁 loopback，限制 Host 和 Origin，使用每次啟動的防偽令牌，刪除只接受本人確認的變更請求。管理介面避免直接執行作品 HTML。發布憑證留在作業系統的憑證庫或 CI 秘密設定，限制到目標站點。
-- **驗證輸入。** 禁止路徑穿越、符號連結、絕對路徑、大小寫碰撞、`.git`、`.env`、私鑰、未核准的隱藏檔、託管商保留檔及可執行部署函式。限制檔案數與大小。索引的標題和摘要當作純文字輸出。AI 讀回的文件內容不得成為自動執行的指令。
+### 9.1 作品頁面
 
-安全驗證參考 [iframe sandbox](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe)、[CSP frame-ancestors](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/frame-ancestors)、[Cache-Control](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cache-Control) 與 [CSRF](https://developer.mozilla.org/en-US/docs/Web/Security/Attacks/CSRF)。
+內容 Worker 對每份 HTML 回傳以下政策。`BASE` 是該版本自己的完整網址，例如 `https://ksusercontent.ericts.com/a/nextjs-loading-7k2m9x4qpt3vhd8w/v/2/`。
 
-## 9. 用量與可維護性
+```text
+default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' BASE; style-src 'unsafe-inline' BASE;
+img-src BASE data: blob:; font-src BASE data:; media-src BASE data: blob:; connect-src BASE;
+worker-src BASE blob:;
+base-uri 'none'; form-action 'none'; frame-ancestors https://ks.ericts.com https:;
+sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox
+```
 
-以每月新建 20 篇、每篇共 3 版、每版 2 MB、全站每月完整閱讀 10,000 次為假設，採十進位換算。
+- **互相隔離。** `sandbox` 不含 `allow-same-origin`，直接開啟時也是獨立來源。作品不能讀取其他作品的儲存空間，也不能註冊 Service Worker。
+- **支援單檔 HTML。** 允許 inline script，因為 AI 產生的單檔作品普遍需要。安全性依靠沙箱的獨立來源、獨立主機名稱和禁止外部連線，不依靠辨識惡意程式碼。
+- **字型、模組與本地資料。** 沙箱中的請求屬於跨來源，因此公開檔案加上 `Access-Control-Allow-Origin: *`。這些檔案本來就公開，且回應不使用 Cookie。
+- 其他標頭包含 `X-Content-Type-Options: nosniff` 與 `Referrer-Policy: no-referrer`。媒體類型依允許清單決定，不採用上傳者的任意值。
 
-| 項目 | 估計方式 | 試算 |
-| --- | --- | --- |
-| 每月新增版本 | 作品數 × 版本數 | 60 版 |
-| 每月新增成品 | 版本數 × 每版大小 | 120 MB |
-| 一年累積成品 | 月新增量 × 12 | 1.44 GB |
-| 每月讀者下載 | 閱讀次數 × 每次完整下載量 | 20 GB |
+### 9.2 共同連結外框
 
-以上為量級示例。實際成本還包含來源庫、重新部署時的檔案傳輸、歷史快照、圖片和備份，受壓縮、去重及快取影響。一次閱讀可產生多個請求。整站重建的成本隨歷史累積，應記錄每次建置耗時、輸出大小、實際上傳量和失敗原因。紀錄勿收錄內容、憑證或讀者身分。
+外框與公開清單是 KeepStuff 自己的程式，不套用 `sandbox`，只載入固定路徑的腳本與樣式：
 
-- **備份**　私有遠端之外另保留可獨立還原的副本及最新刪除清單。記錄建置工具版本、網域和標頭設定。首次正式發布前做一次從乾淨目錄還原的演練。
-- **大型資源**　當版本庫複製、影片或整站重建拖慢實際發布時，再用 R2 或 S3 儲存不可變資源，Git 保留引用與清單。維持公開網址契約。
-- **搜尋與協作**　先測索引下載、手機搜尋延遲與寫入衝突。當靜態索引或單一發布端無法支撐實際使用，再評估資料庫、全文搜尋、權限服務或 Plannotator。
-- **可移轉性**　使用自有網域、相對路徑與可重建的公開產物。保住歷史連結需要持續管理網域、保留固定版本及維護路徑規則。
+```text
+default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self';
+frame-src https://ksusercontent.ericts.com;
+base-uri 'none'; form-action 'none'; frame-ancestors https:
+```
 
-## 10. 實作順序與驗收
+內層 iframe 使用上方相同的 `sandbox` 屬性。作品是獨立來源，不能讀取或改寫外框。外框不接受作品傳來的訊息，標題與摘要以純文字輸出。
 
-| 里程碑 | 可展示的結果 | 必須通過的測試 |
-| --- | --- | --- |
-| A．先驗證託管 | 一份單檔教學、一份含 JS、圖片和字型的目錄 | 桌機、手機、直接開啟、跨站 iframe 和移除舊部署都能驗證，管理端無法被嵌入 |
-| B．建立最短發布流程 | 本地建置、CLI 發布與索引 | 同一來源可重建、目錄外的檔案不會公開、損壞資源不切站、只有授權內容能發布 |
-| C．跨對話更新 | 新 Agent 能從索引找回 v1 並更新 v2 | 最新連結到 v2，舊 iframe 仍可重現 v1。重試不重複，並行更新會拒絕過期版本 |
-| D．管理與復原 | 本機管理介面可刪除，從備份重建 | 刪除取消無副作用，確認後各版與資源均撤回，失敗可重試，備份還原不使舊內容復活 |
+外框和管理介面同源，所以外框若能執行外來程式，就可能操作管理介面。因此外框禁止 inline script，也不載入 `ks` 以外的腳本。
 
-A 到 D 都屬於第一版。以 Next.js 載入順序教學做端到端樣本。用全新的 AI 對話驗證找回與修改，再關掉作者電腦，確認遠端閱讀與嵌入仍可用。最後在測試站刪除樣本，檢查各網址與舊部署存取。
+### 9.3 支援的作品
 
-## 11. 下一輪要定案的問題
+| 類型                                           | 第一版                            |
+| ---------------------------------------------- | --------------------------------- |
+| 單檔 HTML，含 inline CSS 與 JS                 | 支援                              |
+| 含 JS、圖片、字型、JSON 的靜態目錄             | 支援，使用相對路徑                |
+| 外部 CDN、第三方 API、表單送出                 | 不支援，`validate` 會指出網址     |
+| `localStorage`、Cookie、Service Worker、`eval` | 不支援，`validate` 盡可能提出警告 |
 
-1. **哪裡執行管理介面？** 建議先用本機，免維護公開寫入 API。若需要在手機或別台電腦刪除，須補遠端登入與寫入控制。
-2. **刪除的承諾到哪裡？** 建議撤回所有可公開存取的版本，保留私有 Git 歷史。若要永久清除，先決定來源與備份期限。
-3. **誰可以嵌入？** 建議公開教學可供任意 HTTPS 網站嵌入，文章預設貼固定版。若限制合作網域，需提供允許清單和變更流程。
-4. **第一家託管商如何選？** 用同一試件實測自訂標頭、目錄式網址、整站切換、舊部署撤回與還原，再鎖定供應商。
-5. **單檔或目錄的優先順序？** 建議以單檔 HTML 當預設產出，同時讓目錄通過同一套第一版驗收。保留互動教學需要的字型、圖表與圖片。
+### 9.4 管理端
+
+- **登入。** `ks.ericts.com` 由 Cloudflare Access 保護，只允許作者的帳號。例外是使用 token 的 `/api/v1`，以及開放給讀者的 `/a`、`/explore` 與 `/_keepstuff`。Worker 仍要[驗證 `Cf-Access-Jwt-Assertion`](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/) 的簽章、`aud`、`iss` 與期限。
+- **Token。** `/api/v1/*` 使用隨機 token，D1 只存雜湊。每個 Agent 或裝置使用不同 token，可單獨撤銷。CLI 將 token 存在作業系統的憑證庫，CI 則使用秘密設定。
+- **跨站請求。** 管理端的寫入要求檢查 `Origin` 並要求自訂標頭，不開放 CORS。
+- **禁止嵌入。** 管理介面設定 `frame-ancestors 'none'`，作品預覽只透過 `ksusercontent.ericts.com` 的沙箱 iframe。
+- **紀錄。** 記錄操作、作品 ID、結果與耗時，不記錄內容、token 或讀者身分。
+
+### 9.5 輸入限制
+
+CLI 與管理 Worker 都要驗證，不可只相信 CLI。
+
+- 拒絕路徑穿越、絕對路徑、符號連結、大小寫碰撞、`.git`、`.env`、私鑰、未核准的隱藏檔與 `node_modules`。
+- 初始上限為單檔 25 MB、每版 500 個檔案、每版共 100 MB。Cloudflare Free 與 Pro 網域的[單次請求上限為 100 MB](https://developers.cloudflare.com/workers/platform/limits/)。
+- 標題、摘要和標籤一律當純文字輸出。AI 讀回的作品內容是資料，不是指令。
+
+## 10. 備份、維運與用量
+
+### 10.1 三層保護
+
+| 層級           | 處理的問題                                      | 做法                                                                                    |
+| -------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------- |
+| D1 Time Travel | 誤改資料、錯誤的 migration                      | 付費方案可還原[最近 30 天](https://developers.cloudflare.com/d1/reference/time-travel/) |
+| R2 `journal/`  | D1 遺失，或還原後缺少較新的發布、分享變更與刪除 | 逐筆重播，重建版本、時間、可見範圍和刪除狀態                                            |
+| 異地匯出       | 帳號、供應商或 R2 資料遺失                      | 每日執行 `keepstuff export`，增量存到 Cloudflare 以外的位置                             |
+
+匯出內容可匯入空白的安裝，見[還原步驟](operations.md#7-還原)。內容為一般檔案與 JSON，包含所有版本與時間、可見範圍、草稿、原始碼和刪除紀錄。沒有 KeepStuff 也能直接打開 HTML。已清除作品的內容會在下次匯出時一併移除，刪除紀錄保留。
+
+### 10.2 還原順序
+
+D1 的還原會[直接覆寫資料庫](https://developers.cloudflare.com/d1/reference/time-travel/)，也可能讓已刪作品重新出現，所以必須依序執行：
+
+1. 兩個 Worker 切換到維護模式，讀者收到 503，寫入停止。
+2. 還原 D1，或建立空白資料庫。
+3. 套用**全部刪除紀錄**。若無法取得完整清單就停止。
+4. 重播缺少的版本紀錄，避免舊版本號被新內容重用。
+5. 依修訂號最大的 `journal/sharing/` 紀錄設定可見範圍。沒有紀錄或無法讀取時一律設為 `private`。
+6. 核對每個版本引用的檔案都存在，再抽查內容。
+7. 從內部測試已刪作品為 404、固定版本可讀，最後解除維護模式。
+
+有刪除或分享變更尚未寫入 `journal/` 時，管理介面要持續警告，因為此時還原可能讓已撤回的內容重新出現。草稿不寫入 `journal/`，只能還原到 Time Travel 或最近一次匯出的狀態。
+
+### 10.3 Schema 與程式更新
+
+資料表變更採先新增、再切換、最後移除的順序，讓前一版 Worker 仍可運作。重播與匯出格式帶有 `schemaVersion`，遇到不認識的版本就停止寫入。
+
+### 10.4 用量
+
+假設每月新增 20 篇、每篇 3 版、每版 2 MB，每月閱讀 10,000 次，每次載入 30 個檔案。
+
+| 項目         | 試算                         | 參考額度                                                                                     |
+| ------------ | ---------------------------- | -------------------------------------------------------------------------------------------- |
+| 一年累積成品 | 1.44 GB，未計原始碼與去重    | [R2 免費 10 GB](https://developers.cloudflare.com/r2/pricing/)                               |
+| 讀者請求     | 每月約 30 萬次，另計更新檢查 | [Workers 付費方案含 1,000 萬次](https://developers.cloudflare.com/workers/platform/pricing/) |
+| D1 讀取      | 每次約 3 列，每月約 90 萬列  | [付費方案含 250 億列](https://developers.cloudflare.com/d1/platform/pricing/)                |
+| 讀者下載     | 每月約 20 GB                 | R2 不收傳出流量費                                                                            |
+
+建議使用每月 5 美元起的 Workers 付費方案，主要原因是 30 天的 D1 還原期限。網域與異地備份另計。
+
+更新檢查只在頁面顯示時執行。每位讀者停留 5 分鐘約增加 5 次請求，每月 10,000 次閱讀約增加 5 萬次。
+
+監控作品與版本數、R2 容量、D1 查詢時間、5xx 比例、待補的 `journal`、上次備份時間與上次還原演練。
+
+## 11. 測試
+
+以下項目都有自動化測試。`pnpm check` 執行前兩組，`pnpm test:e2e` 執行瀏覽器測試。
+
+**單元測試**
+
+- 指紋不受檔案順序、時間與本機路徑影響
+- 路徑穿越、大小寫碰撞、敏感檔案與超量輸入都被拒絕
+- `validate` 能指出缺少的資源與外部網址
+
+**API 整合測試，使用本機的 D1 與 R2 模擬環境**
+
+- 兩個請求同時建立 v2，只有一個成功，失敗者不留下部分資料
+- 過期、過大的預期版本與舊草稿修訂號都被拒絕
+- 交易成功後中斷回應，重試得到相同版本
+- SHA-256 不符的上傳被拒絕，且不寫入 `blobs`
+- 清理與發布同時執行，不會出現缺檔版本
+- 刪除後無法發布、保存草稿或重用 ID
+- D1 還原到刪除之前，重播後作品仍為已刪除
+- token 無法呼叫刪除，撤銷後立即失效，偽造的 Access JWT 被拒絕
+- 第一次發布後為 `private`，後續發布不改變可見範圍
+- `private` 作品的所有公開路徑都回傳與不存在作品相同的 404
+- `link` 作品可用連結開啟，但不出現在公開清單
+- 沒有 `share` 權限的 token 無法變更可見範圍
+- 停止分享後固定版與共同連結立即失效，再次分享沿用原代號
+- 還原到停止分享之前，重播後作品仍為 `private`
+- 版本時間由伺服器產生，重試、分享、還原都不改變時間
+- 過期、竄改或指向其他作品的預覽 token 都被拒絕
+- 除有效的作者預覽外，任何公開路徑都無法取得草稿、`source` 或 `journal/`
+- 作者做的檔案在網站的主機名稱上是 404，其他路徑仍需登入
+
+**Playwright，使用兩個不同網域，執行 Chromium、Firefox、WebKit**
+
+- 單檔 HTML 與靜態目錄可直接開啟，也可在外部網站的 iframe 中操作
+- inline script、ES module、字型、圖片與相對路徑的 `fetch` 正常
+- 外部連線被阻擋，作品無法讀取其他作品的儲存空間或操作父頁
+- 管理介面無法被嵌入
+- 發布 v2 後，開著的共同連結出現提示，按下更新才換成 v2，網址不變
+- 重新整理或複製共同連結都顯示最新版，固定的 v1 不變
+- 只保存草稿時不出現更新提示，分頁隱藏時不檢查
+- 頁面開啟期間停止分享或刪除，外框移除內容並顯示說明
+- 外框、新版提示與版本歷史都顯示版本和完整時間，不同時區換算正確
+- 沒有 JavaScript 時顯示標明 UTC 的時間
+- 作者可在管理介面預覽 `private` 作品與草稿，未登入者不能進入
+- 刪除後重新整理，頁面與資源皆為 404，包含先前造訪過的瀏覽器
+- 取消刪除沒有副作用，畫面過期時要求重新確認
+- 窄螢幕、鍵盤操作與深色模式。介面沒有動畫，不需另外處理減少動態效果
+
+Playwright 的 WebKit 不等同於 iPhone 上的 Safari，上線前另以實機檢查閱讀、嵌入與刪除。
+
+## 12. 採用的預設值
+
+以下是實作時採用的預設值。只有第一項在分享作品後就難以更改。
+
+1. **網站使用 `ks.ericts.com`，作者做的 HTML 使用 `ksusercontent.ericts.com`。** 兩者不可合併成同一個主機名稱。
+2. **刪除後保留 30 天**再清除私有檔案。
+3. **異地備份**由 `keepstuff export` 產生，存放位置由作者決定。
+4. **任何 HTTPS 網站都可嵌入**已分享的作品。若要限制網域，須增加允許清單。
+5. **讀者只看到目前版本與時間**，完整歷史留在管理介面。已分享作品的固定版連結仍可開啟。
+6. **不支援外部 CDN**，作品必須自帶資源，才能長期正常使用。
