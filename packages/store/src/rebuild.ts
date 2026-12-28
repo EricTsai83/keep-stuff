@@ -412,7 +412,7 @@ const replayVersion = Effect.fn("replayVersion")(function* (
 /**
  * Applies a sharing record if D1 does not have a later one. After a conflict, the record was made
  * for other content, so it may only close the item, and its key does not open this one. If D1 has
- * another key than the record, a withdrawal came between the two, and that one still holds. The
+ * another key than the record, a withdrawal may have come between the two, which still holds. The
  * state that results is then a new decision, which stays pending until the journal has it.
  *
  * Nor does it undo a withdrawal that is still pending. That one goes behind the record, whatever

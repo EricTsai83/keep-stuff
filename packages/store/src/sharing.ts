@@ -28,7 +28,7 @@ export const setSharing = Effect.fn("setSharing")(function* (
   if (changes === 0 && before.visibility !== visibility && isPending(before)) {
     // The journal tells whether D1 went back in time, but only as long as a single decision is
     // open. Two in a row could pass over a withdrawal that D1 has forgotten, and revive its link.
-    const write = journalSharing(itemId, before.sharing_revision);
+    const write = journalSharing(itemId, before);
     const recorded = Option.getOrNull(yield* attemptJournal("sharing", itemId, write));
     if (recorded !== null) changes = yield* changeSharing(actor, itemId, input, recorded);
   }
@@ -72,8 +72,8 @@ const isLaterDecision = (item: ItemState, before: ItemState) =>
  * A withdrawal always counts, also of what is private already. After D1 was restored, the journal
  * may still share the item, and it would come back with a rebuild.
  *
- * Anything else changes nothing unless `last` still is the last revision. What the owner decides
- * while a request to share is under way is later than that request.
+ * Anything else changes nothing unless `last` still is the last revision. What the owner has
+ * decided since the request to share read the item is later than that request.
  */
 const changeSharing = (actor: Actor, itemId: string, input: ShareInput, last: number) => {
   const { visibility } = input;

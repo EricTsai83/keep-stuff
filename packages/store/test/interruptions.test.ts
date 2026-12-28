@@ -413,3 +413,38 @@ it.each([
   await expectCode(setSharing(overtaken, actor, "a", everyone), "VERSION_CONFLICT");
   expect(await visibilityOf("a")).toBe("private");
 });
+
+/** D1 has forgotten what the journal holds as revision 1, and a new decision has that number. */
+async function reuseRevision() {
+  await publish("a", 0, "one");
+  const rewind = await takeSnapshot();
+  await setSharing(store, actor, "a", { visibility: "link", expectedVersion: 1 });
+  await rewind();
+  const offline = failingStore("list", startsWith("journal/sharing/"));
+  await setSharing(offline, actor, "a", { visibility: "public", expectedVersion: 1 });
+  return async () => {
+    // The hourly job drops that decision, so the withdrawal gets the same number once more.
+    await runHourlyMaintenance(store);
+    await setSharing(offline, actor, "a", { visibility: "private" });
+  };
+}
+
+it("does not take a withdrawal for an earlier decision with the same number", async () => {
+  const withdraw = await reuseRevision();
+  const overtaken = interruptedQuery("after", "UPDATE items", withdraw);
+  const link = { visibility: "link" as const, expectedVersion: 1 };
+  await expectCode(setSharing(overtaken, actor, "a", link), "VERSION_CONFLICT");
+  expect(await visibilityOf("a")).toBe("private");
+  await rebuild();
+  expect(await visibilityOf("a")).toBe("private");
+});
+
+it("does not drop a withdrawal in place of an earlier decision with the same number", async () => {
+  const withdraw = await reuseRevision();
+  await runHourlyMaintenance(
+    interrupted("list", "after", hasPrefix("journal/sharing/a/"), withdraw),
+  );
+  expect(await visibilityOf("a")).toBe("private");
+  await rebuild();
+  expect(await visibilityOf("a")).toBe("private");
+});

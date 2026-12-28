@@ -108,6 +108,7 @@ export type SharingRow = {
   visibility: Visibility;
   sharing_revision: number;
 };
+type SharingDecision = Omit<SharingRow, "id">;
 type DeletionRow = { id: string; latest_version: number; deleted_at: string; deleted_by: string };
 
 export const recordOf = {
@@ -187,18 +188,21 @@ export const journalVersion = Effect.fn("journalVersion")(function* (
  * after the restore point, so it is dropped, and D1 stays behind the journal until a rebuild.
  *
  * Returns the revision it was written as, or null if there was nothing to write. With `only`,
- * that is so for every other revision.
+ * that is so for every other decision. Its number alone does not tell: once a decision is dropped,
+ * the next one can have the same.
  */
 export const journalSharing = Effect.fn("journalSharing")(function* (
   itemId: string,
-  only: number | null = null,
+  only: SharingDecision | null = null,
 ) {
   const row = yield* first<SharingRow>(
     `SELECT id, public_id, visibility, sharing_revision FROM items
      WHERE id = ?1 AND sharing_revision > sharing_journaled
-       AND (?2 IS NULL OR sharing_revision = ?2)`,
+       AND (?2 IS NULL OR (sharing_revision = ?2 AND visibility = ?3 AND public_id IS ?4))`,
     itemId,
-    only,
+    only?.sharing_revision ?? null,
+    only?.visibility ?? null,
+    only?.public_id ?? null,
   );
   if (!row) return null;
   const last = yield* findLastSharing(itemId);
@@ -209,10 +213,13 @@ export const journalSharing = Effect.fn("journalSharing")(function* (
 
   if (revision !== row.sharing_revision) {
     const changes = yield* run(
-      "UPDATE items SET sharing_revision = ?2 WHERE id = ?1 AND sharing_revision = ?3",
+      `UPDATE items SET sharing_revision = ?2
+       WHERE id = ?1 AND sharing_revision = ?3 AND visibility = ?4 AND public_id IS ?5`,
       itemId,
       revision,
       row.sharing_revision,
+      row.visibility,
+      row.public_id,
     );
     if (changes === 0) {
       return yield* new StoreFault({

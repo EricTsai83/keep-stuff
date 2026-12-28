@@ -203,6 +203,8 @@ keepstuff export --out ~/Backups/keepstuff
 
 **刪除後無法復原**，舊內容的檔案之後會被清理。不確定時先保留 `old.json`。
 
+衝突解除之前不要分享這件作品。如果 D1 在這之前又完全遺失，重建會加回舊內容，並套用這次的分享決定。
+
 **B．匯入異地備份**
 
 1. 依第 2 到 4 節重新建立服務，最後改用 `pnpm release --maintenance`。

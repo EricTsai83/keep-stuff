@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { inspect } from "node:util";
 import {
   DeletionEntry,
   DraftDetail,
@@ -131,7 +132,10 @@ const forEachItem = <R>(
     ids,
     (id) =>
       Effect.catch(
-        Effect.catchDefect(copy(id), (defect) => Effect.fail(internal(String(defect)))),
+        Effect.catchDefect(copy(id), (defect) =>
+          // Only this shows where the bug is.
+          Effect.andThen(progress(inspect(defect)), Effect.fail(internal(String(defect)))),
+        ),
         Effect.fnUntraced(function* (error) {
           if (error instanceof CliError && STOPS_EVERYTHING.has(error.code)) return yield* error;
           if (hasCode(error, "UNAVAILABLE")) yield* checkServer;
