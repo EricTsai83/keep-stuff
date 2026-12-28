@@ -1,0 +1,315 @@
+import { applyD1Migrations } from "cloudflare:test";
+import { env, exports } from "cloudflare:workers";
+import { sha256Hex, signPreviewToken } from "@keepstuff/core";
+import { deleteItem, publishVersion, putBlob, saveDraft, setSharing } from "@keepstuff/store";
+import { beforeAll, describe, expect, it } from "vitest";
+import worker from "../src/index.ts";
+
+const ORIGIN = "https://pages.example";
+const SITE = "https://site.example";
+const store = { db: env.DB, bucket: env.BUCKET };
+const actor = { workspaceId: "default", name: "eric" };
+
+const fetchFrom = (origin: string) => (path: string, init?: RequestInit) =>
+  exports.default.fetch(new Request(origin + path, { redirect: "manual", ...init }));
+/** The content host, with author-made pages. */
+const get = fetchFrom(ORIGIN);
+/** The site, as the management Worker passes it on. */
+const getSite = fetchFrom(SITE);
+
+async function upload(text: string) {
+  const bytes = new TextEncoder().encode(text);
+  const hash = await sha256Hex(bytes);
+  await putBlob(store, hash, new Response(bytes).body as ReadableStream, bytes.length);
+  return hash;
+}
+
+async function contentOf(files: Record<string, string>, title = "標題") {
+  const refs = [];
+  for (const [path, text] of Object.entries(files)) {
+    const source = path.startsWith("source:");
+    refs.push({
+      kind: source ? ("source" as const) : ("site" as const),
+      path: path.replace("source:", ""),
+      sha256: await upload(text),
+    });
+  }
+  return { title, summary: "摘要", tags: ["標籤"], files: refs };
+}
+
+async function publish(
+  id: string,
+  expectedVersion: number,
+  files: Record<string, string>,
+  title?: string,
+) {
+  const content = await contentOf(files, title);
+  await publishVersion(store, actor, id, { expectedVersion, content });
+}
+
+const share = (id: string, visibility: "link" | "public", expectedVersion = 1) =>
+  setSharing(store, actor, id, { visibility, expectedVersion }).then((s) => s.publicId ?? "");
+
+beforeAll(async () => {
+  await applyD1Migrations(env.DB, env.MIGRATIONS);
+  await publish("lesson", 0, {
+    "index.html": "<h1>v1</h1>",
+    "assets/app.js": "export const n = 1",
+    "sub/index.html": "sub",
+    "圖 片.txt": "0123456789",
+    "empty.txt": "",
+    "source:App.tsx": "secret",
+  });
+  await share("lesson", "public");
+});
+
+describe("fixed versions", () => {
+  it("serves files with their type, policy and validator", async () => {
+    const response = await get("/a/lesson/v/1/");
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("<h1>v1</h1>");
+    expect(response.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+    expect(response.headers.get("Cache-Control")).toBe("no-cache");
+    const policy = response.headers.get("Content-Security-Policy") ?? "";
+    expect(policy).toContain(`connect-src ${ORIGIN}/a/lesson/v/1/;`);
+    expect(policy).toContain(`frame-ancestors ${SITE} https:`);
+    expect(policy).toMatch(/sandbox allow-scripts(?!.*allow-same-origin)/);
+
+    const script = await get("/a/lesson/v/1/assets/app.js");
+    expect(script.headers.get("Content-Type")).toBe("text/javascript; charset=utf-8");
+    expect(script.headers.get("Access-Control-Allow-Origin")).toBe("*");
+  });
+
+  it("resolves folders and encoded names", async () => {
+    expect(await (await get("/a/lesson/v/1/sub/")).text()).toBe("sub");
+    expect(await (await get(`/a/lesson/v/1/${encodeURIComponent("圖 片.txt")}`)).text()).toBe(
+      "0123456789",
+    );
+  });
+
+  it("revalidates without reading the file again", async () => {
+    const etag = (await get("/a/lesson/v/1/")).headers.get("ETag") ?? "";
+    for (const value of [etag, `W/${etag}`, `"x", ${etag}`]) {
+      const response = await get("/a/lesson/v/1/", { headers: { "If-None-Match": value } });
+      expect(response.status).toBe(304);
+    }
+    expect((await get("/a/lesson/v/1/", { headers: { "If-None-Match": '"x"' } })).status).toBe(200);
+  });
+
+  it.each([
+    ["bytes=2-4", 206, "234", "bytes 2-4/10"],
+    ["bytes=7-", 206, "789", "bytes 7-9/10"],
+    ["bytes=-2", 206, "89", "bytes 8-9/10"],
+    ["bytes=5-100", 206, "56789", "bytes 5-9/10"],
+    ["bytes=10-", 416, "", "bytes */10"],
+    ["bytes=4-2", 200, "0123456789", null],
+    ["bytes=0-1,3-4", 200, "0123456789", null],
+  ])("answers Range %s", async (range, status, body, contentRange) => {
+    const path = `/a/lesson/v/1/${encodeURIComponent("圖 片.txt")}`;
+    const response = await get(path, { headers: { Range: range } });
+    expect(response.status).toBe(status);
+    expect(await response.text()).toBe(body);
+    expect(response.headers.get("Content-Range")).toBe(contentRange);
+  });
+
+  it("answers HEAD and serves empty files", async () => {
+    const head = await get("/a/lesson/v/1/", { method: "HEAD" });
+    expect(head.headers.get("Content-Length")).toBe("11");
+    expect(await head.text()).toBe("");
+    expect((await get("/a/lesson/v/1/empty.txt")).status).toBe(200);
+  });
+});
+
+describe("share links", () => {
+  it("shows the latest version and its time without redirecting", async () => {
+    await publish("moving", 0, { "index.html": "one" }, `<script>"x"</script>`);
+    const id = await share("moving", "link");
+    await publish("moving", 1, { "index.html": "two" }, "第二版");
+    const response = await getSite(`/a/${id}/`);
+    const page = await response.text();
+    expect(response.status).toBe(200);
+    expect(page).toContain(`src="${ORIGIN}/a/${id}/v/2/"`);
+    expect(page).toContain("第二版");
+    expect(page).toMatch(/<time datetime="20\d\d-[^"]+Z">[^<]+ UTC<\/time>/);
+    expect(response.headers.get("X-Robots-Tag")).toBe("noindex");
+
+    const { latestVersion, versions } = await (await getSite(`/a/${id}/versions.json`)).json<{
+      latestVersion: number;
+      versions: { version: number; publishedAt: string; url: string }[];
+    }>();
+    expect(latestVersion).toBe(2);
+    expect(versions[1]).toMatchObject({ version: 1, url: `${ORIGIN}/a/${id}/v/1/` });
+    expect(versions[0]?.publishedAt).toMatch(/Z$/);
+    expect(await (await get(`/a/${id}/v/1/`)).text()).toBe("one");
+  });
+
+  it("escapes titles", async () => {
+    await publish("escape", 0, { "index.html": "x" }, `"><script>alert(1)</script>`);
+    await share("escape", "public");
+    for (const path of ["/a/escape/", "/explore/"]) {
+      expect(await (await getSite(path)).text()).not.toContain("<script>alert");
+    }
+  });
+
+  it("adds the trailing slash relative links depend on", async () => {
+    expect((await getSite("/a/lesson?x=1")).headers.get("Location")).toBe("/a/lesson/?x=1");
+    expect((await get("/a/lesson/v/1")).headers.get("Location")).toBe("/a/lesson/v/1/");
+  });
+});
+
+describe("lists", () => {
+  it("contains public items only", async () => {
+    await publish("hidden-link", 0, { "index.html": "x" });
+    const id = await share("hidden-link", "link");
+    await publish("hidden-private", 0, { "index.html": "x" });
+    const [index, home] = await Promise.all(
+      ["/explore/index.json", "/explore/"].map(async (path) => (await getSite(path)).text()),
+    );
+    expect(JSON.parse(index ?? "").items.map((item: { id: string }) => item.id)).toContain(
+      "lesson",
+    );
+    for (const text of [index, home]) {
+      expect(text).not.toContain(id);
+      expect(text).not.toContain("hidden-");
+    }
+  });
+
+  it("describes a version without its source files", async () => {
+    const response = await get("/a/lesson/v/1/manifest.json");
+    const text = await response.text();
+    expect(JSON.parse(text)).toMatchObject({ id: "lesson", version: 1, tags: ["標籤"] });
+    expect(text).not.toContain("App.tsx");
+    const etag = response.headers.get("ETag") ?? "";
+    const again = await get("/a/lesson/v/1/manifest.json", { headers: { "If-None-Match": etag } });
+    expect(again.status).toBe(304);
+  });
+});
+
+describe("what readers cannot see", () => {
+  it("answers identically for unknown, private, withdrawn and deleted pages", async () => {
+    await publish("private-one", 0, { "index.html": "x" });
+    await publish("deleted-one", 0, { "index.html": "x" });
+    await share("deleted-one", "public");
+    await deleteItem(store, actor, "deleted-one", { expectedVersion: 1, expectedDraftRevision: 0 });
+    await publish("stopped-one", 0, { "index.html": "x" });
+    await share("stopped-one", "public");
+    const etag = (await get("/a/stopped-one/v/1/")).headers.get("ETag") ?? "";
+    await setSharing(store, actor, "stopped-one", { visibility: "private" });
+    // A browser that cached the page asks again and must be refused.
+    const cached = await get("/a/stopped-one/v/1/", { headers: { "If-None-Match": etag } });
+    expect(cached.status).toBe(404);
+
+    const bodies = new Set<string>();
+    for (const id of ["unknown", "private-one", "deleted-one", "stopped-one"]) {
+      for (const [from, rest] of [
+        [getSite, ""],
+        [getSite, "versions.json"],
+        [get, "v/1/"],
+        [get, "v/1/manifest.json"],
+      ] as const) {
+        const response = await from(`/a/${id}/${rest}`);
+        expect(response.status).toBe(404);
+        bodies.add(await response.text());
+      }
+    }
+    expect(bodies.size).toBe(1);
+  });
+
+  it.each([
+    "/a/lesson/v/1/App.tsx",
+    "/a/lesson/v/2/",
+    "/a/lesson/v/0/",
+    "/a/lesson/v/1/%E0%A4%A",
+    "/a/lesson/v/1/..%2f..%2fsecret",
+    "/a/LESSON/",
+    "/journal/versions/lesson/00000001.json",
+    "/blobs/x",
+    "/admin",
+  ])("does not serve %s", async (path) => {
+    expect((await get(path)).status).toBe(404);
+  });
+
+  it("never serves author-made files from the site, where the owner is signed in", async () => {
+    const expiresAt = Math.floor(Date.now() / 1000) + 60;
+    const target = { type: "version" as const, number: 1 };
+    const token = await signPreviewToken({ itemId: "lesson", target, expiresAt }, "test-key");
+    for (const path of [`/a/lesson/v/1/`, `/a/lesson/v/1/assets/app.js`, `/p/${token}/`]) {
+      expect((await get(path)).status, path).toBe(200);
+      expect((await getSite(path)).status, path).toBe(404);
+    }
+    for (const path of ["/a/lesson/", "/a/lesson/versions.json", "/explore/"]) {
+      expect((await getSite(path)).status, path).toBe(200);
+      expect((await get(path)).status, path).toBe(404);
+    }
+  });
+
+  it("accepts only reads", async () => {
+    for (const method of ["POST", "PUT", "DELETE"]) {
+      expect((await get("/a/lesson/", { method })).status).toBe(405);
+    }
+  });
+});
+
+describe("author previews", () => {
+  const later = Math.floor(Date.now() / 1000) + 60;
+  const sign = (itemId: string, type: "draft" | "version", number: number, expiresAt = later) =>
+    signPreviewToken({ itemId, target: { type, number }, expiresAt }, "test-key");
+
+  it("shows private versions and drafts, framed only by the management UI", async () => {
+    await publish("peek", 0, { "index.html": "private page", "a.css": "x" });
+    const response = await get(`/p/${await sign("peek", "version", 1)}/`);
+    expect(await response.text()).toBe("private page");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("X-Robots-Tag")).toBe("noindex");
+    const policy = response.headers.get("Content-Security-Policy");
+    expect(policy).toContain(`frame-ancestors ${SITE}`);
+    expect(policy).not.toContain("https:;");
+
+    const content = await contentOf({ "index.html": "draft page" });
+    await saveDraft(store, actor, "peek", { expectedRevision: 0, baseVersion: 1, content });
+    expect(await (await get(`/p/${await sign("peek", "draft", 1)}/`)).text()).toBe("draft page");
+  });
+
+  it("refuses expired, forged and mismatched tokens", async () => {
+    const forged = await signPreviewToken(
+      { itemId: "lesson", target: { type: "version", number: 1 }, expiresAt: later },
+      "another-key",
+    );
+    const tokens = [
+      await sign("lesson", "version", 1, 1),
+      await sign("lesson", "version", 9),
+      await sign("lesson", "draft", 1),
+      forged,
+      "x.y",
+    ];
+    for (const token of tokens) expect((await get(`/p/${token}/`)).status).toBe(404);
+    expect((await get(`/p/${await sign("lesson", "version", 1)}/App.tsx`)).status).toBe(404);
+  });
+});
+
+describe("outages", () => {
+  const request = () =>
+    new Request(`${ORIGIN}/a/lesson/v/1/`) as Parameters<typeof worker.fetch>[0];
+
+  it("says unavailable, never not found, when storage fails", async () => {
+    const brokenDb = {
+      ...env,
+      DB: {
+        prepare: () => {
+          throw new Error("down");
+        },
+      } as never,
+    };
+    const brokenBucket = { ...env, BUCKET: { get: async () => null } as never };
+    for (const broken of [brokenDb, brokenBucket]) {
+      const response = await worker.fetch(request(), broken);
+      expect(response.status).toBe(503);
+      expect(response.headers.get("Retry-After")).toBe("30");
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+    }
+  });
+
+  it("stops serving during maintenance", async () => {
+    expect((await worker.fetch(request(), { ...env, MAINTENANCE: "true" })).status).toBe(503);
+  });
+});
