@@ -7,7 +7,7 @@ import { CliError } from "./errors.ts";
 export type Connection = { url: string; token: string };
 
 const SERVICE = "keepstuff";
-const configDirectory = () =>
+export const configDirectory = () =>
   join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "keepstuff");
 const configFile = () => join(configDirectory(), "config.json");
 const tokenFile = () => join(configDirectory(), "token");
