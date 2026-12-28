@@ -1,6 +1,8 @@
 import {
+  AppError,
   type DeletionRecord,
   type DurableRecord,
+  durableRecordSchema,
   RECORD_SCHEMA_VERSION,
   type SharingRecord,
   type VersionRecord,
@@ -11,13 +13,14 @@ import { now, type Store } from "./store.ts";
 
 /**
  * The journal keeps a second copy of what must survive losing or rewinding D1: every version,
- * the sharing history and deletions. Writing it never decides whether an operation succeeded.
+ * the sharing history, deletions and revoked tokens. Writing it never decides whether an operation succeeded.
  * Records that could not be written stay marked in D1 until the hourly job catches up.
  */
 export const JOURNAL = {
   versions: "journal/versions/",
   sharing: "journal/sharing/",
   deletions: "journal/deletions/",
+  revocations: "journal/revocations/",
 } as const;
 
 const RETRY_BATCH = 100;
@@ -35,10 +38,58 @@ export function journalKey(record: DurableRecord): string {
   }
 }
 
-export function writeRecord({ bucket }: Store, record: DurableRecord) {
-  return bucket.put(journalKey(record), JSON.stringify(record), {
+/**
+ * What tells a record from another one with the same number, stored so that listing shows it. Older
+ * records lack it.
+ */
+const markOf = (record: DurableRecord) => (record.type === "version" ? record.fingerprint : null);
+
+const put = (store: Store, key: string, value: unknown, options?: R2PutOptions) =>
+  store.bucket.put(key, JSON.stringify(value), {
     httpMetadata: { contentType: "application/json" },
+    ...options,
   });
+const putRecord = (store: Store, record: DurableRecord, onlyIf?: R2PutOptions["onlyIf"]) => {
+  const mark = markOf(record);
+  return put(store, journalKey(record), record, {
+    ...(mark && { customMetadata: { mark } }),
+    ...(onlyIf && { onlyIf }),
+  });
+};
+const IF_ABSENT = new Headers({ "If-None-Match": "*" });
+
+/** Reads a record. A failed download throws. Null means that the content makes no sense. */
+export async function parseRecord(object: R2ObjectBody): Promise<DurableRecord | null> {
+  const text = await object.text();
+  try {
+    const { data = null } = durableRecordSchema.safeParse(JSON.parse(text));
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A version may be written again, but never replaced by another one. That happens only when D1 was
+ * rewound and its version numbers were used again, and then this record is the last trace.
+ */
+export async function findVersionRecord({ bucket }: Store, record: VersionRecord) {
+  const key = journalKey(record);
+  const existing = await bucket.get(key);
+  if (!existing) return null;
+  const stored = await parseRecord(existing);
+  if (stored?.type !== "version" || stored.fingerprint !== record.fingerprint) {
+    throw new AppError("VERSION_CONFLICT", `${key} holds a different version`);
+  }
+  return existing;
+}
+
+async function writeVersionRecord(store: Store, record: VersionRecord): Promise<void> {
+  const existing = await findVersionRecord(store, record);
+  const unchanged = existing ? { etagMatches: existing.etag } : IF_ABSENT;
+  if (!(await putRecord(store, record, unchanged))) {
+    throw new Error(`${journalKey(record)} changed while it was being written`);
+  }
 }
 
 type SharingRow = {
@@ -109,13 +160,18 @@ export async function journalVersion(store: Store, itemId: string, version: numb
     publishedBy: row.published_by,
     files: files.map((file) => ({ ...toStoredFile(file), r2Key: file.r2_key })),
   };
-  await writeRecord(store, record);
+  await writeVersionRecord(store, record);
   await db
     .prepare("UPDATE versions SET journaled_at = ?3 WHERE item_id = ?1 AND version = ?2")
     .bind(itemId, version, now())
     .run();
 }
 
+/**
+ * Writes the current sharing. If the journal is ahead, D1 was restored and not rebuilt since. Then
+ * a withdrawal moves behind everything the journal knows. Anything else may show what was withdrawn
+ * after the restore point, so it is dropped, and D1 stays behind the journal until a rebuild.
+ */
 export async function journalSharing(store: Store, itemId: string) {
   const row = await store.db
     .prepare(
@@ -125,11 +181,58 @@ export async function journalSharing(store: Store, itemId: string) {
     .bind(itemId)
     .first<SharingRow>();
   if (!row) return;
-  await writeRecord(store, recordOf.sharing(row));
+  const last = await findLastSharing(store, itemId);
+  const isAhead = last !== null && !(await isWritten(store, last, row));
+  const isWithdrawal = row.visibility === "private";
+  let revision = row.sharing_revision;
+  if (isAhead) revision = isWithdrawal ? last.revision + 1 : Math.min(revision, last.revision - 1);
+
+  if (revision !== row.sharing_revision) {
+    const { meta } = await store.db
+      .prepare("UPDATE items SET sharing_revision = ?2 WHERE id = ?1 AND sharing_revision = ?3")
+      .bind(itemId, revision, row.sharing_revision)
+      .run();
+    if (meta.changes === 0) throw new Error("The sharing changed while it was being written");
+  }
+  if (!isAhead || isWithdrawal) {
+    const record = recordOf.sharing({ ...row, sharing_revision: revision });
+    // If the first answer got lost, the record is there already.
+    if (last?.revision !== revision && !(await putRecord(store, record, IF_ABSENT))) {
+      throw new Error(`${journalKey(record)} appeared while it was being written`);
+    }
+  }
   await store.db
     .prepare("UPDATE items SET sharing_journaled = MAX(sharing_journaled, ?2) WHERE id = ?1")
-    .bind(itemId, row.sharing_revision)
+    .bind(itemId, revision)
     .run();
+  if (isAhead && !isWithdrawal) throw new Error("The database has to be rebuilt first");
+}
+
+type LastSharing = { key: string; revision: number };
+
+/** Tells whether the journal has nothing that D1 lacks: at most this very decision. */
+async function isWritten(store: Store, last: LastSharing, row: SharingRow): Promise<boolean> {
+  if (last.revision !== row.sharing_revision) return last.revision < row.sharing_revision;
+  const object = await store.bucket.get(last.key);
+  const stored = object && (await parseRecord(object));
+  return (
+    stored?.type === "sharing" &&
+    stored.visibility === row.visibility &&
+    stored.publicId === row.public_id
+  );
+}
+
+/** Finds the last decision the journal has about an item. Keys are listed in order. */
+export async function findLastSharing({ bucket }: Store, itemId: string) {
+  let last: LastSharing | null = null;
+  let cursor: string | undefined;
+  do {
+    const page: R2Objects = await bucket.list({ prefix: `${JOURNAL.sharing}${itemId}/`, cursor });
+    const key = page.objects.at(-1)?.key;
+    if (key) last = { key, revision: Number(LISTED.sharing.key.exec(key)?.[2]) };
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  return last;
 }
 
 export async function journalDeletion(store: Store, itemId: string) {
@@ -141,16 +244,47 @@ export async function journalDeletion(store: Store, itemId: string) {
     .bind(itemId)
     .first<DeletionRow>();
   if (!row) return;
-  await writeRecord(store, recordOf.deletion(row));
+  await putRecord(store, recordOf.deletion(row));
   await store.db
     .prepare("UPDATE items SET tombstoned_at = ?2 WHERE id = ?1")
     .bind(itemId, now())
     .run();
 }
 
+const revocationKey = (tokenId: string) => `${JOURNAL.revocations}${tokenId}.json`;
+
+/** Restoring D1 to an earlier time would let a revoked token in again. R2 remembers it. */
+export async function journalRevocation(store: Store, tokenId: string) {
+  await put(store, revocationKey(tokenId), { schemaVersion: RECORD_SCHEMA_VERSION, tokenId });
+  await store.db
+    .prepare("UPDATE api_tokens SET revocation_journaled_at = ?2 WHERE id = ?1")
+    .bind(tokenId, now())
+    .run();
+}
+
+export const isRevocationJournaled = async ({ bucket }: Store, tokenId: string) =>
+  (await bucket.head(revocationKey(tokenId))) !== null;
+
+/** Revokes the tokens of a page of records. That is always right, because nothing undoes it. */
+export async function applyRevocations(store: Store, cursor?: string) {
+  const page = await listRecords(store, "revocations", cursor);
+  await store.db
+    .prepare(
+      `UPDATE api_tokens SET revoked_at = COALESCE(revoked_at, ?2), revocation_journaled_at = ?2
+       WHERE id IN (SELECT value FROM json_each(?1))
+         AND (revoked_at IS NULL OR revocation_journaled_at IS NULL)`,
+    )
+    .bind(JSON.stringify(page.records.map(([id]) => id)), now())
+    .run();
+  return { processed: page.records.length, cursor: page.cursor };
+}
+
+type RecordType = DurableRecord["type"] | "revocation";
+type ListedRecord = [id: string, number: number, mark: string | null];
+
 /** Runs a journal write that must not fail the operation it belongs to. */
 export async function tryJournal(
-  record: DurableRecord["type"],
+  record: RecordType,
   itemId: string,
   write: () => Promise<void>,
 ): Promise<boolean> {
@@ -168,6 +302,8 @@ const PENDING = {
              WHERE v.journaled_at IS NULL AND i.deleted_at IS NULL`,
   sharing: `SELECT id FROM items WHERE sharing_revision > sharing_journaled AND deleted_at IS NULL`,
   deletions: `SELECT id FROM items WHERE deleted_at IS NOT NULL AND tombstoned_at IS NULL`,
+  revocations: `SELECT id FROM api_tokens
+                WHERE revoked_at IS NOT NULL AND revocation_journaled_at IS NULL`,
 };
 
 /** Writes the records that an earlier operation could not. Withdrawals go first. */
@@ -176,9 +312,12 @@ export async function retryPendingJournal(store: Store): Promise<{ failed: numbe
     (await store.db.prepare(`${sql} LIMIT ${RETRY_BATCH}`).all<Row>()).results;
 
   let failed = 0;
-  const attempt = async (type: DurableRecord["type"], id: string, write: () => Promise<void>) => {
+  const attempt = async (type: RecordType, id: string, write: () => Promise<void>) => {
     if (!(await tryJournal(type, id, write))) failed++;
   };
+  for (const { id } of await pending<{ id: string }>(PENDING.revocations)) {
+    await attempt("revocation", id, () => journalRevocation(store, id));
+  }
   for (const { id } of await pending<{ id: string }>(PENDING.deletions)) {
     await attempt("deletion", id, () => journalDeletion(store, id));
   }
@@ -191,10 +330,135 @@ export async function retryPendingJournal(store: Store): Promise<{ failed: numbe
   return { failed };
 }
 
-export async function countPendingJournal({ db }: Store): Promise<number> {
-  const counts = Object.values(PENDING).map((sql) => `(SELECT COUNT(*) FROM (${sql}))`);
+export async function countPendingJournal(
+  { db }: Store,
+  kinds: (keyof typeof PENDING)[] = ["revocations", "deletions", "sharing", "versions"],
+): Promise<number> {
+  const counts = kinds.map((kind) => PENDING[kind]).map((sql) => `(SELECT COUNT(*) FROM (${sql}))`);
   const row = await db.prepare(`SELECT ${counts.join(" + ")} AS total`).first<{ total: number }>();
   return row?.total ?? 0;
+}
+
+/** Finds the item of a record, unless it was deleted, which settles every other record. */
+const unlessItem = (condition: string) => `
+  NOT EXISTS (SELECT 1 FROM items i WHERE i.id = record.value ->> 0
+                AND (i.deleted_at IS NOT NULL OR (${condition})))`;
+
+const LISTED = {
+  revocations: {
+    key: /^journal\/revocations\/([^/]+)()\.json$/,
+    unknown: `EXISTS (SELECT 1 FROM api_tokens t
+                      WHERE t.id = record.value ->> 0 AND t.revoked_at IS NULL)`,
+  },
+  deletions: {
+    key: /^journal\/deletions\/([^/]+)()\.json$/,
+    unknown: unlessItem("false"),
+  },
+  sharing: {
+    key: /^journal\/sharing\/([^/]+)\/(\d+)\.json$/,
+    // Nothing can be shared of an item without versions. If D1 has lost those, their own records
+    // say so. If the journal has lost them too, no rebuild can ever apply this one.
+    unknown: `EXISTS (SELECT 1 FROM items i
+                      WHERE i.id = record.value ->> 0 AND i.deleted_at IS NULL
+                        AND i.latest_version > 0
+                        AND i.sharing_revision < record.value ->> 1)`,
+  },
+  versions: {
+    key: /^journal\/versions\/([^/]+)\/(\d+)\.json$/,
+    // A record D1 has not confirmed may describe another version with the same number.
+    unknown: unlessItem(`EXISTS (
+      SELECT 1 FROM versions v WHERE v.item_id = i.id
+        AND v.version = record.value ->> 1 AND v.journaled_at IS NOT NULL
+        AND v.fingerprint = COALESCE(record.value ->> 2, v.fingerprint))`),
+  },
+};
+const LISTED_NAMES = ["revocations", "deletions", "sharing", "versions"] as const;
+
+/**
+ * Counts journal records that D1 does not know. Any at all means D1 was lost or rewound and not
+ * rebuilt yet. Files that look unused may then belong to versions D1 has forgotten.
+ */
+export async function countUnknownRecords(store: Store): Promise<number> {
+  let total = 0;
+  for (const name of LISTED_NAMES) {
+    let cursor: string | undefined;
+    do {
+      const page = await listRecords(store, name, cursor);
+      // D1 is asked after R2 was listed, so an operation finishing in between is known to both.
+      const row = await store.db
+        .prepare(
+          `SELECT COUNT(*) AS total FROM json_each(?1) AS record WHERE ${LISTED[name].unknown}`,
+        )
+        .bind(JSON.stringify(page.records))
+        .first<{ total: number }>();
+      total += row?.total ?? 0;
+      cursor = page.cursor;
+    } while (cursor);
+  }
+  return total;
+}
+
+/** True for rows whose record belongs between the ends of a listed page, but is not in it. */
+const isMissing = (key: string) => `
+  ${key} > ?1 AND (?2 IS NULL OR ${key} <= ?2) AND ${key} NOT IN (SELECT value FROM json_each(?3))`;
+
+const MARK_PENDING = {
+  revocations: `UPDATE api_tokens SET revocation_journaled_at = NULL
+    WHERE revocation_journaled_at IS NOT NULL
+      AND ${isMissing(`'${JOURNAL.revocations}' || id || '.json'`)}`,
+  deletions: `UPDATE items SET tombstoned_at = NULL
+    WHERE tombstoned_at IS NOT NULL AND ${isMissing(`'${JOURNAL.deletions}' || id || '.json'`)}`,
+  // Only the newest sharing record counts when a rebuild ends.
+  sharing: `UPDATE items SET sharing_journaled = 0
+    WHERE sharing_journaled > 0 AND deleted_at IS NULL AND ${isMissing(
+      `'${JOURNAL.sharing}' || id || '/' || printf('%08d', sharing_journaled) || '.json'`,
+    )}`,
+  versions: `UPDATE versions SET journaled_at = NULL
+    WHERE journaled_at IS NOT NULL
+      AND item_id IN (SELECT id FROM items WHERE deleted_at IS NULL) AND ${isMissing(
+        `'${JOURNAL.versions}' || item_id || '/' || printf('%08d', version) || '.json'`,
+      )}`,
+};
+
+/**
+ * Finds records that D1 counts on but R2 has lost, so that the hourly job writes them again. A
+ * record written after its page was listed is marked too, which only makes the job confirm it.
+ */
+export async function markLostRecords({ db, bucket }: Store): Promise<number> {
+  let lost = 0;
+  for (const name of LISTED_NAMES) {
+    let after: string | null = "";
+    while (after !== null) {
+      const startAfter: string = after;
+      const page: R2Objects = await bucket.list({
+        prefix: JOURNAL[name],
+        ...(startAfter && { startAfter }),
+      });
+      const keys = page.objects.map(({ key }) => key);
+      const last: string | null = page.truncated ? (keys.at(-1) ?? null) : null;
+      const { meta } = await db
+        .prepare(MARK_PENDING[name])
+        .bind(startAfter, last, JSON.stringify(keys))
+        .run();
+      lost += meta.changes;
+      after = last;
+    }
+  }
+  return lost;
+}
+
+/** Lists what records are about, as ID, number and mark, without opening them. */
+export async function listRecords(
+  { bucket }: Store,
+  name: keyof typeof JOURNAL,
+  cursor: string | undefined,
+) {
+  const page = await bucket.list({ prefix: JOURNAL[name], cursor, include: ["customMetadata"] });
+  const records = page.objects.flatMap(({ key, customMetadata }): ListedRecord[] => {
+    const [, id, number] = LISTED[name].key.exec(key) ?? [];
+    return id === undefined ? [] : [[id, Number(number), customMetadata?.mark ?? null]];
+  });
+  return { records, cursor: page.truncated ? page.cursor : undefined };
 }
 
 /** Drops an item's version and sharing records. Its deletion record stays forever. */

@@ -6,6 +6,7 @@ import {
   type Scope,
   sha256Hex,
 } from "@keepstuff/core";
+import { isRevocationJournaled, journalRevocation, tryJournal } from "./journal.ts";
 import { type Actor, now, type Store } from "./store.ts";
 
 const LAST_USED_PRECISION_MS = 60 * 60 * 1000;
@@ -58,8 +59,8 @@ export async function listTokens({ db }: Store, actor: Actor): Promise<ApiTokenS
   }));
 }
 
-export async function revokeToken({ db }: Store, actor: Actor, tokenId: string): Promise<void> {
-  const { meta } = await db
+export async function revokeToken(store: Store, actor: Actor, tokenId: string): Promise<void> {
+  const { meta } = await store.db
     .prepare(
       `UPDATE api_tokens SET revoked_at = ?3
        WHERE id = ?1 AND workspace_id = ?2 AND revoked_at IS NULL`,
@@ -67,6 +68,7 @@ export async function revokeToken({ db }: Store, actor: Actor, tokenId: string):
     .bind(tokenId, actor.workspaceId, now())
     .run();
   if (meta.changes === 0) throw new AppError("NOT_FOUND", "The token does not exist");
+  await tryJournal("revocation", tokenId, () => journalRevocation(store, tokenId));
 }
 
 export type AuthenticatedToken = {
@@ -76,10 +78,13 @@ export type AuthenticatedToken = {
   recordUse: (() => Promise<unknown>) | null;
 };
 
+/** With `askJournal`, a token is also refused if only the journal knows that it was revoked. */
 export async function authenticateToken(
-  { db }: Store,
+  store: Store,
   token: string,
+  { askJournal = false }: { askJournal?: boolean } = {},
 ): Promise<AuthenticatedToken | null> {
+  const { db } = store;
   const row = await db
     .prepare(
       `SELECT id, workspace_id, name, scopes, last_used_at FROM api_tokens
@@ -94,6 +99,7 @@ export async function authenticateToken(
       last_used_at: string | null;
     }>();
   if (!row) return null;
+  if (askJournal && (await isRevocationJournaled(store, row.id))) return null;
   const lastUsed = row.last_used_at ? Date.parse(row.last_used_at) : 0;
   const isStale = Date.now() - lastUsed > LAST_USED_PRECISION_MS;
   return {

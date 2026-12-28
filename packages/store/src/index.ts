@@ -11,3 +11,4 @@ export * from "./rebuild.ts";
 export * from "./sharing.ts";
 export type { Actor, Store } from "./store.ts";
 export * from "./system.ts";
+export * from "./transient.ts";

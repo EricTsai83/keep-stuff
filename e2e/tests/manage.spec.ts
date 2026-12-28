@@ -60,6 +60,8 @@ test("the author previews, shares, restores and deletes an item", async ({
   await page.getByRole("link", { name: "作品", exact: true }).click();
   await page.getByLabel("搜尋").fill(word);
   await expect(row).toHaveCount(1);
+  // The list first shows what it knew before the item was shared, then the new state.
+  await expect(row).toContainText("知道連結的人");
   await row.getByRole("link").click();
   await expect(page).toHaveURL(shareUrl);
   await page.getByRole("link", { name: "管理" }).click();

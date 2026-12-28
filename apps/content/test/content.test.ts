@@ -1,4 +1,4 @@
-import { applyD1Migrations } from "cloudflare:test";
+import { applyD1Migrations, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { sha256Hex, signPreviewToken } from "@keepstuff/core";
 import { deleteItem, publishVersion, putBlob, saveDraft, setSharing } from "@keepstuff/store";
@@ -312,8 +312,13 @@ describe("author previews", () => {
 });
 
 describe("outages", () => {
-  const request = () =>
-    new Request(`${ORIGIN}/a/lesson/v/1/`) as Parameters<typeof worker.fetch>[0];
+  const open = async (url: string, bindings: Env) => {
+    const context = createExecutionContext();
+    const request = new Request(url, { redirect: "manual" }) as Parameters<typeof worker.fetch>[0];
+    const response = await worker.fetch(request, bindings, context);
+    await waitOnExecutionContext(context);
+    return response;
+  };
 
   it("says unavailable, never not found, when storage fails", async () => {
     const brokenDb = {
@@ -325,8 +330,10 @@ describe("outages", () => {
       } as never,
     };
     const brokenBucket = { ...env, BUCKET: { get: async () => null } as never };
+    await publish("not-cached", 0, { "index.html": "never opened before" });
+    await share("not-cached", "public");
     for (const broken of [brokenDb, brokenBucket]) {
-      const response = await worker.fetch(request(), broken);
+      const response = await open(`${ORIGIN}/a/not-cached/v/1/`, broken);
       expect(response.status).toBe(503);
       expect(response.headers.get("Retry-After")).toBe("30");
       expect(response.headers.get("Cache-Control")).toBe("no-store");
@@ -334,6 +341,52 @@ describe("outages", () => {
   });
 
   it("stops serving during maintenance", async () => {
-    expect((await worker.fetch(request(), { ...env, MAINTENANCE: "true" })).status).toBe(503);
+    const closed = { ...env, MAINTENANCE: "true" };
+    const response = await open(`${ORIGIN}/a/lesson/v/1/`, closed);
+    expect(response.status).toBe(503);
+    expect(response.headers.get("X-KeepStuff-Maintenance")).toBe("true"); // For release.ts.
+  });
+
+  it("reads a file from storage once, but asks the database every time", async () => {
+    let reads = 0;
+    const bucket = {
+      get: (key: string, options?: R2GetOptions) => {
+        reads++;
+        return env.BUCKET.get(key, options as never);
+      },
+    };
+    const counting = { ...env, BUCKET: bucket as never };
+    await publish("cached", 0, { "index.html": "cache me", "big.txt": "x".repeat(1_000_001) });
+    await share("cached", "public");
+    const url = `${ORIGIN}/a/cached/v/1/`;
+    for (let i = 0; i < 3; i++) {
+      const response = await open(url, counting);
+      expect(await response.text()).toBe("cache me");
+      expect(response.headers.get("Content-Length")).toBe("8");
+      expect(response.headers.get("Cache-Control")).toBe("no-cache");
+      expect(response.headers.get("Content-Security-Policy")).toContain(url);
+    }
+    expect(reads).toBe(1);
+
+    // Large files and ranges are streamed from storage every time.
+    for (let i = 0; i < 2; i++) await (await open(`${url}big.txt`, counting)).arrayBuffer();
+    expect(reads).toBe(3);
+
+    await setSharing(store, actor, "cached", { visibility: "private" });
+    expect((await open(url, counting)).status).toBe(404);
+  });
+});
+
+describe("addresses", () => {
+  it("moves plain HTTP to HTTPS and answers nothing on other names", async () => {
+    const plain = await fetchFrom("http://pages.example")("/a/lesson/v/1/?x=1");
+    expect(plain.status).toBe(302);
+    expect(plain.headers.get("Location")).toBe(`${ORIGIN}/a/lesson/v/1/?x=1`);
+    // The site's own name over HTTP used to count as "not the site", and got author-made files.
+    for (const origin of ["http://site.example", "https://other.example"]) {
+      for (const path of ["/a/lesson/v/1/", "/a/lesson/", "/explore/"]) {
+        expect((await fetchFrom(origin)(path)).status, origin + path).toBe(404);
+      }
+    }
   });
 });

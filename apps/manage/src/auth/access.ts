@@ -1,6 +1,6 @@
 import { AppError } from "@keepstuff/core";
 import type { MiddlewareHandler } from "hono";
-import { createRemoteJWKSet, type JWTVerifyGetKey, jwtVerify } from "jose";
+import { createRemoteJWKSet, errors, type JWTVerifyGetKey, jwtVerify } from "jose";
 import type { AppContext, AppEnv } from "../context.ts";
 
 /** Stands for the only workspace of the first release. */
@@ -56,9 +56,19 @@ async function accessUser(c: AppContext, accessKeys: AccessKeys): Promise<string
     if (typeof payload.email === "string") return payload.email;
   } catch (error) {
     console.warn({ event: "access_token_rejected", error: String(error) });
+    // Signing in again does not help while Cloudflare's keys cannot be fetched.
+    if (isKeyOutage(error)) {
+      throw new AppError("UNAVAILABLE", "The sign-in could not be checked. Try again");
+    }
   }
   throw new AppError("UNAUTHORIZED", "Sign in again");
 }
+
+/** The keys could not be fetched: a network error, a timeout, or an answer other than 200. */
+const isKeyOutage = (error: unknown) =>
+  !(error instanceof errors.JOSEError) ||
+  error instanceof errors.JWKSTimeout ||
+  error.code === "ERR_JOSE_GENERIC";
 
 /** Blocks writes that another site makes the owner's browser send. */
 export const requireSameOrigin: MiddlewareHandler<AppEnv> = async (c, next) => {

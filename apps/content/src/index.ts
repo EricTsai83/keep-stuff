@@ -1,4 +1,6 @@
 import {
+  httpsLocation,
+  MAINTENANCE_HEADER,
   type Origins,
   type PreviewClaims,
   previewPath,
@@ -14,8 +16,9 @@ import {
   findSharedManifest,
   listPublicItems,
   listSharedVersions,
+  type PublicFile,
 } from "@keepstuff/store";
-import { serveFile } from "./files.ts";
+import { type ServeOptions, serveFile } from "./files.ts";
 import { homePage } from "./home-page.ts";
 import { indexDocument, jsonResponse, manifestDocument, versionsDocument } from "./json.ts";
 import { errorPage } from "./page.ts";
@@ -23,21 +26,30 @@ import { type ContentRoute, parseContentRoute, parseSiteRoute, type SiteRoute } 
 import { sharePage } from "./share-page.ts";
 
 export default {
-  async fetch(request, env): Promise<Response> {
+  async fetch(request, env, context): Promise<Response> {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
     }
     const origins = { site: env.SITE_ORIGIN, content: env.CONTENT_ORIGIN };
-    if (env.MAINTENANCE === "true") return unavailable(origins);
+    if (env.MAINTENANCE === "true") {
+      const closed = unavailable(origins);
+      closed.headers.set(MAINTENANCE_HEADER, "true");
+      return closed;
+    }
 
+    const secure = httpsLocation(request.url, origins.content);
+    if (secure) return redirect(secure);
     const url = new URL(request.url);
     try {
       // The management Worker passes on the site's public pages. Splitting by host name keeps
-      // author-made files off the host where the owner is signed in.
+      // author-made files off the host where the owner is signed in. Any other address, plain HTTP
+      // included, gets nothing.
       const response =
         url.origin === origins.site
           ? await handleSite(parseSiteRoute(url), url, request, origins, env)
-          : await handleContent(parseContentRoute(url), request, url.origin, origins, env);
+          : url.origin === origins.content
+            ? await handleContent(parseContentRoute(url), request, origins, env, context)
+            : null;
       return response ?? notFound(origins);
     } catch (error) {
       // Never fall back to an answer that skipped the access check.
@@ -83,10 +95,12 @@ async function handleSite(
 async function handleContent(
   route: ContentRoute | null,
   request: Request,
-  origin: string,
   origins: Origins,
   env: Env,
+  context: ExecutionContext,
 ): Promise<Response | null> {
+  const serve = (file: PublicFile, options: ServeOptions) =>
+    serveFile(request, env.BUCKET, context, file, options);
   switch (route?.type) {
     case undefined:
       return null;
@@ -103,8 +117,8 @@ async function handleContent(
       const address = { name: route.name, key: null };
       const file = await findSharedFile(env.DB, address, route.version, route.path);
       if (!file) return null;
-      return serveFile(request, env.BUCKET, file, {
-        baseUrl: origin + versionPath(route.name, route.version),
+      return serve(file, {
+        baseUrl: origins.content + versionPath(route.name, route.version),
         frameAncestors: sharedFrameAncestors(origins.site),
         cacheControl: "no-cache",
         noindex: file.visibility !== "public",
@@ -114,8 +128,8 @@ async function handleContent(
       const claims = await readPreviewToken(route.token, env);
       const file = claims && (await findPreviewFile(env.DB, claims, route.path));
       if (!file) return null;
-      return serveFile(request, env.BUCKET, file, {
-        baseUrl: origin + previewPath(route.token),
+      return serve(file, {
+        baseUrl: origins.content + previewPath(route.token),
         frameAncestors: origins.site,
         cacheControl: "no-store",
         noindex: true,

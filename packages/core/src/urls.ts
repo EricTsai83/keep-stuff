@@ -6,6 +6,9 @@ import type { Visibility } from "./access.ts";
  */
 export type Origins = { site: string; content: string };
 
+/** Marks answers of an installation in maintenance mode, as opposed to one with an outage. */
+export const MAINTENANCE_HEADER = "X-KeepStuff-Maintenance";
+
 export type PublicUrls = { shareUrl: string; versionUrl: string; manifestUrl: string };
 
 /** What decides an item's public URLs: which item it is, and what a reader needs to open it. */
@@ -23,6 +26,18 @@ export const sharePath = ({ id, shareKey, visibility }: SharedAddress) =>
 export const versionPath = (name: string, version: number) => `/a/${name}/v/${version}/`;
 /** The owner's page for an item. It needs a sign-in, so it lives apart from the share links. */
 export const managePath = (id: string) => `/artifact/${id}`;
+/**
+ * Where to send a request that arrived over plain HTTP at an address that uses HTTPS, or null. A
+ * custom domain answers both, and only the HTTPS one counts as the site or the content host.
+ */
+export function httpsLocation(requestUrl: string, origin: string): string | null {
+  const url = new URL(requestUrl);
+  const expected = new URL(origin);
+  if (url.protocol !== "http:" || expected.protocol !== "https:") return null;
+  if (url.hostname !== expected.hostname) return null;
+  return expected.origin + url.pathname + url.search;
+}
+
 export const previewPath = (token: string) => `/p/${token}/`;
 
 /** The list of versions behind a share link. */

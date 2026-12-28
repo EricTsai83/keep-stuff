@@ -6,7 +6,7 @@ export function filesParameter(files: FileRef[]): string {
   return JSON.stringify(files.map((file) => ({ ...file, mediaType: mediaTypeOf(file) })));
 }
 
-function mediaTypeOf({ kind, path }: FileRef): string {
+export function mediaTypeOf({ kind, path }: FileRef): string {
   return (kind === "site" && siteMediaType(path)) || "application/octet-stream";
 }
 
@@ -20,7 +20,10 @@ export const fileRows = (parameter: string) => `
 export async function assertFilesReady({ db }: Store, files: FileRef[]): Promise<void> {
   const hashes = [...new Set(files.map((file) => file.sha256))];
   const { results } = await db
-    .prepare("SELECT sha256, size FROM blobs WHERE sha256 IN (SELECT value FROM json_each(?1))")
+    .prepare(
+      `SELECT sha256, size FROM blobs
+       WHERE missing_since IS NULL AND sha256 IN (SELECT value FROM json_each(?1))`,
+    )
     .bind(JSON.stringify(hashes))
     .all<{ sha256: string; size: number }>();
 

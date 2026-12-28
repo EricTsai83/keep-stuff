@@ -77,11 +77,12 @@ To bring back an old version, download it with `get --version <n>` and publish i
 
 ## Errors
 
-| Code                                 | What to do                                                                                           |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------- |
-| `INVALID_INPUT`                      | Fix the listed files                                                                                 |
-| `VERSION_CONFLICT`, `DRAFT_CONFLICT` | Someone else changed it. `get` it again, merge, preview, then publish. Never just change the number. |
-| `MISSING_BLOB`, `UNAVAILABLE`        | Run the same command again. A repeated publish does not create a second version.                     |
-| `VERIFY_FAILED`                      | It is published, but the public page could not be checked. Run the same command again.               |
-| `ITEM_DELETED`                       | Stop. Ask before publishing it as a new page.                                                        |
-| `UNAUTHORIZED`, `FORBIDDEN`          | Stop and tell the user                                                                               |
+| Code                                 | What to do                                                                                                                                                                      |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `INVALID_INPUT`                      | Fix the listed files                                                                                                                                                            |
+| `VERSION_CONFLICT`, `DRAFT_CONFLICT` | Someone else changed it. `get` it again, merge, preview, then publish. Never just change the number.                                                                            |
+| `MISSING_BLOB`, `UNAVAILABLE`        | Run the same command again. A repeated publish does not create a second version. For `share`, `get` the page and ask the user first: it may have worked, and been undone since. |
+| `VERIFY_FAILED`                      | It is published, but the public page could not be checked. Run the same command again.                                                                                          |
+| `ITEM_DELETED`                       | Stop. Ask before publishing it as a new page.                                                                                                                                   |
+| `BACKUP_INCOMPLETE`                  | Tell the user which items in `failed` were not backed up, and why. The others were.                                                                                             |
+| `UNAUTHORIZED`, `FORBIDDEN`          | Stop and tell the user                                                                                                                                                          |

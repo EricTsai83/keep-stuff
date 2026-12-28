@@ -1,17 +1,19 @@
 import { workHeaders } from "@keepstuff/core";
 import type { PublicFile } from "@keepstuff/store";
+import { openFile } from "./file-cache.ts";
 
-type ServeOptions = {
+export type ServeOptions = {
   baseUrl: string;
   frameAncestors?: string;
   cacheControl: string;
   noindex: boolean;
 };
 
-/** Streams a file from R2. The caller has already checked that the reader may see it. */
+/** Streams a file. The caller has already checked in D1 that the reader may see it. */
 export async function serveFile(
   request: Request,
   bucket: R2Bucket,
+  context: ExecutionContext,
   file: PublicFile,
   { baseUrl, frameAncestors, cacheControl, noindex }: ServeOptions,
 ): Promise<Response> {
@@ -35,14 +37,13 @@ export async function serveFile(
     headers.set("Content-Range", `bytes */${file.size}`);
     return new Response(null, { status: 416, headers });
   }
-  const object = await bucket.get(file.r2Key, range ? { range } : undefined);
-  if (!object) throw new Error(`File ${file.sha256} is missing from storage`);
+  const body = await openFile(bucket, context, file, range);
   if (range) {
     const last = range.offset + range.length - 1;
     headers.set("Content-Range", `bytes ${range.offset}-${last}/${file.size}`);
   }
   headers.set("Content-Length", String(range ? range.length : file.size));
-  return new Response(object.body, { status: range ? 206 : 200, headers });
+  return new Response(body, { status: range ? 206 : 200, headers });
 }
 
 export function matchesEtag(ifNoneMatch: string | null, etag: string): boolean {
@@ -52,7 +53,7 @@ export function matchesEtag(ifNoneMatch: string | null, etag: string): boolean {
   return ifNoneMatch.split(",").some((value) => value.trim().replace(/^W\//, "") === etag);
 }
 
-type Range = { offset: number; length: number };
+export type Range = { offset: number; length: number };
 
 /** Supports the single ranges media players send. Anything else gets the whole file. */
 export function parseRange(

@@ -11,6 +11,7 @@ export default {
   async scheduled({ cron }, env): Promise<void> {
     if (inMaintenance(env)) return;
     const store = { db: env.DB, bucket: env.BUCKET };
+    // A failure is not caught: Cloudflare then lists the run as failed, and the next one retries.
     const result = await (cron === HOURLY
       ? runHourlyMaintenance(store)
       : runDailyMaintenance(store));

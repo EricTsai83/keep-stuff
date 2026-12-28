@@ -22,12 +22,14 @@ export type LibraryItem = {
   tags: string[];
   publishedAt: string | null;
   draftUpdatedAt: string | null;
+  draftFingerprint: string | null;
   hasUnpublishedChanges: boolean;
   updatedAt: string;
 };
 
 export type LibraryVersion = {
   version: number;
+  fingerprint: string;
   title: string;
   publishedAt: string;
   publishedBy: string;
@@ -44,6 +46,7 @@ type ItemRow = {
   tags: string;
   published_at: string | null;
   draft_updated_at: string | null;
+  draft_fingerprint: string | null;
   has_unpublished_changes: number;
   updated_at: string;
 };
@@ -53,6 +56,7 @@ const ITEMS = `
   SELECT i.id, i.public_id, i.visibility, i.latest_version, i.draft_revision, i.updated_at,
          COALESCE(v.title, d.title) AS title, COALESCE(v.summary, d.summary) AS summary,
          COALESCE(v.tags, d.tags) AS tags, v.published_at, d.updated_at AS draft_updated_at,
+         d.fingerprint AS draft_fingerprint,
          d.item_id IS NOT NULL AND d.fingerprint IS NOT v.fingerprint
            AND (v.published_at IS NULL OR d.updated_at > v.published_at) AS has_unpublished_changes
   FROM items i
@@ -71,6 +75,7 @@ const toItem = (row: ItemRow): LibraryItem => ({
   tags: JSON.parse(row.tags),
   publishedAt: row.published_at,
   draftUpdatedAt: row.draft_updated_at,
+  draftFingerprint: row.draft_fingerprint,
   hasUnpublishedChanges: row.has_unpublished_changes === 1,
   updatedAt: row.updated_at,
 });
@@ -120,7 +125,7 @@ export async function getItem(
     store.db.prepare(`${ITEMS} AND i.id = ?2`).bind(actor.workspaceId, itemId).first<ItemRow>(),
     store.db
       .prepare(
-        `SELECT version, title, published_at AS publishedAt, published_by AS publishedBy
+        `SELECT version, fingerprint, title, published_at AS publishedAt, published_by AS publishedBy
          FROM versions WHERE item_id = ?1 AND workspace_id = ?2 ORDER BY version DESC`,
       )
       .bind(itemId, actor.workspaceId)
@@ -199,8 +204,10 @@ export async function openLibraryFile(
     )
     .bind(itemId, actor.workspaceId, kind, path, draft ? null : from.version)
     .first<FileRow & { r2_key: string }>();
-  const object = row && (await bucket.get(row.r2_key));
-  if (!object) throw new AppError("NOT_FOUND", `${path} does not exist`);
+  if (!row) throw new AppError("NOT_FOUND", `${path} does not exist`);
+  const object = await bucket.get(row.r2_key);
+  // Not the caller's mistake, and not an answer that means the file was never there.
+  if (!object) throw new Error(`File ${row.sha256} is missing from storage`);
   return { file: toStoredFile(row), body: object.body };
 }
 

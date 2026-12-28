@@ -1,8 +1,9 @@
 import { applyD1Migrations } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { SCOPES, type Scope } from "@keepstuff/core";
-import { beforeAll, describe, expect, it } from "vitest";
-import { type Client, client, contentOf, owner, publish, send } from "./helpers.ts";
+import { fingerprint, SCOPES, type Scope } from "@keepstuff/core";
+import { revokeToken } from "@keepstuff/store";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { type Client, client, contentOf, owner, publish, send, store } from "./helpers.ts";
 
 let agent: Client;
 beforeAll(async () => {
@@ -128,6 +129,53 @@ describe("publishing through the API", () => {
   });
 });
 
+describe("outages and logs", () => {
+  const failing = (message: string) => ({
+    BUCKET: {
+      put: () => Promise.reject(new Error(message)),
+    } as never,
+  });
+
+  it("asks for a retry when storage is briefly away, and not when KeepStuff is at fault", async () => {
+    const { headers } = agent;
+    const upload = (message: string) =>
+      send(
+        `/api/v1/blobs/${"d".repeat(64)}`,
+        { method: "PUT", headers: { ...headers, "Content-Length": "1" }, body: "x" },
+        failing(message),
+      );
+    const outage = await upload("put: Service is temporarily unavailable. (10043)");
+    expect(outage.status).toBe(503);
+    expect(outage.headers.get("Retry-After")).toBe("2");
+    expect(await outage.json()).toMatchObject({ error: { code: "UNAVAILABLE" } });
+    expect((await upload("undefined is not a function")).status).toBe(500);
+  });
+
+  it("gives readers a 503 when the content Worker cannot be reached", async () => {
+    const unreachable = { fetch: () => Promise.reject(new Error("no such service")) };
+    const response = await send("/a/x-1/", {}, { PUBLIC_PAGES: unreachable as never });
+    expect(response.status).toBe(503);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+  });
+
+  it("logs who changed what, without personal data, content or strangers", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await publish(agent, "logged", 0, "secret words");
+      await owner("PUT", "/items/logged/sharing", { visibility: "public", expectedVersion: 1 });
+      await send("/api/v1/items/logged/versions", { method: "POST", body: "{}" });
+      const writes = log.mock.calls.map(([entry]) => entry).filter((e) => e?.event === "write");
+      expect(writes).toMatchObject([
+        { by: "token:read-write-publish", path: "/api/v1/items/logged/versions", status: 201 },
+        { by: "owner", method: "PUT", path: "/admin/api/items/logged/sharing", status: 200 },
+      ]);
+      expect(JSON.stringify(writes)).not.toMatch(/example\.com|secret words|ks_/);
+    } finally {
+      log.mockRestore();
+    }
+  });
+});
+
 describe("token permissions", () => {
   const body = { expectedVersion: 0, content: null };
   const attempts: [Scope[], string, string, unknown][] = [
@@ -192,6 +240,7 @@ describe("maintenance mode", () => {
     const restorer = await client("restore");
     const { sha256, status } = await restorer.upload("restored page", closed);
     expect(status).toBe(201);
+    const file = { kind: "site" as const, path: "index.html", sha256 };
     const record = {
       ...base,
       type: "version",
@@ -199,14 +248,38 @@ describe("maintenance mode", () => {
       title: "T",
       summary: "",
       tags: [],
-      fingerprint: "c".repeat(64),
+      fingerprint: await fingerprint({ title: "T", summary: "", tags: [], files: [file] }),
       publishedAt: "2026-01-02T03:04:05.000Z",
       publishedBy: "owner",
-      files: [{ kind: "site", path: "index.html", sha256, size: 13, mediaType: "text/html" }],
+      files: [{ ...file, size: 13, mediaType: "text/html" }],
     };
     expect((await restorer.call("POST", "/restore/records", record)).status).toBe(403);
     expect((await restorer.call("POST", "/restore/records", record, closed)).status).toBe(200);
     const { body } = await agent.call("GET", "/items/restored");
     expect(body).toMatchObject({ latestVersion: 1, publishedAt: "2026-01-02T03:04:05.000Z" });
+  });
+
+  it("lets nobody back up a database that is being restored", async () => {
+    expect((await agent.call("GET", "/deletions", undefined, closed)).status).toBe(503);
+    expect((await agent.call("GET", "/items/any/sharing", undefined, closed)).status).toBe(503);
+    expect((await agent.call("POST", "/backups", {}, closed)).status).toBe(503);
+  });
+
+  it("does not let a restore publish or share, whatever else its token may do", async () => {
+    const everything = await client("restore", "read", "write", "publish", "share");
+    const input = { expectedVersion: 0, content: await contentOf(everything, "x") };
+    const publishing = await everything.call("POST", "/items/m/versions", input, closed);
+    expect(publishing.status).toBe(503);
+    const sharing = { visibility: "private" };
+    expect((await everything.call("PUT", "/items/m/sharing", sharing, closed)).status).toBe(503);
+  });
+
+  it("refuses a revoked token that an older database would let in again", async () => {
+    const revoked = await client("read");
+    await revokeToken(store, { workspaceId: "default", name: "owner" }, revoked.tokenId);
+    await env.DB.prepare("UPDATE api_tokens SET revoked_at = NULL WHERE id = ?1")
+      .bind(revoked.tokenId)
+      .run();
+    expect((await revoked.call("GET", "/items", undefined, closed)).status).toBe(401);
   });
 });

@@ -1,16 +1,18 @@
 import { type ItemSummary, managePath } from "@keepstuff/core";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
-import { useDeferredValue, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { api } from "../api.ts";
 import { ErrorMessage, Time, VisibilityBadge } from "../components/basics.tsx";
 
+const SEARCH_DELAY_MS = 200;
+
 export function LibraryPage() {
   const [search, setSearch] = useState("");
-  const query = useDeferredValue(search.trim());
+  const query = useSettled(search.trim(), SEARCH_DELAY_MS);
   const items = useInfiniteQuery({
     queryKey: ["items", query],
-    queryFn: ({ pageParam }) => api.listItems(query, pageParam),
+    queryFn: ({ pageParam, signal }) => api.listItems(query, pageParam, signal),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.nextCursor,
     placeholderData: keepPreviousData,
@@ -48,6 +50,16 @@ export function LibraryPage() {
       )}
     </>
   );
+}
+
+/** Follows a value once it stops changing, so that typing does not send a search per letter. */
+function useSettled(value: string, delay: number): string {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), delay);
+    return () => clearTimeout(timer);
+  }, [value, delay]);
+  return settled;
 }
 
 function ItemRow({ item }: { item: ItemSummary }) {

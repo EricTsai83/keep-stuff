@@ -45,8 +45,8 @@
       "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "keepstuff" }],
       "vars": {
         "SITE_ORIGIN": "https://ks.ericts.com",
-        "CONTENT_ORIGIN": "https://ksusercontent.ericts.com",
-        "MAINTENANCE": "false"
+        "CONTENT_ORIGIN": "https://ksusercontent.ericts.com"
+        // MAINTENANCE is not here, because `pnpm release` sets it. An automatic release keeps it.
       },
       "secrets": { "required": ["PREVIEW_SIGNING_KEY"] }
     }

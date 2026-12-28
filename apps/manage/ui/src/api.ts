@@ -28,14 +28,22 @@ const MESSAGES: Record<ErrorCode, string> = {
 
 export class ApiError extends Error {
   readonly code: ErrorCode;
-  constructor(code: ErrorCode) {
+  /** What the server said, in English. For problems the owner has to look into. */
+  readonly detail: string | undefined;
+  constructor(code: ErrorCode, detail?: string) {
     super(MESSAGES[code]);
+    this.detail = detail;
     this.name = "ApiError";
     this.code = code;
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`/admin/api${path}`, {
@@ -44,26 +52,32 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       body: body === undefined ? undefined : JSON.stringify(body),
       // An expired sign-in answers with a redirect to the login page of another site.
       redirect: "manual",
+      signal,
     });
-  } catch {
+  } catch (error) {
+    if (signal?.aborted) throw error; // Nobody waits for this answer any more.
     throw new ApiError("UNAVAILABLE");
   }
   if (response.type === "opaqueredirect") throw new ApiError("UNAUTHORIZED");
   if (response.ok) return response.json();
   const failure: ErrorBody | null = await response.json().catch(() => null);
-  throw new ApiError(failure?.error.code ?? (response.status >= 500 ? "UNAVAILABLE" : "INTERNAL"));
+  const code = failure?.error.code ?? (response.status >= 500 ? "UNAVAILABLE" : "INTERNAL");
+  throw new ApiError(code, failure?.error.message);
 }
 
 export type RebuildStep = {
-  phase: "deletions" | "versions" | "sharing" | "files";
+  phase: "revocations" | "deletions" | "versions" | "sharing" | "files";
   processed: number;
   missingFiles: string[];
+  conflicts: string[];
   nextCursor: string | null;
 };
 
 export const api = {
-  listItems: (query: string, cursor: string | null) =>
-    request<ItemPage>("GET", `/items?${new URLSearchParams({ query, ...(cursor && { cursor }) })}`),
+  listItems: (query: string, cursor: string | null, signal: AbortSignal) => {
+    const parameters = new URLSearchParams({ query, ...(cursor && { cursor }) });
+    return request<ItemPage>("GET", `/items?${parameters}`, undefined, signal);
+  },
   getItem: (id: string) => request<ItemDetail>("GET", `/items/${id}`),
   createPreview: (id: string, target: PreviewTarget) =>
     request<{ url: string; expiresAt: string }>("POST", `/items/${id}/previews`, target),

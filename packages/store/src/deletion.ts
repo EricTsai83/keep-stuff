@@ -50,26 +50,46 @@ export async function listDeletions({ db }: Store, actor: Actor): Promise<Deleti
   return results.map((row) => ({ record: recordOf.deletion(row), purgedAt: row.purged_at }));
 }
 
-/** Erases the private copies of items deleted longer ago than the retention period. */
-export async function purgeDeletedItems(store: Store, at = Date.now()): Promise<number> {
+/**
+ * Erases the private copies of items deleted longer ago than the retention period. An item that
+ * fails is left for the next run and does not hold up the others.
+ */
+export async function purgeDeletedItems(
+  store: Store,
+  at = Date.now(),
+  /** Runs before each item, and throws if D1 is no longer the one that was asked. */
+  confirm: () => Promise<void> = async () => {},
+): Promise<{ purged: number; failed: number }> {
   const cutoff = new Date(at - RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const { results } = await store.db
     .prepare(
       `SELECT id FROM items
-       WHERE deleted_at < ?1 AND purged_at IS NULL AND tombstoned_at IS NOT NULL LIMIT ?2`,
+       WHERE deleted_at < ?1 AND purged_at IS NULL AND tombstoned_at IS NOT NULL
+       ORDER BY deleted_at LIMIT ?2`,
     )
     .bind(cutoff, PURGE_BATCH)
     .all<{ id: string }>();
 
+  let failed = 0;
   for (const { id } of results) {
-    // R2 first: if this stops halfway, the row still says there is something left to purge.
-    await removeItemJournal(store, id);
-    await store.db.batch([
-      ...["draft_files", "drafts", "version_files", "versions"].map((table) =>
-        store.db.prepare(`DELETE FROM ${table} WHERE item_id = ?1`).bind(id),
-      ),
-      store.db.prepare("UPDATE items SET purged_at = ?2 WHERE id = ?1").bind(id, now()),
-    ]);
+    await confirm();
+    try {
+      await purgeItem(store, id);
+    } catch (error) {
+      failed++;
+      console.error({ event: "purge_failed", itemId: id, error: String(error) });
+    }
   }
-  return results.length;
+  return { purged: results.length - failed, failed };
+}
+
+async function purgeItem(store: Store, itemId: string): Promise<void> {
+  // R2 first: if this stops halfway, the row still says there is something left to purge.
+  await removeItemJournal(store, itemId);
+  await store.db.batch([
+    ...["draft_files", "drafts", "version_files", "versions"].map((table) =>
+      store.db.prepare(`DELETE FROM ${table} WHERE item_id = ?1`).bind(itemId),
+    ),
+    store.db.prepare("UPDATE items SET purged_at = ?2 WHERE id = ?1").bind(itemId, now()),
+  ]);
 }

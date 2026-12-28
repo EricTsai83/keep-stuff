@@ -50,6 +50,7 @@ const versionContent = z.object({
 export const schemas = {
   itemId,
   sha256,
+  versionContent,
   missingBlobs: z.object({ sha256: z.array(sha256).max(LIMITS.filesPerVersion) }),
   saveDraft: z.object({
     expectedRevision: counter,
@@ -158,6 +159,7 @@ export type ItemSummary = {
   publishedAt: string | null;
   draftRevision: number;
   draftUpdatedAt: string | null;
+  draftFingerprint: string | null;
   /** The draft differs from the latest version. */
   hasUnpublishedChanges: boolean;
   updatedAt: string;
@@ -167,6 +169,7 @@ export type ItemSummary = {
 
 export type VersionSummary = {
   version: number;
+  fingerprint: string;
   title: string;
   publishedAt: string;
   publishedBy: string;
@@ -240,13 +243,25 @@ export type ApiTokenSummary = {
   lastUsedAt: string | null;
 };
 
+/**
+ * Why the daily cleanup did not finish. DATABASE_BEHIND: the journal knows records that D1 does
+ * not, so nothing is erased until the database is rebuilt.
+ */
+export type CleanupProblem = "DATABASE_BEHIND" | "FAILED";
+
 export type SystemStatus = {
   maintenance: boolean;
   items: number;
   versions: number;
   storedBytes: number;
   pendingRecords: number;
+  /** Files that a version or draft needs but storage has lost. */
+  missingFiles: number;
+  /** Some of the items those files belong to. */
+  damagedItems: string[];
   lastBackupAt: string | null;
+  lastMaintenanceAt: string | null;
+  cleanupProblem: CleanupProblem | null;
 };
 
 export type DeletionEntry = { record: DeletionRecord; purgedAt: string | null };

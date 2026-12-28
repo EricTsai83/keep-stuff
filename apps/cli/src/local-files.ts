@@ -14,12 +14,19 @@ import type { Issue } from "./validate.ts";
 
 export type LocalFile = FileRef & { absolutePath: string; size: number };
 export type LocalFiles = { files: LocalFile[]; issues: Issue[] };
+type FoundFile = Omit<LocalFile, "sha256">;
+type FoundFiles = { files: FoundFile[]; issues: Issue[] };
 
 /** Files the operating system scatters around. Nobody means to publish them. */
 const SYSTEM_FILES = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
 
 /** Reads a page: one HTML file, or a folder with an index.html. */
 export async function readSite(input: string): Promise<LocalFiles> {
+  return hashFiles(await findSite(input));
+}
+
+/** Lists what `readSite` would read, without opening the files. */
+export async function findSite(input: string): Promise<FoundFiles> {
   const stats = await lstat(input).catch(() => null);
   if (stats?.isFile()) {
     if (!/\.html?$/i.test(input)) {
@@ -28,10 +35,10 @@ export async function readSite(input: string): Promise<LocalFiles> {
         issues: [error("INVALID_INPUT", basename(input), "is not an HTML file")],
       };
     }
-    const file = await readLocalFile("site", ENTRY_FILE, input);
+    const file = { kind: "site" as const, path: ENTRY_FILE, absolutePath: input, size: stats.size };
     return { files: [file], issues: sizeIssues([file]) };
   }
-  const result = await readFolder("site", input);
+  const result = await findFiles("site", input);
   if (!result.files.some((file) => file.path === ENTRY_FILE)) {
     result.issues.push(error("MISSING_ENTRY", ENTRY_FILE, "is required at the top level"));
   }
@@ -39,12 +46,12 @@ export async function readSite(input: string): Promise<LocalFiles> {
 }
 
 /** Reads editable source. Files that must not be uploaded are left out with a warning. */
-export function readSource(input: string): Promise<LocalFiles> {
-  return readFolder("source", input);
+export async function readSource(input: string): Promise<LocalFiles> {
+  return hashFiles(await findFiles("source", input));
 }
 
-async function readFolder(kind: FileKind, root: string): Promise<LocalFiles> {
-  const files: LocalFile[] = [];
+async function findFiles(kind: FileKind, root: string): Promise<FoundFiles> {
+  const files: FoundFile[] = [];
   const issues: Issue[] = [];
   const reject = (path: string, message: string) =>
     issues.push({
@@ -57,6 +64,8 @@ async function readFolder(kind: FileKind, root: string): Promise<LocalFiles> {
   const visit = async (folder: string, prefix: string) => {
     const entries = await readdir(folder, { withFileTypes: true });
     for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      // Someone passed the wrong folder. Listing the rest of the disk would not help them.
+      if (files.length > LIMITS.filesPerVersion) return;
       if (SYSTEM_FILES.has(entry.name)) continue;
       // macOS may store names decomposed. The stored path is always NFC.
       const path = prefix + entry.name.normalize("NFC");
@@ -65,7 +74,10 @@ async function readFolder(kind: FileKind, root: string): Promise<LocalFiles> {
       else if (entry.isDirectory()) await visit(join(folder, entry.name), `${path}/`);
       else if (!entry.isFile()) reject(path, "links and special files must not be uploaded");
       else if (kind === "site" && !siteMediaType(path)) reject(path, "file type is not supported");
-      else files.push(await readLocalFile(kind, path, join(folder, entry.name)));
+      else {
+        const absolutePath = join(folder, entry.name);
+        files.push({ kind, path, absolutePath, size: (await lstat(absolutePath)).size });
+      }
     }
   };
   const isFolder = await lstat(root).then(
@@ -85,16 +97,20 @@ async function readFolder(kind: FileKind, root: string): Promise<LocalFiles> {
   return { files, issues };
 }
 
-async function readLocalFile(
-  kind: FileKind,
-  path: string,
-  absolutePath: string,
-): Promise<LocalFile> {
-  const bytes = await readFile(absolutePath);
-  return { kind, path, absolutePath, size: bytes.length, sha256: await sha256Hex(bytes) };
+/** Reads the files to identify their content, unless they are too many or too large to publish. */
+async function hashFiles({ files, issues }: FoundFiles): Promise<LocalFiles> {
+  if (issues.some(({ code }) => code === "TOO_LARGE" || code === "TOO_MANY_FILES")) {
+    return { files: [], issues };
+  }
+  const hashed: LocalFile[] = [];
+  for (const file of files) {
+    const bytes = await readFile(file.absolutePath);
+    hashed.push({ ...file, size: bytes.length, sha256: await sha256Hex(bytes) });
+  }
+  return { files: hashed, issues };
 }
 
-function sizeIssues(files: LocalFile[]): Issue[] {
+function sizeIssues(files: FoundFile[]): Issue[] {
   const issues = files
     .filter((file) => file.size > LIMITS.fileBytes)
     .map((file) => error("TOO_LARGE", file.path, `is larger than ${LIMITS.fileBytes / 1e6} MB`));

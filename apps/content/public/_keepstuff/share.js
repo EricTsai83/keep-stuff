@@ -3,6 +3,7 @@ import { localizeTimes, localTime } from "./time.js";
 
 const CHECK_INTERVAL_MS = 60_000;
 const MAX_INTERVAL_MS = 10 * 60_000;
+const CHECK_TIMEOUT_MS = 20_000;
 
 /** @typedef {{ version: number, title: string, publishedAt: string, url: string }} Version */
 
@@ -17,6 +18,7 @@ let timer;
 /** @type {Version | undefined} */
 let newest;
 let withdrawn = false;
+let checking = false;
 
 localizeTimes();
 byId("manage").hidden = !isOwnerBrowser();
@@ -46,8 +48,13 @@ function schedule() {
 }
 
 async function check() {
+  if (checking) return; // The check under way schedules the next one.
+  checking = true;
   try {
-    const response = await fetch(document.body.dataset.versionsUrl ?? "", { cache: "no-cache" });
+    // Without a limit, a connection that hangs would end the checks for good.
+    const signal = AbortSignal.timeout(CHECK_TIMEOUT_MS);
+    const url = document.body.dataset.versionsUrl ?? "";
+    const response = await fetch(url, { cache: "no-cache", signal });
     if (response.status === 404) return withdraw();
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     /** @type {{ versions: Version[] }} */
@@ -57,6 +64,8 @@ async function check() {
   } catch {
     // Offline or a brief outage. Keep showing the page and ask less often.
     interval = Math.min(interval * 2, MAX_INTERVAL_MS);
+  } finally {
+    checking = false;
   }
   schedule();
 }
