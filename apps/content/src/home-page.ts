@@ -18,7 +18,7 @@ export function homePage(origins: Origins, items: PublicItem[]): Response {
 <script type="module" src="/_keepstuff/home.js"></script>`,
     body: html`<body class="home">
 <main>
-<h1>KeepStuff</h1>
+<h1><img src="/_keepstuff/logo.svg" alt="KeepStuff" width="190" height="44"></h1>
 <label for="search">搜尋公開作品</label>
 <input id="search" type="search" autocomplete="off" placeholder="標題、摘要或標籤">
 <p id="count" role="status">${items.length} 件作品</p>

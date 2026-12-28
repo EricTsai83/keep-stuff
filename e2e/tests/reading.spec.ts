@@ -1,3 +1,5 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { FrameLocator, Page } from "@playwright/test";
 import { CONTENT_ORIGIN, expect, SITE, SITE_ORIGIN, test } from "../support/keepstuff.ts";
 
@@ -105,3 +107,59 @@ test("only public items appear in the public list, and search finds them", async
   await page.getByRole("link", { name: `公開 ${id}` }).click();
   await expect(page).toHaveURL(`${SITE_ORIGIN}/a/${id}/`);
 });
+
+test("the logo and icons load on every kind of page", async ({ page, cli, id, writePage }) => {
+  await cli.publish(id, await writePage("標誌"));
+  const { shareUrl } = await cli.share(id, "link");
+  for (const url of [SITE_ORIGIN, `${SITE_ORIGIN}/explore/`, shareUrl]) {
+    await page.goto(url);
+    const logo = page.getByRole("img", { name: "KeepStuff" });
+    await expect(logo).toBeVisible();
+    await expect
+      .poll(() => logo.evaluate((image: HTMLImageElement) => image.naturalWidth))
+      .not.toBe(0);
+    for (const icon of await page.locator('link[rel="icon"]').all()) {
+      const href = new URL((await icon.getAttribute("href")) ?? "", url).href;
+      expect((await page.request.get(href)).status(), href).toBe(200);
+    }
+  }
+});
+
+test.describe("in dark mode", () => {
+  test.use({ colorScheme: "dark" });
+  test("a page keeps the background its text was made for", async ({ page, cli, id, folder }) => {
+    const publish = async (item: string, head: string) => {
+      const path = join(folder, `${item}.html`);
+      await writeFile(
+        path,
+        `<!doctype html><html lang="en"><title>${item}</title>${head}<h1>Text</h1>`,
+      );
+      await cli.publish(item, path);
+      return (await cli.share(item, "link")).shareUrl;
+    };
+    // Neither sets a background. The browser picks one to go with the text color.
+    const dark = await publish(`${id}-dark`, '<meta name="color-scheme" content="light dark">');
+    const light = await publish(`${id}-light`, "");
+    expect(await cornerBrightness(page, dark)).toBeLessThan(60);
+    expect(await cornerBrightness(page, light)).toBe(255);
+  });
+});
+
+/** Brightness, from 0 to 255, of an empty spot in the framed page as the reader sees it. */
+async function cornerBrightness(page: Page, shareUrl: string): Promise<number> {
+  await page.goto(shareUrl);
+  await expect(work(page).getByRole("heading")).toBeVisible();
+  const png = (await page.locator("iframe").screenshot()).toString("base64");
+  // A share page may not load the picture, so another page reads it.
+  const reader = await page.context().newPage();
+  const brightness = await reader.evaluate(async (data) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    const context = new OffscreenCanvas(1, 1).getContext("2d");
+    context?.drawImage(image, image.width - 5, image.height - 5, 1, 1, 0, 0, 1, 1);
+    return context?.getImageData(0, 0, 1, 1).data[0] ?? -1;
+  }, png);
+  await reader.close();
+  return brightness;
+}
