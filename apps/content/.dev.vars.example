@@ -1,0 +1,2 @@
+# Copy to .dev.vars. Both Workers must use the same value.
+PREVIEW_SIGNING_KEY="local-development-only"
