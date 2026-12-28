@@ -149,15 +149,10 @@ it("does not bring back what was withdrawn after the restore point", async () =>
   await publish("rewound-gone", 0, "one");
   const snapshot = await db
     .prepare(
-      "SELECT id, visibility, public_id, sharing_revision, deleted_at FROM items WHERE id LIKE 'rewound%'",
+      `SELECT id, visibility, public_id, sharing_revision, deleted_at FROM items
+       WHERE id LIKE 'rewound%'`,
     )
-    .all<{
-      id: string;
-      visibility: string;
-      public_id: string | null;
-      sharing_revision: number;
-      deleted_at: string | null;
-    }>();
+    .all<Record<"id" | "visibility" | "public_id" | "sharing_revision" | "deleted_at", unknown>>();
 
   await setSharing(store, actor, "rewound", { visibility: "private" });
   await publish("rewound", 1, "two");
@@ -202,7 +197,7 @@ it("purges deleted content after the retention period and keeps the ID reserved"
   expect(await count("versions", "item_id = 'purged'")).toBe(1);
 
   const later = Date.now() + (RETENTION_DAYS + 1) * DAY;
-  await purgeDeletedItems(store, later);
+  expect(await purgeDeletedItems(store, later)).toMatchObject({ failed: 0 });
   await sweepBlobs(store, later);
   expect(await count("versions", "item_id = 'purged'")).toBe(0);
   expect(await findMissingBlobs(store, [file?.sha256 ?? ""])).toHaveLength(1);

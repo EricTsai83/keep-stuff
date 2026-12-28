@@ -32,7 +32,7 @@ export async function saveDraft(
     const item = await findItemState(store, actor, itemId);
     const current = item?.draft_revision ?? 0;
     if (current === expectedRevision + 1) {
-      const draft = await findDraftRow(store, itemId);
+      const draft = await selectDraft(store, itemId).first<DraftRow>();
       if (draft?.fingerprint === contentFingerprint) {
         return { revision: draft.revision, updatedAt: draft.updated_at };
       }
@@ -107,29 +107,28 @@ export function insertItem({ db }: Store, actor: Actor, itemId: string, at: stri
     .bind(itemId, actor.workspaceId, actor.name, at);
 }
 
-function findDraftRow({ db }: Store, itemId: string): Promise<DraftRow | null> {
-  return db
+const selectDraft = ({ db }: Store, itemId: string) =>
+  db
     .prepare(
       `SELECT revision, base_version, title, summary, tags, fingerprint, updated_at, updated_by
        FROM drafts WHERE item_id = ?1`,
     )
-    .bind(itemId)
-    .first<DraftRow>();
-}
+    .bind(itemId);
 
 export async function getDraft(store: Store, actor: Actor, itemId: string): Promise<DraftDetail> {
   await getItemState(store, actor, itemId);
-  const [draft, { results: files }] = await Promise.all([
-    findDraftRow(store, itemId),
+  // Read at once, or a save in between would mix the title of one revision with the files of another.
+  const [drafts, files] = await store.db.batch<unknown>([
+    selectDraft(store, itemId),
     store.db
       .prepare(
         `SELECT f.kind, f.path, f.sha256, b.size, f.media_type
          FROM draft_files f JOIN blobs b ON b.sha256 = f.sha256
          WHERE f.item_id = ?1 ORDER BY f.kind, f.path`,
       )
-      .bind(itemId)
-      .all<FileRow>(),
+      .bind(itemId),
   ]);
+  const draft = drafts?.results[0] as DraftRow | undefined;
   if (!draft) throw new AppError("NOT_FOUND", `"${itemId}" has no draft`);
   return {
     itemId,
@@ -141,7 +140,7 @@ export async function getDraft(store: Store, actor: Actor, itemId: string): Prom
     fingerprint: draft.fingerprint,
     updatedAt: draft.updated_at,
     updatedBy: draft.updated_by,
-    files: files.map(toStoredFile),
+    files: ((files?.results ?? []) as FileRow[]).map(toStoredFile),
   };
 }
 

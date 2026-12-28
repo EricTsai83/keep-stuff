@@ -91,6 +91,7 @@ command("history <id>", "list the versions of a page with their times").action(
 
 command("export", "back up everything as plain files. Repeat runs only add what is new")
   .requiredOption("--out <folder>")
+  .option("--verify", "also read every file that is already there, and replace damaged ones")
   .action(async (options) => exportCommand(await api(), options));
 
 command("import <backup>", "restore a backup into an installation in maintenance mode").action(

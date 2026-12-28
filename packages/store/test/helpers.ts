@@ -35,8 +35,8 @@ export async function content(
   return { title: html, summary: "", tags: [], ...metadata, files: [index, ...files] };
 }
 
-export async function publish(itemId: string, expectedVersion: number, html: string) {
-  return publishVersion(store, actor, itemId, { expectedVersion, content: await content(html) });
+export async function publish(itemId: string, expectedVersion: number, html: string, to = store) {
+  return publishVersion(to, actor, itemId, { expectedVersion, content: await content(html) });
 }
 
 export async function expectCode(promise: Promise<unknown>, code: AppError["code"]) {

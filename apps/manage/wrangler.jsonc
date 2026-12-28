@@ -60,8 +60,8 @@
         "SITE_ORIGIN": "https://ks.ericts.com",
         // Cloudflare Access: https://<team>.cloudflareaccess.com and the application's AUD tag.
         "ACCESS_TEAM_DOMAIN": "https://ericts.cloudflareaccess.com",
-        "ACCESS_AUD": "bc23b623128ed62988415486c7c5b9b28c1e8dac7dd0b09a694840c56128ed43",
-        "MAINTENANCE": "false"
+        "ACCESS_AUD": "bc23b623128ed62988415486c7c5b9b28c1e8dac7dd0b09a694840c56128ed43"
+        // MAINTENANCE is not here, because `pnpm release` sets it. An automatic release keeps it.
       },
       "secrets": { "required": ["PREVIEW_SIGNING_KEY", "OWNER_EMAIL"] }
     }

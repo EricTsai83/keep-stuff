@@ -1,5 +1,6 @@
 import { managePath } from "@keepstuff/core";
 import { useQuery } from "@tanstack/react-query";
+import { Fragment } from "react";
 import { Link, Redirect, Route, Switch } from "wouter";
 import { api } from "./api.ts";
 import { ItemPage } from "./pages/item-page.tsx";
@@ -49,18 +50,45 @@ export function App() {
   );
 }
 
-/** Conditions the owner should know about on every page. */
+/** Conditions the owner should know about on every page. One never hides another. */
 function SystemNotice() {
-  const { data } = useQuery({ queryKey: ["system"], queryFn: api.getSystem, staleTime: 60_000 });
-  if (data?.maintenance) {
-    return <p className="notice">維護模式已開啟。讀者看不到作品，也無法發布或修改。</p>;
-  }
-  if (data && data.pendingRecords > 0) {
-    return (
-      <p className="notice">
-        有 {data.pendingRecords} 筆備份紀錄待完成，系統會每小時重試。完成前請勿還原資料庫。
-      </p>
-    );
-  }
-  return null;
+  const { data } = useQuery({
+    queryKey: ["system"],
+    queryFn: api.getSystem,
+    staleTime: 60_000,
+    refetchInterval: 5 * 60_000,
+  });
+  if (!data) return null;
+  return (
+    <>
+      {data.maintenance && (
+        <p className="notice">維護模式已開啟。讀者看不到作品，也無法發布或修改。</p>
+      )}
+      {data.cleanupProblem === "DATABASE_BEHIND" && (
+        <p className="notice">
+          資料庫缺少備份紀錄中的內容，已停止分享的作品可能重新出現。清理工作已暫停，請依部署文件「還原」一節重建。
+        </p>
+      )}
+      {data.missingFiles > 0 && (
+        <p className="notice">
+          有 {data.missingFiles} 個檔案遺失，部分作品無法正常開啟：
+          <ItemLinks ids={data.damagedItems} />
+          。處理方式見部署文件「還原」一節。
+        </p>
+      )}
+      {data.pendingRecords > 0 && (
+        <p className="notice">
+          有 {data.pendingRecords} 筆備份紀錄待完成，系統會每小時重試。完成前請勿還原資料庫。
+        </p>
+      )}
+    </>
+  );
 }
+
+const ItemLinks = ({ ids }: { ids: string[] }) =>
+  ids.map((id, i) => (
+    <Fragment key={id}>
+      {i > 0 && "、"}
+      <Link href={managePath(id)}>{id}</Link>
+    </Fragment>
+  ));

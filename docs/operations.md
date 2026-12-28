@@ -125,9 +125,13 @@ git pull && pnpm install && pnpm --filter @keepstuff/cli build && keepstuff skil
 keepstuff export --out ~/Backups/keepstuff
 ```
 
-第一次下載全部內容，之後只下載新的版本。只需要具有「讀取」權限的 token。管理介面會顯示上次備份時間，超過兩天會警告。
+第一次下載全部內容，之後只下載新的版本，並補回缺少或大小不符的檔案。加上 `--verify` 會重新讀取並核對每個檔案，建議每半年演練時執行一次。只需要具有「讀取」權限的 token。管理介面會顯示上次備份時間，超過兩天會警告。
 
 備份要放在 Cloudflare 以外的地方。最簡單的做法是存到會自動同步的資料夾，例如 iCloud 雲碟，再用 `cron` 每天執行。電腦關機時不會備份，因此常態離線的電腦要改用一台持續開機的主機或排程服務。
+
+有作品無法備份時，其他作品仍會完成，指令以 `BACKUP_INCOMPLETE` 結束並列出原因。這次不算完成的備份，管理介面的時間不會更新。
+
+伺服器還原後可能重複使用版本號，草稿也可能變回較舊的。備份發現內容不同時，舊的資料夾會改名為 `<版本>.replaced-<時間>`、`draft.replaced-<時間>` 或 `sharing.json.replaced-<時間>` 保留，並列在 `replaced`。匯入時會略過它們。維護期間匯出會停止並回傳 `UNAVAILABLE`，不會動到已有的備份。備份中的刪除紀錄只增不減，即使伺服器還原後忘了某次刪除也會保留。
 
 備份是一般檔案，沒有 KeepStuff 也能直接打開 `items/<ID>/versions/<版本>/site/index.html`。
 
@@ -140,32 +144,91 @@ keepstuff export --out ~/Backups/keepstuff
 | 資料被改錯，D1 與 R2 都還在 | A．還原 D1 後重播紀錄     |
 | D1 遺失，R2 還在            | A．建立新的 D1 後重播紀錄 |
 | R2 或整個帳號遺失           | B．重新部署後匯入異地備份 |
+| 管理介面顯示有檔案遺失      | C．匯入異地備份補回檔案   |
 
 管理介面顯示「有備份紀錄待完成」時，先等它完成再還原，否則已停止分享或刪除的作品可能重新出現。
 
 **A．還原資料庫**
 
-1. `pnpm release --maintenance`，讀者會看到 503，所有寫入停止。有設定自動部署時，還原完成前不要合併任何改動，否則網站會重新開放。
-2. 在 `apps/manage` 執行 `pnpm wrangler d1 time-travel restore DB --env production --timestamp=<時間>`。若 D1 已遺失，改為建立新的 D1、更新 `database_id`，再執行一次第 1 步。
-3. 開啟管理介面的「設定」，按「開始重建」。它會依序套用刪除、版本與分享紀錄，再檢查檔案。
-4. 顯示「所有檔案都在」後，抽查幾件作品，再執行 `pnpm release` 重新開放。
+1. `pnpm release --maintenance`，讀者會看到 503，所有寫入停止。維護期間自動部署會拒絕執行，不會讓網站提早開放。D1 已遺失時這個指令會失敗，先做第 2 步。
+2. 在 `apps/manage` 執行 `pnpm wrangler d1 time-travel restore DB --env production --timestamp=<時間>`。若 D1 已遺失，改為建立新的 D1 並更新 `database_id`。
+3. **再執行一次 `pnpm release --maintenance`**，補上還原時間點之後的資料表變更。少了這一步，「設定」可能無法開啟。
+4. 開啟管理介面的「設定」，按「開始重建」。它會依序套用 token 撤銷、刪除、版本與分享紀錄，再檢查檔案。
+5. 顯示「所有檔案都在」後，依「重新開放前的檢查」確認，再執行 `pnpm release`。缺少檔案時先做 C。草稿不在備份紀錄內，重建不會提示缺少。D1 曾經遺失時，也要在開放前依 C 匯入異地備份，否則草稿的檔案之後會被清理。
+
+網站關閉後若沒有重建過，`pnpm release` 會拒絕重新開放，因為已停止分享的作品可能重新公開。確定沒有還原任何資料時，才用 `pnpm release --without-rebuild` 略過。
+
+**不要在開放狀態下直接還原 D1。** 這會繞過上面的檢查：已停止分享的作品會立刻重新公開，已撤銷的 token 也可能恢復使用，最多一小時後管理介面才會警告。已經這樣做時，立刻執行第 1 步，不要先發布或分享，然後從第 3 步繼續。這段期間發布到作品的內容，重建後可能依還原點之後的分享紀錄變成公開，開放前要逐一檢查。
+
+**重新開放前的檢查**
+
+維護期間讀者看到 503，管理介面的網頁預覽也一樣，但清單與 CLI 仍可讀取：
+
+1. 在作品清單確認每件作品的可見範圍，特別是最近停止分享的作品。不確定就改為「只有自己」。
+2. 挑幾件作品，包括最近更新的一件，用 CLI 取回最新版並在本機開啟。下載時會核對每個檔案的雜湊值。D1 曾經遺失時，要先在管理介面建立新的 token：
+
+   ```sh
+   keepstuff get <ID> --out check/<ID>
+   keepstuff preview check/<ID>
+   ```
+
+3. 確認頁面上方沒有「資料庫缺少備份紀錄」或「檔案遺失」的警告。
+
+**重建停在無法讀取的紀錄時**，畫面會顯示 `Journal record journal/… is not readable`。略過它可能讓已撤回的內容重新出現，所以要由你決定。在 `apps/manage` 執行：
+
+1. 取回並保留一份：`pnpm wrangler r2 object get keepstuff/<紀錄> --remote --file damaged.json`。內容只是格式有誤時，修正後用 `r2 object put` 寫回，再重建一次。
+2. 無法修正時，依類別處理，再重建一次：
+
+   - `journal/deletions/`：**不要刪除**，否則已刪除的作品可能重新出現。檔名就是作品 ID，用以下內容寫回。`deletedAt` 填現在的時間，因為內容會在 30 天後清除：
+
+     ```json
+     {
+       "schemaVersion": 1,
+       "type": "deletion",
+       "itemId": "<ID>",
+       "latestVersion": 0,
+       "deletedAt": "<時間，例如 2026-12-29T00:00:00.000Z>",
+       "deletedBy": "restore"
+     }
+     ```
+
+   - `journal/versions/`：用 `pnpm wrangler r2 object delete keepstuff/<紀錄> --remote` 刪除。少掉的那一版可從異地備份匯入。
+   - `journal/sharing/`：用相同指令刪除。可見範圍會以前一筆紀錄為準，**可能比你最後的決定更公開**。重建完成後、重新開放前，先到管理介面檢查這件作品，不確定就改為「只有自己」。維護期間可以停止分享，但不能分享。
+
+**重建列出版本衝突時**，代表還原後、重建前，同一個版本號已用於新內容。資料庫中的新內容會保留，舊內容從衝突的版本起都不加入，只剩備份紀錄與檔案。這件作品的可見範圍只會縮小，不會因舊紀錄而開放給更多人。在 `apps/manage` 執行，`<版本>` 補零到 8 位，例如 `00000002`：
+
+1. 取回舊紀錄：`pnpm wrangler r2 object get keepstuff/journal/versions/<ID>/<版本>.json --remote --file old.json`。
+2. 要留下舊內容時，依 `files` 的 `r2Key` 用相同指令逐一取回檔案，再以 `keepstuff publish` 發布成新版本。
+3. 刪除舊紀錄：`pnpm wrangler r2 object delete keepstuff/journal/versions/<ID>/<版本>.json --remote`。列出的每個版本都要處理。下一次整點排程會寫入目前的版本，並解除衝突，之後的分享與清理都恢復正常。
+
+**刪除後無法復原**，舊內容的檔案之後會被清理。不確定時先保留 `old.json`。
 
 **B．匯入異地備份**
 
 1. 依第 2 到 4 節重新建立服務，最後改用 `pnpm release --maintenance`。
-2. 在管理介面建立一個 token，勾選「讀取」「保存草稿」「匯入備份」，並執行 `keepstuff login`。
-3. `keepstuff import ~/Backups/keepstuff`。中斷後可以重新執行。
-4. 確認內容、撤銷這個 token，再執行 `pnpm release`。
+2. 在管理介面建立一個 token，勾選「讀取」「保存草稿」「匯入備份」，並執行 `keepstuff login --url https://<管理網址>`。
+3. `keepstuff import ~/Backups/keepstuff`。中斷後可以重新執行。以 `RESTORE_INCOMPLETE` 結束時，其他作品都已還原，依列出的原因修正後再執行一次。
+4. 在「設定」按「開始重建」，確認「所有檔案都在」。
+5. 依「重新開放前的檢查」確認，撤銷這個 token，再執行 `pnpm release`。
 
 版本時間、共同連結與可見範圍都會維持原樣。API token 不在備份內，要重新建立。沿用原本的兩個主機名稱，舊連結才會繼續有效。
+
+**C．補回遺失的檔案**
+
+1. `pnpm release --maintenance`。
+2. 依 B 的第 2、3 步匯入。只會上傳遺失的檔案，線上已有的版本、草稿與分享設定都不會被備份覆寫。內容不同的版本，以及線上已有草稿的作品，會列在 `conflicts`，該作品較新的版本與分享設定也不會匯入。
+3. 在「設定」按「開始重建」，確認「所有檔案都在」，撤銷 token，再執行 `pnpm release`。
+
+管理介面會列出受影響的作品。遺失的檔案只屬於草稿時，直接用 `keepstuff save` 重新保存那份草稿即可，不需要進入維護模式。
 
 建議每半年用另一個測試帳號演練一次 B。
 
 ## 8. 觀察與排錯
 
-- 管理 Worker 的紀錄在 Cloudflare 後台的 Workers Logs。兩個 Worker 都不記錄共同連結的網址，因為連結本身就是存取權限。
-- 每小時的排程補寫備份紀錄。每天 03:30（台北時間）清除刪除滿 30 天的作品，以及沒有任何版本使用的檔案。
-- 程式出錯時，可用 `pnpm wrangler rollback --env production` 回到上一版。這不會還原資料庫。
+- 管理 Worker 的紀錄在 Cloudflare 後台的 Workers Logs。每次寫入都有一筆 `write`，包含操作、作品與 token 名稱。兩個 Worker 都不記錄共同連結的網址，因為連結本身就是存取權限。
+- 每小時的排程補寫備份紀錄。每天 03:30（台北時間）清除刪除滿 30 天的作品，以及沒有任何版本使用的檔案。「設定」會顯示上次執行的時間，停止超過 3 小時或清理失敗時會警告。
+- 每小時的排程也會核對資料庫與備份紀錄。資料庫比較舊時會警告，每日清理也不會執行，因為無法判斷哪些檔案還有用。依第 7 節 A 重建。
+- 程式出錯時，可用 `pnpm wrangler rollback --env production` 回到上一版。這不會還原資料庫。舊版程式可以搭配新的資料表使用，但沒有還原方面的保護，所以退版期間不要還原 D1。退版期間 `keepstuff export` 也會停止並提示伺服器版本較舊，已有的備份不受影響。
 
 ## 9. 自動部署（選用）
 
@@ -188,3 +251,8 @@ keepstuff export --out ~/Backups/keepstuff
 3. 到 **My Profile → API Tokens** 編輯剛建立的 token，加上 **Account → D1 → Edit**。自動產生的 token 沒有這項權限，無法更新資料庫。
 
 部署紀錄在 `keepstuff-manage` 的 **Deployments → View build history**。測試失敗時不會部署，線上維持原本的版本。
+
+自動部署不會改變網站是否開放：
+
+- 只有公開清單正常回應時才部署。網站在維護模式、故障或無法連線時都會停止，改由你在本機執行 `pnpm release`。
+- 部署時沿用線上的維護設定。檢查後才進入維護模式，也不會被重新開放。

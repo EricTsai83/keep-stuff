@@ -2,7 +2,7 @@ import type { ItemDetail, PreviewTarget } from "@keepstuff/core";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "wouter";
-import { api } from "../api.ts";
+import { ApiError, api } from "../api.ts";
 import { ErrorMessage, Time, VisibilityBadge } from "../components/basics.tsx";
 import { DeletePanel } from "./item/delete-panel.tsx";
 import { Preview } from "./item/preview.tsx";
@@ -14,7 +14,9 @@ export function ItemPage({ id }: { id: string }) {
     queryKey: ["item", id],
     queryFn: () => api.getItem(id),
   });
-  if (error) {
+  // An outage during a refresh must not close a page, or a dialog, that is already open.
+  const isStale = item && error instanceof ApiError && error.code === "UNAVAILABLE";
+  if (error && !isStale) {
     return (
       <>
         <ErrorMessage error={error} />

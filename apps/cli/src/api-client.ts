@@ -20,6 +20,8 @@ import { CliError } from "./errors.ts";
 
 const ATTEMPTS = 3;
 const RETRY_DELAY_MS = 500;
+/** A longer wait is for the user to decide on. */
+const LONGEST_WAIT_MS = 10_000;
 
 /**
  * Talks to the management API. Every write is safe to repeat, because the server recognizes a
@@ -67,11 +69,10 @@ export class ApiClient {
     path: string,
   ): Promise<Uint8Array<ArrayBuffer>> {
     const base = from === "draft" ? "draft" : `versions/${from}`;
-    const response = await this.#send(
-      "GET",
-      `/items/${id}/${base}/files/${kind}/${encodePath(path)}`,
-    );
-    return new Uint8Array(await response.arrayBuffer());
+    const url = `/items/${id}/${base}/files/${kind}/${encodePath(path)}`;
+    return this.#send("GET", url, undefined, async (response) => {
+      return new Uint8Array(await response.arrayBuffer());
+    });
   }
 
   async findMissing(sha256: string[]): Promise<string[]> {
@@ -80,7 +81,7 @@ export class ApiClient {
   }
 
   async upload(sha256: string, bytes: Uint8Array<ArrayBuffer>): Promise<void> {
-    await this.#send("PUT", `/blobs/${sha256}`, bytes);
+    await this.#send("PUT", `/blobs/${sha256}`, bytes, (response) => response.arrayBuffer());
   }
 
   saveDraft(
@@ -98,7 +99,10 @@ export class ApiClient {
   }
 
   share(id: string, visibility: Visibility, expectedVersion?: number): Promise<ShareResult> {
-    return this.#json("PUT", `/items/${id}/sharing`, { visibility, expectedVersion });
+    // If the answer gets lost, the owner may have stopped sharing before a repeat arrives, which
+    // would then undo that. Going private again harms nobody.
+    const attempts = visibility === "private" ? ATTEMPTS : 1;
+    return this.#json("PUT", `/items/${id}/sharing`, { visibility, expectedVersion }, attempts);
   }
 
   recordBackup(): Promise<unknown> {
@@ -109,29 +113,40 @@ export class ApiClient {
     return this.#json("POST", "/restore/records", record);
   }
 
-  async #json<T>(method: string, path: string, body?: unknown): Promise<T> {
+  async #json<T>(method: string, path: string, body?: unknown, attempts = ATTEMPTS): Promise<T> {
     const payload = body === undefined ? undefined : JSON.stringify(body);
-    return (await this.#send(method, path, payload)).json() as Promise<T>;
+    return this.#send(method, path, payload, (response) => response.json() as Promise<T>, attempts);
   }
 
-  async #send(method: string, path: string, body?: string | Uint8Array<ArrayBuffer>) {
+  /** `read` runs as part of the attempt, so an answer that breaks off is asked for again too. */
+  async #send<T>(
+    method: string,
+    path: string,
+    body: string | Uint8Array<ArrayBuffer> | undefined,
+    read: (response: Response) => Promise<T>,
+    attempts = ATTEMPTS,
+  ): Promise<T> {
     const headers: Record<string, string> = { Authorization: `Bearer ${this.#token}` };
     if (typeof body === "string") headers["Content-Type"] = "application/json";
 
     for (let attempt = 1; ; attempt++) {
       let failure: CliError;
+      let wait = RETRY_DELAY_MS * 2 ** (attempt - 1);
       try {
         const url = `${this.url}/api/v1${path}`;
         // Never follow a redirect: it would lead to a sign-in page, not to the API.
         const response = await fetch(url, { method, headers, body, redirect: "manual" });
-        if (response.ok) return response;
+        if (response.ok) return await read(response);
         failure = await toError(response);
+        const requested = Number(response.headers.get("Retry-After") ?? 0) * 1000;
+        if (requested > wait) wait = Math.min(requested, LONGEST_WAIT_MS);
       } catch (error) {
         const reason = error instanceof Error ? (error.cause ?? error) : error;
         failure = new CliError("UNAVAILABLE", `Could not reach ${this.url}: ${reason}`);
       }
-      if (failure.code !== "UNAVAILABLE" || attempt === ATTEMPTS) throw failure;
-      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS * 2 ** (attempt - 1)));
+      if (failure.code !== "UNAVAILABLE" || attempt >= attempts) throw failure;
+      // Uploads run side by side. Spreading them out keeps them from all returning at once.
+      await new Promise((resolve) => setTimeout(resolve, wait * (1 + Math.random() / 2)));
     }
   }
 }
@@ -143,7 +158,8 @@ async function toError(response: Response): Promise<CliError> {
     return new CliError(code, message, details);
   } catch {
     // Not from KeepStuff: a proxy, or Cloudflare Access guarding the API path by mistake.
-    const code = response.status >= 500 ? "UNAVAILABLE" : "INTERNAL";
+    const isOutage = response.status >= 500 || response.status === 429;
+    const code = isOutage ? "UNAVAILABLE" : "INTERNAL";
     return new CliError(code, `Unexpected answer from the server (HTTP ${response.status})`);
   }
 }

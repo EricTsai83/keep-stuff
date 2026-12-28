@@ -32,6 +32,8 @@ import {
 } from "./library.ts";
 
 const REBUILD_PATH = "/system/rebuild";
+const OPEN_DURING_MAINTENANCE =
+  /^\/admin\/api\/(?:system\/rebuild|tokens(?:\/[^/]+)?|items\/[^/]+\/sharing)$/;
 
 /**
  * During maintenance only a restore may write. That includes tokens, because an installation
@@ -39,9 +41,18 @@ const REBUILD_PATH = "/system/rebuild";
  */
 const closedDuringMaintenance: MiddlewareHandler<AppEnv> = async (c, next) => {
   const isWrite = c.req.method !== "GET" && c.req.method !== "HEAD";
-  const isRestore = c.req.path.endsWith(REBUILD_PATH) || /\/tokens(\/|$)/.test(c.req.path);
-  if (isWrite && !isRestore && inMaintenance(c.env)) {
+  const isOpen = OPEN_DURING_MAINTENANCE.test(c.req.path);
+  if (isWrite && !isOpen && inMaintenance(c.env)) {
     throw new AppError("UNAVAILABLE", "Maintenance is in progress. Try again later");
+  }
+  await next();
+};
+
+/** The owner may hide what a restore brought back before anyone can see it, but not share. */
+const onlyWithdrawDuringMaintenance: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const { visibility } = await parseBody(c, schemas.share);
+  if (visibility !== "private" && inMaintenance(c.env)) {
+    throw new AppError("UNAVAILABLE", "Maintenance is in progress. Share it afterwards");
   }
   await next();
 };
@@ -52,7 +63,7 @@ export const admin = new Hono<AppEnv>()
   .get("/items", listItemsHandler)
   .get("/items/:id", getItemHandler)
   .get("/items/:id/versions/:version", getVersionHandler)
-  .put("/items/:id/sharing", setSharingHandler)
+  .put("/items/:id/sharing", onlyWithdrawDuringMaintenance, setSharingHandler)
   .post("/items/:id/versions/:version/restore", async (c) => {
     const { expectedVersion } = await parseBody(c, schemas.restoreVersion);
     const id = itemIdOf(c);

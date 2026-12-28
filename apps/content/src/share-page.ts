@@ -17,6 +17,7 @@ export function sharePage(origins: Origins, item: SharedItem): Response | null {
     noindex: visibility !== "public",
     head: html`<link rel="canonical" href="${shareUrl}">
 <link rel="alternate" type="application/json" href="${manifestUrl}">
+<link rel="modulepreload" href="/_keepstuff/time.js">
 <script type="module" src="/_keepstuff/share.js"></script>`,
     body: html`<body class="share" data-version="${version}" data-versions-url="${versionsUrl(shareUrl)}">
 <header>

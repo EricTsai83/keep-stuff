@@ -1,7 +1,14 @@
-import { applyD1Migrations, createScheduledController } from "cloudflare:test";
+import {
+  applyD1Migrations,
+  createExecutionContext,
+  createScheduledController,
+} from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { verifyPreviewToken } from "@keepstuff/core";
+import { errors } from "jose";
 import { beforeAll, describe, expect, it } from "vitest";
+import { createApp } from "../src/app.ts";
+import type { AccessKeys } from "../src/auth/access.ts";
 import worker from "../src/index.ts";
 import {
   accessToken,
@@ -68,6 +75,50 @@ describe("signing in", () => {
       expect((await send(path)).status, path).toBe(401);
     }
     expect((await send("/a/x-1/", { method: "POST" })).status).toBe(401);
+  });
+
+  it("answers plain HTTP only with a redirect", async () => {
+    const plain = ORIGIN.replace("https:", "http:");
+    for (const path of ["/", "/a/x-1/v/1/", "/api/v1/items?limit=1"]) {
+      const response = await send(plain + path, { redirect: "manual" });
+      expect(response.status).toBe(308);
+      expect(response.headers.get("Location")).toBe(ORIGIN + path);
+    }
+    expect((await send("/explore/")).headers.get("Strict-Transport-Security")).toMatch(/max-age/);
+  });
+
+  it("reports an outage of the sign-in keys as one, and still lets nobody in", async () => {
+    const token = await accessToken();
+    const attempt = (keys: AccessKeys) =>
+      createApp({ accessKeys: keys }).fetch(
+        new Request(`${ORIGIN}/admin/api/items`, { headers: { "Cf-Access-Jwt-Assertion": token } }),
+        env,
+        createExecutionContext(),
+      );
+    const failures = [
+      new TypeError("fetch failed"),
+      new errors.JWKSTimeout(),
+      new errors.JOSEError("Expected 200 OK from the JSON Web Key Set HTTP response"),
+    ];
+    for (const failure of failures) {
+      const response = await attempt(() => () => Promise.reject(failure));
+      expect(response.status).toBe(503);
+    }
+    const unknownKey = await attempt(() => () => Promise.reject(new errors.JWKSNoMatchingKey()));
+    expect(unknownKey.status).toBe(401);
+  });
+
+  it("lets browsers keep hashed assets, but never the fallback page under their name", async () => {
+    const token = await accessToken();
+    const open = async (path: string, type: string) => {
+      const answer = async () => new Response("x", { headers: { "Content-Type": type } });
+      const assets = { ASSETS: { fetch: answer } as never };
+      const response = await withToken(token, path, assets);
+      return response.headers.get("Cache-Control") ?? "";
+    };
+    expect(await open("/assets/index-a1b2.js", "text/javascript")).toContain("immutable");
+    expect(await open("/assets/index-gone.js", "text/html; charset=utf-8")).not.toContain("immu");
+    expect(await open("/", "text/html")).not.toContain("immutable");
   });
 
   it("honours the development sign-in on localhost only", async () => {
@@ -144,7 +195,15 @@ describe("the system", () => {
     const closed = { MAINTENANCE: "true" };
     expect((await owner("POST", "/system/rebuild")).status).toBe(403);
     const deletion = { expectedVersion: 1, expectedDraftRevision: 0 };
-    expect((await owner("DELETE", "/items/some-item", deletion, closed)).status).toBe(503);
+    // Not even an item that is named like a part of the API that stays open.
+    for (const id of ["some-item", "tokens", "rebuild"]) {
+      expect((await owner("DELETE", `/items/${id}`, deletion, closed)).status, id).toBe(503);
+    }
+    // What a restore brought back can be hidden before anyone sees it, but not shared.
+    const share = { visibility: "public", expectedVersion: 1 };
+    expect((await owner("PUT", "/items/some-item/sharing", share, closed)).status).toBe(503);
+    const hide = { visibility: "private" };
+    expect((await owner("PUT", "/items/some-item/sharing", hide, closed)).status).toBe(404);
     // Importing a backup needs a token, which an empty database does not have yet.
     const tokenInput = { name: "restore", scopes: ["restore"] };
     expect((await owner("POST", "/tokens", tokenInput, closed)).status).toBe(201);
@@ -158,7 +217,7 @@ describe("the system", () => {
       phases.add(step.body.phase);
       cursor = step.body.nextCursor;
     } while (cursor);
-    expect([...phases]).toEqual(["deletions", "versions", "sharing", "files"]);
+    expect([...phases]).toEqual(["revocations", "deletions", "versions", "sharing", "files"]);
   });
 
   it("reports status, backups and scheduled work", async () => {
@@ -170,6 +229,9 @@ describe("the system", () => {
       const controller = createScheduledController({ cron, scheduledTime: new Date() });
       await worker.scheduled(controller, env);
     }
+    const after = await owner("GET", "/system");
+    expect(after.body).toMatchObject({ cleanupProblem: null, missingFiles: 0 });
+    expect(after.body.lastMaintenanceAt).toMatch(/Z$/);
   });
 
   it("marks every API answer as not cacheable", async () => {

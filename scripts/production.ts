@@ -14,12 +14,95 @@ const PLACEHOLDERS = {
 export const APPS = ["content", "manage"] as const;
 export type AppName = (typeof APPS)[number];
 
+/** The production settings of an app, as text. The files are JSON with comments. */
+function productionSettings(app: AppName): string {
+  const text = readFileSync(join(root, `apps/${app}/wrangler.jsonc`), "utf8");
+  return text.slice(text.indexOf('"production"'));
+}
+
+/**
+ * Stops an automatic release while the installation is closed. Opening it halfway through a
+ * restore could show readers what was already withdrawn, so that is for a person to decide.
+ */
+export async function requireOpenSite(): Promise<void> {
+  const state = await readSiteState();
+  if (state === "open") return;
+  const problem =
+    state === "closed"
+      ? "The site is in maintenance mode"
+      : `Could not tell whether the site is in maintenance mode (${state.problem})`;
+  console.error(`${problem}. Nothing was deployed. Run "pnpm release" yourself to open the site.`);
+  process.exit(1);
+}
+
+export async function readSiteState(): Promise<"open" | "closed" | { problem: string }> {
+  const [, origin] = /"SITE_ORIGIN": "([^"]+)"/.exec(productionSettings("manage")) ?? [];
+  try {
+    const signal = AbortSignal.timeout(20_000);
+    const response = await fetch(`${origin}/explore/index.json`, { signal, redirect: "manual" });
+    if (response.headers.has("X-KeepStuff-Maintenance")) return "closed";
+    const isOpen = response.ok && "items" in ((await response.json()) as object);
+    return isOpen ? "open" : { problem: `HTTP ${response.status}` };
+  } catch (error) {
+    return { problem: String(error) };
+  }
+}
+
+/** Runs one statement in the production database and returns its rows. */
+function queryDatabase(sql: string): unknown[] {
+  const args = [
+    "d1",
+    "execute",
+    "DB",
+    "--remote",
+    "--env",
+    "production",
+    "--json",
+    "--command",
+    sql,
+  ];
+  const cwd = join(root, "apps/manage");
+  const { status, stdout } = spawnSync(join(cwd, "node_modules/.bin/wrangler"), args, {
+    cwd,
+    encoding: "utf8",
+    stdio: ["inherit", "pipe", "inherit"],
+  });
+  if (status !== 0) {
+    console.error(stdout);
+    process.exit(status ?? 1);
+  }
+  return (JSON.parse(stdout) as { results: unknown[] }[])[0]?.results ?? [];
+}
+
+/**
+ * Restoring D1 brings back what was withdrawn since, until a rebuild replays the journal. The
+ * restored database has no sign of a rebuild, so a closed site stays closed without one.
+ */
+export function requireRebuild(state: "closed" | { problem: string }): void {
+  if (queryDatabase("SELECT value FROM system_state WHERE key = 'rebuilt_at'").length > 0) return;
+  const isUnknown = state !== "closed";
+  // Before the first release there is no site to ask, and nothing that could come back.
+  if (isUnknown && queryDatabase("SELECT id FROM items LIMIT 1").length === 0) return;
+  const reason = isUnknown
+    ? `Could not tell whether the site is closed (${state.problem}), and the`
+    : "Still closed: the";
+  console.error(
+    `${reason} database was not rebuilt since the site last closed. Open the management UI, go to
+"設定" and press "開始重建". If you did not restore anything, run "pnpm release --without-rebuild".`,
+  );
+  process.exit(1);
+}
+
+/** Every closing of the site needs its own rebuild. */
+export function forgetRebuild(): void {
+  queryDatabase("DELETE FROM system_state WHERE key = 'rebuilt_at'");
+}
+
 /** Stops before anything is deployed with the example values of the repository. */
 export function requireSettings(): void {
   const problems = APPS.flatMap((app) => {
     const path = `apps/${app}/wrangler.jsonc`;
-    const text = readFileSync(join(root, path), "utf8");
-    const production = text.slice(text.indexOf('"production"'));
+    const production = productionSettings(app);
     return Object.entries(PLACEHOLDERS)
       .filter(([placeholder]) => production.includes(placeholder))
       .map(([, name]) => `  ${path}: set ${name}`);

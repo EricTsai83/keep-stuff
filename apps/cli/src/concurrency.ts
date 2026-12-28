@@ -1,4 +1,7 @@
-/** Runs a task for every item, a few at a time. Stops handing out work after a failure. */
+/**
+ * Runs a task for every item, a few at a time. After a failure it hands out no more work, and
+ * throws only once the tasks under way have ended, so that none of them disturbs a retry.
+ */
 export async function forEachLimit<T>(
   items: readonly T[],
   limit: number,
@@ -17,5 +20,8 @@ export async function forEachLimit<T>(
       }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  const workers = Array.from({ length: Math.min(limit, items.length) }, worker);
+  const results = await Promise.allSettled(workers);
+  const failure = results.find((result) => result.status === "rejected");
+  if (failure) throw failure.reason;
 }

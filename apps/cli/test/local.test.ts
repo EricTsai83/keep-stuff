@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -101,6 +101,22 @@ describe("checking a page", () => {
     expect(() =>
       buildContent({ ...page, metadata: { title: null, description: null } }, {}, null),
     ).toThrow("--title");
+  });
+
+  it("stops at a folder that is far too big, without reading its files", async () => {
+    const files = Object.fromEntries(Array.from({ length: 600 }, (_, i) => [`f${i}.txt`, "x"]));
+    const page = await readPage(await folder({ "index.html": "", ...files }));
+    expect(page.files).toEqual([]);
+    expect(page.issues.map((issue) => issue.code)).toContain("TOO_MANY_FILES");
+  });
+
+  it("previews go on when a file cannot be read", async () => {
+    const root = await folder({ "index.html": "page", "locked.txt": "x" });
+    await chmod(join(root, "locked.txt"), 0);
+    const { url, server } = await startPreview(root);
+    expect((await fetch(`${url}locked.txt`)).status).toBe(400);
+    expect(await (await fetch(url)).text()).toBe("page");
+    server.close();
   });
 
   it("explains input that does not exist", async () => {
