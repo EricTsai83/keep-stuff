@@ -23,6 +23,7 @@ export function pageResponse(origins: Origins, page: Page): Response {
 <meta property="og:title" content="${title}">
 <meta property="og:description" content="${description}">
 <meta name="color-scheme" content="light dark">
+<link rel="icon" href="/_keepstuff/favicon.ico" sizes="32x32">
 <link rel="icon" href="/_keepstuff/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/_keepstuff/site.css">
 ${head}

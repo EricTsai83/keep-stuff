@@ -20,6 +20,7 @@ export function sharePage(origins: Origins, item: SharedItem): Response {
 <script type="module" src="/_keepstuff/share.js"></script>`,
     body: html`<body class="share" data-version="${version}">
 <header>
+<img src="/_keepstuff/icon.svg" alt="KeepStuff" width="24" height="24">
 <h1>${title}</h1>
 <p class="version"><span id="version">v${version}</span> · <span id="published">${timeElement(publishedAt)}</span> 更新</p>
 <p id="notice" role="status"></p>

@@ -10,7 +10,15 @@ export function App() {
     <>
       <header className="top">
         <Link href="/" className="brand">
-          KeepStuff
+          <picture>
+            <source
+              media="(max-width: 480px)"
+              srcSet="/_keepstuff/icon.svg"
+              width="32"
+              height="32"
+            />
+            <img src="/_keepstuff/logo.svg" alt="KeepStuff" width="138" height="32" />
+          </picture>
         </Link>
         <nav>
           <Link href="/" className={(active) => (active ? "active" : "")}>
