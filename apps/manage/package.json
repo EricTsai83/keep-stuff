@@ -1,0 +1,33 @@
+{
+  "name": "@keepstuff/manage",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build && wrangler deploy --env production --dry-run --outdir dist/worker",
+    "build:ui": "vite build",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p ui",
+    "types": "wrangler types --include-runtime=false --strict-vars=false"
+  },
+  "dependencies": {
+    "@keepstuff/core": "workspace:*",
+    "@keepstuff/store": "workspace:*",
+    "hono": "^5.0.6",
+    "jose": "^6.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "@tanstack/react-query": "^5.109.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
+    "wouter": "^3.13.0",
+    "wrangler": "^4.177.0"
+  }
+}
