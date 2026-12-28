@@ -1,0 +1,131 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "../support/keepstuff.ts";
+
+const work = (page: Page) => page.frameLocator("iframe").getByRole("heading");
+const notice = (page: Page) => page.getByRole("status");
+const update = (page: Page) => page.getByRole("button", { name: "更新" });
+const DATE_TIME = /\d{4}[-/]\d{2}[-/]\d{2} \d{2}:\d{2}/;
+const nextCheck = (page: Page) => page.clock.fastForward(61_000);
+
+test("an open page offers a new version, and the reader decides when to switch", async ({
+  page,
+  cli,
+  id,
+  writePage,
+}) => {
+  await cli.publish(id, await writePage("第一版"));
+  const { shareUrl } = await cli.share(id, "link");
+  const [first] = (await cli.run("history", id)).versions;
+  await page.clock.install();
+  await page.goto(shareUrl);
+  await expect(work(page)).toHaveText("第一版");
+
+  // A draft is nobody else's business.
+  const saved = await cli.run("save", await writePage("草稿"), "--id", id, "--expect-new");
+  expect(saved).toMatchObject({ ok: true, revision: 1 });
+  const checked = page.waitForResponse(/versions\.json/);
+  await nextCheck(page);
+  await checked;
+  await expect(update(page)).toBeHidden();
+
+  await cli.publish(id, await writePage("第二版"), 1);
+  await nextCheck(page);
+  await expect(notice(page)).toContainText("有新版 v2");
+  await expect(notice(page)).toContainText(DATE_TIME);
+  await expect(work(page)).toHaveText("第一版");
+
+  await update(page).click();
+  await expect(work(page)).toHaveText("第二版");
+  await expect(page.locator("#version")).toHaveText("v2");
+  await expect(page).toHaveURL(shareUrl);
+  await expect(update(page)).toBeHidden();
+
+  await page.reload();
+  await expect(work(page)).toHaveText("第二版");
+  await page.goto(first.versionUrl);
+  await expect(page.getByRole("heading")).toHaveText("第一版");
+});
+
+test("a page in a background tab does not check for updates", async ({
+  page,
+  cli,
+  id,
+  writePage,
+}) => {
+  await cli.publish(id, await writePage("背景分頁"));
+  const { shareUrl } = await cli.share(id, "link");
+  let checks = 0;
+  page.on("request", (request) => {
+    if (request.url().endsWith("versions.json")) checks++;
+  });
+  const setHidden = (hidden: boolean) =>
+    page.evaluate((value) => {
+      Object.defineProperty(document, "hidden", { value, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+
+  await page.clock.install();
+  await page.goto(shareUrl);
+  await expect(work(page)).toBeVisible();
+  await setHidden(true);
+  await page.clock.fastForward(600_000);
+  expect(checks).toBe(0);
+
+  const checked = page.waitForResponse(/versions\.json/);
+  await setHidden(false);
+  await checked;
+  expect(checks).toBe(1);
+});
+
+test("an open page closes once sharing stops, and the old links stop working", async ({
+  page,
+  cli,
+  id,
+  writePage,
+}) => {
+  await cli.publish(id, await writePage("即將撤回"));
+  const { shareUrl } = await cli.share(id, "link");
+  const [version] = (await cli.run("history", id)).versions;
+  await page.clock.install();
+  await page.goto(shareUrl);
+  await expect(work(page)).toBeVisible();
+
+  await cli.run("share", id, "--to", "private");
+  await nextCheck(page);
+  await expect(notice(page)).toHaveText("作品已停止分享或刪除");
+  await expect(page.locator("iframe")).toHaveCount(0);
+
+  for (const url of [shareUrl, version.versionUrl]) {
+    expect((await page.goto(url))?.status()).toBe(404);
+  }
+  const again = await cli.share(id, "link");
+  expect(again.shareUrl).toBe(shareUrl);
+});
+
+test.describe("in another time zone", () => {
+  test.use({ timezoneId: "America/New_York" });
+  test("times are shown in the reader's own time zone", async ({ page, cli, id, writePage }) => {
+    const { publishedAt } = await cli.publish(id, await writePage("時區"));
+    const { shareUrl } = await cli.share(id, "link");
+    await page.goto(shareUrl);
+    const time = page.locator("#published time");
+    await expect(time).toHaveAttribute("datetime", publishedAt);
+    const hour = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "America/New_York",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(publishedAt));
+    await expect(time).toContainText(hour);
+  });
+});
+
+test.describe("without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+  test("the page still shows its content and a UTC time", async ({ page, cli, id, writePage }) => {
+    await cli.publish(id, await writePage("沒有指令碼"));
+    const { shareUrl } = await cli.share(id, "link");
+    await page.goto(shareUrl);
+    await expect(work(page)).toHaveText("沒有指令碼");
+    await expect(page.locator("#published")).toContainText("UTC");
+  });
+});

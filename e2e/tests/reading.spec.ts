@@ -1,0 +1,107 @@
+import type { FrameLocator, Page } from "@playwright/test";
+import { CONTENT_ORIGIN, expect, SITE, SITE_ORIGIN, test } from "../support/keepstuff.ts";
+
+const work = (page: Page) => page.frameLocator("iframe");
+const result = (frame: FrameLocator | Page, name: string) => frame.locator(`[data-name="${name}"]`);
+
+async function expectWorkingSite(frame: FrameLocator | Page) {
+  await expect(result(frame, "done")).toHaveText("yes");
+  await expect(result(frame, "data")).toHaveText("相對路徑");
+  await expect(result(frame, "module")).toHaveText("延後載入");
+  await expect(result(frame, "font")).toHaveText("loaded");
+  await expect(result(frame, "image")).toHaveText("loaded");
+  await expect(frame.locator("h1")).toHaveCSS("color", "rgb(1, 2, 3)");
+  await frame.getByRole("button", { name: "加一" }).click();
+  await expect(frame.locator("#count")).toHaveText("1");
+}
+
+async function expectIsolated(frame: FrameLocator | Page) {
+  for (const name of ["storage", "cookie", "external", "outside-folder", "parent"]) {
+    await expect(result(frame, name), name).toHaveText("blocked");
+  }
+}
+
+test("a folder with modules, fonts, images and data works directly and through its share link", async ({
+  page,
+  cli,
+  id,
+}) => {
+  await cli.publish(id, SITE);
+  const { shareUrl } = await cli.share(id, "link");
+  const [version] = (await cli.run("history", id)).versions;
+
+  await page.goto(version.versionUrl);
+  await expectWorkingSite(page);
+  await expectIsolated(page);
+  await page.getByRole("link", { name: "第二頁" }).click();
+  await expect(page.getByRole("heading", { name: "第二頁" })).toBeVisible();
+
+  // Readers see the site's address. The page itself runs on the content host.
+  expect(shareUrl).toMatch(`${SITE_ORIGIN}/a/`);
+  expect(version.versionUrl).toMatch(`${CONTENT_ORIGIN}/a/`);
+  await page.goto(shareUrl);
+  await expect(page.locator("iframe")).toHaveAttribute("src", version.versionUrl);
+  await expectWorkingSite(work(page));
+  await expectIsolated(work(page));
+  await expect(page).toHaveURL(shareUrl);
+});
+
+test("another site can embed a version, and the version cannot touch that site", async ({
+  page,
+  cli,
+  id,
+  embed,
+}) => {
+  await cli.publish(id, SITE);
+  await cli.share(id, "link");
+  const [version] = (await cli.run("history", id)).versions;
+
+  await embed(version.versionUrl);
+  await expectWorkingSite(work(page));
+  await expectIsolated(work(page));
+  await expect(page).toHaveURL("https://blog.example/article");
+});
+
+test("another site can embed the share link", async ({ page, cli, id, writePage, embed }) => {
+  await cli.publish(id, await writePage("嵌入共同連結"));
+  const { shareUrl } = await cli.share(id, "link");
+  await embed(shareUrl);
+  await expect(work(page).frameLocator("iframe").getByRole("heading")).toHaveText("嵌入共同連結");
+});
+
+test("the management UI cannot be embedded", async ({ page, embed }) => {
+  // Browsers show a refused frame in different ways, but the UI always starts with this request.
+  let started = 0;
+  page.on("request", (request) => {
+    if (request.url().startsWith(`${SITE_ORIGIN}/admin/api/`)) started++;
+  });
+  await page.goto(SITE_ORIGIN);
+  await expect.poll(() => started).toBeGreaterThan(0);
+  await page.goto("about:blank");
+
+  started = 0;
+  await embed(`${SITE_ORIGIN}/`);
+  await expect(page.getByRole("heading", { name: "部落格" })).toBeVisible();
+  await page.waitForTimeout(1000);
+  expect(started).toBe(0);
+});
+
+test("only public items appear in the public list, and search finds them", async ({
+  page,
+  cli,
+  id,
+  writePage,
+}) => {
+  const hidden = `${id}-link`;
+  await cli.publish(id, await writePage(`公開 ${id}`));
+  await cli.share(id, "public");
+  await cli.publish(hidden, await writePage(`連結 ${id}`));
+  await cli.share(hidden, "link");
+
+  await page.goto(`${SITE_ORIGIN}/explore/`);
+  await page.getByLabel("搜尋公開作品").fill(id);
+  await expect(page.getByRole("link")).toHaveCount(1);
+  await expect(page.getByRole("status")).toContainText("1 件");
+  await page.getByRole("link", { name: `公開 ${id}` }).click();
+  await expect(page).toHaveURL(`${SITE_ORIGIN}/a/${id}/`);
+});

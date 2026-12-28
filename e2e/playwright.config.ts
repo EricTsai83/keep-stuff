@@ -1,0 +1,36 @@
+import { defineConfig, devices } from "@playwright/test";
+import { CONTENT_ORIGIN, SITE_ORIGIN } from "./addresses.ts";
+
+export default defineConfig({
+  testDir: "tests",
+  fullyParallel: true,
+  workers: 3,
+  forbidOnly: Boolean(process.env.CI),
+  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
+  use: {
+    baseURL: SITE_ORIGIN,
+    ignoreHTTPSErrors: true,
+    locale: "zh-TW",
+    timezoneId: "Asia/Taipei",
+    trace: "retain-on-failure",
+  },
+  projects: [
+    {
+      name: "chromium",
+      use: {
+        ...devices["Desktop Chrome"],
+        // Chrome keeps public sites from framing this computer. Real installations are public.
+        launchOptions: { args: ["--disable-features=LocalNetworkAccessChecks"] },
+      },
+    },
+    { name: "firefox", use: devices["Desktop Firefox"] },
+    { name: "webkit", use: devices["Desktop Safari"] },
+  ],
+  webServer: {
+    command: "node server.ts",
+    url: `${CONTENT_ORIGIN}/_keepstuff/site.css`, // The last one to start.
+    ignoreHTTPSErrors: true,
+    timeout: 90_000,
+    gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },
+  },
+});
