@@ -60,8 +60,9 @@ const make = Effect.fn("ApiClient.make")(function* ({ url, token }: Connection) 
 
   return {
     url,
+    // An empty cursor is none. Taken for one, it would ask for what comes after the last page.
     listItems: ({ query = "", cursor, limit = 50, sort = "updated" }: ListQuery) =>
-      call(client.listItems({ query: { query, cursor, limit, sort } })),
+      call(client.listItems({ query: { query, cursor: cursor || undefined, limit, sort } })),
     getItem: (id: string) => call(client.getItem({ params: { id } })),
     getVersion: (id: string, version: number) =>
       call(client.getVersion({ params: { id, version } })),
@@ -124,9 +125,12 @@ const sendReliably = Effect.fnUntraced(function* (
   execute: Effect.Effect<HttpClientResponse.HttpClientResponse, HttpClientError>,
 ) {
   // The body is read as part of the attempt, so an answer that breaks off is asked for again too.
+  // Something in between may have cut it short unnoticed, and then it is no JSON any more.
   const attempt = Effect.gen(function* () {
     const response = yield* execute;
-    return { response, body: yield* response.arrayBuffer };
+    const body = yield* response.arrayBuffer;
+    if (isSuccess(response) && !isFile(response)) yield* response.json;
+    return { response, body };
   }).pipe(
     // Never follow a redirect: it would lead to a sign-in page, not to the API.
     Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
@@ -142,7 +146,7 @@ const sendReliably = Effect.fnUntraced(function* (
     if (result._tag === "Success") {
       const { response, body } = result.success;
       const { status, headers } = response;
-      if (status >= 200 && status < 300) {
+      if (isSuccess(response)) {
         return HttpClientResponse.fromWeb(request, new Response(body, { status, headers }));
       }
       failure = toError(status, body);
@@ -154,6 +158,10 @@ const sendReliably = Effect.fnUntraced(function* (
     yield* Effect.sleep(wait * (1 + Math.random() / 2));
   }
 });
+
+type Answer = HttpClientResponse.HttpClientResponse;
+const isSuccess = ({ status }: Answer) => status >= 200 && status < 300;
+const isFile = ({ headers }: Answer) => headers["content-type"] === "application/octet-stream";
 
 function unreachable(url: string, error: HttpClientError): CliError {
   const cause = error.cause instanceof Error ? (error.cause.cause ?? error.cause) : error;

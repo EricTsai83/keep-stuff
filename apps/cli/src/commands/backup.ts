@@ -23,6 +23,7 @@ import { ApiClient } from "../api-client.ts";
 import { uploadMissing } from "../content.ts";
 import { orNull, readJson, writeJson } from "../disk.ts";
 import { CliError, type CliErrorCode, hasCode, internal, invalidInput } from "../errors.ts";
+import { isLock, lockFolder } from "../folder-lock.ts";
 import { printResult, progress } from "../output.ts";
 import { downloadFiles } from "./library.ts";
 
@@ -40,7 +41,7 @@ const COPY_ATTEMPTS = 3;
  *   items/<id>/draft/draft.json, site/, source/
  *
  * Names with `.replaced-<time>` at the end are copies of what the server no longer has. See
- * `setAside`.
+ * `setAside`. Those with `.partial` or `.previous` are left from an export that was killed.
  */
 const MARKER = "backup.json";
 const DELETIONS = "deletions.json";
@@ -108,7 +109,7 @@ export const exportCommand = Effect.fn("export")(function* (options: {
   yield* api.recordBackup();
   const text = `Backed up ${counts.items} items (${counts.newVersions} new versions) to ${out}`;
   yield* printResult(options.json, { ok: true, out, completedAt, ...counts, replaced }, text);
-});
+}, Effect.scoped);
 
 type FailedItem = { id: string; message: string };
 /** Without permission, every other item would fail the same way. */
@@ -159,15 +160,22 @@ const copyItem = Effect.fn("copyItem")(function* (
   }
 });
 
-/** Refuses folders that are not backups, because an export also removes purged items. */
+/**
+ * Refuses folders that are not backups, because an export also removes purged items. Keeps out other
+ * exports until this one ends, because each would replace what the other is still writing.
+ */
 const openBackup = Effect.fn("openBackup")(function* (out: string) {
   const fs = yield* FileSystem.FileSystem;
-  const entries = yield* orNull(fs.readDirectory(out));
-  if (entries?.length) return yield* checkMarker(out);
+  const isEmpty = Effect.map(orNull(fs.readDirectory(out)), (names) => !names?.some(isEntry));
+  if (!(yield* isEmpty)) yield* checkMarker(out);
   yield* fs.makeDirectory(out, { recursive: true });
+  yield* lockFolder(out);
+  if (!(yield* isEmpty)) return;
   const marker = { schemaVersion: RECORD_SCHEMA_VERSION, completedAt: null };
   yield* writeJson(join(out, MARKER), marker);
 });
+
+const isEntry = (name: string) => !isLock(name);
 
 const checkMarker = Effect.fn("checkMarker")(function* (folder: string) {
   const marker = yield* readJson(join(folder, MARKER), Marker);
@@ -206,6 +214,10 @@ const exportItem = Effect.fn("exportItem")(function* (
   const api = yield* ApiClient;
   const fs = yield* FileSystem.FileSystem;
   if (!isItemId(item.id)) return yield* internal("The server sent an invalid item ID");
+  // Without it, the saved draft would seem to be of something else and be set aside.
+  if (item.draftRevision > 0 && item.draftFingerprint === null) {
+    return yield* internal("The server is older than this CLI. Update the server first");
+  }
   const folder = join(out, "items", item.id);
   const versionsFolder = join(folder, "versions");
   // Asked first, because the server refuses it while it is being restored. What a database went
@@ -372,13 +384,19 @@ const writeFolder = Effect.fn("writeFolder")(function* (
 ) {
   const fs = yield* FileSystem.FileSystem;
   const partial = `${target}.partial`;
+  const previous = `${target}.previous`;
   yield* fs.remove(partial, { recursive: true, force: true });
   yield* fs.makeDirectory(partial, { recursive: true });
   yield* downloadFiles(content, content.files, (kind) => join(partial, kind));
   yield* writeJson(join(partial, recordName), record);
-  yield* fs
-    .remove(target, { recursive: true, force: true })
-    .pipe(Effect.andThen(fs.rename(partial, target)), Effect.uninterruptible);
+  // The copy that is there goes last, so that one of the two exists whatever happens.
+  const removePrevious = fs.remove(previous, { recursive: true, force: true });
+  yield* removePrevious.pipe(
+    Effect.andThen(orNull(fs.rename(target, previous))),
+    Effect.andThen(fs.rename(partial, target)),
+    Effect.andThen(removePrevious),
+    Effect.uninterruptible,
+  );
 });
 
 /** Loads a backup into an installation that is in maintenance mode. Safe to run again. */

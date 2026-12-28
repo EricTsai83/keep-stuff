@@ -1,7 +1,8 @@
+import { spawnSync } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import type { DraftDetail, ItemDetail, VersionDetail } from "@keepstuff/core";
@@ -95,8 +96,10 @@ async function serveRoutes(routes: Record<string, Route>) {
         : result === undefined
           ? { status: 404, body: failure("NOT_FOUND") }
           : { status: 200, body: complete(name, result) };
-    response.writeHead(status);
-    response.end(typeof body === "string" ? body : JSON.stringify(body));
+    const isFile = typeof body === "string";
+    const type = isFile ? "application/octet-stream" : "application/json";
+    response.writeHead(status, { "Content-Type": type });
+    response.end(isFile ? body : JSON.stringify(body));
   });
   return { api, calls };
 }
@@ -111,11 +114,11 @@ it("asks again when an answer breaks off, or says to wait", async () => {
     } else if (attempts === 2) {
       response.writeHead(429).end("slow down");
     } else {
-      response.end("0123456789");
+      response.writeHead(200, { "Content-Type": "application/octet-stream" }).end("<!doctype>");
     }
   });
   const bytes = await api.download("a", 1, "site", "index.html");
-  expect(new TextDecoder().decode(bytes)).toBe("0123456789");
+  expect(new TextDecoder().decode(bytes)).toBe("<!doctype>");
   expect(attempts).toBe(3);
 });
 
@@ -624,6 +627,81 @@ it("makes a copy again whose list of files is damaged, and trusts no such list o
   served.version = { ...version, files: [] };
   await expect(exportCommand(api, { out: folder, json: true })).rejects.toMatchObject({
     code: "BACKUP_INCOMPLETE",
+  });
+});
+
+it("does not trust a complete answer that is only half of the JSON", async () => {
+  let attempts = 0;
+  const api = await serve((_request, response) => {
+    attempts++;
+    const page = JSON.stringify({ items: [], nextCursor: null });
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(attempts === 1 ? page.slice(0, 10) : page);
+  });
+  expect(await api.listItems({})).toEqual({ items: [], nextCursor: null });
+  expect(attempts).toBe(2);
+});
+
+it("leaves the saved draft alone when the server does not say what its own is", async () => {
+  const folder = await backupOf("kept");
+  const before = await readdir(join(folder, "items/kept"));
+  const { api, calls } = await serveRoutes({
+    "GET /deletions": () => ({ deletions: [] }),
+    "GET /items": () => list("kept"),
+    "GET /items/kept": () => ({
+      id: "kept",
+      latestVersion: 0,
+      draftRevision: 1,
+      draftFingerprint: null,
+      versions: [],
+    }),
+  });
+  await expect(exportCommand(api, { out: folder, json: true })).rejects.toMatchObject({
+    code: "BACKUP_INCOMPLETE",
+    details: { failed: [{ id: "kept", message: expect.stringContaining("Update the server") }] },
+  });
+  expect(calls).not.toContain("GET /items/kept/sharing");
+  expect(await readdir(join(folder, "items/kept"))).toEqual(before);
+});
+
+it("lets only one export at a time write to a folder", async () => {
+  const folder = await backupOf("kept");
+  let second: Promise<unknown> | undefined;
+  const routes = {
+    "GET /deletions": () => ({ deletions: [] }),
+    "GET /items": async () => {
+      second ??= exportCommand(api, { out: folder, json: true }).catch((error) => error);
+      await second;
+      return { items: [], nextCursor: null };
+    },
+    "POST /backups": () => ({ ok: true }),
+  };
+  const { api } = await serveRoutes(routes);
+  await exportCommand(api, { out: folder, json: true });
+  expect(await second).toMatchObject({ code: "UNAVAILABLE" });
+  // Nothing is left behind, so the next one can start.
+  await exportCommand(api, { out: folder, json: true });
+  expect((await readdir(folder)).filter((name) => name.startsWith("."))).toEqual([]);
+});
+
+it("goes on after an export that was killed, but not next to one on another computer", async () => {
+  const { api } = await serveRoutes({
+    "GET /deletions": () => ({ deletions: [] }),
+    "GET /items": () => ({ items: [], nextCursor: null }),
+    "POST /backups": () => ({ ok: true }),
+  });
+  const folder = join(await newFolder(), "backup");
+  await mkdir(folder);
+  const id = "00000000-0000-4000-8000-000000000000";
+  const { pid } = spawnSync(process.execPath, ["--version"]); // It has ended by now.
+  await writeFile(join(folder, `.in-use-${pid}-${encodeURIComponent(hostname())}-${id}`), "");
+  await exportCommand(api, { out: folder, json: true });
+  expect((await readdir(folder)).sort()).toEqual(["backup.json", "deletions.json"]);
+
+  await writeFile(join(folder, `.in-use-${pid}-elsewhere-${id}`), "");
+  await expect(exportCommand(api, { out: folder, json: true })).rejects.toMatchObject({
+    code: "UNAVAILABLE",
+    message: expect.stringContaining("elsewhere"),
   });
 });
 

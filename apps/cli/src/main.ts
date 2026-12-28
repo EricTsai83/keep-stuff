@@ -13,8 +13,10 @@ import * as GlobalFlag from "effect/cli/GlobalFlag";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Runtime from "effect/Runtime";
 import manifest from "../package.json" with { type: "json" };
 import { ApiClient } from "./api-client.ts";
+import { attachValues } from "./arguments.ts";
 import { exportCommand, importCommand } from "./commands/backup.ts";
 import { loginCommand, manageCommand } from "./commands/connection.ts";
 import {
@@ -133,7 +135,9 @@ const list = Command.make(
     json,
     query: optional(text("query", "text")),
     // The server knows how many it allows, so it judges anything that is not a number as well.
-    limit: optional(text("limit", "number").pipe(Flag.map(Number))),
+    limit: optional(
+      text("limit", "number").pipe(Flag.map((limit) => (limit ? Number(limit) : undefined))),
+    ),
     cursor: optional(text("cursor", "cursor")),
   },
   (options) => reminding(connected(listCommand(options))),
@@ -207,7 +211,18 @@ const skill = Command.make("skill").pipe(
   Command.withSubcommands([installSkill]),
 );
 
-const keepstuff = Command.make("keepstuff").pipe(
+const keepstuff = Command.make(
+  "keepstuff",
+  // Not a global flag, because `get` has a `--version` of its own, and any other command must not
+  // pass for one that worked if it is given one.
+  {
+    version: toggle("version", "print the version of this CLI").pipe(Flag.withAlias("V")),
+  },
+  ({ version }): Effect.Effect<void, ShowHelp> =>
+    version
+      ? printResult(false, null, manifest.version)
+      : Effect.fail(new ShowHelp({ commandPath: ["keepstuff"], errors: [] })),
+).pipe(
   Command.withDescription("Keep, publish and share AI-made web pages"),
   Command.withSubcommands([
     skill,
@@ -227,15 +242,6 @@ const keepstuff = Command.make("keepstuff").pipe(
 );
 
 // ── Running ──────────────────────────────────────────────────────────────────────────────────
-
-const Version = GlobalFlag.Action({
-  flag: Flag.Boolean("version").pipe(
-    Flag.withAlias("V"),
-    Flag.withDescription("print the version of this CLI"),
-    Flag.withDefault(false),
-  ),
-  run: () => printResult(false, null, manifest.version),
-});
 
 /** Help that was not asked for is about a mistake, so it must not pass for a result. */
 const presenter = CliOutput.Presenter.of({
@@ -258,14 +264,31 @@ const fail = Effect.fnUntraced(function* (cause: Cause.Cause<unknown>) {
   process.exitCode = 1;
 });
 
-Command.run(keepstuff, { version: manifest.version }).pipe(
+/**
+ * Ends the way it would have without any cleaning up, so that a caller can tell the signals apart.
+ * Effect has removed its own listeners by now, and `once` those here.
+ */
+let received: NodeJS.Signals | undefined;
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, () => {
+    received = signal;
+  });
+}
+const teardown: Runtime.Teardown = (exit, onExit) =>
+  received ? void process.kill(process.pid, received) : Runtime.defaultTeardown(exit, onExit);
+
+const given = process.argv.slice(2);
+/** `keepstuff help publish` asks for the same as `keepstuff publish --help`. */
+const args = given[0] === "help" ? [...given.slice(1), "--help"] : given;
+
+Command.runWith(keepstuff, { version: manifest.version })(attachValues(keepstuff, args)).pipe(
   Effect.catchCause(fail),
   Effect.provide(
     Layer.mergeAll(
       NodeServices.layer,
-      CliConfig.layer({ builtIns: [GlobalFlag.Help, Version] }),
+      CliConfig.layer({ builtIns: [GlobalFlag.Help] }),
       CliOutput.layerPresenter(presenter),
     ),
   ),
-  NodeRuntime.runMain,
+  NodeRuntime.runMain({ teardown }),
 );

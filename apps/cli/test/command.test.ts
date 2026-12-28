@@ -1,0 +1,119 @@
+import { execFileSync, spawn } from "node:child_process";
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { text } from "node:stream/consumers";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import manifest from "../package.json" with { type: "json" };
+
+/** Runs the command that users get, because how it reads its arguments is a promise to scripts. */
+
+const root = join(import.meta.dirname, "..");
+let folder: string;
+let server: Server;
+let requests: string[] = [];
+
+beforeAll(async () => {
+  execFileSync("pnpm", ["run", "build"], { cwd: root, stdio: "ignore" });
+  folder = await mkdtemp(join(tmpdir(), "keepstuff-command-"));
+  await writeFile(join(folder, "index.html"), "<!doctype html><title>Page</title>");
+  server = createServer((request, response) => {
+    requests.push(`${request.method} ${request.url?.replace("/api/v1", "")}`);
+    const isList = request.url?.startsWith("/api/v1/items?");
+    response.writeHead(isList ? 200 : 404, { "Content-Type": "application/json" });
+    const missing = { ok: false, error: { code: "NOT_FOUND", message: "It does not exist" } };
+    response.end(JSON.stringify(isList ? { items: [], nextCursor: null } : missing));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "localhost", resolve));
+});
+afterAll(() => server.close());
+
+function start(...args: string[]) {
+  const { port } = server.address() as AddressInfo;
+  const child = spawn(process.execPath, [join(root, "dist/keepstuff.js"), ...args], {
+    cwd: folder,
+    env: {
+      ...process.env,
+      HOME: folder,
+      XDG_CONFIG_HOME: folder,
+      KEEPSTUFF_URL: `http://localhost:${port}`,
+      KEEPSTUFF_TOKEN: "ks_test",
+    },
+  });
+  const end = new Promise<{ code: number | null; signal: string | null }>((resolve) =>
+    child.on("close", (code, signal) => resolve({ code, signal })),
+  );
+  return { child, end };
+}
+
+async function run(...args: string[]) {
+  requests = [];
+  const { child, end } = start(...args);
+  child.stdin.end();
+  const [out, err, { code }] = await Promise.all([text(child.stdout), text(child.stderr), end]);
+  return { code, out, err, requests };
+}
+
+it.each(["--version", "-V"])("prints its version with %s", async (flag) => {
+  expect(await run(flag)).toMatchObject({ code: 0, out: `${manifest.version}\n`, requests: [] });
+});
+
+it("does not take the version of another command for its own", async () => {
+  const publish = await run("publish", ".", "--id", "a", "--version", "1", "--json");
+  expect(publish).toMatchObject({ code: 1, out: "", requests: [] });
+  expect(publish.err).toContain("--version");
+  expect((await run("get", "a", "--out", "new", "--version", "x")).err).toContain("whole number");
+  expect((await run("get", "a", "--out", "new", "--version", "2")).requests).toEqual([
+    "GET /items/a",
+  ]);
+});
+
+const query = (request: string | undefined) =>
+  Object.fromEntries(new URL(request?.split(" ")[1] ?? "", "http://localhost").searchParams);
+
+it("leaves out what is empty, so that a script can pass on the cursor it was given", async () => {
+  const { code, requests } = await run("list", "--query", "", "--cursor", "", "--limit", "");
+  expect(code).toBe(0);
+  expect(query(requests[0])).toEqual(query((await run("list")).requests[0]));
+  expect(query(requests[0])).not.toHaveProperty("cursor");
+});
+
+it.each<[string[], Record<string, string>]>([
+  [["--query", "-draft-"], { query: "-draft-" }],
+  [["--query=--json", "--json"], { query: "--json" }],
+  [["--query", "--json"], { query: "--json" }],
+  [["--json", "--query", "a=b"], { query: "a=b" }],
+  [["--limit", "3", "--query", "0"], { limit: "3", query: "0" }],
+  [["--query", "a", "--json", "--query=b", "--json"], { query: "b" }],
+])("reads %j as its flags say", async (args, expected) => {
+  expect(query((await run("list", ...args)).requests[0])).toMatchObject(expected);
+});
+
+it("does not take the page for the value of the flag before it", async () => {
+  expect(await run("history", "--json", "0")).toMatchObject({
+    code: 1,
+    requests: ["GET /items/0"],
+  });
+  expect((await run("history", "--", "0")).requests).toEqual(["GET /items/0"]);
+});
+
+it("explains itself on request, and mistakes where they cannot pass for a result", async () => {
+  const help = await run("publish", "--help");
+  expect(help).toMatchObject({ code: 0, err: "" });
+  expect(help.out).toContain("--expected-version");
+  expect(await run("help", "publish")).toEqual(help);
+  for (const args of [[], ["skill"], ["nonsense"], ["list", "--nonsense"], ["history"]]) {
+    const mistake = await run(...args);
+    expect(mistake).toMatchObject({ code: 1, out: "", requests: [] });
+    expect(mistake.err).not.toBe("");
+  }
+});
+
+it.each(["SIGINT", "SIGTERM"] as const)("ends with the signal it was sent, %s", async (signal) => {
+  const { child, end } = start("preview", ".", "--no-open");
+  await new Promise((resolve) => child.stdout.once("data", resolve));
+  child.kill(signal);
+  expect(await end).toEqual({ code: null, signal });
+});

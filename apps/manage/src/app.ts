@@ -10,7 +10,7 @@ import {
   toErrorBody,
   Unavailable,
 } from "@keepstuff/core";
-import { isTransientFailure, storeLayer } from "@keepstuff/store";
+import { isTransientFailure, type Store, storeLayer } from "@keepstuff/store";
 import * as ByteSize from "effect/ByteSize";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -97,11 +97,11 @@ const route = Effect.fn("route")(function* (visit: Visit, accessKeys: AccessKeys
     const authenticate = Effect.gen(function* () {
       const session = yield* requireToken(request, env);
       if (session.recordUse) {
-        const store = storeLayer(env);
-        context.waitUntil(Effect.runPromise(Effect.provide(session.recordUse, store)));
+        const store = yield* Effect.context<Store>();
+        context.waitUntil(Effect.runPromiseWith(store)(session.recordUse));
       }
       return session;
-    }).pipe(Effect.provide(storeLayer(env)));
+    });
     return yield* callApi(visit, agentRoutes, authenticate);
   }
   if (isUnder(path, "/api")) return yield* notFound;
@@ -171,7 +171,7 @@ const ownerRoutes = Effect.runSync(routesOf(ownerApi));
 const callApi = Effect.fn("callApi")(function* <E>(
   visit: Visit,
   routes: typeof agentRoutes | typeof ownerRoutes,
-  authenticate: Effect.Effect<Session, E>,
+  authenticate: Effect.Effect<Session, E, Store>,
 ) {
   const { request, env } = visit;
   const started = Date.now();
@@ -184,11 +184,13 @@ const callApi = Effect.fn("callApi")(function* <E>(
       Effect.provideService(CurrentActor, session.actor),
       Effect.provideService(Caller, { scopes: session.scopes, inMaintenance: inMaintenance(env) }),
       Effect.provideService(WorkerEnv, env),
-      Effect.provide(storeLayer(env)),
       Effect.scoped,
     );
     return HttpServerResponse.toWeb(answer, { withoutBody: request.method === "HEAD" });
-  }).pipe(Effect.catchCause((cause) => failed(visit, cause)));
+  }).pipe(
+    Effect.provide(storeLayer(env)),
+    Effect.catchCause((cause) => failed(visit, cause)),
+  );
 
   response.headers.set("Cache-Control", "no-store");
   if (response.status === ERROR_STATUS.UNAVAILABLE) {
@@ -200,14 +202,14 @@ const callApi = Effect.fn("callApi")(function* <E>(
 });
 
 const readRequest = Effect.fn("readRequest")(function* ({ request, path }: Visit) {
-  const isUpload = request.method === "PUT" && UPLOAD_PATH.test(path);
-  if (isUpload || !request.body) {
-    const plain = HttpServerRequest.fromWeb(request);
+  if (isRead(request)) {
     // The path is a single parameter to the router, so its slashes must not separate anything.
     const [, folder, file] = FILE_PATH.exec(path) ?? [];
-    return folder && file ? plain.modify({ url: folder + file.replaceAll("/", "%2F") }) : plain;
+    const url = folder && file ? folder + file.replaceAll("/", "%2F") : path;
+    return HttpServerRequest.fromWeb(request).modify({ url: url + firstOfEach(request.url) });
   }
-  // Everything else is JSON, whatever the caller calls it.
+  if (request.method === "PUT" && UPLOAD_PATH.test(path)) return HttpServerRequest.fromWeb(request);
+  // Everything else is JSON, whatever the caller calls it, and even if there is nothing.
   const headers = new Headers(request.headers);
   headers.set("Content-Type", "application/json");
   const json = HttpServerRequest.fromWeb(new Request(request, { headers }));
@@ -218,6 +220,15 @@ const readRequest = Effect.fn("readRequest")(function* ({ request, path }: Visit
   );
   return json;
 });
+
+/** The query of a URL. Of a parameter that is repeated, only the first one counts. */
+function firstOfEach(url: string): string {
+  const first = new Map<string, string>();
+  for (const [name, value] of new URL(url).searchParams) {
+    if (!first.has(name)) first.set(name, value);
+  }
+  return first.size > 0 ? `?${new URLSearchParams([...first])}` : "";
+}
 
 /** Who changed what, without its content. Uploads are left out: a publish names its files. */
 function logWrite({ request, path }: Visit, session: Session, status: number, duration: number) {

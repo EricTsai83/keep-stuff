@@ -116,6 +116,35 @@ describe("publishing through the API", () => {
     expect(huge.status).toBe(422);
   });
 
+  it("reads JSON whatever its content type says, also where there is nothing to read", async () => {
+    for (const type of ["text/plain", "application/x-www-form-urlencoded", "nonsense"]) {
+      const headers = { ...agent.headers, "Content-Type": type };
+      const ask = (body?: string) =>
+        send("/api/v1/blobs/missing", { method: "POST", headers, body: body ?? null });
+      expect((await ask('{"sha256":[]}')).status, type).toBe(200);
+      const nothing = await ask();
+      expect(nothing.status, type).toBe(422);
+      expect(await nothing.json()).toMatchObject({ error: { code: "INVALID_INPUT" } });
+      const upload = {
+        method: "PUT",
+        headers: { ...headers, "Content-Length": "1" },
+        body: new Uint8Array([97]),
+      };
+      const sha256 = "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb";
+      expect((await send(`/api/v1/blobs/${sha256}`, upload)).status, type).toBe(201);
+    }
+  });
+
+  it("takes the first one of a repeated parameter", async () => {
+    await publish(agent, "repeated", 0, "repeated");
+    const { status, body } = await agent.call<{ items: { id: string }[] }>(
+      "GET",
+      "/items?query=repeated&query=nothing&limit=1&limit=nonsense",
+    );
+    expect(status).toBe(200);
+    expect(body.items.map(({ id }) => id)).toEqual(["repeated"]);
+  });
+
   it("rejects an upload whose bytes do not match", async () => {
     const response = await send(`/api/v1/blobs/${"b".repeat(64)}`, {
       method: "PUT",
