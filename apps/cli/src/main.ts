@@ -41,12 +41,11 @@ const command = (usage: string, description: string, parent = program) =>
 
 const upload = (target: Command) =>
   target
-    .requiredOption("--id <id>", "lowercase letters, digits and hyphens")
+    .option("--id <id>", "the page to change. Leave it out to make a new page")
     .option("--title <text>", "defaults to the current title, then to the page's <title>")
     .option("--summary <text>")
     .option("--tag <tag>", "repeat for several tags", collect)
-    .option("--source <folder>", "editable source, stored privately with this version")
-    .option("--expect-new", "fail if this already exists");
+    .option("--source <folder>", "editable source, stored privately with this version");
 
 command("validate <page>", "check a page without uploading it")
   .option("--source <folder>")
@@ -60,12 +59,12 @@ program
   .action(previewCommand);
 
 upload(command("save <page>", "save a private draft without publishing a version"))
-  .option("--expected-revision <number>", "the draft revision this replaces", count)
+  .option("--expected-revision <number>", "the draft revision this replaces. Needs --id", count)
   .action(async (page, options) => saveCommand(await api(), page, options));
 
 upload(command("publish [page]", "add a version. New pages stay private until they are shared"))
-  .option("--expected-version <number>", "the latest version this replaces", count)
-  .option("--draft", "publish the saved draft")
+  .option("--expected-version <number>", "the latest version this replaces. Needs --id", count)
+  .option("--draft", "publish the saved draft. Needs --id")
   .action(async (page, options) => publishCommand(await api(), page, options));
 
 command("share <id>", "change who can see a page")

@@ -124,6 +124,7 @@ export const sharingRecordSchema = z.object({
   type: z.literal("sharing"),
   revision: z.int().min(1),
   visibility: z.enum(VISIBILITIES),
+  /** The share key. Existing journals and backups know it by this name. */
   publicId: z.string().nullable(),
 });
 export const deletionRecordSchema = z.object({

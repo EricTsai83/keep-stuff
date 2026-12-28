@@ -10,6 +10,7 @@ export const now = () => new Date().toISOString();
 
 export type ItemState = {
   workspace_id: string;
+  /** The share key. The column is older than the name. */
   public_id: string | null;
   visibility: "private" | "link" | "public";
   sharing_revision: number;

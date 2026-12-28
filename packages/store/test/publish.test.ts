@@ -28,7 +28,7 @@ it("publishes versions in order and starts private", async () => {
   const { item, versions } = await getItem(store, actor, "basic");
   expect(item).toMatchObject({
     visibility: "private",
-    publicId: null,
+    shareKey: null,
     latestVersion: 2,
     title: "two",
   });

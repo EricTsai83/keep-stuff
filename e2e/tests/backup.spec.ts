@@ -7,17 +7,15 @@ test("a backup restores into an empty installation, and deleted items stay delet
   page,
   request,
   cli,
-  id,
   folder,
   writePage,
 }, info) => {
   test.skip(info.project.name !== "chromium", "The browser makes no difference here");
-  const removed = `${id}-removed`;
-  await cli.publish(id, SITE);
+  const { id } = await cli.create(SITE);
   await cli.publish(id, await writePage("第二版"), 1);
   await cli.share(id, "link", 2);
-  await cli.run("save", await writePage("草稿"), "--id", id, "--expect-new");
-  await cli.publish(removed, await writePage("已刪除"));
+  await cli.run("save", await writePage("草稿"), "--id", id, "--expected-revision", "0");
+  const { id: removed } = await cli.create(await writePage("已刪除"));
   const deletion = await request.delete(`${SITE_ORIGIN}/admin/api/items/${removed}`, {
     headers: { Origin: SITE_ORIGIN, "X-KeepStuff": "1" },
     data: { expectedVersion: 1, expectedDraftRevision: 0 },

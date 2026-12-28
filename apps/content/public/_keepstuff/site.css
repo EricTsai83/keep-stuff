@@ -72,6 +72,9 @@ a {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+.share header a {
+  white-space: nowrap;
+}
 .share #notice {
   font-weight: 600;
 }

@@ -1,10 +1,10 @@
-import { AppError, createPublicId, type ShareInput, type Visibility } from "@keepstuff/core";
+import { AppError, createShareKey, type ShareInput, type Visibility } from "@keepstuff/core";
 import { journalSharing, tryJournal } from "./journal.ts";
 import { type Actor, getItemState, type Store } from "./store.ts";
 
 export type Sharing = {
   visibility: Visibility;
-  publicId: string | null;
+  shareKey: string | null;
   latestVersion: number;
   journalPending: boolean;
 };
@@ -21,18 +21,21 @@ export async function setSharing(
 ): Promise<Sharing> {
   const { visibility } = input;
   const expectedVersion = input.visibility === "private" ? null : input.expectedVersion;
-  // Kept only when the item has no public ID yet, so links survive later changes.
-  const newPublicId = { private: null, link: createPublicId(itemId), public: itemId }[visibility];
+  // Going private discards the key and sharing again makes a new one, so withdrawn links stay
+  // dead. Items that were public before keys existed have their ID here, which is no secret.
+  const newKey = visibility === "private" ? null : createShareKey();
 
   const { meta } = await store.db
     .prepare(
       `UPDATE items
-       SET visibility = ?3, public_id = COALESCE(public_id, ?4),
+       SET visibility = ?3,
+           public_id = CASE WHEN ?3 = 'private' OR visibility = 'private' OR public_id = id
+                            THEN ?4 ELSE public_id END,
            sharing_revision = sharing_revision + 1
        WHERE id = ?1 AND workspace_id = ?2 AND deleted_at IS NULL AND visibility <> ?3
          AND (?5 IS NULL OR (latest_version > 0 AND latest_version = ?5))`,
     )
-    .bind(itemId, actor.workspaceId, visibility, newPublicId, expectedVersion)
+    .bind(itemId, actor.workspaceId, visibility, newKey, expectedVersion)
     .run();
 
   const item = await getItemState(store, actor, itemId);
@@ -48,7 +51,7 @@ export async function setSharing(
   const journaled = await tryJournal("sharing", itemId, () => journalSharing(store, itemId));
   return {
     visibility: item.visibility,
-    publicId: item.public_id,
+    shareKey: item.public_id,
     latestVersion: item.latest_version,
     journalPending: !journaled,
   };

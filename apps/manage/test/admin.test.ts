@@ -41,7 +41,7 @@ describe("signing in", () => {
 
   it("protects the UI itself and stays closed when Access is not configured", async () => {
     expect((await send("/")).status).toBe(401);
-    const page = await withToken(await accessToken(), "/items/lesson");
+    const page = await withToken(await accessToken(), "/artifact/lesson");
     expect(page.status).toBe(200);
     expect(page.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
     expect(page.headers.get("Content-Security-Policy")).toContain(
@@ -56,7 +56,15 @@ describe("signing in", () => {
       expect(await (await send(path)).text()).toBe(`public ${path}`);
     }
     // Everything else needs a sign-in, however close it looks.
-    for (const path of ["/", "/ab/x", "/explorer", "/A/x/", "/items/x", "/assets/index.js"]) {
+    for (const path of [
+      "/",
+      "/ab/x",
+      "/explorer",
+      "/A/x/",
+      "/items/x",
+      "/artifact/x",
+      "/assets/index.js",
+    ]) {
       expect((await send(path)).status, path).toBe(401);
     }
     expect((await send("/a/x-1/", { method: "POST" })).status).toBe(401);

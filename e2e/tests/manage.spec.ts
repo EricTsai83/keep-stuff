@@ -5,16 +5,16 @@ const DATE_TIME = /\d{4}[-/]\d{2}[-/]\d{2} \d{2}:\d{2}/;
 test("the author previews, shares, restores and deletes an item", async ({
   page,
   cli,
-  id,
+  word,
   writePage,
 }) => {
-  const title = `作品 ${id}`;
-  await cli.publish(id, await writePage(`${title} 一`));
+  const title = `作品 ${word}`;
+  const { id } = await cli.create(await writePage(`${title} 一`));
   await cli.publish(id, await writePage(`${title} 二`), 1);
-  await cli.run("save", await writePage(`${title} 草稿`), "--id", id, "--expect-new");
+  await cli.run("save", await writePage(`${title} 草稿`), "--id", id, "--expected-revision", "0");
 
   await page.goto("/");
-  await page.getByLabel("搜尋").fill(id);
+  await page.getByLabel("搜尋").fill(word);
   const row = page.getByRole("list", { name: "作品清單" }).getByRole("listitem");
   await expect(row).toHaveCount(1);
   await expect(row).toContainText("只有自己");
@@ -42,7 +42,7 @@ test("the author previews, shares, restores and deletes an item", async ({
   await page.getByRole("radio", { name: "知道連結的人" }).check();
   await dialog.getByRole("button", { name: "確認分享" }).click();
   const link = page.getByLabel("共同連結");
-  await expect(link).toHaveValue(/\/a\/.+\/$/);
+  await expect(link).toHaveValue(/\/a\/\w{16}\?sk=\w{16}$/);
   const shareUrl = await link.inputValue();
 
   const reader = await page.context().newPage();
@@ -56,6 +56,15 @@ test("the author previews, shares, restores and deletes an item", async ({
   await reader.reload();
   await expect(reader.frameLocator("iframe").getByRole("heading")).toContainText("一");
 
+  // From the list, a shared item opens at the address readers use. The owner can go on from there.
+  await page.getByRole("link", { name: "作品", exact: true }).click();
+  await page.getByLabel("搜尋").fill(word);
+  await expect(row).toHaveCount(1);
+  await row.getByRole("link").click();
+  await expect(page).toHaveURL(shareUrl);
+  await page.getByRole("link", { name: "管理" }).click();
+  await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}`);
+
   await page.getByRole("button", { name: "刪除作品…" }).click();
   await dialog.getByRole("button", { name: "取消" }).click();
   expect((await reader.reload())?.status()).toBe(200);
@@ -68,11 +77,11 @@ test("the author previews, shares, restores and deletes an item", async ({
 test("deleting from an outdated page asks the author to look again", async ({
   page,
   cli,
-  id,
   writePage,
 }) => {
-  await cli.publish(id, await writePage("舊畫面"));
-  await page.goto(`/items/${id}`);
+  const { id } = await cli.create(await writePage("舊畫面"));
+  await page.goto(`/items/${id}`); // Its address until v0.6.
+  await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}`);
   await page.getByRole("button", { name: "刪除作品…" }).click();
   await cli.publish(id, await writePage("新內容"), 1);
   const dialog = page.getByRole("dialog");
@@ -115,9 +124,9 @@ test("nobody gets in without signing in", async ({ request }) => {
 test.describe("on a phone, in dark mode", () => {
   test.use({ viewport: { width: 375, height: 700 }, colorScheme: "dark" });
 
-  test("everything fits and works with the keyboard", async ({ page, cli, id, writePage }) => {
-    await cli.publish(id, await writePage("很長的標題".repeat(12)));
-    for (const path of ["/", `/items/${id}`, "/settings"]) {
+  test("everything fits and works with the keyboard", async ({ page, cli, writePage }) => {
+    const { id } = await cli.create(await writePage("很長的標題".repeat(12)));
+    for (const path of ["/", `/artifact/${id}`, "/settings"]) {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       await page.waitForLoadState("networkidle");
@@ -128,7 +137,7 @@ test.describe("on a phone, in dark mode", () => {
     }
     await expect(page.locator("body")).toHaveCSS("background-color", "rgb(20, 24, 22)");
 
-    await page.goto(`/items/${id}`);
+    await page.goto(`/artifact/${id}`);
     const remove = page.getByRole("button", { name: "刪除作品…" });
     await remove.focus();
     await page.keyboard.press("Enter");

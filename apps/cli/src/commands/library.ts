@@ -1,8 +1,10 @@
 import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
+  createItemId,
   type DraftDetail,
   type FileKind,
+  type ItemDetail,
   pathProblem,
   type StoredFile,
   sha256Hex,
@@ -19,16 +21,30 @@ import { verifyPublished } from "../verify.ts";
 const PARALLEL_DOWNLOADS = 8;
 
 type Json = { json: boolean };
-type Upload = MetadataFlags & { id: string; source?: string; expectNew?: boolean };
+type Upload = MetadataFlags & { id?: string; source?: string };
+type Target = { id: string; item: ItemDetail | null; expected: number };
 
-function expectation(
-  expectNew: boolean | undefined,
-  value: number | undefined,
+/**
+ * Without an ID this is a new page and gets a random one, so it cannot end up in another page.
+ * With an ID the page must exist, and the caller says which state of it they are replacing.
+ */
+async function findTarget(
+  api: ApiClient,
+  id: string | undefined,
+  expected: number | undefined,
   flag: string,
-): number {
-  if (expectNew && value === undefined) return 0;
-  if (!expectNew && value !== undefined) return value;
-  throw new CliError("INVALID_INPUT", `Pass either --expect-new or ${flag}`);
+): Promise<Target> {
+  if (id === undefined) {
+    if (expected === undefined) return { id: createItemId(), item: null, expected: 0 };
+    throw new CliError("INVALID_INPUT", `${flag} needs --id. Leave out both to make a new page`);
+  }
+  if (expected === undefined) {
+    throw new CliError(
+      "INVALID_INPUT",
+      `Changing ${id} needs ${flag}. To make a new page, leave out --id`,
+    );
+  }
+  return { id, item: await api.getItem(id), expected };
 }
 
 export async function saveCommand(
@@ -36,14 +52,9 @@ export async function saveCommand(
   input: string,
   options: Upload & Json & { expectedRevision?: number },
 ) {
-  const { id } = options;
-  const expectedRevision = expectation(
-    options.expectNew,
-    options.expectedRevision,
-    "--expected-revision",
-  );
   const page = await readPublishablePage(input, options.source);
-  const item = await api.findItem(id);
+  const target = await findTarget(api, options.id, options.expectedRevision, "--expected-revision");
+  const { id, item, expected: expectedRevision } = target;
   const existing = item && item.draftRevision > 0 ? await api.getDraft(id) : item;
   const content = buildContent(page, options, existing);
   const baseVersion = item?.latestVersion ?? 0;
@@ -59,16 +70,14 @@ export async function publishCommand(
   input: string | undefined,
   options: Upload & Json & { expectedVersion?: number; draft?: boolean },
 ) {
-  const { id } = options;
-  const expectedVersion = expectation(
-    options.expectNew,
-    options.expectedVersion,
-    "--expected-version",
-  );
   if (Boolean(input) === Boolean(options.draft)) {
     throw new CliError("INVALID_INPUT", "Pass either a page to publish or --draft");
   }
-  const item = await api.findItem(id);
+  if (options.draft && options.id === undefined) {
+    throw new CliError("INVALID_INPUT", "--draft needs the --id of the page it belongs to");
+  }
+  const target = await findTarget(api, options.id, options.expectedVersion, "--expected-version");
+  const { id, item, expected: expectedVersion } = target;
   if (item && item.visibility !== "private") {
     progress(`${id} is shared (${item.visibility}). Readers will see this version immediately.`);
   }

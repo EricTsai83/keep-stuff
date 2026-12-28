@@ -1,4 +1,4 @@
-import type { ItemSummary } from "@keepstuff/core";
+import { type ItemSummary, managePath } from "@keepstuff/core";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { useDeferredValue, useState } from "react";
 import { Link } from "wouter";
@@ -54,9 +54,16 @@ function ItemRow({ item }: { item: ItemSummary }) {
   return (
     <li>
       <div>
-        <Link href={`/items/${item.id}`} className="title">
-          {item.title}
-        </Link>
+        {/* A shared item opens at the address that readers use, ready to be passed on. */}
+        {item.shareUrl ? (
+          <a href={item.shareUrl} className="title">
+            {item.title}
+          </a>
+        ) : (
+          <Link href={managePath(item.id)} className="title">
+            {item.title}
+          </Link>
+        )}
         {item.summary && <p>{item.summary}</p>}
         {item.tags.length > 0 && (
           <p className="muted">{item.tags.map((tag) => `#${tag}`).join(" ")}</p>
@@ -86,7 +93,7 @@ function FirstSteps() {
       <p>
         先到<Link href="/settings">設定</Link>建立 token，再請你的 AI 保存第一份作品：
       </p>
-      <pre>keepstuff publish ./lesson.html --id my-first-page --expect-new</pre>
+      <pre>keepstuff publish ./lesson.html</pre>
     </section>
   );
 }

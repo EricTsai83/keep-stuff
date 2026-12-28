@@ -1,11 +1,20 @@
-import type { FileKind, PreviewClaims, Visibility } from "@keepstuff/core";
+import type { FileKind, PreviewClaims, SharedAddress, Visibility } from "@keepstuff/core";
 
 /**
  * Everything the content Worker may read. Each query checks access itself, in the same statement
  * that finds the data, so no caller can forget to.
  */
 
-const SHARED = "i.public_id = ?1 AND i.visibility <> 'private' AND i.deleted_at IS NULL";
+/**
+ * What a reader's URL says about the item. `name` is an item's ID or a share key. An ID alone
+ * opens public items only. An item shared by link also needs its key, from the query of a share
+ * link. A key as the name stands on its own: version URLs use it, and so do the share links from
+ * before the key moved to the query.
+ */
+export type ReaderAddress = { name: string; key: string | null };
+
+const SHARED = `i.deleted_at IS NULL AND i.visibility <> 'private'
+  AND (i.public_id = ?1 OR (i.id = ?1 AND (i.visibility = 'public' OR i.public_id = ?2)))`;
 
 export type PublicFile = {
   r2Key: string;
@@ -17,16 +26,21 @@ export type PublicFile = {
 
 const FILE_COLUMNS = `b.r2_key AS r2Key, b.sha256, b.size, f.media_type AS mediaType, i.visibility`;
 
-export function findSharedFile(db: D1Database, publicId: string, version: number, path: string) {
+export function findSharedFile(
+  db: D1Database,
+  { name, key }: ReaderAddress,
+  version: number,
+  path: string,
+) {
   return db
     .prepare(
       `SELECT ${FILE_COLUMNS}
        FROM items i
-       JOIN version_files f ON f.item_id = i.id AND f.version = ?2 AND f.kind = 'site' AND f.path = ?3
+       JOIN version_files f ON f.item_id = i.id AND f.version = ?3 AND f.kind = 'site' AND f.path = ?4
        JOIN blobs b ON b.sha256 = f.sha256
        WHERE ${SHARED}`,
     )
-    .bind(publicId, version, path)
+    .bind(name, key, version, path)
     .first<PublicFile>();
 }
 
@@ -47,66 +61,68 @@ export function findPreviewFile(db: D1Database, { itemId, target }: PreviewClaim
     .first<PublicFile>();
 }
 
-export type SharedItem = {
-  publicId: string;
-  visibility: Visibility;
+export type SharedItem = SharedAddress & {
   version: number;
   title: string;
   summary: string;
   publishedAt: string;
 };
 
-const ITEM_COLUMNS = `i.public_id AS publicId, i.visibility, v.version, v.title, v.summary,
+const ADDRESS_COLUMNS = "i.id, i.public_id AS shareKey, i.visibility";
+const ITEM_COLUMNS = `${ADDRESS_COLUMNS}, v.version, v.title, v.summary,
   v.published_at AS publishedAt`;
 
-export function findSharedItem(db: D1Database, publicId: string) {
+export function findSharedItem(db: D1Database, { name, key }: ReaderAddress) {
   return db
     .prepare(
       `SELECT ${ITEM_COLUMNS}
        FROM items i JOIN versions v ON v.item_id = i.id AND v.version = i.latest_version
        WHERE ${SHARED}`,
     )
-    .bind(publicId)
+    .bind(name, key)
     .first<SharedItem>();
 }
 
-export type SharedVersion = {
-  visibility: Visibility;
+export type SharedVersion = SharedAddress & {
   version: number;
   title: string;
   publishedAt: string;
 };
 
 /** Newest first. Empty when the item is not shared. */
-export async function listSharedVersions(db: D1Database, publicId: string) {
+export async function listSharedVersions(db: D1Database, { name, key }: ReaderAddress) {
   const { results } = await db
     .prepare(
-      `SELECT i.visibility, v.version, v.title, v.published_at AS publishedAt
+      `SELECT ${ADDRESS_COLUMNS}, v.version, v.title, v.published_at AS publishedAt
        FROM items i JOIN versions v ON v.item_id = i.id WHERE ${SHARED}
        ORDER BY v.version DESC`,
     )
-    .bind(publicId)
+    .bind(name, key)
     .all<SharedVersion>();
   return results;
 }
 
-export async function findSharedManifest(db: D1Database, publicId: string, version: number) {
+export async function findSharedManifest(
+  db: D1Database,
+  { name, key }: ReaderAddress,
+  version: number,
+) {
   const [versionResult, filesResult] = await db.batch([
     db
       .prepare(
         `SELECT ${ITEM_COLUMNS}, v.tags, v.fingerprint
-         FROM items i JOIN versions v ON v.item_id = i.id AND v.version = ?2 WHERE ${SHARED}`,
+         FROM items i JOIN versions v ON v.item_id = i.id AND v.version = ?3 WHERE ${SHARED}`,
       )
-      .bind(publicId, version),
+      .bind(name, key, version),
     db
       .prepare(
         `SELECT f.path, f.media_type AS mediaType, b.size, f.sha256
          FROM items i
-         JOIN version_files f ON f.item_id = i.id AND f.version = ?2 AND f.kind = 'site'
+         JOIN version_files f ON f.item_id = i.id AND f.version = ?3 AND f.kind = 'site'
          JOIN blobs b ON b.sha256 = f.sha256
          WHERE ${SHARED} ORDER BY f.path`,
       )
-      .bind(publicId, version),
+      .bind(name, key, version),
   ]);
   const row = versionResult?.results[0] as
     | (SharedItem & { tags: string; fingerprint: string })

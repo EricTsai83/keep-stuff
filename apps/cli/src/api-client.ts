@@ -43,15 +43,6 @@ export class ApiClient {
     return this.#json("GET", `/items/${id}`);
   }
 
-  async findItem(id: string): Promise<ItemDetail | null> {
-    try {
-      return await this.getItem(id);
-    } catch (error) {
-      if (error instanceof CliError && error.code === "NOT_FOUND") return null;
-      throw error;
-    }
-  }
-
   getVersion(id: string, version: number): Promise<VersionDetail> {
     return this.#json("GET", `/items/${id}/versions/${version}`);
   }

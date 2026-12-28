@@ -87,7 +87,8 @@ pnpm release        # 更新資料庫並部署兩個 Worker
 - [ ] 用無痕視窗開啟 `https://ks.ericts.com/explore/`，不需登入，樣式正常
 - [ ] `https://ks.ericts.com/api/v1/items` 回傳 JSON 的 `UNAUTHORIZED`，而不是登入頁
 - [ ] 發布、分享一件測試作品，用沒有登入的手機開啟共同連結，再把它嵌入部落格
-- [ ] 停止分享後，手機重新整理得到 404
+- [ ] 刪掉網址中 `?sk=` 之後的部分，手機看不到作品
+- [ ] 停止分享後，手機重新整理得到 404。再次分享會得到不同的連結
 
 ## 5. 安裝 CLI 與 Agent Skill
 

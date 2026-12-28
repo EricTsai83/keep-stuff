@@ -7,7 +7,7 @@ KeepStuff turns AI-made HTML tutorials, diagrams and prototypes into standalone 
 - Publish an HTML file or a folder of web assets with one command.
 - Share one link that always shows the latest version. Readers with the page open are told when a new one appears.
 - Link to or embed a fixed version that never changes. Every version shows when it was published.
-- New pages are visible only to you. Share them by link, or make them public.
+- New pages are visible only to you. Share them by link, or make them public. Links stop working for good once you stop sharing.
 - Save private drafts, restore old versions and delete pages from a web UI that works on a phone.
 - Let AI agents find and update your pages through a CLI with JSON output.
 - Export everything as plain files, and restore it into an empty installation.
@@ -26,7 +26,7 @@ KeepStuff is at <http://localhost:8788>. Create a token under 設定, then:
 ```sh
 pnpm --filter @keepstuff/cli build
 apps/cli/dist/keepstuff.js login --url http://localhost:8788
-apps/cli/dist/keepstuff.js publish ./page.html --id my-first-page --expect-new
+apps/cli/dist/keepstuff.js publish ./page.html
 ```
 
 ## Run your own

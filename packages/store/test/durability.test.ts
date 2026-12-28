@@ -133,7 +133,10 @@ it("rebuilds versions, times, sharing and deletions from an empty database", asy
 
   const after = await Promise.all([1, 2].map((n) => getVersion(store, actor, "rebuilt", n)));
   expect(after).toEqual(before);
-  expect(await findSharedItem(db, shared.publicId ?? "")).toMatchObject({ version: 2 });
+  expect(await findSharedItem(db, { name: "rebuilt", key: null })).toMatchObject({
+    version: 2,
+    shareKey: shared.shareKey,
+  });
   expect((await getItem(store, actor, "withdrawn")).item.visibility).toBe("private");
   await expectCode(getItem(store, actor, "removed"), "ITEM_DELETED");
   await expectCode(publish("removed", 1, "back"), "ITEM_DELETED");
@@ -146,9 +149,15 @@ it("does not bring back what was withdrawn after the restore point", async () =>
   await publish("rewound-gone", 0, "one");
   const snapshot = await db
     .prepare(
-      "SELECT id, visibility, sharing_revision, deleted_at FROM items WHERE id LIKE 'rewound%'",
+      "SELECT id, visibility, public_id, sharing_revision, deleted_at FROM items WHERE id LIKE 'rewound%'",
     )
-    .all<{ id: string; visibility: string; sharing_revision: number; deleted_at: string | null }>();
+    .all<{
+      id: string;
+      visibility: string;
+      public_id: string | null;
+      sharing_revision: number;
+      deleted_at: string | null;
+    }>();
 
   await setSharing(store, actor, "rewound", { visibility: "private" });
   await publish("rewound", 1, "two");
@@ -161,9 +170,10 @@ it("does not bring back what was withdrawn after the restore point", async () =>
     await db
       .prepare(
         `UPDATE items SET visibility = ?2, sharing_revision = ?3, sharing_journaled = ?3,
-           deleted_at = ?4, tombstoned_at = NULL, latest_version = 1 WHERE id = ?1`,
+           deleted_at = ?4, public_id = ?5, tombstoned_at = NULL, latest_version = 1
+         WHERE id = ?1`,
       )
-      .bind(row.id, row.visibility, row.sharing_revision, row.deleted_at)
+      .bind(row.id, row.visibility, row.sharing_revision, row.deleted_at, row.public_id)
       .run();
   }
   await rebuild();
@@ -216,7 +226,7 @@ it("imports exported records without trusting their storage keys", async () => {
     publicId: "imported-original",
   });
   expect(await getVersion(store, actor, "imported", 1)).toEqual({ ...detail, itemId: "imported" });
-  expect(await findSharedItem(db, "imported-original")).toMatchObject({
+  expect(await findSharedItem(db, { name: "imported-original", key: null })).toMatchObject({
     version: 1,
     publishedAt: detail.publishedAt,
   });
