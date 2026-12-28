@@ -1,0 +1,154 @@
+# 部署、備份與還原
+
+第一次部署照順序做第 1 到 4 節。之後更新只需要執行 `pnpm release`。
+
+## 1. 需要申請的服務
+
+| 服務                                                                       | 用途                           | 費用                                                                               |
+| -------------------------------------------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------- |
+| [Cloudflare 帳號](https://dash.cloudflare.com/sign-up)                     | 以下所有服務                   | 免費                                                                               |
+| [Workers](https://developers.cloudflare.com/workers/platform/pricing/)     | 執行程式與 D1 資料庫           | 可先用免費方案，每天 10 萬次請求、還原期限 7 天。付費每月 5 美元起，還原期限 30 天 |
+| [R2](https://developers.cloudflare.com/r2/pricing/)                        | 存放作品檔案，需在後台啟用一次 | 每月 10 GB 內免費                                                                  |
+| [Zero Trust Free](https://developers.cloudflare.com/cloudflare-one/setup/) | 管理介面的登入                 | 免費，但設定時要填付款資料                                                         |
+| 一個網域，DNS 由 Cloudflare 管理                                           | 網站與作品各用一個子網域       | 依網域而定                                                                         |
+
+網站與作品要使用**兩個不同的主機名稱**，目前設定為：
+
+| 主機名稱                   | 用途                                            | 誰會打開                                       |
+| -------------------------- | ----------------------------------------------- | ---------------------------------------------- |
+| `ks.ericts.com`            | 正式網站：管理介面、CLI API、共同連結、公開清單 | 管理介面只有作者，共同連結與公開清單開放給讀者 |
+| `ksusercontent.ericts.com` | 作者做的 HTML：固定版、嵌入、作者預覽           | 通常由網頁在背景載入，讀者很少直接看到         |
+
+兩者可以是同一網域的子網域，因為作品在瀏覽器沙箱中執行，讀不到其他網站的資料。日後若開放其他人發布，建議把作品移到另外註冊的網域，多一層隔離。
+
+`ericts.com` 的 DNS 必須由 Cloudflare 管理，而且這兩個主機名稱不能已有 DNS 紀錄。部署時會自動新增，不影響網域上原有的網站。
+
+兩個名稱都會留在外部：共同連結使用 `ks`，固定版與嵌入使用 `ksusercontent`。分享作品後若要更換，舊名稱必須繼續轉址到新名稱，已分享的連結才會有效。目前沒有內建這項轉址。
+
+D1 與 R2 由下一節的指令建立，不必另外申請。
+
+## 2. 建立資料庫與儲存空間
+
+需要 Node.js 22.18 以上與 pnpm。
+
+```sh
+pnpm install
+cd apps/manage
+pnpm wrangler login
+pnpm wrangler d1 create keepstuff --location apac
+pnpm wrangler r2 bucket create keepstuff --location apac
+```
+
+若 Wrangler 詢問是否自動加入設定檔，請選否。R2 bucket 維持預設的非公開狀態，不要設定公開網域。
+
+## 3. 設定登入
+
+在 Cloudflare 後台開啟 Zero Trust，新增一個 self-hosted 應用程式：
+
+1. **網址**填 `ks.ericts.com`，路徑留空，保護整個網站。`ksusercontent.ericts.com` 不需要設定。
+2. **政策**選擇 Allow，條件為 Emails，只填你自己的 Email。
+3. 加上四個[公開路徑](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/#make-specific-paths-public)，結尾的 `/*` 不可省略：
+
+   | 路徑            | 用途                     |
+   | --------------- | ------------------------ |
+   | `/api/v1/*`     | CLI，用自己的 token 驗證 |
+   | `/a/*`          | 共同連結                 |
+   | `/explore/*`    | 公開清單                 |
+   | `/_keepstuff/*` | 上面兩種頁面的樣式與程式 |
+
+4. 記下應用程式的 **AUD tag** 與團隊網域 `https://<team>.cloudflareaccess.com`。
+
+少加一個路徑，讀者會看到登入頁。多加了路徑，管理 Worker 仍會自己驗證登入，不會因此對外開放。
+
+## 4. 填入設定並部署
+
+編輯 `apps/content/wrangler.jsonc` 與 `apps/manage/wrangler.jsonc` 的 `env.production`：
+
+| 欄位                               | 內容                                              |
+| ---------------------------------- | ------------------------------------------------- |
+| `database_id`                      | 建立 D1 時顯示的 ID，兩個檔案相同                 |
+| `routes[].pattern`                 | 各自的主機名稱，不含 `https://`。已填好           |
+| `CONTENT_ORIGIN`、`SITE_ORIGIN`    | 各自的完整網址，含 `https://`，結尾無斜線。已填好 |
+| `ACCESS_TEAM_DOMAIN`、`ACCESS_AUD` | 第 3 節記下的值                                   |
+
+這些值都不是密碼，可以提交到 Git。Email 與簽章金鑰則以 secret 保存：
+
+```sh
+pnpm run secrets    # 只需一次，會詢問登入用的 Email
+pnpm release        # 更新資料庫並部署兩個 Worker
+```
+
+仍有範例值沒改時，兩個指令都會停下並列出位置。
+
+**部署後檢查：**
+
+- [ ] 開啟 `https://ks.ericts.com` 會先要求登入，登入後看得到作品清單
+- [ ] 用無痕視窗開啟同一網址，看不到任何作品
+- [ ] 用無痕視窗開啟 `https://ks.ericts.com/explore/`，不需登入，樣式正常
+- [ ] `https://ks.ericts.com/api/v1/items` 回傳 JSON 的 `UNAUTHORIZED`，而不是登入頁
+- [ ] 發布、分享一件測試作品，用沒有登入的手機開啟共同連結，再把它嵌入部落格
+- [ ] 停止分享後，手機重新整理得到 404
+
+## 5. 安裝 CLI 與 Agent Skill
+
+```sh
+pnpm --filter @keepstuff/cli build
+ln -s "$PWD/apps/cli/dist/keepstuff.js" /usr/local/bin/keepstuff
+keepstuff login --url https://ks.ericts.com
+```
+
+token 在管理介面的「設定」建立，並存入 macOS 鑰匙圈。其他系統存成只有自己能讀的檔案。CI 改用環境變數 `KEEPSTUFF_URL` 與 `KEEPSTUFF_TOKEN`。
+
+把 `skills/keepstuff` 連結到 Agent 的 skills 資料夾，例如：
+
+```sh
+ln -s "$PWD/skills/keepstuff" ~/.claude/skills/keepstuff
+```
+
+## 6. 每日備份
+
+```sh
+keepstuff export --out ~/Backups/keepstuff
+```
+
+第一次下載全部內容，之後只下載新的版本。只需要具有「讀取」權限的 token。管理介面會顯示上次備份時間，超過兩天會警告。
+
+備份要放在 Cloudflare 以外的地方。最簡單的做法是存到會自動同步的資料夾，例如 iCloud 雲碟，再用 `cron` 每天執行。電腦關機時不會備份，因此常態離線的電腦要改用一台持續開機的主機或排程服務。
+
+備份是一般檔案，沒有 KeepStuff 也能直接打開 `items/<ID>/versions/<版本>/site/index.html`。
+
+## 7. 還原
+
+先判斷遺失了什麼：
+
+| 情況                        | 做法                      |
+| --------------------------- | ------------------------- |
+| 資料被改錯，D1 與 R2 都還在 | A．還原 D1 後重播紀錄     |
+| D1 遺失，R2 還在            | A．建立新的 D1 後重播紀錄 |
+| R2 或整個帳號遺失           | B．重新部署後匯入異地備份 |
+
+管理介面顯示「有備份紀錄待完成」時，先等它完成再還原，否則已停止分享或刪除的作品可能重新出現。
+
+**A．還原資料庫**
+
+1. `pnpm release --maintenance`，讀者會看到 503，所有寫入停止。
+2. 在 `apps/manage` 執行 `pnpm wrangler d1 time-travel restore DB --env production --timestamp=<時間>`。若 D1 已遺失，改為建立新的 D1、更新 `database_id`，再執行一次第 1 步。
+3. 開啟管理介面的「設定」，按「開始重建」。它會依序套用刪除、版本與分享紀錄，再檢查檔案。
+4. 顯示「所有檔案都在」後，抽查幾件作品，再執行 `pnpm release` 重新開放。
+
+**B．匯入異地備份**
+
+1. 依第 2 到 4 節重新建立服務，最後改用 `pnpm release --maintenance`。
+2. 在管理介面建立一個 token，勾選「讀取」「保存草稿」「匯入備份」，並執行 `keepstuff login`。
+3. `keepstuff import ~/Backups/keepstuff`。中斷後可以重新執行。
+4. 確認內容、撤銷這個 token，再執行 `pnpm release`。
+
+版本時間、共同連結與可見範圍都會維持原樣。API token 不在備份內，要重新建立。沿用原本的兩個主機名稱，舊連結才會繼續有效。
+
+建議每半年用另一個測試帳號演練一次 B。
+
+## 8. 觀察與排錯
+
+- 管理 Worker 的紀錄在 Cloudflare 後台的 Workers Logs。兩個 Worker 都不記錄共同連結的網址，因為連結本身就是存取權限。
+- 每小時的排程補寫備份紀錄。每天 03:30（台北時間）清除刪除滿 30 天的作品，以及沒有任何版本使用的檔案。
+- 程式出錯時，可用 `pnpm wrangler rollback --env production` 回到上一版。這不會還原資料庫。
