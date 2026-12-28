@@ -1,0 +1,55 @@
+import { AppError, createPublicId, type ShareInput, type Visibility } from "@keepstuff/core";
+import { journalSharing, tryJournal } from "./journal.ts";
+import { type Actor, getItemState, type Store } from "./store.ts";
+
+export type Sharing = {
+  visibility: Visibility;
+  publicId: string | null;
+  latestVersion: number;
+  journalPending: boolean;
+};
+
+/**
+ * Changes who can see an item. Widening access requires the version the author reviewed.
+ * Going private never does, so a new version cannot get in the way of a withdrawal.
+ */
+export async function setSharing(
+  store: Store,
+  actor: Actor,
+  itemId: string,
+  input: ShareInput,
+): Promise<Sharing> {
+  const { visibility } = input;
+  const expectedVersion = input.visibility === "private" ? null : input.expectedVersion;
+  // Kept only when the item has no public ID yet, so links survive later changes.
+  const newPublicId = { private: null, link: createPublicId(itemId), public: itemId }[visibility];
+
+  const { meta } = await store.db
+    .prepare(
+      `UPDATE items
+       SET visibility = ?3, public_id = COALESCE(public_id, ?4),
+           sharing_revision = sharing_revision + 1
+       WHERE id = ?1 AND workspace_id = ?2 AND deleted_at IS NULL AND visibility <> ?3
+         AND (?5 IS NULL OR (latest_version > 0 AND latest_version = ?5))`,
+    )
+    .bind(itemId, actor.workspaceId, visibility, newPublicId, expectedVersion)
+    .run();
+
+  const item = await getItemState(store, actor, itemId);
+  if (meta.changes === 0 && item.visibility !== visibility) {
+    if (item.latest_version === 0) {
+      throw new AppError("NOT_PUBLISHED", "Publish a version before sharing");
+    }
+    throw new AppError("VERSION_CONFLICT", "A newer version was published. Review it first", {
+      currentVersion: item.latest_version,
+    });
+  }
+
+  const journaled = await tryJournal("sharing", itemId, () => journalSharing(store, itemId));
+  return {
+    visibility: item.visibility,
+    publicId: item.public_id,
+    latestVersion: item.latest_version,
+    journalPending: !journaled,
+  };
+}
