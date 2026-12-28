@@ -467,7 +467,7 @@ it.each(["link", "public"] as const)(
       await runHourlyMaintenance(store);
       expect((await withdraw()).journalPending).toBe(false);
     });
-    await share(overtaken, visibility).catch(() => undefined);
+    await expectCode(share(overtaken, visibility), "VERSION_CONFLICT");
     expect(await visibilityOf("a")).toBe("private");
     await rebuild();
     expect(await visibilityOf("a")).toBe("private");
