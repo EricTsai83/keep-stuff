@@ -9,6 +9,7 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 import type { Scope } from "./access.ts";
 import {
   ApiTokenSummary,
+  BackupRecord,
   CreatedToken,
   CreatePreviewInput,
   CreateTokenInput,
@@ -17,7 +18,6 @@ import {
   DeletionEntry,
   Done,
   DraftDetail,
-  DurableRecord,
   ItemDetail,
   ItemId,
   ItemPage,
@@ -222,10 +222,10 @@ export class AgentApi extends HttpApi.make("keepstuff")
         ),
         // Restoring runs only while the installation is closed, and nothing else may write then.
         HttpApiEndpoint.post("restoreRecord", "/restore/records", {
-          payload: DurableRecord,
+          payload: BackupRecord,
           success: Done,
         }).annotateMerge(rule(["restore"], { onlyFor: "restoring a backup" })),
-        // Comes before a version of which the backup does not say who may see it.
+        // Confirm maintenance and withdraw the item before restoring any content.
         HttpApiEndpoint.post("withdrawItem", "/restore/withdrawals", {
           payload: WithdrawItemInput,
           success: Done,

@@ -79,12 +79,12 @@ it("reads the records that do not show in a listing which version they are", asy
     removed: 0,
   });
   expect((await rebuild()).conflicts).toEqual(["a v1"]);
-  // One that was confirmed says so from now on.
+  // A comparison must not rewrite the journal.
   const { objects } = await bucket.list({
     prefix: "journal/versions/same/",
     include: ["customMetadata"],
   });
-  expect(objects[0]?.customMetadata?.mark).toBeTruthy();
+  expect(objects[0]?.customMetadata?.mark).toBeUndefined();
 });
 
 it.each([
@@ -121,13 +121,15 @@ it("does not finish a rebuild over sharing records that disappear while it reads
 
 it("goes by the number of a sharing record, however many digits it has", async () => {
   await publish("a", 0, "one");
-  const record = { schemaVersion: 1 as const, type: "sharing" as const, itemId: "a" };
-  await importRecord(store, actor, {
-    ...record,
+  const record = {
+    schemaVersion: 1,
+    type: "sharing",
+    itemId: "a",
     revision: 99_999_999,
     visibility: "public",
     publicId: "key",
-  });
+  };
+  await bucket.put("journal/sharing/a/99999999.json", JSON.stringify(record));
   expect((await withdraw("a")).journalPending).toBe(false);
   await wipeDatabase();
   await rebuild();
@@ -139,14 +141,8 @@ it("keeps a withdrawal that is made and recorded during an import", async () => 
   const overtaken = interrupted("list", "after", listing("journal/sharing/a/"), () =>
     withdraw("a"),
   );
-  await importRecord(overtaken, actor, {
-    schemaVersion: 1,
-    type: "sharing",
-    itemId: "a",
-    revision: 3,
-    visibility: "public",
-    publicId: "key",
-  });
+  const detail = await getVersion(store, actor, "a", 1);
+  await importRecord(overtaken, actor, { ...detail, schemaVersion: 1, type: "version" });
   expect(await visibilityOf("a")).toBe("private");
   await wipeDatabase();
   await rebuild();
@@ -363,31 +359,6 @@ it("leaves the word of a later cleanup alone", async () => {
   expect((await getSystemStatus(store)).cleanupProblem).toBe("DATABASE_BEHIND");
 });
 
-it("gives old records their mark a few at a time, and erases nothing until all have it", async () => {
-  const names = Array.from({ length: 101 }, (_, i) => `old-${i}`);
-  await upload("the same page"); // Or each of them would store a copy of its own.
-  await Promise.all(names.map((name) => publish(name, 0, "the same page")));
-  for (const name of names) {
-    const key = `journal/versions/${name}/00000001.json`;
-    await copyRecord(key, key);
-  }
-  await upload("unused");
-  let queries = 0;
-  const counting = new Proxy(db, {
-    get(target, property) {
-      if (property === "prepare") queries++;
-      const value = Reflect.get(target, property);
-      return typeof value === "function" ? value.bind(target) : value;
-    },
-  });
-  const first = await runDailyMaintenance({ db: counting, bucket }, inDays(2));
-  expect(first).toMatchObject({ problem: null, removed: 0 });
-  // Cloudflare allows 50 for each run, or 1000 where they are paid for.
-  expect(queries).toBeLessThan(30);
-  expect(await runHourlyMaintenance(store)).toMatchObject({ state: "current" });
-  expect(await runDailyMaintenance(store, inDays(2))).toMatchObject({ removed: 1 });
-});
-
 it.each(["before", "after"] as const)(
   "says that a cleanup failed whose connection was lost %s its very first write",
   async (moment) => {
@@ -431,20 +402,6 @@ it("replaces no record that is about something else, although its content is the
   await copyRecord("journal/versions/b/00000001.json", "journal/versions/a/00000001.json");
   await db.prepare("UPDATE versions SET journaled_at = NULL WHERE item_id = 'a'").run();
   await expect(rebuild()).rejects.toThrow("journal/versions/a/00000001.json is not readable");
-});
-
-it("does not take records that still have no mark for those of a later state", async () => {
-  const names = Array.from({ length: 201 }, (_, i) => `old-${i}`);
-  await upload("the same page"); // Or each of them would store a copy of its own.
-  await Promise.all(names.map((name) => publish(name, 0, "the same page")));
-  await Promise.all(names.map(share));
-  await Promise.all(
-    names.map((name) => {
-      const key = `journal/sharing/${name}/00000001.json`;
-      return copyRecord(key, key);
-    }),
-  );
-  expect(await runHourlyMaintenance(store)).toMatchObject({ state: "waiting" });
 });
 
 it("stops at the name of a revocation that no token can have", async () => {

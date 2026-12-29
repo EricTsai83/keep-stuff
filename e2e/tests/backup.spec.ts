@@ -42,8 +42,8 @@ test("a backup restores into an empty installation, and deleted items stay delet
   expect(after).toMatchObject({
     title: before.title,
     latestVersion: 2,
-    visibility: "link",
-    shareUrl: before.shareUrl.replace(SITE_ORIGIN, RESTORE_ORIGIN),
+    visibility: "private",
+    shareUrl: null,
     draftRevision: 1,
   });
   expect(after.versions.map((v: { publishedAt: string }) => v.publishedAt)).toEqual(
@@ -62,10 +62,14 @@ test("a backup restores into an empty installation, and deleted items stay delet
   await page.goto(`${RESTORE_ORIGIN}/settings`);
   await page.getByRole("button", { name: "開始重建" }).click();
   await expect(page.getByText("重建完成，所有檔案都在")).toBeVisible();
-  expect((await target.run("history", id)).latestVersion).toBe(2);
+  expect(await target.run("history", id)).toMatchObject({
+    latestVersion: 2,
+    visibility: "private",
+    shareUrl: null,
+  });
 });
 
-test("backups of two days share nothing together that neither of them shares", async ({
+test("both orders of import and interrupted exports stay private after a rebuild", async ({
   page,
   request,
   cli,
@@ -85,7 +89,7 @@ test("backups of two days share nothing together that neither of them shares", a
     await cli.publish(id, await writePage("沒有公開過的第二版"), 1);
   }
   await cli.run("export", "--out", tuesday);
-  // As an older CLI leaves it that was stopped before it got to the decision about sharing.
+  // Missing sharing metadata must make no difference.
   for (const id of ids.slice(0, 3)) await rm(join(tuesday, "items", id, "sharing.json"));
 
   const token = await createToken(request, RESTORE_ORIGIN, ["read", "write", "restore"]);
@@ -101,7 +105,7 @@ test("backups of two days share nothing together that neither of them shares", a
   };
 
   expect(await restore(monday, forward)).toMatchObject({ ok: true });
-  expect(await restore(tuesday, forward)).toMatchObject({ error: { code: "RESTORE_INCOMPLETE" } });
+  expect(await restore(tuesday, forward)).toMatchObject({ ok: true, unshared: [forward] });
   expect(await restore(tuesday, backward)).toMatchObject({ ok: true });
   expect(await restore(monday, backward)).toMatchObject({ ok: true, unshared: [backward] });
   const versions = (backup: string) => join(backup, "items", leftover, "versions");
@@ -118,7 +122,7 @@ test("backups of two days share nothing together that neither of them shares", a
     return `${visibility} v${latestVersion}`;
   };
   expect(await Promise.all([forward, backward, leftover, whole].map(shown))).toEqual([
-    "public v1",
+    "private v2",
     "private v2",
     "private v2",
     "private v2",

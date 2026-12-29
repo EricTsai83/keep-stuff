@@ -10,7 +10,7 @@ KeepStuff turns AI-made HTML tutorials, diagrams and prototypes into standalone 
 - New pages are visible only to you. Share them by link, or make them public. Links stop working for good once you stop sharing.
 - Save private drafts, restore old versions and delete pages from a web UI that works on a phone.
 - Let AI agents find and update your pages through a CLI with JSON output.
-- Export everything as plain files, and restore it into an empty installation.
+- Export everything as plain files. Import restores pages privately. Review them before sharing again.
 
 ## Try it locally
 

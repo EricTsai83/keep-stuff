@@ -4,7 +4,7 @@ import { join } from "node:path";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
-import { orNull, readJson, writeJson } from "./disk.ts";
+import { readJson, writeJson } from "./disk.ts";
 import { notConfigured } from "./errors.ts";
 
 export type Connection = { readonly url: string; readonly token: string };
@@ -13,8 +13,6 @@ const SERVICE = "keepstuff";
 export const configDirectory = () =>
   join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "keepstuff");
 const configFile = () => join(configDirectory(), "config.json");
-/** Where earlier versions of this CLI kept the token, next to the address. */
-const oldTokenFile = () => join(configDirectory(), "token");
 const hasKeychain = () => process.platform === "darwin";
 
 /** Without a keychain, the token is here as well, so that one step replaces it with its address. */
@@ -44,7 +42,6 @@ export const saveConnection = Effect.fn("saveConnection")(function* ({ url, toke
     return yield* writeJson(configFile(), { url: normalized });
   }
   yield* writeJson(configFile(), { url: normalized, token }, 0o600);
-  yield* fs.remove(oldTokenFile(), { force: true });
 });
 
 /** A request fails on any other one, with a message that repeats it. */
@@ -65,11 +62,10 @@ export const normalizeUrl = Effect.fn("normalizeUrl")(function* (value: string) 
 const readToken = Effect.fn("readToken")(function* (url: string) {
   const account = yield* normalizeUrl(url);
   if (!hasKeychain()) {
-    const fs = yield* FileSystem.FileSystem;
     const config = yield* readJson(configFile(), Config);
     // The address may be from the environment, and the token must not go anywhere else.
     if (!config?.url || (yield* normalizeUrl(config.url)) !== account) return null;
-    return config.token ?? (yield* orNull(fs.readFileString(oldTokenFile())));
+    return config.token ?? null;
   }
   const args = ["find-generic-password", "-s", SERVICE, "-a", account, "-w"];
   const result = yield* Effect.sync(() => spawnSync("security", args, { encoding: "utf8" }));

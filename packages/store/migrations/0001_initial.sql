@@ -14,7 +14,8 @@ CREATE TABLE api_tokens (
   scopes TEXT NOT NULL,
   created_at TEXT NOT NULL,
   last_used_at TEXT,
-  revoked_at TEXT
+  revoked_at TEXT,
+  revocation_journaled_at TEXT
 );
 
 CREATE TABLE items (
@@ -33,18 +34,24 @@ CREATE TABLE items (
   deleted_by TEXT,
   tombstoned_at TEXT,
   purged_at TEXT,
+  has_conflict INTEGER NOT NULL DEFAULT 0,
   CHECK (visibility = 'private' OR (latest_version > 0 AND public_id IS NOT NULL))
 );
 CREATE INDEX items_by_update ON items(workspace_id, updated_at, id) WHERE deleted_at IS NULL;
 CREATE INDEX items_public ON items(id) WHERE visibility = 'public' AND deleted_at IS NULL;
 CREATE INDEX items_deleted ON items(deleted_at) WHERE deleted_at IS NOT NULL;
 
+CREATE INDEX items_sharing_pending ON items(id)
+WHERE sharing_revision > sharing_journaled AND deleted_at IS NULL;
+
 CREATE TABLE blobs (
   sha256 TEXT PRIMARY KEY,
   r2_key TEXT NOT NULL UNIQUE,
   size INTEGER NOT NULL,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  missing_since TEXT
 );
+CREATE INDEX blobs_missing ON blobs(sha256) WHERE missing_since IS NOT NULL;
 
 CREATE TABLE versions (
   item_id TEXT NOT NULL REFERENCES items(id),

@@ -454,6 +454,49 @@ describe("maintenance mode", () => {
     expect(body).toMatchObject({ latestVersion: 1, publishedAt: "2026-01-02T03:04:05.000Z" });
   });
 
+  it("does not accept sharing decisions as backup records", async () => {
+    const restorer = await client("restore");
+    await publish(agent, base.itemId, 0, "private");
+    for (const visibility of ["link", "public", "private"]) {
+      const record = { ...base, type: "sharing", visibility, publicId: "old", revision: 100 };
+      const response = await restorer.call("POST", "/restore/records", record, closed);
+      expect(response).toMatchObject({ status: 422, body: { error: { code: "INVALID_INPUT" } } });
+    }
+    expect((await agent.call("GET", "/items/restored")).body.visibility).toBe("private");
+  });
+
+  it("withdraws for a draft-only import even when only the journal remembers the share", async () => {
+    const restorer = await client("restore", "write");
+    await publish(agent, "draft-restore", 0, "published");
+    const path = "/items/draft-restore";
+    const sharing = { visibility: "public", expectedVersion: 1 };
+    expect((await owner("PUT", `${path}/sharing`, sharing)).status).toBe(200);
+    const draft = { expectedRevision: 0, content: await contentOf(agent, "saved") };
+    expect((await agent.call("PUT", `${path}/draft`, draft)).status).toBe(200);
+    expect((await agent.call("GET", path)).body.visibility).toBe("public");
+    await env.DB.exec(
+      "UPDATE items SET visibility = 'private', public_id = NULL, sharing_revision = 0, sharing_journaled = 0 WHERE id = 'draft-restore'",
+    );
+    expect((await restorer.call("PUT", `${path}/draft`, draft, closed)).status).toBe(200);
+    let cursor: string | null = null;
+    do {
+      const query: string = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
+      const step = await owner<{ nextCursor: string | null }>(
+        "POST",
+        `/system/rebuild${query}`,
+        undefined,
+        closed,
+      );
+      expect(step.status).toBe(200);
+      cursor = step.body.nextCursor;
+    } while (cursor);
+    expect((await agent.call("GET", path)).body).toMatchObject({
+      visibility: "private",
+      shareUrl: null,
+      draftRevision: 1,
+    });
+  });
+
   it("withdraws an item for a restore, and only then", async () => {
     await publish(agent, "withdrawn", 0, "one");
     const sharing = { visibility: "public", expectedVersion: 1 };

@@ -188,7 +188,11 @@ const importAll = Command.make(
   "import",
   { backup: Argument.String("backup"), json },
   ({ backup, ...options }) => reminding(connected(importCommand(backup, options))),
-).pipe(Command.withDescription("restore a backup into an installation in maintenance mode"));
+).pipe(
+  Command.withDescription(
+    "restore in maintenance mode. All imported items become private and lose their share links",
+  ),
+);
 
 const login = Command.make(
   "login",

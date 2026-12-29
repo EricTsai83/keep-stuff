@@ -50,12 +50,12 @@ it("sends a token to no other address than the one it was saved for", async () =
   expect(await run(loadConnection())).toEqual(first);
 });
 
-it("still finds a token that an earlier version has saved", async () => {
+it("only reads the token saved alongside the address", async () => {
   await mkdir(folder);
   await writeFile(join(folder, "config.json"), JSON.stringify({ url: first.url }));
   await writeFile(join(folder, "token"), first.token);
-  expect(await run(loadConnection())).toEqual(first);
+  await expect(run(loadConnection())).rejects.toMatchObject({ code: "NOT_CONFIGURED" });
   await run(saveConnection(second));
   expect(await run(loadConnection())).toEqual(second);
-  await expect(readFile(join(folder, "token"))).rejects.toThrow("ENOENT");
+  expect(await readFile(join(folder, "token"), "utf8")).toBe(first.token);
 });

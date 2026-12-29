@@ -7,7 +7,6 @@ import {
   count,
   expectCode,
   failingStore,
-  interrupted,
   publish,
   rebuild,
   store,
@@ -377,15 +376,6 @@ async function recordOf(itemId: string, version = 1) {
   const detail = await getVersion(store, actor, itemId, version);
   return { schemaVersion: 1 as const, type: "version" as const, ...detail };
 }
-/** Takes D1 back to the time this was called, for everything a point-in-time restore covers. */
-const sharingRecord = (itemId: string, revision: number, visibility: "private" | "public") => ({
-  schemaVersion: 1 as const,
-  type: "sharing" as const,
-  itemId,
-  revision,
-  visibility,
-  publicId: itemId,
-});
 const visibilityOf = async (itemId: string) =>
   (await getItem(store, actor, itemId)).item.visibility;
 
@@ -413,10 +403,6 @@ it("never shows an item to more people because of records made for other content
   for (const record of backup) {
     await expectCode(importRecord(store, actor, record), "VERSION_CONFLICT");
   }
-  await expectCode(
-    importRecord(store, actor, sharingRecord("reborn", 90, "public")),
-    "INVALID_INPUT",
-  );
   expect(await visibilityOf("reborn")).toBe("private");
 });
 
@@ -446,7 +432,6 @@ it("remembers a conflict that only the journal shows", async () => {
   const rival = await recordOf("rival");
   const conflicting = { ...rival, itemId: "guarded" };
   await expectCode(importRecord(store, actor, conflicting), "VERSION_CONFLICT");
-  await importRecord(store, actor, sharingRecord("guarded", 1, "public"));
   expect(await visibilityOf("guarded")).toBe("private");
 });
 
@@ -565,7 +550,7 @@ it("goes on using a repaired copy that a rewound database has forgotten", async 
 it("does not count an imported record as safe before the journal has it", async () => {
   await publish("carried", 0, "carried");
   await deleteItem(store, actor, "carried", { expectedVersion: 1, expectedDraftRevision: 0 });
-  const deletion = { ...sharingRecord("carried", 1, "private"), type: "deletion" as const };
+  const deletion = { schemaVersion: 1 as const, itemId: "carried", type: "deletion" as const };
   const record = {
     ...deletion,
     latestVersion: 1,
@@ -843,45 +828,6 @@ it("does not count on a decision made before the rebuild that shows an item to p
   await wipeDatabase();
   await rebuild();
   expect(await visibilityOf("reopened")).toBe("public");
-});
-
-it("imports no decision over a later one, even if the journal has lost that", async () => {
-  await publish("closed", 0, "one");
-  await setSharing(store, actor, "closed", { visibility: "public", expectedVersion: 1 });
-  await setSharing(store, actor, "closed", { visibility: "private" });
-  const { objects } = await bucket.list({ prefix: "journal/sharing/" });
-  await bucket.delete(objects.map(({ key }) => key));
-  await importRecord(store, actor, sharingRecord("closed", 1, "public"));
-  expect(await visibilityOf("closed")).toBe("private");
-});
-
-it("imports a later decision over a withdrawal that still waits for the journal", async () => {
-  await publish("later", 0, "one");
-  const offline = failingStore("put", (key) => key.startsWith("journal/sharing/"));
-  const waiting = importRecord(offline, actor, sharingRecord("later", 2, "private"));
-  await expect(waiting).rejects.toThrow("Network connection lost");
-  await importRecord(store, actor, sharingRecord("later", 4, "private"));
-  await rebuild();
-  await importRecord(store, actor, sharingRecord("later", 3, "public"));
-  await rebuild();
-  expect(await visibilityOf("later")).toBe("private");
-  await importRecord(store, actor, sharingRecord("later", 5, "public"));
-  expect(await visibilityOf("later")).toBe("public");
-});
-
-it("puts a withdrawal that is made during an import behind the imported decision", async () => {
-  await publish("closed-meanwhile", 0, "one");
-  const offline = failingStore("put", (key) => key.startsWith("journal/sharing/"));
-  const overtaken = interrupted(
-    "list",
-    "after",
-    (options) => (options as R2ListOptions).prefix === "journal/sharing/closed-meanwhile/",
-    () => setSharing(offline, actor, "closed-meanwhile", { visibility: "private" }),
-  );
-  await importRecord(overtaken, actor, sharingRecord("closed-meanwhile", 4, "public"));
-  await importRecord(store, actor, sharingRecord("closed-meanwhile", 3, "public"));
-  await rebuild();
-  expect(await visibilityOf("closed-meanwhile")).toBe("private");
 });
 
 it("does not wait forever for an item of which only the sharing is left", async () => {

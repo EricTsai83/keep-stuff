@@ -11,7 +11,8 @@ const SCOPE_LABELS: Record<Scope, { name: string; explanation: string }> = {
   share: { name: "變更分享", explanation: "讓別人看到作品。建議自己在這裡操作" },
   restore: {
     name: "匯入備份",
-    explanation: "要和「讀取」「保存草稿」一起勾選，只在維護模式使用，完成後請撤銷",
+    explanation:
+      "匯入的作品都會停止分享。請一併勾選「讀取」「保存草稿」，只在維護模式使用，完成後請撤銷",
   },
 };
 const SCOPE_ORDER = Object.keys(SCOPE_LABELS) as Scope[];

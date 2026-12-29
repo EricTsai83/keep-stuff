@@ -54,8 +54,7 @@ export function journalKey(record: DurableRecord): string {
 }
 
 /**
- * What tells a record from another one with the same number, stored so that listing shows it. Older
- * records lack it.
+ * What tells a record from another one with the same number, stored so that listing shows it.
  */
 const markOf = (record: DurableRecord) => {
   if (record.type === "version") return record.fingerprint;
@@ -111,37 +110,6 @@ export const findVersionRecord = Effect.fn("findVersionRecord")(function* (recor
     return yield* new VersionConflict({ message: `${key} holds a different version` });
   }
   return existing;
-});
-
-/**
- * Finds a version that a rebuild would add to an item, now or after D1 was lost. Another one with a
- * number that D1 has counts as well, and so does one that makes no sense. Fails if that cannot be
- * told: at a name that stops a rebuild as well, or if storage did not answer.
- */
-export const findUnknownVersion = Effect.fn("findUnknownVersion")(function* (itemId: string) {
-  let cursor: string | undefined;
-  do {
-    const page: Listing = yield* listRecords("versions", cursor, `${itemId}/`);
-    const [odd] = page.unreadable;
-    if (odd) return yield* unreadableRecord(odd);
-    const bare = page.records.filter(([, , mark]) => mark === null);
-    yield* Effect.forEach(bare, (record) => giveMark("versions", record), GIVING_MARKS);
-    if (bare.some(([, , mark]) => mark === null)) {
-      const message = `The versions of "${itemId}" in the journal could not be compared. Try again`;
-      return yield* new Unavailable({ message });
-    }
-    const unknown = yield* first<{ version: number }>(
-      `SELECT record.value ->> 1 AS version FROM json_each(?2) AS record
-       WHERE NOT EXISTS (SELECT 1 FROM versions
-         WHERE item_id = ?1 AND version = record.value ->> 1 AND fingerprint = record.value ->> 2)
-       LIMIT 1`,
-      itemId,
-      JSON.stringify(page.records),
-    );
-    if (unknown) return unknown.version;
-    cursor = page.cursor;
-  } while (cursor);
-  return null;
 });
 
 const writeVersionRecord = Effect.fn("writeVersionRecord")(function* (record: VersionRecord) {
@@ -568,45 +536,22 @@ export const listUnknownFolders = Effect.gen(function* () {
   return unknown;
 });
 
-/** After an update from before there were marks, all records lack one. Each run gives it to a few. */
-const MARKS_PER_RUN = 100;
-const GIVING_MARKS = { concurrency: 10, discard: true } as const;
 /** Matches no decision and no version. */
 const UNREADABLE = "unreadable";
 
 const keyOfListed = (name: "versions" | "sharing", id: string, number: number) =>
   `${JOURNAL[name]}${id}/${sequence(number)}.json`;
 
-/**
- * Records are told apart by a mark that the listing shows. One from before there was any is written
- * again, as it is, with its mark. If that fails, it stays without for now.
- */
-const giveMark = Effect.fn("giveMark")(function* (
+/** A manual repair may lose object metadata. Compare the actual record without rewriting it. */
+const readMark = Effect.fn("readMark")(function* (
   name: "versions" | "sharing",
   listed: ListedRecord,
 ) {
   const [id, number] = listed;
   const key = keyOfListed(name, id, number);
-  const write = Effect.gen(function* () {
-    const object = yield* inBucket((bucket) => bucket.get(key));
-    if (!object) return;
-    const text = yield* fromStorage(() => object.text());
-    const record = Option.getOrNull(decodeRecord(text));
-    const mark = record && journalKey(record) === key ? markOf(record) : null;
-    if (mark === null) {
-      listed[2] = UNREADABLE;
-      return;
-    }
-    const written = yield* inBucket((bucket) =>
-      bucket.put(key, text, {
-        httpMetadata: object.httpMetadata,
-        customMetadata: { mark },
-        onlyIf: { etagMatches: object.etag },
-      }),
-    );
-    if (written) listed[2] = mark;
-  });
-  yield* tryJournal(name === "versions" ? "version" : "sharing", id, write);
+  const object = yield* inBucket((bucket) => bucket.get(key));
+  const record = object && (yield* parseRecord(object));
+  listed[2] = (record && journalKey(record) === key && markOf(record)) || UNREADABLE;
 });
 
 /**
@@ -618,19 +563,26 @@ const giveMark = Effect.fn("giveMark")(function* (
 export const compareRecords = Effect.fn("compareRecords")(function* () {
   const unreadable = yield* listUnknownFolders;
   const damaged: string[] = [];
-  let [unknown, kept, unmarked, marksLeft] = [0, 0, 0, MARKS_PER_RUN];
+  let [unknown, kept, unmarked] = [0, 0, 0];
   for (const name of LISTED_NAMES) {
     let cursor: string | undefined;
     do {
       const page = yield* listRecords(name, cursor);
       if (name === "versions" || name === "sharing") {
         const bare = page.records.filter(([, , mark]) => mark === null);
-        const next = bare.splice(0, marksLeft);
-        yield* Effect.forEach(next, (record) => giveMark(name, record), GIVING_MARKS);
-        marksLeft -= next.length;
-        const odd = next.filter(([, , mark]) => mark === UNREADABLE);
+        yield* Effect.forEach(
+          bare,
+          (record) =>
+            tryJournal(
+              name === "versions" ? "version" : "sharing",
+              record[0],
+              readMark(name, record),
+            ),
+          { concurrency: 10, discard: true },
+        );
+        const odd = bare.filter(([, , mark]) => mark === UNREADABLE);
         damaged.push(...odd.map(([id, number]) => keyOfListed(name, id, number)));
-        unmarked += bare.length + next.filter(([, , mark]) => mark === null).length;
+        unmarked += bare.filter(([, , mark]) => mark === null).length;
       }
       // D1 is asked after R2 was listed, so an operation finishing in between is known to both.
       const row = yield* first<{ unknown: number; kept: number }>(
@@ -705,10 +657,9 @@ export const markLostRecords = Effect.fn("markLostRecords")(function* (cleanup: 
 const listRecords = Effect.fn("listRecords")(function* (
   name: keyof typeof JOURNAL,
   cursor: string | undefined,
-  within = "",
 ) {
   const page = yield* inBucket((bucket) =>
-    bucket.list({ prefix: `${JOURNAL[name]}${within}`, cursor, include: ["customMetadata"] }),
+    bucket.list({ prefix: JOURNAL[name], cursor, include: ["customMetadata"] }),
   );
   const records: ListedRecord[] = [];
   const unreadable: string[] = [];

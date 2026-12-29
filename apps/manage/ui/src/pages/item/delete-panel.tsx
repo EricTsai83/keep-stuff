@@ -52,7 +52,10 @@ function DeleteDialog({ item, onClose }: { item: ItemDetail; onClose: () => void
         <dt>未發布的草稿</dt>
         <dd>{item.hasUnpublishedChanges ? "有" : "無"}</dd>
       </dl>
-      <p>已分享的連結和嵌入會立即失效。私有檔案保留 30 天後清除，備份中的副本依備份期限保留。</p>
+      <p>
+        已分享的連結和嵌入會立即失效。刪除後無法自行復原。私有檔案保留 30
+        天後清除，備份中的副本依備份期限保留。
+      </p>
     </ConfirmDialog>
   );
 }

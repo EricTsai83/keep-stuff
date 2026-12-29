@@ -197,19 +197,8 @@ it("imports exported records without trusting their storage keys", async () => {
   const files = detail.files.map((f) => ({ ...f, r2Key: "blobs/elsewhere" }));
   const base = { schemaVersion: 1 as const, itemId: "imported" };
   await importRecord(store, actor, { ...base, ...rest, type: "version", files });
-  await importRecord(store, actor, {
-    ...base,
-    type: "sharing",
-    revision: 4,
-    visibility: "link",
-    publicId: "imported-original",
-  });
   expect(await getVersion(store, actor, "imported", 1)).toEqual({ ...detail, itemId: "imported" });
-  expect(await findSharedItem(db, { name: "imported-original", key: null })).toMatchObject({
-    version: 1,
-    publishedAt: detail.publishedAt,
-  });
-  expect(await bucket.head("journal/sharing/imported/00000004.json")).not.toBeNull();
+  expect((await getItem(store, actor, "imported")).item.visibility).toBe("private");
   expect((await rebuild()).missing).toEqual([]);
 });
 

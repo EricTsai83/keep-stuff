@@ -15,7 +15,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Layer from "effect/Layer";
-import { CurrentActor, WorkerEnv } from "../context.ts";
+import { Caller, CurrentActor, WorkerEnv } from "../context.ts";
 import { guard } from "../guard.ts";
 import { Presenter } from "../present.ts";
 import { answer, changeSharing, done, download, readHandlers } from "./library.ts";
@@ -44,7 +44,9 @@ const library = HttpApiBuilder.group(AgentApi, "library", (handlers) =>
       saveDraft: ({ params: { id }, payload }) =>
         answer(
           Effect.gen(function* () {
-            const saved = yield* saveDraft(yield* CurrentActor, id, payload);
+            const actor = yield* CurrentActor;
+            if ((yield* Caller).inMaintenance) yield* withdrawForImport(actor, id);
+            const saved = yield* saveDraft(actor, id, payload);
             const manageUrl = new Presenter(yield* WorkerEnv).manageUrl(id);
             return { ...done, id, ...saved, manageUrl };
           }),

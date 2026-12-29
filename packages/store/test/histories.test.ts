@@ -1,4 +1,4 @@
-import type { AppError, SharingRecord, VersionRecord, Visibility } from "@keepstuff/core";
+import type { AppError, VersionRecord, Visibility } from "@keepstuff/core";
 import { expect, it } from "vitest";
 import {
   actor,
@@ -12,7 +12,6 @@ import {
 import {
   countPendingJournal,
   getItem,
-  getSharingRecord,
   getVersion,
   importRecord,
   openLibraryFile,
@@ -40,7 +39,7 @@ const { db } = store;
 useDatabase();
 
 type Tables = Map<string, Record<string, unknown>[]>;
-type Backup = { versions: VersionRecord[]; sharing: SharingRecord | null };
+type Backup = VersionRecord[];
 
 async function readTables(): Promise<Tables> {
   const tables: Tables = new Map();
@@ -105,15 +104,14 @@ async function backUp(): Promise<Backup> {
     const detail = await getVersion(store, actor, ITEM, version);
     versions.push({ schemaVersion: 1, type: "version", ...detail });
   }
-  return { versions, sharing: await getSharingRecord(store, actor, ITEM) };
+  return versions;
 }
 
-async function importBackup({ versions, sharing }: Backup, to = store) {
+async function importBackup(versions: Backup, to = store) {
   for (const record of versions) {
     await upload(record.title);
-    await importRecord(store, actor, record);
+    await importRecord(to, actor, record);
   }
-  if (sharing) await importRecord(to, actor, sharing);
 }
 
 async function run(seed: number, log: string[]) {
@@ -181,7 +179,10 @@ async function run(seed: number, log: string[]) {
       await settle();
       // Another backup may have come first, and have been interrupted.
       if (random() < 0.3) await importBackup(pick(backups), storeWithoutJournal).catch(() => {});
+      const key = (await findItem())?.item.shareKey;
+      if (key) withdrawnKeys.add(key);
       await importBackup(pick(backups));
+      hasWithdrawn = true;
       await rebuild();
     },
     /** The account is gone, and only the last backup is left. */
@@ -194,7 +195,7 @@ async function run(seed: number, log: string[]) {
       backups = [last];
       await importBackup(last);
       await rebuild();
-      hasWithdrawn = last.sharing?.visibility === "private";
+      hasWithdrawn = true;
       withdrawnKeys.clear();
     },
     hourly: () => runHourlyMaintenance(store),
@@ -241,7 +242,7 @@ it.each(SEEDS)("keeps its promises in any order of events, seed %i", async (seed
   });
 });
 
-it.each(SEEDS.slice(0, 30))("brings back exactly what was there, seed %i", async (seed) => {
+it.each(SEEDS.slice(0, 30))("restores sharing only from the journal, seed %i", async (seed) => {
   const random = randomNumbers(seed);
   await eraseBucket();
   await writeTables(new Map());
@@ -265,10 +266,10 @@ it.each(SEEDS.slice(0, 30))("brings back exactly what was there, seed %i", async
   expect(await readState()).toEqual(before);
   expect(await runHourlyMaintenance(store)).toMatchObject({ state: "current" });
 
-  // The same from a backup, over any earlier state and with or without a journal.
+  // Import restores all content privately, with or without a journal.
   await goBack();
   if (random() < 0.5) await eraseBucket("journal/");
   await importBackup(backup);
   await rebuild();
-  expect(await readState()).toEqual(before);
+  expect(await readState()).toEqual({ ...before, visibility: "private", shareKey: null });
 });

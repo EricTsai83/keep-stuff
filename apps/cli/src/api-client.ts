@@ -1,6 +1,6 @@
 import {
   AgentApi,
-  type DurableRecord,
+  type BackupRecord,
   type ErrorCode,
   type FileKind,
   type SaveDraftInput,
@@ -122,7 +122,7 @@ const make = Effect.fn("ApiClient.make")(function* ({ url, token }: Connection) 
       );
     },
     recordBackup: () => call(client.recordBackup()),
-    restoreRecord: (record: DurableRecord) => call(client.restoreRecord({ payload: record })),
+    restoreRecord: (record: BackupRecord) => call(client.restoreRecord({ payload: record })),
     withdrawItem: (itemId: string) => call(client.withdrawItem({ payload: { itemId } })),
   };
 });

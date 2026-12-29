@@ -224,6 +224,9 @@ export const DeletionRecord = Schema.Struct({
   deletedAt: Timestamp,
   deletedBy: Schema.String,
 });
+/** Sharing decisions belong exclusively to the live journal. */
+export const BackupRecord = Schema.Union([VersionRecord, DeletionRecord]);
+export type BackupRecord = typeof BackupRecord.Type;
 export const DurableRecord = Schema.Union([VersionRecord, SharingRecord, DeletionRecord]);
 
 export type StoredFile = typeof StoredFile.Type;
