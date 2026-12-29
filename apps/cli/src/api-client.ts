@@ -40,8 +40,8 @@ type ListQuery = {
 };
 
 /**
- * Talks to the management API. Every write is safe to repeat, because the server recognizes a
- * retry, so brief outages are retried here instead of being passed on.
+ * Talks to the management API. Brief outages are retried here instead of being passed on. That is
+ * safe for a write as well, because the server recognizes a retry. Only `share` is an exception.
  */
 const make = Effect.fn("ApiClient.make")(function* ({ url, token }: Connection) {
   const httpClient = (yield* HttpClient.HttpClient).pipe(
@@ -55,7 +55,10 @@ const make = Effect.fn("ApiClient.make")(function* ({ url, token }: Connection) 
     Effect.mapError(answer, (error) =>
       error instanceof CliError
         ? error
-        : internal("The server's answer is not what this CLI expects. Update the older of the two"),
+        : internal(
+            "The server's answer is not what this CLI expects. Update the older of the two",
+            error,
+          ),
     );
 
   /** A URL would lose these, so Effect dies instead of putting them into a path. */

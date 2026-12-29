@@ -72,9 +72,11 @@ const respond = Effect.fn("respond")(function* (visit: Visit, accessKeys: Access
   const secure = httpsLocation(request.url, env.SITE_ORIGIN);
   if (secure) return new Response(null, { status: 308, headers: { Location: secure } });
 
-  const response = yield* route(visit, accessKeys).pipe(
+  const answer = yield* route(visit, accessKeys).pipe(
     Effect.catchCause((cause) => failed(visit, cause)),
   );
+  // Also of what was refused before anything knew about the method.
+  const response = request.method === "HEAD" ? new Response(null, answer) : answer;
   response.headers.set("X-Content-Type-Options", "nosniff");
   response.headers.set("Referrer-Policy", "no-referrer");
   if (env.SITE_ORIGIN.startsWith("https:")) {
@@ -126,7 +128,10 @@ const notFound = Effect.fail(NO_ENDPOINT);
 const publicPage = ({ request, env }: Visit) =>
   Effect.tryPromise(async () => copyOf(await env.PUBLIC_PAGES.fetch(request))).pipe(
     Effect.catch(({ cause }) => {
-      console.error({ event: "public_pages_failed", error: String(cause) });
+      // The message may name the address, and a share link must stay out of the logs.
+      const error = cause instanceof Error ? cause.name : typeof cause;
+      const isTransient = isTransientFailure(cause);
+      console.error({ event: "public_pages_failed", error, isTransient });
       // Open share pages keep their content on a 503 and ask again later.
       const headers = { "Cache-Control": "no-store", "Retry-After": RETRY_AFTER_SECONDS };
       return Effect.succeed(new Response("暫時無法開啟，請稍後再試。", { status: 503, headers }));
@@ -161,6 +166,8 @@ const routerConfig = Layer.succeed(HttpRouter.RouterConfig, {
 });
 /** A path with an empty part, such as an ID that was left out. */
 const EMPTY_PART = /\/(?:\/|$)/;
+/** Letters, digits and `-._~`, which mean the same whether they are encoded or not. */
+const NEEDLESSLY_ENCODED = /%(?:3\d|[46][1-9a-f]|[57][\da]|2[de]|5f|7e)/gi;
 
 /** Built once for all requests. What belongs to a single request is provided to each run. */
 const routesOf = <A, E, R>(api: Layer.Layer<A, E, R>) =>
@@ -207,7 +214,10 @@ const callApi = Effect.fn("callApi")(function* <E>(
   return response;
 });
 
-const readRequest = Effect.fn("readRequest")(function* ({ request, path }: Visit) {
+const readRequest = Effect.fn("readRequest")(function* (visit: Visit) {
+  const { request } = visit;
+  // As the router sees it. Who may come in was decided by the path as it is.
+  const path = visit.path.replace(NEEDLESSLY_ENCODED, decodeURIComponent);
   if (EMPTY_PART.test(path)) return yield* notFound;
   // The path of a file is a single parameter to the router, so its slashes must not separate
   // anything.

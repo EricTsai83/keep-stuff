@@ -13,7 +13,7 @@ import { HttpApiSchemaError } from "effect/http-api/HttpApiError";
 import * as Layer from "effect/Layer";
 import { Caller } from "./context.ts";
 
-/** Runs before the input is read, so a caller without permission learns nothing about it. */
+/** Runs before the input is checked, so a caller without permission learns nothing about it. */
 export const guard = Layer.succeed(Guard, (handler, { endpoint }) =>
   Effect.gen(function* () {
     const { scopes, inMaintenance } = yield* Caller;

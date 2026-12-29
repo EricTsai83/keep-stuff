@@ -1,4 +1,6 @@
+import { once } from "node:events";
 import { chmod, mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
+import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -115,6 +117,19 @@ describe("checking a page", () => {
     expect((await fetch(`${url}locked.txt`)).status).toBe(400);
     expect(await (await fetch(url)).text()).toBe("page");
     server.close();
+  });
+
+  it("previews end although a browser has not read what it asked for", async () => {
+    const root = await folder({ "index.html": "page", "large.txt": "x".repeat(8_000_000) });
+    const { url, server } = await startPreview(root);
+    const { port } = new URL(url);
+    const browser = createConnection(Number(port), "127.0.0.1");
+    browser.on("error", () => {});
+    browser.write("GET /large.txt HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    await once(browser, "readable");
+    await server.close();
+    browser.resume();
+    await once(browser, "close");
   });
 
   it("explains input that does not exist", async () => {

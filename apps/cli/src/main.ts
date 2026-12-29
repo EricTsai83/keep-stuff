@@ -16,7 +16,7 @@ import * as Option from "effect/Option";
 import * as Runtime from "effect/Runtime";
 import manifest from "../package.json" with { type: "json" };
 import { ApiClient } from "./api-client.ts";
-import { attachValues } from "./arguments.ts";
+import { attachValues, beforeDashes, readHelpRequest } from "./arguments.ts";
 import { exportCommand, importCommand } from "./commands/backup.ts";
 import { loginCommand, manageCommand } from "./commands/connection.ts";
 import {
@@ -225,11 +225,12 @@ const keepstuff = Command.make(
   // Not a global flag, because `get` has a `--version` of its own, and any other command must not
   // pass for one that worked if it is given one.
   {
-    version: Flag.Boolean("version").pipe(
-      Flag.withDescription("print the version of this CLI"),
-      Flag.withAlias("V"),
-      Flag.withDefault(false),
-    ),
+    version: last(
+      Flag.Boolean("version").pipe(
+        Flag.withDescription("print the version of this CLI"),
+        Flag.withAlias("V"),
+      ),
+    ).pipe(Flag.withDefault(false)),
   },
   ({ version }): Effect.Effect<void, ShowHelp> =>
     version
@@ -271,7 +272,7 @@ const presenter = CliOutput.Presenter.of({
 
 /** Asks the arguments themselves, because the mistake may be in another one of them. */
 const wantsJson = () => {
-  const flag = attached.findLast((argument) => /^--json(?:=|$)/.test(argument)) ?? "";
+  const flag = beforeDashes(attached).findLast((argument) => /^--json(?:=|$)/.test(argument)) ?? "";
   return /^--json(?:=(?:true|1|y|yes|on))?$/.test(flag);
 };
 
@@ -297,10 +298,7 @@ const teardown: Runtime.Teardown = (exit, onExit) =>
   received ? void process.kill(process.pid, received) : Runtime.defaultTeardown(exit, onExit);
 
 const given = process.argv.slice(2);
-/** `keepstuff help publish` asks for the same as `keepstuff publish --help`. So does `skill help`. */
-const helpAt = given[0] === "skill" ? 1 : 0;
-const args = given[helpAt] === "help" ? [...given.toSpliced(helpAt, 1), "--help"] : given;
-const attached = attachValues(keepstuff, args);
+const attached = readHelpRequest(keepstuff, given) ?? attachValues(keepstuff, given);
 
 Command.runWith(keepstuff, { version: manifest.version })(attached).pipe(
   Effect.catchCause(fail),

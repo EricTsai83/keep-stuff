@@ -1,6 +1,6 @@
 import { applyD1Migrations } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { fingerprint, SCOPES, type Scope } from "@keepstuff/core";
+import { fingerprint, SCOPES, type Scope, sha256Hex } from "@keepstuff/core";
 import { revokeToken } from "@keepstuff/store";
 import * as Effect from "effect/Effect";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -189,6 +189,45 @@ describe("publishing through the API", () => {
     expect((await agent.call("GET", "/items/semicolon;x=1")).status).toBe(422);
   });
 
+  it("finds what is encoded without need, and asks for a token all the same", async () => {
+    const { sha256 } = await agent.upload("encoded");
+    const content = await contentOf(agent, "page");
+    const files = [...content.files, { kind: "source", path: "a/b-c.txt", sha256 }];
+    const input = { expectedVersion: 0, content: { ...content, files } };
+    expect((await agent.call("POST", "/items/encoded/versions", input)).status).toBe(201);
+    const { headers } = agent;
+    for (const url of [
+      "/api/v1/items/encoded/versions/1/%66iles/source/a/b-c.txt",
+      "/api/v1/%69tems/%65ncoded/versions/%31/files/source/a%2Fb%2Dc%2etxt",
+    ]) {
+      const file = await send(url, { headers });
+      expect([url, file.status, await file.text()]).toEqual([url, 200, "encoded"]);
+      expect((await send(url, {})).status).toBe(401);
+    }
+    // A slash that is encoded still separates nothing.
+    expect((await send("/api/v1/items%2Fencoded", { headers })).status).toBe(404);
+    const bytes = new TextEncoder().encode("needless");
+    const upload = await send(`/api/v1/%62lobs/${await Effect.runPromise(sha256Hex(bytes))}`, {
+      method: "PUT",
+      headers: { ...headers, "Content-Length": String(bytes.length) },
+      body: bytes,
+    });
+    expect(upload.status).toBe(201);
+  });
+
+  it("answers HEAD without a body, also when it refuses", async () => {
+    const { headers } = agent;
+    for (const [url, init, status] of [
+      ["/api/v1/items", { headers }, 200],
+      ["/api/v1/items", {}, 401],
+      ["/api/v1/nothing", { headers }, 404],
+      ["/api/nothing", {}, 404],
+    ] as const) {
+      const response = await send(url, { ...init, method: "HEAD" });
+      expect([url, response.status, response.body]).toEqual([url, status, null]);
+    }
+  });
+
   it("does not take null for a field that was left out", async () => {
     const content = await contentOf(agent, "page");
     const { summary: _, tags: __, ...required } = content;
@@ -261,10 +300,19 @@ describe("outages and logs", () => {
   });
 
   it("gives readers a 503 when the content Worker cannot be reached", async () => {
-    const unreachable = { fetch: () => Promise.reject(new Error("no such service")) };
-    const response = await send("/a/x-1/", {}, { PUBLIC_PAGES: unreachable as never });
-    expect(response.status).toBe(503);
-    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const error = new TypeError("Could not fetch https://keepstuff.example/a/x-1/");
+      const unreachable = { fetch: () => Promise.reject(error) };
+      const response = await send("/a/x-1/", {}, { PUBLIC_PAGES: unreachable as never });
+      expect(response.status).toBe(503);
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      expect(log.mock.calls).toEqual([
+        [{ event: "public_pages_failed", error: "TypeError", isTransient: expect.any(Boolean) }],
+      ]);
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it("logs who changed what, without personal data, content or strangers", async () => {

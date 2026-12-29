@@ -56,9 +56,16 @@ async function run(...args: string[]) {
   return { code, out, err, requests };
 }
 
-it.each(["--version", "-V"])("prints its version with %s", async (flag) => {
-  expect(await run(flag)).toMatchObject({ code: 0, out: `${manifest.version}\n`, requests: [] });
-});
+it.each([["--version"], ["-V"], ["--version", "--version"], ["--version", "-V"]])(
+  "prints its version with %s %s",
+  async (...flags) => {
+    expect(await run(...flags)).toMatchObject({
+      code: 0,
+      out: `${manifest.version}\n`,
+      requests: [],
+    });
+  },
+);
 
 it("does not take the version of another command for its own", async () => {
   const publish = await run("publish", ".", "--id", "a", "--version", "1", "--json");
@@ -147,11 +154,33 @@ it("explains itself on request, and mistakes where they cannot pass for a result
   const install = await run("skill", "install", "--help");
   expect(await run("skill", "help", "install")).toEqual(install);
   expect(await run("skill", "help")).toMatchObject({ code: 0, err: "" });
+  expect(await run("publish", "--help", "--help")).toEqual(help);
+  expect(await run("-h", "-h")).toEqual(await run("help"));
   for (const args of [[], ["skill"], ["nonsense"], ["list", "--nonsense"], ["history"]]) {
     const mistake = await run(...args);
     expect(mistake).toMatchObject({ code: 1, out: "", requests: [] });
     expect(mistake.err).not.toBe("");
   }
+});
+
+it("runs nothing when it is asked for help, whatever else it was given", async () => {
+  const help = await run("publish", "--help");
+  const publishing = ["publish", "index.html", "--id", "a", "--expected-version", "1"];
+  for (const rest of [["--summary"], ["--"], ["--nonsense"], ["--json"]]) {
+    expect(await run("help", ...publishing, ...rest)).toEqual(help);
+  }
+  const install = await run("skill", "install", "--help");
+  expect(await run("skill", "help", "install", "--dir")).toEqual(install);
+  expect(await run("help", "skill", "install", "--dir", "x")).toEqual(install);
+});
+
+it("takes nothing behind two dashes for a flag", async () => {
+  const mistake = await run("history", "--", "a", "--json");
+  expect(mistake).toMatchObject({ code: 1, out: "", requests: [] });
+  expect(mistake.err).not.toBe("");
+  const missing = await run("history", "--", "--json");
+  expect(missing).toMatchObject({ code: 1, out: "", requests: ["GET /items/--json"] });
+  expect(missing.err).toContain("NOT_FOUND");
 });
 
 it.each(["SIGINT", "SIGTERM"] as const)("ends with the signal it was sent, %s", async (signal) => {

@@ -1,8 +1,11 @@
+import { open } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { pipeline } from "node:stream/promises";
 import { ENTRY_FILE, siteMediaType, workHeaders } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
+import * as FiberSet from "effect/FiberSet";
+import type * as FileSystem from "effect/FileSystem";
 import { CliError } from "./errors.ts";
 import { findSite } from "./local-files.ts";
 
@@ -11,10 +14,14 @@ import { findSite } from "./local-files.ts";
  * closes. Built on Node's own server, because the one of Effect brings WebSockets along.
  */
 export const startPreview = Effect.fn("startPreview")(function* (input: string, port = 0) {
-  const run = Effect.runForkWith(yield* Effect.context<FileSystem.FileSystem>());
+  // Closed after the server, so nothing goes on reading once the scope has ended.
+  const run = yield* FiberSet.makeRuntime<FileSystem.FileSystem>();
   const server = yield* Effect.acquireRelease(
     Effect.sync(() =>
-      createServer((request, response) => void run(answer(input, request, response))),
+      createServer((request, response) => {
+        const fiber = run(answer(input, request, response));
+        response.once("close", () => fiber.interruptUnsafe()); // Also when the browser leaves.
+      }),
     ),
     (server) =>
       Effect.sync(() => {
@@ -46,13 +53,20 @@ const answer = (input: string, request: IncomingMessage, response: ServerRespons
       response.writeHead(404, { "Content-Type": "text/plain" }).end("Not found");
       return;
     }
-    const fs = yield* FileSystem.FileSystem;
-    const content = yield* fs.readFile(file.absolutePath);
     const baseUrl = `http://${request.headers.host}/`;
     const headers = workHeaders(siteMediaType(path) ?? "application/octet-stream", { baseUrl });
     headers.set("Cache-Control", "no-store");
-    response.writeHead(200, Object.fromEntries(headers)).end(content);
+    yield* Effect.tryPromise(async (signal) => {
+      const content = await open(file.absolutePath); // Fails before an answer has begun.
+      if (!signal.aborted) response.writeHead(200, Object.fromEntries(headers));
+      await pipeline(content.createReadStream(), response, { signal });
+    });
   }).pipe(
     // The path makes no sense, or the file cannot be read.
-    Effect.catch(() => Effect.sync(() => void response.writeHead(400).end())),
+    Effect.catch(() =>
+      Effect.sync(() => {
+        if (response.headersSent) response.destroy();
+        else response.writeHead(400).end();
+      }),
+    ),
   );

@@ -2,11 +2,10 @@ import { type PublishResult, sha256Hex, type VersionContent, versionsUrl } from 
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Schema from "effect/Schema";
 import { CliError } from "./errors.ts";
 
-const Versions = Schema.Struct({ latestVersion: Schema.Number });
+const Versions = Schema.fromJsonString(Schema.Struct({ latestVersion: Schema.Number }));
 
 /** Confirms that readers of a shared item really get the version that was just published. */
 export const verifyPublished = Effect.fn("verifyPublished")(
@@ -21,16 +20,23 @@ export const verifyPublished = Effect.fn("verifyPublished")(
         message: `Published, but ${reason}. Run the same command again`,
         details: { ...result },
       });
+    /** Reads an answer to its end in any case, so that no connection stays open. */
+    const read = Effect.fnUntraced(function* (name: string, url: string) {
+      const response = yield* HttpClient.get(url);
+      const body = new Uint8Array(yield* response.arrayBuffer);
+      if (response.status >= 200 && response.status < 300) return body;
+      return yield* fail(`${name} answers HTTP ${response.status}`);
+    });
     const check = Effect.gen(function* () {
       const [page, versions] = yield* Effect.all(
-        [HttpClient.get(versionUrl), HttpClient.get(versionsUrl(shareUrl))],
+        [read("the page", versionUrl), read("its list of versions", versionsUrl(shareUrl))],
         { concurrency: "unbounded" },
       );
-      const isOk = [page, versions].every(({ status }) => status >= 200 && status < 300);
-      if (!isOk) return yield* fail(`the page answers HTTP ${page.status}`);
-      const hash = yield* sha256Hex(new Uint8Array(yield* page.arrayBuffer));
+      const hash = yield* sha256Hex(page);
       if (hash !== entry?.sha256) return yield* fail("the page shows different content");
-      const { latestVersion } = yield* HttpClientResponse.schemaBodyJson(Versions)(versions);
+      const { latestVersion } = yield* Schema.decodeEffect(Versions)(
+        new TextDecoder().decode(versions),
+      );
       if (latestVersion < version) {
         return yield* fail("the share link still shows an older version");
       }
