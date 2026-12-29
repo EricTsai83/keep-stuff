@@ -1962,3 +1962,19 @@ it("withdraws nothing if it has restored no version", async () => {
   expect(asked).toEqual([]);
   expect(result).toMatchObject({ ok: true, versions: 0, unshared: ["a"] });
 });
+
+it.each(["private", "link"] as const)(
+  "forgets a public decision once the page is %s, although the export fails",
+  async (visibility) => {
+    const folder = await backupOf("a");
+    await saveSharing(folder, sharingOf("a", 1));
+    await rm(join(folder, "items/a/versions"), { recursive: true });
+    await writeFile(join(folder, "items/a/versions"), "This is no folder");
+    const access = visibility === "private" ? { publicId: null } : aLink;
+    const sharing = sharingOf("a", 2, { ...access, visibility });
+    const parts = { version: await versionOf("a", "a"), sharing };
+    await expect((await serveItem(parts, {}))(folder)).rejects.toMatchObject(incomplete);
+    const saved = await readFile(join(folder, "items/a/sharing.json"), "utf8").catch(() => "{}");
+    expect(JSON.parse(saved).visibility).not.toBe("public");
+  },
+);

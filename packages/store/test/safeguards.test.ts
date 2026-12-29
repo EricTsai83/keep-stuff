@@ -482,6 +482,13 @@ it("says that a cleanup failed which Cloudflare stopped halfway", async () => {
     .run();
   expect(await problem()).toBe("FAILED");
 
+  // One that has to wait has not made up for it.
+  const key = "journal/versions/a/00000001.json";
+  await copyRecord(key, key);
+  const unread = failingStore("get", (name) => name === key);
+  expect(await runDailyMaintenance(unread)).toMatchObject({ isWaiting: true });
+  expect(await problem()).toBe("FAILED");
+
   await runDailyMaintenance(store);
   expect(await problem()).toBeNull();
   expect(await count("system_state", "key = 'cleanup_started_at'")).toBe(0);

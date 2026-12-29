@@ -276,11 +276,14 @@ const exportItem = Effect.fn("exportItem")(function* (
   if (savedSharing && !isEarlier && !isSameDecision(savedSharing, sharing)) {
     yield* setAside(sharingPath, sharingPath, `${item.id} sharing`, replaced);
   }
-  // Unless there is a copy that was never moved into its place. The decision may be older than that
-  // one, and once it is in its place, an import would take the decision to be about it as well.
-  if (isEarlier && savedSharing.visibility !== "private" && (yield* hasLeftover(folder, item.id))) {
-    yield* confirmLock;
-    yield* fs.remove(sharingPath);
+  // It does not stay if the next one lets in fewer people. Nor if there is a copy that was never
+  // moved into its place: the decision may be older than that one, and once it is in its place, an
+  // import would take the decision to be about it as well. A withdrawal replaces it at once.
+  if (isEarlier && savedSharing.visibility !== "private" && sharing.visibility !== "private") {
+    const mayStay =
+      letsInAll(sharing, savedSharing) &&
+      !(yield* Effect.orElseSucceed(hasLeftover(folder, item.id), () => true));
+    if (!mayStay) yield* Effect.andThen(confirmLock, fs.remove(sharingPath));
   }
   const saveSharing = Effect.gen(function* () {
     yield* confirmLock;

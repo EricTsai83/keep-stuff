@@ -79,7 +79,16 @@ const cleanUp = Effect.fn("cleanUp")(function* (time: number, cleanup: string) {
     CLEANUP_STARTED,
     yield* now,
   );
-  yield* Effect.tapError(start, () =>
+  // An earlier cleanup that was stopped is only known by the time that is replaced here.
+  const keepFailure = run(
+    `INSERT INTO system_state (key, value)
+     SELECT ?1, 'FAILED' FROM system_state WHERE key = ?2 AND value < ?3
+     ON CONFLICT (key) DO NOTHING`,
+    CLEANUP_PROBLEM,
+    CLEANUP_STARTED,
+    new Date((yield* Clock.currentTimeMillis) - LONGEST_CLEANUP_MS).toISOString(),
+  );
+  yield* Effect.tapError(Effect.andThen(keepFailure, start), () =>
     // An earlier warning says more. This cleanup has not found out anything.
     run(
       "INSERT INTO system_state (key, value) VALUES (?1, 'FAILED') ON CONFLICT (key) DO NOTHING",

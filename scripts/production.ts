@@ -95,16 +95,19 @@ const findOpen = (url: string) =>
     probe.end();
   });
 
+/** Closed also if only one of the two Workers is. */
 export async function readSiteState(): Promise<"open" | "closed" | { problem: string }> {
+  const ask = (path: string) => {
+    const options = { signal: AbortSignal.timeout(20_000), redirect: "manual" } as const;
+    return fetch(originOf("SITE_ORIGIN") + path, options);
+  };
   try {
-    const signal = AbortSignal.timeout(20_000);
-    const response = await fetch(`${originOf("SITE_ORIGIN")}/explore/index.json`, {
-      signal,
-      redirect: "manual",
-    });
-    if (response.headers.has("X-KeepStuff-Maintenance")) return "closed";
-    const isOpen = response.ok && "items" in ((await response.json()) as object);
-    return isOpen ? "open" : { problem: `HTTP ${response.status}` };
+    // The content Worker answers the first one, and the management Worker the second.
+    const [index, api] = await Promise.all([ask("/explore/index.json"), ask("/api/v1/items")]);
+    const isClosed = [index, api].some(({ headers }) => headers.has("X-KeepStuff-Maintenance"));
+    if (isClosed) return "closed";
+    const isOpen = index.ok && "items" in ((await index.json()) as object);
+    return isOpen ? "open" : { problem: `HTTP ${index.status}` };
   } catch (error) {
     return { problem: String(error) };
   }
