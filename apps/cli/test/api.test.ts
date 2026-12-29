@@ -603,7 +603,8 @@ it("does not share a version that a stopped export has left behind", async () =>
   // The journal may still share the page, so it hears of the withdrawal before the version comes.
   const steps = ["version1", "withdrawal", "version2", "sharing"];
   expect(of("shared")).toEqual(steps.map((name) => `shared ${name}`));
-  expect(of("closed")).toEqual(["sharing", ...steps].map((name) => `closed ${name}`));
+  const closedSteps = ["sharing", "version1", "sharing", "withdrawal", "version2", "sharing"];
+  expect(of("closed")).toEqual(closedSteps.map((name) => `closed ${name}`));
   expect(of("kept")).toEqual(["kept version1"]);
 });
 
@@ -1506,7 +1507,8 @@ it("records a withdrawal before anything can stop the versions that it is about"
   await writeFile(join(folder, "items/a/versions/2/version.json"), "{");
   await saveSharing(folder, sharingOf("a", 2, closed));
   const { asked, result } = await importInto(folder, {});
-  expect(asked).toEqual(["private 2", "v1"]);
+  // An older backup must not share what is there by then.
+  expect(asked).toEqual(["private 2", "v1", "private 2"]);
   expect(result).toMatchObject({ code: "RESTORE_INCOMPLETE" });
 });
 

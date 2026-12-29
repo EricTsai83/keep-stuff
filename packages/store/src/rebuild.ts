@@ -24,8 +24,8 @@ import {
   applyRevocations,
   confirmWithdrawals,
   findLastSharing,
+  findUnknownVersion,
   findVersionRecord,
-  hasLaterVersion,
   isRecordName,
   JOURNAL,
   journalDeletion,
@@ -297,8 +297,8 @@ const importSharing = Effect.fn("importSharing")(function* (actor: Actor, record
   // Without an older record, there is nothing that a rebuild could bring back.
   if (!before) return last && later ? yield* journalForgotten(later) : undefined;
   // An item with a conflict only ever loses readers.
-  if (later && !before.has_conflict && admits(later, before)) {
-    yield* confirmNoLaterVersion(itemId, before.latest_version);
+  if (later && later.visibility !== "private" && !before.has_conflict) {
+    yield* confirmVersionsKnown(itemId);
   }
   if (later) yield* replaySharing(actor, later, "backup", revision);
   // R2 may have lost what D1 counts on, or an earlier attempt of this import did not get to write
@@ -314,14 +314,12 @@ const importSharing = Effect.fn("importSharing")(function* (actor: Actor, record
 
 /**
  * The backup says nothing about versions that only the journal has. If sharing comes before them, a
- * rebuild would show them to everyone. After it, the CLI finds them and compares them itself.
+ * rebuild would show them to its readers. After it, the CLI finds them and compares them itself.
  */
-const confirmNoLaterVersion = Effect.fn("confirmNoLaterVersion")(function* (
-  itemId: string,
-  latest: number,
-) {
-  if (!(yield* hasLaterVersion(itemId, latest))) return;
-  const message = `The journal has versions of "${itemId}" after v${latest}. Rebuild first, then import again`;
+const confirmVersionsKnown = Effect.fn("confirmVersionsKnown")(function* (itemId: string) {
+  const version = yield* findUnknownVersion(itemId);
+  if (version === null) return;
+  const message = `Only the journal has version ${version} of "${itemId}". Rebuild first, then import again`;
   return yield* new InvalidInput({ message });
 });
 
@@ -359,10 +357,6 @@ const findLater = Effect.fn("findLater")(function* (
   return next;
 });
 
-/** Tells whether a decision lets in anyone who cannot see the item now. */
-const admits = (next: SharingRecord, { visibility, public_id }: SharingDecision) =>
-  !isSame(whomBothLetIn(next, { visibility, publicId: public_id }), next);
-
 type Access = Pick<SharingRecord, "visibility" | "publicId">;
 const NOBODY: Access = { visibility: "private", publicId: null };
 /** Older records of a withdrawal still name the key. */
@@ -384,8 +378,13 @@ export const withdrawForImport = Effect.fn("withdrawForImport")(function* (
   itemId: string,
 ) {
   if (yield* first("SELECT 1 FROM items WHERE id = ?1", itemId)) {
-    const sharing = yield* setSharing(actor, itemId, { visibility: "private" });
-    if (sharing.visibility === "private" && !sharing.journalPending) return;
+    const { journalPending } = yield* setSharing(actor, itemId, { visibility: "private" });
+    // The item may have been shared again while that was being recorded.
+    const isPrivate = yield* first(
+      "SELECT 1 FROM items WHERE id = ?1 AND visibility = 'private'",
+      itemId,
+    );
+    if (isPrivate && !journalPending) return;
     return yield* new Unavailable({ message: "The withdrawal could not be recorded. Try again" });
   }
   const last = yield* findLastSharing(itemId);

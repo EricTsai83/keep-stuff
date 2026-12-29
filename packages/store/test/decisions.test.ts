@@ -380,3 +380,53 @@ it("applies a withdrawal of a backup to D1 also when the journal has it already"
   expect(await countPendingJournal(store)).toBe(0);
   expect(await countUnknownRecords(store)).toBe(0);
 });
+
+it("imports no share next to an earlier version that only the journal has", async () => {
+  await publish("a", 1, "second");
+  await share("public", 2);
+  const shared = await savedDecision();
+  await bucket.delete(recordKey(1));
+  // Of the two versions, the backup only has the second one.
+  const second = await (
+    await bucket.get("journal/versions/a/00000002.json")
+  )?.json<DurableRecord>();
+  await wipeDatabase();
+  await upload("second");
+  await importRecord(store, actor, second as DurableRecord);
+  await expect(importRecord(store, actor, shared)).rejects.toThrow("Rebuild first");
+});
+
+it("imports no share of what D1 shows already if the journal withdrew it for a later version", async () => {
+  await share("public");
+  const shared = await savedDecision();
+  const goBack = await takeSnapshot();
+  await withdraw();
+  await publish("a", 1, "nobody may see this");
+  await goBack();
+  const other = importRecord(store, actor, { ...shared, revision: 3 });
+  await expect(other).rejects.toThrow("Rebuild first");
+  await rebuild();
+  expect(await visibilityOf("a")).toBe("private");
+});
+
+it("adds nothing when the item is shared again just after its withdrawal was recorded", async () => {
+  await share("public");
+  const overtaken = {
+    db,
+    bucket: new Proxy(bucket, {
+      get(target, property) {
+        const value = Reflect.get(target, property);
+        if (typeof value !== "function") return value;
+        if (property !== "put") return value.bind(target);
+        return async (...input: unknown[]) => {
+          const result = await value.apply(target, input);
+          await share("public");
+          return result;
+        };
+      },
+    }),
+  };
+  await expect(withdrawForImport(overtaken, actor, "a")).rejects.toMatchObject({
+    _tag: "UNAVAILABLE",
+  });
+});

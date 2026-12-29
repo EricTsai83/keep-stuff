@@ -817,6 +817,11 @@ const importVersions = Effect.fn("importVersions")(function* (
       result.hasConflict = true;
       return result;
     }
+    // Now there is an item that has to remember it. What comes next may be damaged and stop this,
+    // and an older backup must not share the item then.
+    if (current === null && result.restored === 0 && agreed?.visibility === "private") {
+      yield* api.restoreRecord(agreed);
+    }
     result.restored++;
     result.latest = number;
   }

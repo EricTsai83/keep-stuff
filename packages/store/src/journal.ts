@@ -108,14 +108,25 @@ export const findVersionRecord = Effect.fn("findVersionRecord")(function* (recor
   return existing;
 });
 
-export const hasLaterVersion = (itemId: string, version: number) => {
-  const prefix = `${JOURNAL.versions}${itemId}/`;
-  const startAfter = `${prefix}${sequence(version)}.json`;
-  return Effect.map(
-    inBucket((bucket) => bucket.list({ prefix, startAfter, limit: 1 })),
-    ({ objects }) => objects.length > 0,
-  );
-};
+/** Finds a version that a rebuild would add to an item. */
+export const findUnknownVersion = Effect.fn("findUnknownVersion")(function* (itemId: string) {
+  let cursor: string | undefined;
+  do {
+    const page: R2Objects = yield* inBucket((bucket) =>
+      bucket.list({ prefix: `${JOURNAL.versions}${itemId}/`, cursor }),
+    );
+    const numbers = page.objects.map(({ key }) => numberOf(LISTED.versions.key.exec(key)?.[2]));
+    const unknown = yield* first<{ version: number }>(
+      `SELECT value AS version FROM json_each(?2)
+       WHERE value NOT IN (SELECT version FROM versions WHERE item_id = ?1) LIMIT 1`,
+      itemId,
+      JSON.stringify(numbers.filter((number) => number !== null)),
+    );
+    if (unknown) return unknown.version;
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  return null;
+});
 
 const writeVersionRecord = Effect.fn("writeVersionRecord")(function* (record: VersionRecord) {
   const existing = yield* findVersionRecord(record);
