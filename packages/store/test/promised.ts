@@ -46,7 +46,6 @@ export const journalVersion = promised(store.journalVersion);
 export const listDeletions = promised(store.listDeletions);
 export const listItems = promised(store.listItems);
 export const listTokens = promised(store.listTokens);
-export const markLostRecords = promised(store.markLostRecords);
 export const openLibraryFile = promised(store.openLibraryFile);
 export const publishVersion = promised(store.publishVersion);
 export const purgeDeletedItems = promised((at?: number) => store.purgeDeletedItems(at));

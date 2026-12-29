@@ -2,14 +2,16 @@ import { applyD1Migrations } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { type AppError, type FileRef, sha256Hex, type VersionContent } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
-import { beforeAll, expect } from "vitest";
+import { beforeAll, beforeEach, expect } from "vitest";
 import { type Actor, publishVersion, putBlob, rebuildStep, type Store } from "./promised.ts";
 
 export const store: Store = { db: env.DB, bucket: env.BUCKET };
 export const actor: Actor = { workspaceId: "default", name: "eric" };
 
+/** Every test starts with nothing, so that none depends on the ones before it. */
 export function useDatabase() {
   beforeAll(() => applyD1Migrations(env.DB, env.MIGRATIONS));
+  beforeEach(eraseEverything);
 }
 
 export async function upload(text: string): Promise<string> {
@@ -71,6 +73,15 @@ export const storeWithoutJournal: Store = {
 const TABLES = ["version_files", "versions", "draft_files", "drafts", "items", "blobs"];
 export async function wipeDatabase() {
   for (const table of TABLES) await store.db.prepare(`DELETE FROM ${table}`).run();
+}
+
+async function eraseEverything() {
+  await wipeDatabase();
+  for (const table of ["system_state", "api_tokens"]) {
+    await store.db.prepare(`DELETE FROM ${table}`).run();
+  }
+  const { objects } = await store.bucket.list();
+  if (objects.length > 0) await store.bucket.delete(objects.map(({ key }) => key));
 }
 
 export async function rebuild() {

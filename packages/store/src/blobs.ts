@@ -4,7 +4,13 @@ import * as Effect from "effect/Effect";
 import { inBucket } from "./bucket.ts";
 import { all, batch, first, type Statement } from "./database.ts";
 import { now, StoreFault } from "./state.ts";
-import { confirmCleanup, isLatestCleanup, rebuildBatch, startCleanup } from "./system-state.ts";
+import {
+  cleanupBatch,
+  confirmCleanup,
+  isLatestCleanup,
+  type rebuildBatch,
+  startCleanup,
+} from "./system-state.ts";
 
 export const BLOB_PREFIX = "blobs/";
 
@@ -99,15 +105,21 @@ export type BlobPage = {
   next: string | null;
 };
 
+type Recording = Effect.Effect<
+  unknown,
+  Effect.Error<ReturnType<typeof cleanupBatch | typeof rebuildBatch>>,
+  Effect.Services<ReturnType<typeof batch>>
+>;
+
 /**
  * Compares a page of stored files with D1 and records which files are lost. Both sides are read
- * in key order, so one listing and one query cover the same range. As part of a rebuild, it records
- * nothing once that is over, because the listing may be older than what the next one has found.
+ * in key order, so one listing and one query cover the same range. With `record`, a rebuild or a
+ * cleanup records nothing once it is over, because a later one may have listed the files since.
  */
 export const compareBlobs = Effect.fn("compareBlobs")(function* (
   after: string,
   createdBefore: string,
-  rebuild?: string,
+  record: (statements: readonly Statement[]) => Recording = batch,
 ) {
   const page = yield* inBucket((bucket) =>
     bucket.list({ prefix: BLOB_PREFIX, limit: PAGE, ...(after && { startAfter: after }) }),
@@ -146,8 +158,6 @@ export const compareBlobs = Effect.fn("compareBlobs")(function* (
     const moved = JSON.stringify(
       absent.map((row) => [row.sha256, copies.get(row.sha256), row.r2_key]).filter(([, to]) => to),
     );
-    const record = (statements: readonly Statement[]) =>
-      rebuild === undefined ? batch(statements) : rebuildBatch(rebuild, statements);
     yield* record([
       mark(newlyLost, yield* now),
       mark(found, null),
@@ -213,7 +223,9 @@ export const sweepBlobs = Effect.fn("sweepBlobs")(function* (at?: number, partOf
   let lost = 0;
   let after: string | null = "";
   while (after !== null) {
-    const page: BlobPage = yield* compareBlobs(after, cutoff.toISOString());
+    const page: BlobPage = yield* compareBlobs(after, cutoff.toISOString(), (statements) =>
+      cleanupBatch(cleanup, statements),
+    );
     const old: string[] = yield* withoutLastCopies(
       page.orphans.filter((object) => object.uploaded < cutoff).map((object) => object.key),
     );

@@ -1,6 +1,6 @@
 import { sha256Hex } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
-import { beforeEach, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import {
   actor,
   count,
@@ -18,7 +18,6 @@ import {
   wipeDatabase,
 } from "./helpers.ts";
 import {
-  clearCleanupProblem,
   countPendingJournal,
   deleteItem,
   getItem,
@@ -40,14 +39,6 @@ useDatabase();
 const DAY = 24 * 60 * 60 * 1000;
 const { db, bucket } = store;
 const later = () => Date.now() + 2 * DAY;
-
-beforeEach(async () => {
-  await wipeDatabase();
-  await clearCleanupProblem(store);
-  await db.prepare("DELETE FROM system_state").run();
-  const { objects } = await bucket.list();
-  if (objects.length > 0) await bucket.delete(objects.map(({ key }) => key));
-});
 
 const visibilityOf = async (itemId: string) =>
   (await getItem(store, actor, itemId)).item.visibility;

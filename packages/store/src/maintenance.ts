@@ -9,9 +9,9 @@ import { all, batch, first, run } from "./database.ts";
 import { purgeDeletedItems } from "./deletion.ts";
 import {
   applyRevocations,
+  compareRecords,
   confirmWithdrawals,
   countPendingJournal,
-  countUnknownRecords,
   markLostRecords,
   PENDING_WITHDRAWALS,
   retryPendingJournal,
@@ -43,7 +43,7 @@ export const runHourlyMaintenance = Effect.fn("runHourlyMaintenance")(function* 
 
   const rebuild = yield* readState(REBUILD_RUN);
   // Someone who opens the site without a rebuild should not have to wait a day for the warning.
-  const state = yield* compareWithJournal(failed);
+  const { state } = yield* compareWithJournal(failed);
   if (state === "behind") yield* writeState(CLEANUP_PROBLEM, "DATABASE_BEHIND");
   if (state === "current") {
     // While the journal agrees with D1, no item has a conflict. A rebuild that was started since
@@ -69,13 +69,14 @@ const cleanUp = Effect.fn("cleanUp")(function* (time: number) {
   // erasing the files of versions that D1 has just forgotten. So it comes before the comparison.
   const cleanup = yield* startCleanup;
   const { failed: unwritten } = yield* retryPendingJournal();
-  const state = yield* compareWithJournal(unwritten);
+  const { state, kept } = yield* compareWithJournal(unwritten);
   if (state === "behind") return { problem: "DATABASE_BEHIND" as const, ...nothing };
   if (state === "waiting") return { problem: null, ...nothing };
 
   const { purged, failed } = yield* purgeDeletedItems(time, cleanup);
-  const { removed } = yield* sweepBlobs(time, cleanup);
-  const lostRecords = yield* markLostRecords();
+  // Only the journal knows which files these versions need. Purging their items settles it.
+  const { removed } = kept > 0 ? nothing : yield* sweepBlobs(time, cleanup);
+  const lostRecords = yield* markLostRecords(cleanup);
   if (lostRecords > 0) yield* Console.error({ event: "journal_records_lost", lostRecords });
   return { problem: failed === 0 ? null : ("FAILED" as const), purged, removed };
 });
@@ -87,17 +88,22 @@ export const runDailyMaintenance = Effect.fn("runDailyMaintenance")(function* (a
   );
 });
 
-/** Tells whether D1 knows everything the journal does, after an attempt to write what is pending. */
+/**
+ * Tells whether D1 knows everything the journal does, after an attempt to write what is pending, and
+ * how many versions of deleted items it does not know. Nobody can settle those, but they are kept.
+ */
 const compareWithJournal = Effect.fn("compareWithJournal")(function* (unwritten: number) {
   // A version that waits to be journaled looks just like one that D1 has forgotten. If there are
   // too many for one run, the next ones go on, and cleaning up can wait.
-  if (unwritten === 0 && (yield* countPendingJournal()) > 0) return "waiting";
-  let unknownRecords = yield* countUnknownRecords();
+  if (unwritten === 0 && (yield* countPendingJournal()) > 0) {
+    return { state: "waiting" as const, kept: 0 };
+  }
+  let { unknown, kept } = yield* compareRecords();
   // A publish that was just being confirmed looks the same for a moment.
-  if (unknownRecords > 0) unknownRecords = yield* countUnknownRecords();
-  if (unknownRecords === 0 && !(yield* isDatabaseBlank)) return "current";
-  yield* Console.error({ event: "database_behind", unknownRecords });
-  return "behind";
+  if (unknown > 0) ({ unknown, kept } = yield* compareRecords());
+  if (unknown === 0 && !(yield* isDatabaseBlank)) return { state: "current" as const, kept };
+  yield* Console.error({ event: "database_behind", unknownRecords: unknown });
+  return { state: "behind" as const, kept };
 });
 
 const FORGET_CONFLICTS = "UPDATE items SET has_conflict = 0 WHERE has_conflict = 1";

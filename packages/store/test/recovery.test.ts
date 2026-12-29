@@ -1,6 +1,6 @@
 import { fingerprint } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
-import { beforeEach, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import {
   actor,
   content,
@@ -19,7 +19,6 @@ import {
 import {
   authenticateToken,
   type BlobPage,
-  clearCleanupProblem,
   compareBlobs,
   countPendingJournal,
   countUnknownRecords,
@@ -33,7 +32,6 @@ import {
   importRecord,
   isTransientFailure,
   journalVersion,
-  markLostRecords,
   openLibraryFile,
   publishVersion,
   purgeDeletedItems,
@@ -53,13 +51,6 @@ useDatabase();
 const DAY = 24 * 60 * 60 * 1000;
 const { db, bucket } = store;
 const later = () => Date.now() + 2 * DAY;
-
-beforeEach(async () => {
-  await wipeDatabase();
-  await clearCleanupProblem(store);
-  const { objects } = await bucket.list();
-  if (objects.length > 0) await bucket.delete(objects.map((object) => object.key));
-});
 
 const storedFiles = async () => (await bucket.list({ prefix: "blobs/" })).objects.length;
 
@@ -686,7 +677,8 @@ it("writes journal records again that R2 has lost", async () => {
   await setSharing(store, actor, "a", { visibility: "link", expectedVersion: 1 });
   await setSharing(store, actor, "a", { visibility: "public", expectedVersion: 1 });
   await deleteItem(store, actor, "removed", { expectedVersion: 1, expectedDraftRevision: 0 });
-  expect(await markLostRecords(store)).toBe(0);
+  await runDailyMaintenance(store, later());
+  expect(await countPendingJournal(store)).toBe(0);
 
   const keys = async () => (await bucket.list({ prefix: "journal/" })).objects.map((o) => o.key);
   const before = await keys();

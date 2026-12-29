@@ -18,7 +18,7 @@ import { fromStorage, inBucket } from "./bucket.ts";
 import { all, batch, first, run } from "./database.ts";
 import { type FileRow, toStoredFile } from "./files.ts";
 import { now, StoreFault } from "./state.ts";
-import { confirmCleanup } from "./system-state.ts";
+import { confirmCleanup, isLatestCleanup } from "./system-state.ts";
 
 /**
  * The journal keeps a second copy of what must survive losing or rewinding D1: every version,
@@ -56,7 +56,15 @@ export function journalKey(record: DurableRecord): string {
  * What tells a record from another one with the same number, stored so that listing shows it. Older
  * records lack it.
  */
-const markOf = (record: DurableRecord) => (record.type === "version" ? record.fingerprint : null);
+const markOf = (record: DurableRecord) => {
+  if (record.type === "version") return record.fingerprint;
+  if (record.type !== "sharing") return null;
+  const { visibility, publicId } = record;
+  return visibility === "private" ? visibility : `${visibility}:${publicId}`;
+};
+/** The same for the decision that D1 has. */
+const MARK_OF_SHARING = `CASE visibility WHEN 'private' THEN visibility
+                         ELSE visibility || ':' || COALESCE(public_id, 'null') END`;
 
 const put = (key: string, value: unknown, options?: R2PutOptions) =>
   inBucket(
@@ -276,7 +284,7 @@ export const confirmSharing = Effect.fn("confirmSharing")(function* (
   );
   const last = yield* findLastSharing(itemId);
   // Its number may be another one by now.
-  if (row && last && isSameAccess(row, decision) && (yield* isRecordOf(last, row))) return;
+  if (row && last && isSameAccess(row, decision) && (yield* findRecordOf(last, row))) return;
   return yield* new StoreFault({ message: "The journal does not have this decision" });
 });
 
@@ -288,18 +296,20 @@ export type LastSharing = { key: string; revision: number };
 
 /** Tells whether the journal has nothing that D1 lacks: at most this very decision. */
 const isWritten = (last: LastSharing, row: SharingRow) =>
-  last.revision < row.sharing_revision ? Effect.succeed(true) : isRecordOf(last, row);
+  last.revision < row.sharing_revision
+    ? Effect.succeed(true)
+    : Effect.map(findRecordOf(last, row), (record) => record !== null);
 
-const isRecordOf = Effect.fn("isRecordOf")(function* (last: LastSharing, row: SharingRow) {
-  if (last.revision !== row.sharing_revision) return false;
+/** Null if the record is about anything else. That of a withdrawal may still name the old key. */
+const findRecordOf = Effect.fn("findRecordOf")(function* (last: LastSharing, row: SharingRow) {
+  if (last.revision !== row.sharing_revision) return null;
   const object = yield* inBucket((bucket) => bucket.get(last.key));
   const stored = object && (yield* parseRecord(object));
-  return (
+  const isSame =
     stored?.type === "sharing" &&
     journalKey(stored) === last.key &&
-    stored.visibility === row.visibility &&
-    stored.publicId === row.public_id
-  );
+    markOf(stored) === markOf(recordOf.sharing(row));
+  return isSame ? object : null;
 });
 
 /** Writes a withdrawal of an item that D1 does not know. */
@@ -477,10 +487,14 @@ const LISTED = {
     unknown: `EXISTS (SELECT 1 FROM items i
                       WHERE i.id = record.value ->> 0 AND i.deleted_at IS NULL
                         AND i.latest_version > 0
-                        AND i.sharing_revision < record.value ->> 1)`,
+                        AND (i.sharing_revision < record.value ->> 1
+                             OR (i.sharing_revision = record.value ->> 1
+                                 AND i.sharing_journaled = i.sharing_revision
+                                 AND ${MARK_OF_SHARING} IS NOT record.value ->> 2)))`,
   },
   versions: {
-    key: /^journal\/versions\/([^/]+)\/(\d+)\.json$/,
+    // Longer numbers would be sorted, and replayed, before the ones that they follow.
+    key: /^journal\/versions\/([^/]+)\/(\d{8})\.json$/,
     // A record D1 has not confirmed may describe another version with the same number.
     unknown: unlessItem(`EXISTS (
       SELECT 1 FROM versions v WHERE v.item_id = i.id
@@ -488,19 +502,38 @@ const LISTED = {
         AND v.fingerprint = COALESCE(record.value ->> 2, v.fingerprint))`),
   },
 };
+/** Versions that the journal has of a deleted item, and D1 has not. They are kept until its purge. */
+const KEPT_VERSION = `EXISTS (
+  SELECT 1 FROM items i
+  WHERE i.id = record.value ->> 0 AND i.deleted_at IS NOT NULL AND i.purged_at IS NULL
+    AND NOT EXISTS (
+      SELECT 1 FROM versions v WHERE v.item_id = i.id AND v.version = record.value ->> 1
+        AND (v.fingerprint = record.value ->> 2
+             OR (record.value ->> 2 IS NULL AND v.journaled_at IS NOT NULL))))`;
 const LISTED_NAMES = ["revocations", "deletions", "sharing", "versions"] as const;
 
+/** Finds whatever is next to the journal's own folders. */
+export const listUnknownFolders = Effect.gen(function* () {
+  const { delimitedPrefixes, objects } = yield* inBucket((bucket) =>
+    bucket.list({ prefix: "journal/", delimiter: "/" }),
+  );
+  const known = new Set<string>(Object.values(JOURNAL));
+  return [...delimitedPrefixes, ...objects.map(({ key }) => key)].filter(
+    (name) => !known.has(name),
+  );
+});
+
 /**
- * Versions are told apart by a mark that the listing shows. Records from before there was one are
+ * Records are told apart by a mark that the listing shows. Those from before there was one are
  * written again with it. That fails if D1 has another version than the record, and leaves the
  * version unconfirmed, so that it counts as unknown.
  */
-const confirmUnmarked = Effect.fn("confirmUnmarked")(function* (records: ListedRecord[]) {
+const confirmUnmarkedVersions = Effect.fn("confirmUnmarked")(function* (records: ListedRecord[]) {
   const unmarked = yield* batch<{ id: string; version: number }>([
     [
       `UPDATE versions SET journaled_at = NULL
        WHERE (item_id, version) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?1))
-         AND item_id IN (SELECT id FROM items WHERE deleted_at IS NULL)
+         AND item_id IN (SELECT id FROM items WHERE purged_at IS NULL)
        RETURNING item_id AS id, version`,
       JSON.stringify(records.filter(([, , mark]) => mark === null)),
     ],
@@ -510,30 +543,57 @@ const confirmUnmarked = Effect.fn("confirmUnmarked")(function* (records: ListedR
   }
 });
 
+/** The same for decisions about sharing. Only the ones that D1 counts on have to be told apart. */
+const confirmUnmarkedSharing = Effect.fn("confirmUnmarkedSharing")(function* (
+  records: ListedRecord[],
+) {
+  const unmarked = records.filter(([, , mark]) => mark === null);
+  const rows = yield* all<SharingRow>(
+    `SELECT id, public_id, visibility, sharing_revision FROM items
+     WHERE (id, sharing_revision) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?1))
+       AND sharing_journaled = sharing_revision AND deleted_at IS NULL`,
+    JSON.stringify(unmarked),
+  );
+  for (const row of rows) {
+    const record = recordOf.sharing(row);
+    const last = { key: journalKey(record), revision: row.sharing_revision };
+    const existing = yield* findRecordOf(last, row);
+    if (!existing) continue;
+    yield* tryJournal("sharing", row.id, putRecord(record, { etagMatches: existing.etag }));
+    const listed = unmarked.find(([id, number]) => id === row.id && number === last.revision);
+    if (listed) listed[2] = markOf(record);
+  }
+});
+
 /**
  * Counts journal records that D1 does not know. Any at all means D1 was lost or rewound and not
  * rebuilt yet. Files that look unused may then belong to versions D1 has forgotten. Keys that are
  * no name of a record count as well, because nobody knows what they are about.
  */
-export const countUnknownRecords = Effect.fn("countUnknownRecords")(function* () {
-  let total = 0;
+export const compareRecords = Effect.fn("compareRecords")(function* () {
+  let unknown = (yield* listUnknownFolders).length;
+  let kept = 0;
   for (const name of LISTED_NAMES) {
     let cursor: string | undefined;
     do {
       const page = yield* listRecords(name, cursor);
-      total += page.unreadable.length;
-      if (name === "versions") yield* confirmUnmarked(page.records);
+      if (name === "versions") yield* confirmUnmarkedVersions(page.records);
+      if (name === "sharing") yield* confirmUnmarkedSharing(page.records);
       // D1 is asked after R2 was listed, so an operation finishing in between is known to both.
-      const row = yield* first<{ total: number }>(
-        `SELECT COUNT(*) AS total FROM json_each(?1) AS record WHERE ${LISTED[name].unknown}`,
+      const row = yield* first<{ unknown: number; kept: number }>(
+        `SELECT COUNT(*) FILTER (WHERE ${LISTED[name].unknown}) AS unknown,
+                COUNT(*) FILTER (WHERE ${name === "versions" ? KEPT_VERSION : "false"}) AS kept
+         FROM json_each(?1) AS record`,
         JSON.stringify(page.records),
       );
-      total += row?.total ?? 0;
+      unknown += page.unreadable.length + (row?.unknown ?? 0);
+      kept += row?.kept ?? 0;
       cursor = page.cursor;
     } while (cursor);
   }
-  return total;
+  return { unknown, kept };
 });
+export const countUnknownRecords = () => Effect.map(compareRecords(), ({ unknown }) => unknown);
 
 /** True for rows whose record belongs between the ends of a listed page, but is not in it. */
 const isMissing = (key: string) => `
@@ -561,7 +621,7 @@ const MARK_PENDING = {
  * Finds records that D1 counts on but R2 has lost, so that the hourly job writes them again. A
  * record written after its page was listed is marked too, which only makes the job confirm it.
  */
-export const markLostRecords = Effect.fn("markLostRecords")(function* () {
+export const markLostRecords = Effect.fn("markLostRecords")(function* (cleanup: string) {
   let lost = 0;
   for (const name of LISTED_NAMES) {
     let after: string | null = "";
@@ -572,7 +632,13 @@ export const markLostRecords = Effect.fn("markLostRecords")(function* () {
       );
       const keys = page.objects.map(({ key }) => key);
       const last: string | null = page.truncated ? (keys.at(-1) ?? null) : null;
-      lost += yield* run(MARK_PENDING[name], startAfter, last, JSON.stringify(keys));
+      lost += yield* run(
+        `${MARK_PENDING[name]} AND ${isLatestCleanup("?4")}`,
+        startAfter,
+        last,
+        JSON.stringify(keys),
+        cleanup,
+      );
       after = last;
     }
   }

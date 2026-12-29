@@ -49,28 +49,39 @@ export const confirmRebuild = Effect.fn("confirmRebuild")(function* (rebuild: st
   });
 });
 
+/** Runs all statements in one transaction, unless another run has taken the place of this one. */
+const batchOfRun = <Row extends object>(
+  key: typeof REBUILD_RUN | typeof CLEANUP_RUN,
+  id: string,
+  statements: readonly Statement[],
+) =>
+  batch<Row>([
+    // The subquery is NULL for any other run, which fails NOT NULL and rolls back.
+    [
+      `INSERT INTO system_state (key, value)
+       VALUES (?1, (SELECT value FROM system_state WHERE key = ?1 AND value = ?2))
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+      key,
+      id,
+    ],
+    ...statements,
+  ]).pipe(Effect.map((results) => results.slice(1)));
+
 /**
- * Runs all statements in one transaction, unless the rebuild is over. A step may have been waiting
- * for R2 since it was confirmed, so whatever a rebuild finds out has to go through here. The rest is
- * right at any time: revoking tokens and writing to the journal.
+ * A step may have been waiting for R2 since it was confirmed, so whatever a rebuild finds out has to
+ * go through here. The rest is right at any time: revoking tokens and writing to the journal.
  */
 export const rebuildBatch = <Row extends object = object>(
   rebuild: string,
   statements: readonly Statement[],
 ) =>
-  batch<Row>([
-    // The subquery is NULL for any other rebuild, which fails NOT NULL and rolls back.
-    [
-      `INSERT INTO system_state (key, value) VALUES ('${REBUILD_RUN}',
-         (SELECT value FROM system_state WHERE key = '${REBUILD_RUN}' AND value = ?1))
-       ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-      rebuild,
-    ],
-    ...statements,
-  ]).pipe(
-    Effect.map((results) => results.slice(1)),
+  batchOfRun<Row>(REBUILD_RUN, rebuild, statements).pipe(
     Effect.tapError(() => confirmRebuild(rebuild)),
   );
+
+/** The same for what a cleanup erases from D1 or finds out. */
+export const cleanupBatch = (cleanup: string, statements: readonly Statement[]) =>
+  batchOfRun(CLEANUP_RUN, cleanup, statements).pipe(Effect.tapError(() => confirmCleanup(cleanup)));
 
 /** Comes right before anything is erased from R2, where no statement can check it. */
 export const confirmCleanup = Effect.fn("confirmCleanup")(function* (cleanup: string) {

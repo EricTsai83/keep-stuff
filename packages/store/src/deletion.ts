@@ -3,10 +3,10 @@ import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
-import { all, batch, run, type Statement } from "./database.ts";
+import { all, run, type Statement } from "./database.ts";
 import { journalDeletion, recordOf, removeItemJournal, tryJournal } from "./journal.ts";
 import { type Actor, getItemState, now } from "./state.ts";
-import { confirmCleanup, isLatestCleanup, startCleanup } from "./system-state.ts";
+import { cleanupBatch, confirmCleanup, startCleanup } from "./system-state.ts";
 
 /** Private copies are kept this long after deletion, for manual rescue only. */
 export const RETENTION_DAYS = 30;
@@ -96,20 +96,10 @@ export const purgeDeletedItems = Effect.fn("purgeDeletedItems")(function* (
 const purgeItem = Effect.fn("purgeItem")(function* (itemId: string, cleanup: string) {
   // R2 first: if this stops halfway, the row still says there is something left to purge.
   yield* removeItemJournal(itemId, cleanup);
-  yield* batch([
+  yield* cleanupBatch(cleanup, [
     ...["draft_files", "drafts", "version_files", "versions"].map(
-      (table): Statement => [
-        `DELETE FROM ${table} WHERE item_id = ?1 AND ${isLatestCleanup("?2")}`,
-        itemId,
-        cleanup,
-      ],
+      (table): Statement => [`DELETE FROM ${table} WHERE item_id = ?1`, itemId],
     ),
-    [
-      `UPDATE items SET purged_at = ?3 WHERE id = ?1 AND ${isLatestCleanup("?2")}`,
-      itemId,
-      cleanup,
-      yield* now,
-    ],
+    ["UPDATE items SET purged_at = ?2 WHERE id = ?1", itemId, yield* now],
   ]);
-  yield* confirmCleanup(cleanup); // Otherwise, nothing of that has happened.
 });

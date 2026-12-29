@@ -214,6 +214,7 @@ it("imports exported records without trusting their storage keys", async () => {
 });
 
 it("reports totals and the last backup", async () => {
+  await publish("counted", 0, "counted");
   expect((await getSystemStatus(store)).lastBackupAt).toBeNull();
   await recordBackup(store);
   const status = await getSystemStatus(store);

@@ -32,6 +32,7 @@ import {
   journalVersion,
   type LastSharing,
   listSharing,
+  listUnknownFolders,
   parseRecord,
   retryPendingJournal,
   type SharingDecision,
@@ -84,7 +85,12 @@ export const rebuildStep = Effect.fn("rebuildStep")(function* (
 
 /** Older records must not win over a withdrawal only because the journal does not know it yet. */
 const settleWithdrawals = Effect.andThen(retryPendingJournal(), confirmWithdrawals());
-const prepareRebuild = Effect.andThen(settleWithdrawals, startRebuild);
+const prepareRebuild = Effect.gen(function* () {
+  const [folder] = yield* listUnknownFolders;
+  if (folder) return yield* unreadableRecord(folder);
+  yield* settleWithdrawals;
+  return yield* startRebuild;
+});
 
 /** Names the phase, the rebuild, and where in the phase to go on. */
 const CURSOR = /^([a-z]+):([0-9a-f-]{36}):(.*)$/s;
@@ -203,7 +209,9 @@ const isIntact = Effect.fnUntraced(function* (record: VersionRecord) {
 
 const checkFiles = Effect.fn("checkFiles")(function* (rebuild: string, after: string) {
   // Uploads never remove a copy again, so one that has just arrived can be used as well.
-  const { lost, next, checked } = yield* compareBlobs(after, yield* now, rebuild);
+  const { lost, next, checked } = yield* compareBlobs(after, yield* now, (statements) =>
+    rebuildBatch(rebuild, statements),
+  );
   const rows = yield* all<{ sha256: string }>(
     `SELECT DISTINCT sha256 FROM (${DAMAGED_ITEMS})
      WHERE sha256 IN (SELECT value FROM json_each(?1))`,
@@ -217,10 +225,12 @@ const checkFiles = Effect.fn("checkFiles")(function* (rebuild: string, after: st
   };
 });
 
-/** Nothing gets there by itself, and the numbers after it can still be told apart. */
-const HIGHEST_NUMBER = 1e12;
-const latestOf = (record: DeletionRecord | VersionRecord) =>
-  record.type === "deletion" ? record.latestVersion : record.version;
+/**
+ * Nothing gets there by itself, and there is room for those that come later. The versions of an item
+ * are replayed in the order of their keys, which is only right up to eight digits.
+ */
+const HIGHEST_VERSION = 1e7;
+const HIGHEST_REVISION = 1e12;
 
 /**
  * Adds a record from a backup, and writes it to this installation's own journal. What the journal
@@ -230,8 +240,11 @@ export const importRecord = Effect.fn("importRecord")(function* (
   actor: Actor,
   record: DurableRecord,
 ) {
-  const number = record.type === "sharing" ? record.revision : latestOf(record);
-  if (number > HIGHEST_NUMBER) {
+  const isTooHigh =
+    record.type === "sharing"
+      ? record.revision > HIGHEST_REVISION
+      : (record.type === "version" ? record.version : record.latestVersion) > HIGHEST_VERSION;
+  if (isTooHigh) {
     return yield* new InvalidInput({
       message: `The ${record.type} of "${record.itemId}" is damaged`,
     });

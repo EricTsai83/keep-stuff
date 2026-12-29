@@ -29,10 +29,6 @@ useDatabase();
 const { db, bucket } = store;
 
 beforeEach(async () => {
-  await wipeDatabase();
-  await db.prepare("DELETE FROM system_state").run();
-  const { objects } = await bucket.list();
-  if (objects.length > 0) await bucket.delete(objects.map(({ key }) => key));
   await publish("a", 0, "one");
 });
 
