@@ -26,12 +26,15 @@ importers:
 
   apps/cli:
     dependencies:
+      '@effect/platform-node':
+        specifier: 4.2.2
+        version: 4.2.2(effect@4.2.2)(redis@6.4.0)
       '@keepstuff/core':
         specifier: workspace:*
         version: link:../../packages/core
-      commander:
-        specifier: ^15.1.0
-        version: 15.1.0
+      effect:
+        specifier: 4.2.2
+        version: 4.2.2
       parse5:
         specifier: ^8.1.1
         version: 8.1.1
@@ -48,6 +51,9 @@ importers:
       '@keepstuff/store':
         specifier: workspace:*
         version: link:../../packages/store
+      effect:
+        specifier: 4.2.2
+        version: 4.2.2
     devDependencies:
       '@cloudflare/vitest-plugin':
         specifier: ^1.13.2
@@ -70,12 +76,9 @@ importers:
       '@keepstuff/store':
         specifier: workspace:*
         version: link:../../packages/store
-      hono:
-        specifier: ^5.0.6
-        version: 5.0.6
-      jose:
-        specifier: ^6.3.1
-        version: 6.3.1
+      effect:
+        specifier: 4.2.2
+        version: 4.2.2
     devDependencies:
       '@cloudflare/vitest-plugin':
         specifier: ^1.13.2
@@ -95,6 +98,9 @@ importers:
       '@vitejs/plugin-react':
         specifier: ^6.4.0
         version: 6.4.0(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2))
+      jose:
+        specifier: ^6.3.1
+        version: 6.3.1
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -122,15 +128,21 @@ importers:
 
   packages/core:
     dependencies:
-      zod:
-        specifier: ^4.6.7
-        version: 4.6.7
+      effect:
+        specifier: 4.2.2
+        version: 4.2.2
 
   packages/store:
     dependencies:
+      '@effect/sql-d1':
+        specifier: 4.2.2
+        version: 4.2.2(effect@4.2.2)
       '@keepstuff/core':
         specifier: workspace:*
         version: link:../core
+      effect:
+        specifier: 4.2.2
+        version: 4.2.2
     devDependencies:
       '@cloudflare/vitest-plugin':
         specifier: ^1.13.2
@@ -279,6 +291,24 @@ packages:
   '@cspotcode/source-map-support@0.8.1':
     resolution: {integrity: sha512-IchNf6dN4tHoMFIn/7OE8LWZ19Y6q/67Bmf6vnGREv8RSbBVb9LPJxEcnwrcwX6ixSvaiGoomAUvu4YSxXrVgw==}
     engines: {node: '>=12'}
+
+  '@effect/platform-node-shared@4.2.2':
+    resolution: {integrity: sha512-Q61yhwkWlxfDVQnkl32talb9ZXkeE+Y9TL3l/3iOrpeaSyAz+s2m3HBKlcj9dREdtcaXc4C2IXmWpWkXw3HC5A==}
+    engines: {node: '>=22.19.0'}
+    peerDependencies:
+      effect: ^4.2.2
+
+  '@effect/platform-node@4.2.2':
+    resolution: {integrity: sha512-oZq3tVjlIdZrpBq7ZJs1t/HJwCXRqEWb9p3RI1rfNMiWCmiaohq2hSmXmTo3YxmvfFPfBWteCaJccdRuFJ86mQ==}
+    engines: {node: '>=22.19.0'}
+    peerDependencies:
+      effect: ^4.2.2
+      redis: '>=5.1.0 <7.0.0'
+
+  '@effect/sql-d1@4.2.2':
+    resolution: {integrity: sha512-nRo5pXxwL0GOIvKDbfX8v49ke2hLHSGP5UJESNXx87E4P0ykzSSzHu2n4fiUNJjgqEB7KubkKVfKgcMiL3GuOw==}
+    peerDependencies:
+      effect: ^4.2.2
 
   '@emnapi/runtime@1.11.3':
     resolution: {integrity: sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==}
@@ -631,6 +661,42 @@ packages:
   '@poppinss/exception@1.2.3':
     resolution: {integrity: sha512-dCED+QRChTVatE9ibtoaxc+WkdzOSjYTKi/+uacHWIsfodVfpsueo3+DKpgU5Px8qXjgmXkSvhXvSCz3fnP9lw==}
 
+  '@redis/bloom@6.4.0':
+    resolution: {integrity: sha512-haBv1OKeJoKxoAxwKEHPDKdoZaLIuWAKNr4VFRF2C3Rjjn7Ese5fijEW6295rMBIyddZfuIOcvH1aZ/yKzy8vQ==}
+    engines: {node: '>= 20.0.0'}
+    peerDependencies:
+      '@redis/client': ^6.4.0
+
+  '@redis/client@6.4.0':
+    resolution: {integrity: sha512-XEFSX0W1BUVFwtWC41vk5P/U5CqvacBWypFbmYHdF1gJeIYWWmEzsM2R5mPb+65SdODFQk7xuuMPFP6s1t9nhw==}
+    engines: {node: '>= 20.0.0'}
+    peerDependencies:
+      '@node-rs/xxhash': ^1.1.0
+      '@opentelemetry/api': '>=1 <2'
+    peerDependenciesMeta:
+      '@node-rs/xxhash':
+        optional: true
+      '@opentelemetry/api':
+        optional: true
+
+  '@redis/json@6.4.0':
+    resolution: {integrity: sha512-Dtxn3c2u5H5r3MA6kMrFI6iSOo4BIwibwkep94BMBD5ba1Eik1UYIwInX9lZ10RdUT4+BD7ZS9lAoORBvXUEYg==}
+    engines: {node: '>= 20.0.0'}
+    peerDependencies:
+      '@redis/client': ^6.4.0
+
+  '@redis/search@6.4.0':
+    resolution: {integrity: sha512-B4L2OD5BMwbOYewQ9KGJfukLUkRQz1gc91TEOxz76KLeJsLbHB0XXa7sKMNoB3JURPWvhuY0PE04fHQVYZPZKg==}
+    engines: {node: '>= 20.0.0'}
+    peerDependencies:
+      '@redis/client': ^6.4.0
+
+  '@redis/time-series@6.4.0':
+    resolution: {integrity: sha512-5QpeIlX/r0h0//JfJ8h4/Il9i0SGHhnOkdcocOhFDp0pb8VgVCEkxeCkUx8IR3g3rlq+uiPIf4NCueveHS9Vbw==}
+    engines: {node: '>= 20.0.0'}
+    peerDependencies:
+      '@redis/client': ^6.4.0
+
   '@rolldown/binding-android-arm-eabi@1.6.0':
     resolution: {integrity: sha512-YMjMgmqf/nk+tzo2uKPmggduG4Ep9PU55Q9neFpo1b22ptLEl0+Ojww4pPh9uFaI7En7ylfX/RUh9WU6RBGq6w==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -773,6 +839,9 @@ packages:
 
   '@types/react@19.3.4':
     resolution: {integrity: sha512-T+yZThgNTZ3fbdj82vUZZMO8JtHd6YiHXHhd65LkIyi8wrWmc3rMXgQsFM0M7AqNqkr+A0Yvvg9+Do6MlK5GbA==}
+
+  '@types/ws@8.18.2':
+    resolution: {integrity: sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==}
 
   '@types/ws@8.5.10':
     resolution: {integrity: sha512-vmQSUcfalpIq0R9q7uTo2lXs6eGIpt9wtnLdMv9LVpIjCA/+ufZRozlVoVelIYixx1ugCBKDhn89vnsEGOCx9A==}
@@ -954,10 +1023,6 @@ packages:
   cjs-module-lexer@1.2.3:
     resolution: {integrity: sha512-0TNiGstbQmCFwt4akjjBg5pLRTSyj/PkWQ1ZoO2zntmg9yLqSRxwEa4iCfQLGjqhiqBfOJa7W/E8wfGrTDmlZQ==}
 
-  commander@15.1.0:
-    resolution: {integrity: sha512-cgnQ88TRrWcC7pVq46RzJVRMktu3W2RcbnoidnfBsl1bmDCBwJS/udcIZpKoCrbAYYaCqsz1yZCVIgbIaU3ddQ==}
-    engines: {node: '>=22.12.0'}
-
   cookie@1.1.1:
     resolution: {integrity: sha512-ei8Aos7ja0weRpFzJnEA9UHJ/7XQmqglbRwnf2ATjcB9Wq874VKH9kfjjirM6UhU2/E5fFYadylyhFldcqSidQ==}
     engines: {node: '>=18'}
@@ -975,6 +1040,9 @@ packages:
   dotenv@16.3.1:
     resolution: {integrity: sha512-IPzF4w4/Rd94bA9imS68tZBaYyBWSCE47V1RGuMrB94iyTOIEwRmVL2x/4An+6mETpLrKJ5hQkB8W4kFAadeIQ==}
     engines: {node: '>=12'}
+
+  effect@4.2.2:
+    resolution: {integrity: sha512-iYBilUlMJY+NaRfUTB9XmljxG4Dm/q7NDTo6CP5qocYvB91+3XzcFtJnVxKHqU09HZ509TxPtQegXad6Uqnrpg==}
 
   entities@9.0.0:
     resolution: {integrity: sha512-oJFNDJg3kTPwAD1cNn2+WmUq4wFoo09npc3Ydf1D7ED4smRiWrsKnaLxykrTWgyGEcusc87P5dxlAleol9kpkg==}
@@ -1011,10 +1079,6 @@ packages:
     resolution: {integrity: sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==}
     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
     os: [darwin]
-
-  hono@5.0.6:
-    resolution: {integrity: sha512-1mYlei4WmYX7vg/+hN1Ok4MLmC2U6quQBOG4xBfwVIuAzmfWMckdF8N7oNqRNZrsGLF7iuhMvvxt660gf/C5SQ==}
-    engines: {node: '>=22.12.0'}
 
   jose@6.3.1:
     resolution: {integrity: sha512-mk93iX+xGxYGLrE4ClUZQ7ejfBIr6BO8ZZJ0/sFHlMAA1lJJRkVTN1eOOf+OWHvX6d0yEAixxyPOE7P6oZhOEg==}
@@ -1163,6 +1227,10 @@ packages:
     resolution: {integrity: sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw==}
     engines: {node: '>=0.10.0'}
 
+  redis@6.4.0:
+    resolution: {integrity: sha512-8Xk9zRovBNDzIO3xRi036QFgijIZKeIPjQJ5VhgxV8nxkxDP5GlE5se71G1I4TnUTojbCtmfKzXpioxlDhHJvg==}
+    engines: {node: '>= 20.0.0'}
+
   regexparam@3.0.0:
     resolution: {integrity: sha512-RSYAtP31mvYLkAHrOlh25pCNQ5hWnT106VukGaaFfuJrZFkGRX5GhUAdPqpSDXxOhA2c4akmRuplv1mRqnBn6Q==}
     engines: {node: '>=8'}
@@ -1225,6 +1293,10 @@ packages:
 
   undici@8.13.1:
     resolution: {integrity: sha512-Kt7EaPjh0s93lJH/PmW3d5rhkcpUa6fS3jqZ7+YGxNd9L7Xy/i827xe4C2uhhq+pJebM4tQOl5AgHmW11G5Skg==}
+    engines: {node: '>=22.19.0'}
+
+  undici@8.14.1:
+    resolution: {integrity: sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ==}
     engines: {node: '>=22.19.0'}
 
   unenv@2.0.0-rc.24:
@@ -1360,9 +1432,6 @@ packages:
   zod@4.6.6:
     resolution: {integrity: sha512-4UmzQUF5fxvfcYHlbjBmejU+w+hbDnWFx4aS8kBx7nPBHcO2SqPbpAG8snbdg+Xse4pRefR98hgjFgIMCI/UhA==}
 
-  zod@4.6.7:
-    resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
-
 snapshots:
 
   '@biomejs/biome@2.6.12':
@@ -1460,6 +1529,30 @@ snapshots:
   '@cspotcode/source-map-support@0.8.1':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.9
+
+  '@effect/platform-node-shared@4.2.2(effect@4.2.2)':
+    dependencies:
+      '@types/ws': 8.18.2
+      effect: 4.2.2
+      ws: 8.23.1
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
+  '@effect/platform-node@4.2.2(effect@4.2.2)(redis@6.4.0)':
+    dependencies:
+      '@effect/platform-node-shared': 4.2.2(effect@4.2.2)
+      effect: 4.2.2
+      redis: 6.4.0
+      undici: 8.14.1
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
+  '@effect/sql-d1@4.2.2(effect@4.2.2)':
+    dependencies:
+      '@cloudflare/workers-types': 5.20261223.1
+      effect: 4.2.2
 
   '@emnapi/runtime@1.11.3':
     dependencies:
@@ -1682,6 +1775,24 @@ snapshots:
 
   '@poppinss/exception@1.2.3': {}
 
+  '@redis/bloom@6.4.0(@redis/client@6.4.0)':
+    dependencies:
+      '@redis/client': 6.4.0
+
+  '@redis/client@6.4.0': {}
+
+  '@redis/json@6.4.0(@redis/client@6.4.0)':
+    dependencies:
+      '@redis/client': 6.4.0
+
+  '@redis/search@6.4.0(@redis/client@6.4.0)':
+    dependencies:
+      '@redis/client': 6.4.0
+
+  '@redis/time-series@6.4.0(@redis/client@6.4.0)':
+    dependencies:
+      '@redis/client': 6.4.0
+
   '@rolldown/binding-android-arm-eabi@1.6.0':
     optional: true
 
@@ -1767,6 +1878,10 @@ snapshots:
   '@types/react@19.3.4':
     dependencies:
       csstype: 3.2.4
+
+  '@types/ws@8.18.2':
+    dependencies:
+      '@types/node': 26.6.12
 
   '@types/ws@8.5.10':
     dependencies:
@@ -1865,8 +1980,6 @@ snapshots:
 
   cjs-module-lexer@1.2.3: {}
 
-  commander@15.1.0: {}
-
   cookie@1.1.1: {}
 
   csstype@3.2.4: {}
@@ -1876,6 +1989,8 @@ snapshots:
   devtools-protocol@0.0.1182435: {}
 
   dotenv@16.3.1: {}
+
+  effect@4.2.2: {}
 
   entities@9.0.0: {}
 
@@ -1924,8 +2039,6 @@ snapshots:
 
   fsevents@2.3.3:
     optional: true
-
-  hono@5.0.6: {}
 
   jose@6.3.1: {}
 
@@ -2038,6 +2151,17 @@ snapshots:
 
   react@19.3.1: {}
 
+  redis@6.4.0:
+    dependencies:
+      '@redis/bloom': 6.4.0(@redis/client@6.4.0)
+      '@redis/client': 6.4.0
+      '@redis/json': 6.4.0(@redis/client@6.4.0)
+      '@redis/search': 6.4.0(@redis/client@6.4.0)
+      '@redis/time-series': 6.4.0(@redis/client@6.4.0)
+    transitivePeerDependencies:
+      - '@node-rs/xxhash'
+      - '@opentelemetry/api'
+
   regexparam@3.0.0: {}
 
   rolldown@1.6.0:
@@ -2145,6 +2269,8 @@ snapshots:
 
   undici@8.13.1: {}
 
+  undici@8.14.1: {}
+
   unenv@2.0.0-rc.24:
     dependencies:
       pathe: 2.0.3
@@ -2243,5 +2369,3 @@ snapshots:
       youch-core: 0.3.3
 
   zod@4.6.6: {}
-
-  zod@4.6.7: {}

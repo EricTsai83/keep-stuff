@@ -1,19 +1,22 @@
 import { applyD1Migrations } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { type AppError, type FileRef, sha256Hex, type VersionContent } from "@keepstuff/core";
-import { beforeAll, expect } from "vitest";
-import { type Actor, publishVersion, putBlob, type Store } from "../src/index.ts";
+import * as Effect from "effect/Effect";
+import { beforeAll, beforeEach, expect } from "vitest";
+import { type Actor, publishVersion, putBlob, rebuildStep, type Store } from "./promised.ts";
 
 export const store: Store = { db: env.DB, bucket: env.BUCKET };
 export const actor: Actor = { workspaceId: "default", name: "eric" };
 
+/** Every test starts with nothing, so that none depends on the ones before it. */
 export function useDatabase() {
   beforeAll(() => applyD1Migrations(env.DB, env.MIGRATIONS));
+  beforeEach(eraseEverything);
 }
 
 export async function upload(text: string): Promise<string> {
   const bytes = new TextEncoder().encode(text);
-  const hash = await sha256Hex(bytes);
+  const hash = await Effect.runPromise(sha256Hex(bytes));
   await putBlob(store, hash, streamOf(bytes), bytes.length);
   return hash;
 }
@@ -39,8 +42,8 @@ export async function publish(itemId: string, expectedVersion: number, html: str
   return publishVersion(to, actor, itemId, { expectedVersion, content: await content(html) });
 }
 
-export async function expectCode(promise: Promise<unknown>, code: AppError["code"]) {
-  await expect(promise).rejects.toMatchObject({ code });
+export async function expectCode(promise: Promise<unknown>, code: AppError["_tag"]) {
+  await expect(promise).rejects.toMatchObject({ _tag: code });
 }
 
 export async function count(table: string, where = "true"): Promise<number> {
@@ -66,3 +69,148 @@ export const storeWithoutJournal: Store = {
     },
   }),
 };
+
+const TABLES = ["version_files", "versions", "draft_files", "drafts", "items", "blobs"];
+export async function wipeDatabase() {
+  for (const table of TABLES) await store.db.prepare(`DELETE FROM ${table}`).run();
+}
+
+async function eraseEverything() {
+  await wipeDatabase();
+  for (const table of ["system_state", "api_tokens"]) {
+    await store.db.prepare(`DELETE FROM ${table}`).run();
+  }
+  await eraseBucket();
+}
+
+export async function eraseBucket(prefix = "") {
+  let page: R2Objects;
+  do {
+    page = await store.bucket.list({ prefix });
+    if (page.objects.length > 0) await store.bucket.delete(page.objects.map(({ key }) => key));
+  } while (page.truncated);
+}
+
+export async function rebuild() {
+  const missing: string[] = [];
+  const conflicts: string[] = [];
+  let cursor: string | null = null;
+  do {
+    const step = await rebuildStep(store, actor, cursor);
+    missing.push(...step.missingFiles);
+    conflicts.push(...step.conflicts);
+    cursor = step.nextCursor;
+  } while (cursor);
+  return { missing, conflicts };
+}
+
+/** Remembers D1 as it is. The result puts it back, as restoring it to a point in time would. */
+export async function takeSnapshot() {
+  const tables = TABLES.toReversed();
+  const rows = await Promise.all(
+    tables.map((table) =>
+      store.db.prepare(`SELECT * FROM ${table}`).all<Record<string, unknown>>(),
+    ),
+  );
+  return async () => {
+    await wipeDatabase();
+    for (const [i, { results }] of rows.entries()) {
+      for (const row of results) {
+        const columns = Object.keys(row);
+        const values = columns.map((_, n) => `?${n + 1}`);
+        await store.db
+          .prepare(`INSERT INTO ${tables[i]} (${columns}) VALUES (${values})`)
+          .bind(...Object.values(row))
+          .run();
+      }
+    }
+  };
+}
+
+/** A store where something else happens at the first matching call, before or after it. */
+export function interrupted(
+  method: "get" | "put" | "list" | "delete",
+  when: "before" | "after",
+  isMeant: (first: unknown) => boolean,
+  event: () => Promise<unknown>,
+): Store {
+  let hasHappened = false;
+  return {
+    db: store.db,
+    bucket: new Proxy(store.bucket, {
+      get(target, property) {
+        const value = Reflect.get(target, property);
+        if (typeof value !== "function") return value;
+        return async (...input: unknown[]) => {
+          const isNow = property === method && !hasHappened && isMeant(input[0]);
+          if (isNow) hasHappened = true;
+          if (isNow && when === "before") await event();
+          const result = await value.apply(target, input);
+          if (isNow && when === "after") await event();
+          return result;
+        };
+      },
+    }),
+  };
+}
+
+/** A store in which reading or writing some keys fails. */
+export function failingStore(
+  method: "get" | "put" | "list",
+  isAffected: (key: string) => boolean,
+): Store {
+  const lost = () => Promise.reject(new Error("Network connection lost."));
+  return {
+    db: store.db,
+    bucket: new Proxy(store.bucket, {
+      get(target, property) {
+        const value = Reflect.get(target, property);
+        if (typeof value !== "function") return value;
+        if (property !== method) return value.bind(target);
+        return async (first: unknown, ...rest: unknown[]) => {
+          const key = typeof first === "string" ? first : ((first as R2ListOptions).prefix ?? "");
+          if (!isAffected(key)) return value.call(target, first, ...rest);
+          if (method !== "get") return lost();
+          const object = await target.get(key);
+          return object && { ...object, etag: object.etag, text: lost, json: lost };
+        };
+      },
+    }),
+  };
+}
+
+/** A store where something else happens around the queries that match, one event for each. */
+export function interruptedQuery(
+  when: "before" | "after",
+  sql: string | RegExp,
+  ...events: (() => Promise<unknown>)[]
+): Store {
+  const isMeant = (text: string) => (typeof sql === "string" ? text.includes(sql) : sql.test(text));
+  const pausing = (statement: D1PreparedStatement): D1PreparedStatement =>
+    new Proxy(statement, {
+      get(target, property) {
+        const value = Reflect.get(target, property);
+        if (typeof value !== "function") return value;
+        if (property === "bind") return (...input: unknown[]) => pausing(target.bind(...input));
+        return async (...input: unknown[]) => {
+          const event = events.shift();
+          if (when === "before") await event?.();
+          const result = await value.apply(target, input);
+          if (when === "after") await event?.();
+          return result;
+        };
+      },
+    });
+  return {
+    db: new Proxy(store.db, {
+      get(target, property) {
+        const value = Reflect.get(target, property);
+        if (typeof value !== "function") return value;
+        if (property !== "prepare") return value.bind(target);
+        return (text: string) =>
+          isMeant(text) ? pausing(target.prepare(text)) : target.prepare(text);
+      },
+    }),
+    bucket: store.bucket,
+  };
+}

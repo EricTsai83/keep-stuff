@@ -3,7 +3,7 @@ import type { PublicItem } from "@keepstuff/store";
 import { html } from "./html.ts";
 import { pageResponse, timeElement } from "./page.ts";
 
-export function homePage(origins: Origins, items: PublicItem[]): Response {
+export function homePage(origins: Origins, items: readonly PublicItem[]): Response {
   const entries = items.map(
     ({ title, summary, tags, version, publishedAt, ...address }) => html`<li>
 <a href="${sharePath(address)}"><h2>${title}</h2></a>

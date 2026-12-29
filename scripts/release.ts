@@ -9,12 +9,13 @@
 import { parseArgs } from "node:util";
 import {
   APPS,
-  forgetRebuild,
+  forgetRuns,
   readSiteState,
   requireOpenSite,
   requireRebuild,
   requireSettings,
   run,
+  waitUntilClosed,
 } from "./production.ts";
 
 const { values } = parseArgs({
@@ -33,15 +34,18 @@ run("manage", "vite", ["build"]);
 run("manage", "wrangler", ["d1", "migrations", "apply", "DB", "--remote", ...production]);
 if (isAutomatic)
   await requireOpenSite(); // Someone may have closed it during the build.
-else if (values.maintenance) forgetRebuild();
+else if (values.maintenance) forgetRuns();
 else {
   const state = await readSiteState();
   if (state !== "open") {
     if (!values["without-rebuild"]) requireRebuild(state);
-    forgetRebuild();
+    forgetRuns();
   }
 }
 for (const app of APPS) {
   run(app, "wrangler", ["deploy", ...production, ...mode]);
 }
-if (values.maintenance) console.log('\nClosed. Run "pnpm release" to open again.');
+if (values.maintenance) {
+  await waitUntilClosed();
+  console.log('\nClosed. Run "pnpm release" to open again.');
+}

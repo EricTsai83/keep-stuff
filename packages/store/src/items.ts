@@ -1,15 +1,16 @@
 import {
-  AppError,
   type FileKind,
   type ListItemsInput,
-  type SharingRecord,
-  type StoredFile,
+  NotFound,
   type VersionDetail,
   type Visibility,
 } from "@keepstuff/core";
+import * as Effect from "effect/Effect";
+import { inBucket } from "./bucket.ts";
+import { all, batch, first } from "./database.ts";
 import { type FileRow, toStoredFile } from "./files.ts";
-import { recordOf } from "./journal.ts";
-import { type Actor, getItemState, type Store } from "./store.ts";
+import { recordOf, type SharingRow, type VersionRow } from "./journal.ts";
+import { type Actor, getItemState, StoreFault } from "./state.ts";
 
 export type LibraryItem = {
   id: string;
@@ -90,87 +91,77 @@ const ORDER = {
 };
 
 /** Lists items a page at a time. Every search term must match somewhere. */
-export async function listItems(
-  { db }: Store,
+export const listItems = Effect.fn("listItems")(function* (
   actor: Actor,
   { query, cursor, limit, sort }: ListItemsInput,
-): Promise<{ items: LibraryItem[]; nextCursor: string | null }> {
+) {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   const [updatedAt = null, id = null] = cursor?.split("|") ?? [];
   const order = ORDER[sort];
-  const { results } = await db
-    .prepare(
-      `${ITEMS}
-         AND NOT EXISTS (
-           SELECT 1 FROM json_each(?2) AS term
-           WHERE instr(lower(concat_ws(' ', i.id, v.title, v.summary, v.tags,
-                                            d.title, d.summary, d.tags)), term.value) = 0)
-         AND ((?3 IS NULL AND ?4 IS NULL) OR ${order.after})
-       ORDER BY ${order.by} LIMIT ?5`,
-    )
-    .bind(actor.workspaceId, JSON.stringify(terms), updatedAt, id, limit + 1)
-    .all<ItemRow>();
-
-  const items = results.slice(0, limit).map(toItem);
+  const rows = yield* all<ItemRow>(
+    `${ITEMS}
+       AND NOT EXISTS (
+         SELECT 1 FROM json_each(?2) AS term
+         WHERE instr(lower(concat_ws(' ', i.id, v.title, v.summary, v.tags,
+                                          d.title, d.summary, d.tags)), term.value) = 0)
+       AND ((?3 IS NULL AND ?4 IS NULL) OR ${order.after})
+     ORDER BY ${order.by} LIMIT ?5`,
+    actor.workspaceId,
+    JSON.stringify(terms),
+    updatedAt,
+    id,
+    limit + 1,
+  );
+  const items = rows.slice(0, limit).map(toItem);
   const last = items.at(-1);
-  return { items, nextCursor: results.length > limit && last ? order.cursor(last) : null };
-}
+  return { items, nextCursor: rows.length > limit && last ? order.cursor(last) : null };
+});
 
-export async function getItem(
-  store: Store,
-  actor: Actor,
-  itemId: string,
-): Promise<{ item: LibraryItem; versions: LibraryVersion[] }> {
-  const [row, { results: versions }] = await Promise.all([
-    store.db.prepare(`${ITEMS} AND i.id = ?2`).bind(actor.workspaceId, itemId).first<ItemRow>(),
-    store.db
-      .prepare(
-        `SELECT version, fingerprint, title, published_at AS publishedAt, published_by AS publishedBy
-         FROM versions WHERE item_id = ?1 AND workspace_id = ?2 ORDER BY version DESC`,
-      )
-      .bind(itemId, actor.workspaceId)
-      .all<LibraryVersion>(),
+export const getItem = Effect.fn("getItem")(function* (actor: Actor, itemId: string) {
+  // Read at once, or a publish in between would leave the latest version out of the list.
+  const [rows, versions] = yield* batch([
+    [`${ITEMS} AND i.id = ?2`, actor.workspaceId, itemId],
+    [
+      `SELECT version, fingerprint, title, published_at AS publishedAt, published_by AS publishedBy
+       FROM versions WHERE item_id = ?1 AND workspace_id = ?2 ORDER BY version DESC`,
+      itemId,
+      actor.workspaceId,
+    ],
   ]);
+  const row = rows?.[0] as ItemRow | undefined;
   if (!row) {
-    await getItemState(store, actor, itemId); // Explains why: deleted, foreign or unknown.
-    throw new AppError("NOT_FOUND", `"${itemId}" does not exist`);
+    yield* getItemState(actor, itemId); // Explains why: deleted, foreign or unknown.
+    return yield* new NotFound({ message: `"${itemId}" does not exist` });
   }
-  return { item: toItem(row), versions };
-}
+  return { item: toItem(row), versions: (versions ?? []) as LibraryVersion[] };
+});
 
-export async function getVersion(
-  { db }: Store,
+export const getVersion = Effect.fn("getVersion")(function* (
   actor: Actor,
   itemId: string,
   version: number,
-): Promise<VersionDetail> {
-  const [row, { results: files }] = await Promise.all([
-    db
-      .prepare(
-        `SELECT v.title, v.summary, v.tags, v.fingerprint, v.published_at, v.published_by
-         FROM versions v JOIN items i ON i.id = v.item_id
-         WHERE v.item_id = ?1 AND v.version = ?2 AND i.workspace_id = ?3 AND i.deleted_at IS NULL`,
-      )
-      .bind(itemId, version, actor.workspaceId)
-      .first<{
-        title: string;
-        summary: string;
-        tags: string;
-        fingerprint: string;
-        published_at: string;
-        published_by: string;
-      }>(),
-    db
-      .prepare(
-        `SELECT f.kind, f.path, f.sha256, b.size, f.media_type
-         FROM version_files f JOIN blobs b ON b.sha256 = f.sha256
-         WHERE f.item_id = ?1 AND f.version = ?2 ORDER BY f.kind, f.path`,
-      )
-      .bind(itemId, version)
-      .all<FileRow>(),
+) {
+  // Read at once, for the same reason as in `journalVersion`.
+  const [versions, files] = yield* batch([
+    [
+      `SELECT v.title, v.summary, v.tags, v.fingerprint, v.published_at, v.published_by
+       FROM versions v JOIN items i ON i.id = v.item_id
+       WHERE v.item_id = ?1 AND v.version = ?2 AND i.workspace_id = ?3 AND i.deleted_at IS NULL`,
+      itemId,
+      version,
+      actor.workspaceId,
+    ],
+    [
+      `SELECT f.kind, f.path, f.sha256, b.size, f.media_type
+       FROM version_files f JOIN blobs b ON b.sha256 = f.sha256
+       WHERE f.item_id = ?1 AND f.version = ?2 ORDER BY f.kind, f.path`,
+      itemId,
+      version,
+    ],
   ]);
-  if (!row) throw new AppError("NOT_FOUND", `"${itemId}" has no version ${version}`);
-  return {
+  const row = versions?.[0] as VersionRow | undefined;
+  if (!row) return yield* new NotFound({ message: `"${itemId}" has no version ${version}` });
+  const detail: VersionDetail = {
     itemId,
     version,
     title: row.title,
@@ -179,50 +170,52 @@ export async function getVersion(
     fingerprint: row.fingerprint,
     publishedAt: row.published_at,
     publishedBy: row.published_by,
-    files: files.map(toStoredFile),
+    files: ((files ?? []) as FileRow[]).map(toStoredFile),
   };
-}
+  return detail;
+});
 
 /** Opens a stored file for the author, source files included. */
-export async function openLibraryFile(
-  { db, bucket }: Store,
+export const openLibraryFile = Effect.fn("openLibraryFile")(function* (
   actor: Actor,
   itemId: string,
   from: { version: number } | "draft",
   kind: FileKind,
   path: string,
-): Promise<{ file: StoredFile; body: ReadableStream }> {
+) {
   const draft = from === "draft";
-  const row = await db
-    .prepare(
-      `SELECT f.kind, f.path, f.sha256, b.size, f.media_type, b.r2_key
-       FROM ${draft ? "draft_files" : "version_files"} f
-       JOIN items i ON i.id = f.item_id
-       JOIN blobs b ON b.sha256 = f.sha256
-       WHERE f.item_id = ?1 AND i.workspace_id = ?2 AND i.deleted_at IS NULL
-         AND f.kind = ?3 AND f.path = ?4 AND ${draft ? "?5 IS NULL" : "f.version = ?5"}`,
-    )
-    .bind(itemId, actor.workspaceId, kind, path, draft ? null : from.version)
-    .first<FileRow & { r2_key: string }>();
-  if (!row) throw new AppError("NOT_FOUND", `${path} does not exist`);
-  const object = await bucket.get(row.r2_key);
+  const row = yield* first<FileRow & { r2_key: string }>(
+    `SELECT f.kind, f.path, f.sha256, b.size, f.media_type, b.r2_key
+     FROM ${draft ? "draft_files" : "version_files"} f
+     JOIN items i ON i.id = f.item_id
+     JOIN blobs b ON b.sha256 = f.sha256
+     WHERE f.item_id = ?1 AND i.workspace_id = ?2 AND i.deleted_at IS NULL
+       AND f.kind = ?3 AND f.path = ?4 AND ${draft ? "?5 IS NULL" : "f.version = ?5"}`,
+    itemId,
+    actor.workspaceId,
+    kind,
+    path,
+    draft ? null : from.version,
+  );
+  if (!row) return yield* new NotFound({ message: `${path} does not exist` });
+  const object = yield* inBucket((bucket) => bucket.get(row.r2_key));
   // Not the caller's mistake, and not an answer that means the file was never there.
-  if (!object) throw new Error(`File ${row.sha256} is missing from storage`);
+  if (!object) {
+    return yield* new StoreFault({ message: `File ${row.sha256} is missing from storage` });
+  }
   return { file: toStoredFile(row), body: object.body };
-}
+});
 
 /** The current sharing state as an export record, or null if the item was never shared. */
-export async function getSharingRecord(
-  { db }: Store,
+export const getSharingRecord = Effect.fn("getSharingRecord")(function* (
   actor: Actor,
   itemId: string,
-): Promise<SharingRecord | null> {
-  const row = await db
-    .prepare(
-      `SELECT id, public_id, visibility, sharing_revision FROM items
-       WHERE id = ?1 AND workspace_id = ?2 AND deleted_at IS NULL AND sharing_revision > 0`,
-    )
-    .bind(itemId, actor.workspaceId)
-    .first<Parameters<typeof recordOf.sharing>[0]>();
+) {
+  const row = yield* first<SharingRow>(
+    `SELECT id, public_id, visibility, sharing_revision FROM items
+     WHERE id = ?1 AND workspace_id = ?2 AND deleted_at IS NULL AND sharing_revision > 0`,
+    itemId,
+    actor.workspaceId,
+  );
   return row && recordOf.sharing(row);
-}
+});

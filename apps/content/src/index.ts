@@ -2,7 +2,6 @@ import {
   httpsLocation,
   MAINTENANCE_HEADER,
   type Origins,
-  type PreviewClaims,
   previewPath,
   sharedFrameAncestors,
   sharePath,
@@ -17,107 +16,125 @@ import {
   listPublicItems,
   listSharedVersions,
   type PublicFile,
+  type Store,
+  storeLayer,
 } from "@keepstuff/store";
+import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
 import { type ServeOptions, serveFile } from "./files.ts";
 import { homePage } from "./home-page.ts";
 import { indexDocument, jsonResponse, manifestDocument, versionsDocument } from "./json.ts";
 import { errorPage } from "./page.ts";
 import { type ContentRoute, parseContentRoute, parseSiteRoute, type SiteRoute } from "./routes.ts";
 import { sharePage } from "./share-page.ts";
+import { warmUp } from "./warm-up.ts";
 
 export default {
   async fetch(request, env, context): Promise<Response> {
-    if (request.method !== "GET" && request.method !== "HEAD") {
-      return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
-    }
-    const origins = { site: env.SITE_ORIGIN, content: env.CONTENT_ORIGIN };
-    if (env.MAINTENANCE === "true") {
-      const closed = unavailable(origins);
-      closed.headers.set(MAINTENANCE_HEADER, "true");
-      return closed;
-    }
-
-    const secure = httpsLocation(request.url, origins.content);
-    if (secure) return redirect(secure);
-    const url = new URL(request.url);
-    try {
-      // The management Worker passes on the site's public pages. Splitting by host name keeps
-      // author-made files off the host where the owner is signed in. Any other address, plain HTTP
-      // included, gets nothing.
-      const response =
-        url.origin === origins.site
-          ? await handleSite(parseSiteRoute(url), url, request, origins, env)
-          : url.origin === origins.content
-            ? await handleContent(parseContentRoute(url), request, origins, env, context)
-            : null;
-      return response ?? notFound(origins);
-    } catch (error) {
-      // Never fall back to an answer that skipped the access check.
-      console.error({ event: "request_failed", error: String(error) });
-      return unavailable(origins);
-    }
+    const response = await answer(request, env, context);
+    return request.method === "HEAD" ? new Response(null, response) : response;
   },
 } satisfies ExportedHandler<Env>;
 
-/** Returns null when there is nothing the reader may see. */
-async function handleSite(
+async function answer(request: Request, env: Env, context: ExecutionContext): Promise<Response> {
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
+  }
+  const origins = { site: env.SITE_ORIGIN, content: env.CONTENT_ORIGIN };
+  if (env.MAINTENANCE === "true") {
+    const closed = unavailable(origins);
+    closed.headers.set(MAINTENANCE_HEADER, "true");
+    return closed;
+  }
+
+  const secure = httpsLocation(request.url, origins.content);
+  if (secure) return redirect(secure);
+  return Effect.runPromise(
+    respond(request, origins, env, context).pipe(
+      Effect.map((response) => response ?? notFound(origins)),
+      // Never fall back to an answer that skipped the access check.
+      Effect.catchCause((cause) => {
+        console.error({ event: "request_failed", error: Cause.pretty(cause) });
+        return Effect.succeed(unavailable(origins));
+      }),
+      Effect.provide(storeLayer(env)),
+    ),
+  );
+}
+
+/** What the reader gets, or null when there is nothing they may see. */
+type Answer = Effect.Effect<Response | null, unknown, Store>;
+
+/**
+ * The management Worker passes on the site's public pages. Splitting by host name keeps author-made
+ * files off the host where the owner is signed in. Any other address, plain HTTP included, gets
+ * nothing.
+ */
+function respond(request: Request, origins: Origins, env: Env, context: ExecutionContext): Answer {
+  const url = new URL(request.url);
+  if (url.origin === origins.site) return handleSite(parseSiteRoute(url), url, request, origins);
+  if (url.origin === origins.content) {
+    return handleContent(parseContentRoute(url), request, origins, env, context);
+  }
+  return Effect.succeed(null);
+}
+
+const handleSite = Effect.fnUntraced(function* (
   route: SiteRoute | null,
   url: URL,
   request: Request,
   origins: Origins,
-  env: Env,
-): Promise<Response | null> {
+) {
   switch (route?.type) {
     case undefined:
       return null;
     case "home":
-      return homePage(origins, await listPublicItems(env.DB));
+      return homePage(origins, yield* listPublicItems());
     case "index":
-      return jsonResponse(request, indexDocument(origins, await listPublicItems(env.DB)));
+      return yield* jsonResponse(request, indexDocument(origins, yield* listPublicItems()));
     case "share": {
-      const item = await findSharedItem(env.DB, route.address);
+      const item = yield* findSharedItem(route.address);
       if (!item) return null;
       // Links from before the key moved to the query. The address bar gets the current form.
       const isCurrent = url.pathname === new URL(sharePath(item), url).pathname;
       return isCurrent ? sharePage(origins, item) : redirect(sharePath(item));
     }
     case "versions": {
-      const versions = await listSharedVersions(env.DB, route.address);
+      const versions = yield* listSharedVersions(route.address);
       const [latest] = versions;
       if (!latest) return null;
       const document = versionsDocument(origins, latest.id, versions);
-      return jsonResponse(request, document, { visibility: latest.visibility });
+      return yield* jsonResponse(request, document, { visibility: latest.visibility });
     }
   }
-}
+});
 
-/** Returns null when there is nothing the reader may see. */
-async function handleContent(
+const handleContent = Effect.fnUntraced(function* (
   route: ContentRoute | null,
   request: Request,
   origins: Origins,
   env: Env,
   context: ExecutionContext,
-): Promise<Response | null> {
+) {
   const serve = (file: PublicFile, options: ServeOptions) =>
-    serveFile(request, env.BUCKET, context, file, options);
+    serveFile(request, context, file, options);
   switch (route?.type) {
     case undefined:
       return null;
     case "redirect":
       return redirect(route.location);
     case "manifest": {
-      const address = { name: route.name, key: null };
-      const manifest = await findSharedManifest(env.DB, address, route.version);
+      const manifest = yield* findSharedManifest({ name: route.name, key: null }, route.version);
       if (!manifest) return null;
       const document = manifestDocument(origins, manifest);
-      return jsonResponse(request, document, { visibility: manifest.visibility });
+      return yield* jsonResponse(request, document, { visibility: manifest.visibility });
     }
     case "file": {
       const address = { name: route.name, key: null };
-      const file = await findSharedFile(env.DB, address, route.version, route.path);
+      const file = yield* findSharedFile(address, route.version, route.path);
       if (!file) return null;
-      return serve(file, {
+      return yield* serve(file, {
         baseUrl: origins.content + versionPath(route.name, route.version),
         frameAncestors: sharedFrameAncestors(origins.site),
         cacheControl: "no-cache",
@@ -125,10 +142,11 @@ async function handleContent(
       });
     }
     case "preview": {
-      const claims = await readPreviewToken(route.token, env);
-      const file = claims && (await findPreviewFile(env.DB, claims, route.path));
+      const now = (yield* Clock.currentTimeMillis) / 1000;
+      const claims = yield* verifyPreviewToken(route.token, env.PREVIEW_SIGNING_KEY, now);
+      const file = claims && (yield* findPreviewFile(claims, route.path));
       if (!file) return null;
-      return serve(file, {
+      return yield* serve(file, {
         baseUrl: origins.content + previewPath(route.token),
         frameAncestors: origins.site,
         cacheControl: "no-store",
@@ -136,17 +154,13 @@ async function handleContent(
       });
     }
   }
-}
+});
 
 const redirect = (location: string) =>
   new Response(null, {
     status: 302,
     headers: { Location: location, "Cache-Control": "no-store" },
   });
-
-function readPreviewToken(token: string, env: Env): Promise<PreviewClaims | null> {
-  return verifyPreviewToken(token, env.PREVIEW_SIGNING_KEY, Date.now() / 1000);
-}
 
 /** The same answer whether a page never existed, is private, or was withdrawn. */
 function notFound(origins: Origins): Response {
@@ -163,3 +177,6 @@ function unavailable(origins: Origins): Response {
   response.headers.set("Retry-After", "30");
   return response;
 }
+
+// At the end, because it needs everything above.
+await warmUp(answer);

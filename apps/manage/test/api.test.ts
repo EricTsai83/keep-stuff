@@ -1,9 +1,21 @@
 import { applyD1Migrations } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { fingerprint, SCOPES, type Scope } from "@keepstuff/core";
+import { fingerprint, SCOPES, type Scope, sha256Hex } from "@keepstuff/core";
 import { revokeToken } from "@keepstuff/store";
+import * as Effect from "effect/Effect";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { type Client, client, contentOf, owner, publish, send, store } from "./helpers.ts";
+import { createApp } from "../src/app.ts";
+import {
+  accessToken,
+  type Client,
+  client,
+  contentOf,
+  inStore,
+  ORIGIN,
+  owner,
+  publish,
+  send,
+} from "./helpers.ts";
 
 let agent: Client;
 beforeAll(async () => {
@@ -12,6 +24,18 @@ beforeAll(async () => {
 });
 
 describe("publishing through the API", () => {
+  it("finishes a write whose caller hangs up, and only a write", async () => {
+    const keptAlive = async (method: string, path: string) => {
+      const waiting: Promise<unknown>[] = [];
+      const context = { waitUntil: (work: Promise<unknown>) => void waiting.push(work) };
+      const request = new Request(ORIGIN + path, { method, headers: agent.headers });
+      await createApp().fetch(request, env, context as unknown as ExecutionContext);
+      return (await Promise.all(waiting)).filter((result) => result instanceof Response).length;
+    };
+    expect(await keptAlive("POST", "/api/v1/items/unfinished/versions")).toBe(1);
+    expect(await keptAlive("GET", "/api/v1/items")).toBe(0);
+  });
+
   it("uploads what is missing, publishes privately and reads it back", async () => {
     const content = await contentOf(agent, "<p>hello</p>", "source code");
     const missing = await agent.call("POST", "/blobs/missing", {
@@ -95,6 +119,8 @@ describe("publishing through the API", () => {
       ["GET", "/items/errors/versions/x", undefined, 422, "INVALID_INPUT"],
       ["GET", "/items/errors/draft", undefined, 404, "NOT_FOUND"],
       ["GET", "/nowhere", undefined, 404, "NOT_FOUND"],
+      ["GET", "/items/", undefined, 404, "NOT_FOUND"],
+      ["GET", "/items//draft", undefined, 404, "NOT_FOUND"],
     ];
     for (const [method, path, body, status, code] of cases) {
       const response = await agent.call(method, path, body);
@@ -107,12 +133,148 @@ describe("publishing through the API", () => {
     const { headers } = agent;
     const notJson = await send("/api/v1/blobs/missing", { method: "POST", headers, body: "{" });
     expect(notJson.status).toBe(422);
+    for (const path of ["/api", "/api/v2/items"]) {
+      const unknown = await send(path);
+      expect([unknown.status, unknown.headers.get("Cache-Control")]).toEqual([404, "no-store"]);
+    }
     const huge = await send("/api/v1/blobs/missing", {
       method: "POST",
       headers,
       body: "x".repeat(1_000_001),
     });
     expect(huge.status).toBe(422);
+    expect(await huge.json()).toMatchObject({ error: { message: "The request is too large" } });
+  });
+
+  it("reads JSON whatever its content type says, also where there is nothing to read", async () => {
+    for (const type of ["text/plain", "application/x-www-form-urlencoded", "nonsense"]) {
+      const headers = { ...agent.headers, "Content-Type": type };
+      const ask = (body?: string) =>
+        send("/api/v1/blobs/missing", { method: "POST", headers, body: body ?? null });
+      expect((await ask('{"sha256":[]}')).status, type).toBe(200);
+      const nothing = await ask();
+      expect(nothing.status, type).toBe(422);
+      expect(await nothing.json()).toMatchObject({ error: { code: "INVALID_INPUT" } });
+      const upload = {
+        method: "PUT",
+        headers: { ...headers, "Content-Length": "1" },
+        body: new Uint8Array([97]),
+      };
+      const sha256 = "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb";
+      expect((await send(`/api/v1/blobs/${sha256}`, upload)).status, type).toBe(201);
+    }
+  });
+
+  it("takes the first one of a repeated parameter", async () => {
+    await publish(agent, "repeated", 0, "repeated");
+    const { status, body } = await agent.call<{ items: { id: string }[] }>(
+      "GET",
+      "/items?query=repeated&query=nothing&limit=1&limit=nonsense",
+    );
+    expect(status).toBe(200);
+    expect(body.items.map(({ id }) => id)).toEqual(["repeated"]);
+  });
+
+  it("gives back a file whatever its name holds", async () => {
+    const { sha256 } = await agent.upload("odd");
+    const content = await contentOf(agent, "page");
+    const path = "a\u2028b/c\u2029d #%?.txt";
+    const files = [...content.files, { kind: "source", path, sha256 }];
+    const input = { expectedVersion: 0, content: { ...content, files } };
+    expect((await agent.call("POST", "/items/odd/versions", input)).status).toBe(201);
+    const url = `/api/v1/items/odd/versions/1/files/source/${encodeURIComponent(path)}`;
+    const file = await send(url, { headers: agent.headers });
+    expect([file.status, await file.text()]).toEqual([200, "odd"]);
+  });
+
+  it("takes a semicolon in a path for a part of the name", async () => {
+    const { sha256 } = await agent.upload("semicolon");
+    const content = await contentOf(agent, "page");
+    const files = [...content.files, { kind: "source", path: "a;b/c;d.txt", sha256 }];
+    const input = { expectedVersion: 0, content: { ...content, files } };
+    expect((await agent.call("POST", "/items/semicolon/versions", input)).status).toBe(201);
+    const { headers } = agent;
+    const folder = "/api/v1/items/semicolon/versions/1/files/source";
+    for (const path of ["a;b/c;d.txt", "a%3Bb%2Fc%3Bd.txt"]) {
+      const file = await send(`${folder}/${path}`, { headers });
+      expect([path, file.status, await file.text()]).toEqual([path, 200, "semicolon"]);
+    }
+    expect((await send(`${folder}/a;b/c`, { headers })).status).toBe(404);
+    expect((await agent.call("GET", "/items/semicolon;x=1")).status).toBe(422);
+  });
+
+  it("finds what is encoded without need, and asks for a token all the same", async () => {
+    const { sha256 } = await agent.upload("encoded");
+    const content = await contentOf(agent, "page");
+    const files = [...content.files, { kind: "source", path: "a/b-c.txt", sha256 }];
+    const input = { expectedVersion: 0, content: { ...content, files } };
+    expect((await agent.call("POST", "/items/encoded/versions", input)).status).toBe(201);
+    const { headers } = agent;
+    for (const url of [
+      "/api/v1/items/encoded/versions/1/%66iles/source/a/b-c.txt",
+      "/api/v1/%69tems/%65ncoded/versions/%31/files/source/a%2Fb%2Dc%2etxt",
+    ]) {
+      const file = await send(url, { headers });
+      expect([url, file.status, await file.text()]).toEqual([url, 200, "encoded"]);
+      expect((await send(url, {})).status).toBe(401);
+    }
+    // A slash that is encoded still separates nothing.
+    expect((await send("/api/v1/items%2Fencoded", { headers })).status).toBe(404);
+    const bytes = new TextEncoder().encode("needless");
+    const upload = await send(`/api/v1/%62lobs/${await Effect.runPromise(sha256Hex(bytes))}`, {
+      method: "PUT",
+      headers: { ...headers, "Content-Length": String(bytes.length) },
+      body: bytes,
+    });
+    expect(upload.status).toBe(201);
+  });
+
+  it("answers HEAD without a body, also when it refuses", async () => {
+    const { headers } = agent;
+    for (const [url, init, status] of [
+      ["/api/v1/items", { headers }, 200],
+      ["/api/v1/items", {}, 401],
+      ["/api/v1/nothing", { headers }, 404],
+      ["/api/nothing", {}, 404],
+    ] as const) {
+      const response = await send(url, { ...init, method: "HEAD" });
+      expect([url, response.status, response.body]).toEqual([url, status, null]);
+    }
+  });
+
+  it("does not take null for a field that was left out", async () => {
+    const content = await contentOf(agent, "page");
+    const { summary: _, tags: __, ...required } = content;
+    const publishing = (fields: object) => ({
+      expectedVersion: 0,
+      content: { ...required, ...fields },
+    });
+    const drafting = { expectedRevision: 0, baseVersion: null, content };
+    const refused = [
+      await agent.call("POST", "/items/nulls/versions", publishing({ summary: null })),
+      await agent.call("POST", "/items/nulls/versions", publishing({ tags: null })),
+      await agent.call("PUT", "/items/nulls/draft", drafting),
+    ];
+    for (const { status, body } of refused) {
+      expect([status, body]).toMatchObject([422, { error: { code: "INVALID_INPUT" } }]);
+    }
+    const accepted = await agent.call("POST", "/items/nulls/versions", publishing({}));
+    expect(accepted.status).toBe(201);
+  });
+
+  it("calls a request too large only if it is", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const body = new ReadableStream({
+        pull: (controller) => controller.error(new Error("Network connection lost.")),
+      });
+      const init = { method: "POST", headers: agent.headers, body, duplex: "half" };
+      const response = await send("/api/v1/blobs/missing", init);
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({ error: { code: "UNAVAILABLE" } });
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it("rejects an upload whose bytes do not match", async () => {
@@ -152,10 +314,33 @@ describe("outages and logs", () => {
   });
 
   it("gives readers a 503 when the content Worker cannot be reached", async () => {
-    const unreachable = { fetch: () => Promise.reject(new Error("no such service")) };
-    const response = await send("/a/x-1/", {}, { PUBLIC_PAGES: unreachable as never });
-    expect(response.status).toBe(503);
-    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const error = new TypeError("Could not fetch https://keepstuff.example/a/x-1/");
+      const unreachable = { fetch: () => Promise.reject(error) };
+      const response = await send("/a/x-1/", {}, { PUBLIC_PAGES: unreachable as never });
+      expect(response.status).toBe(503);
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      expect(log.mock.calls).toEqual([
+        [{ event: "public_pages_failed", error: "TypeError", isTransient: expect.any(Boolean) }],
+      ]);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("keeps uploads out of the log, however their address is written", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const headers = { ...agent.headers, "Content-Length": "1" };
+      for (const name of ["blobs", "%62lobs", "bl%6Fbs"]) {
+        const url = `/api/v1/${name}/${await Effect.runPromise(sha256Hex("x"))}`;
+        expect((await send(url, { method: "PUT", headers, body: "x" })).status).toBe(201);
+      }
+      expect(log.mock.calls.filter(([entry]) => entry?.event === "write")).toEqual([]);
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it("logs who changed what, without personal data, content or strangers", async () => {
@@ -164,10 +349,17 @@ describe("outages and logs", () => {
       await publish(agent, "logged", 0, "secret words");
       await owner("PUT", "/items/logged/sharing", { visibility: "public", expectedVersion: 1 });
       await send("/api/v1/items/logged/versions", { method: "POST", body: "{}" });
+      const foreign = {
+        "Cf-Access-Jwt-Assertion": await accessToken(),
+        Origin: "https://evil.example",
+        "X-KeepStuff": "1",
+      };
+      await send("/admin/api/items/logged", { method: "DELETE", headers: foreign, body: "{}" });
       const writes = log.mock.calls.map(([entry]) => entry).filter((e) => e?.event === "write");
       expect(writes).toMatchObject([
         { by: "token:read-write-publish", path: "/api/v1/items/logged/versions", status: 201 },
         { by: "owner", method: "PUT", path: "/admin/api/items/logged/sharing", status: 200 },
+        { by: "owner", method: "DELETE", path: "/admin/api/items/logged", status: 403 },
       ]);
       expect(JSON.stringify(writes)).not.toMatch(/example\.com|secret words|ks_/);
     } finally {
@@ -186,6 +378,7 @@ describe("token permissions", () => {
     [["share"], "PUT", "/items/x/sharing", { visibility: "private" }],
     [["write", "publish", "restore"], "POST", "/blobs/missing", { sha256: [] }],
     [["restore"], "POST", "/restore/records", {}],
+    [["restore"], "POST", "/restore/withdrawals", {}],
   ];
 
   it.each(attempts)("only %s may %s %s", async (allowed, method, path, payload) => {
@@ -248,7 +441,9 @@ describe("maintenance mode", () => {
       title: "T",
       summary: "",
       tags: [],
-      fingerprint: await fingerprint({ title: "T", summary: "", tags: [], files: [file] }),
+      fingerprint: await Effect.runPromise(
+        fingerprint({ title: "T", summary: "", tags: [], files: [file] }),
+      ),
       publishedAt: "2026-01-02T03:04:05.000Z",
       publishedBy: "owner",
       files: [{ ...file, size: 13, mediaType: "text/html" }],
@@ -257,6 +452,74 @@ describe("maintenance mode", () => {
     expect((await restorer.call("POST", "/restore/records", record, closed)).status).toBe(200);
     const { body } = await agent.call("GET", "/items/restored");
     expect(body).toMatchObject({ latestVersion: 1, publishedAt: "2026-01-02T03:04:05.000Z" });
+  });
+
+  it("does not accept sharing decisions as backup records", async () => {
+    const restorer = await client("restore");
+    await publish(agent, base.itemId, 0, "private");
+    for (const visibility of ["link", "public", "private"]) {
+      const record = { ...base, type: "sharing", visibility, publicId: "old", revision: 100 };
+      const response = await restorer.call("POST", "/restore/records", record, closed);
+      expect(response).toMatchObject({ status: 422, body: { error: { code: "INVALID_INPUT" } } });
+    }
+    expect((await agent.call("GET", "/items/restored")).body.visibility).toBe("private");
+  });
+
+  it("withdraws for a draft-only import even when only the journal remembers the share", async () => {
+    const restorer = await client("restore", "write");
+    await publish(agent, "draft-restore", 0, "published");
+    const path = "/items/draft-restore";
+    const sharing = { visibility: "public", expectedVersion: 1 };
+    expect((await owner("PUT", `${path}/sharing`, sharing)).status).toBe(200);
+    const draft = { expectedRevision: 0, content: await contentOf(agent, "saved") };
+    expect((await agent.call("PUT", `${path}/draft`, draft)).status).toBe(200);
+    expect((await agent.call("GET", path)).body.visibility).toBe("public");
+    await env.DB.exec(
+      "UPDATE items SET visibility = 'private', public_id = NULL, sharing_revision = 0, sharing_journaled = 0 WHERE id = 'draft-restore'",
+    );
+    expect((await restorer.call("PUT", `${path}/draft`, draft, closed)).status).toBe(200);
+    let cursor: string | null = null;
+    do {
+      const query: string = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
+      const step = await owner<{ nextCursor: string | null }>(
+        "POST",
+        `/system/rebuild${query}`,
+        undefined,
+        closed,
+      );
+      expect(step.status).toBe(200);
+      cursor = step.body.nextCursor;
+    } while (cursor);
+    expect((await agent.call("GET", path)).body).toMatchObject({
+      visibility: "private",
+      shareUrl: null,
+      draftRevision: 1,
+    });
+  });
+
+  it("withdraws an item for a restore, and only then", async () => {
+    await publish(agent, "withdrawn", 0, "one");
+    const sharing = { visibility: "public", expectedVersion: 1 };
+    expect((await owner("PUT", "/items/withdrawn/sharing", sharing)).status).toBe(200);
+    const restorer = await client("restore");
+    const withdraw = (overrides?: Partial<Env>) =>
+      restorer.call("POST", "/restore/withdrawals", { itemId: "withdrawn" }, overrides);
+    expect((await withdraw()).status).toBe(403);
+    expect((await agent.call("GET", "/items/withdrawn")).body.visibility).toBe("public");
+    expect(await withdraw(closed)).toMatchObject({ status: 200, body: { ok: true } });
+    expect((await agent.call("GET", "/items/withdrawn")).body.visibility).toBe("private");
+  });
+
+  it("says that it is closed even to strangers, because a release waits for that", async () => {
+    const isMarked = async (overrides?: Partial<Env>) =>
+      (await send("/api/v1/items", {}, overrides)).headers.has("X-KeepStuff-Maintenance");
+    expect(await isMarked(closed)).toBe(true);
+    expect(await isMarked()).toBe(false);
+
+    // The other Worker may still be open, and then this one must not speak for it.
+    const pages = { fetch: async () => new Response("open") } as never;
+    const passedOn = await send("/explore/", {}, { ...closed, PUBLIC_PAGES: pages });
+    expect(passedOn.headers.has("X-KeepStuff-Maintenance")).toBe(false);
   });
 
   it("lets nobody back up a database that is being restored", async () => {
@@ -276,7 +539,7 @@ describe("maintenance mode", () => {
 
   it("refuses a revoked token that an older database would let in again", async () => {
     const revoked = await client("read");
-    await revokeToken(store, { workspaceId: "default", name: "owner" }, revoked.tokenId);
+    await inStore(revokeToken({ workspaceId: "default", name: "owner" }, revoked.tokenId));
     await env.DB.prepare("UPDATE api_tokens SET revoked_at = NULL WHERE id = ?1")
       .bind(revoked.tokenId)
       .run();

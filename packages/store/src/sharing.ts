@@ -1,58 +1,124 @@
-import { AppError, createShareKey, type ShareInput, type Visibility } from "@keepstuff/core";
-import { journalSharing, tryJournal } from "./journal.ts";
-import { type Actor, getItemState, type Store } from "./store.ts";
-
-export type Sharing = {
-  visibility: Visibility;
-  shareKey: string | null;
-  latestVersion: number;
-  journalPending: boolean;
-};
+import {
+  createShareKey,
+  NotPublished,
+  type ShareInput,
+  Unavailable,
+  VersionConflict,
+} from "@keepstuff/core";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import { first } from "./database.ts";
+import {
+  attemptJournal,
+  confirmSharing,
+  isSameAccess,
+  journalSharing,
+  type SharingDecision,
+  tryJournal,
+} from "./journal.ts";
+import { type Actor, getItemState, type ItemState } from "./state.ts";
 
 /**
- * Changes who can see an item. Widening access requires the version the author reviewed.
- * Going private never does, so a new version cannot get in the way of a withdrawal.
+ * Changes who can see an item. Sharing requires the version the author reviewed, and that the
+ * decision before is in the journal, also if fewer people can see the item then. Going private
+ * requires neither, so nothing can get in the way of a withdrawal.
  */
-export async function setSharing(
-  store: Store,
+export const setSharing = Effect.fn("setSharing")(function* (
   actor: Actor,
   itemId: string,
   input: ShareInput,
-): Promise<Sharing> {
+) {
   const { visibility } = input;
   const expectedVersion = input.visibility === "private" ? null : input.expectedVersion;
-  // Going private discards the key and sharing again makes a new one, so withdrawn links stay
-  // dead. Items that were public before keys existed have their ID here, which is no secret.
-  const newKey = visibility === "private" ? null : createShareKey();
-
-  const { meta } = await store.db
-    .prepare(
-      `UPDATE items
-       SET visibility = ?3,
-           public_id = CASE WHEN ?3 = 'private' OR visibility = 'private' OR public_id = id
-                            THEN ?4 ELSE public_id END,
-           sharing_revision = sharing_revision + 1
-       WHERE id = ?1 AND workspace_id = ?2 AND deleted_at IS NULL AND visibility <> ?3
-         AND (?5 IS NULL OR (latest_version > 0 AND latest_version = ?5))`,
-    )
-    .bind(itemId, actor.workspaceId, visibility, newKey, expectedVersion)
-    .run();
-
-  const item = await getItemState(store, actor, itemId);
-  if (meta.changes === 0 && item.visibility !== visibility) {
-    if (item.latest_version === 0) {
-      throw new AppError("NOT_PUBLISHED", "Publish a version before sharing");
+  const before = yield* getItemState(actor, itemId);
+  let written = yield* changeSharing(actor, itemId, input, before);
+  if (!written && before.visibility !== visibility && isPending(before)) {
+    // The journal tells whether D1 went back in time, but only as long as a single decision is
+    // open. Two in a row could pass over a withdrawal that D1 has forgotten, and revive its link.
+    const write = journalSharing(itemId, before);
+    const recorded = Option.getOrNull(yield* attemptJournal("sharing", itemId, write));
+    if (recorded !== null) {
+      const last = { ...before, sharing_revision: recorded };
+      written = yield* changeSharing(actor, itemId, input, last);
     }
-    throw new AppError("VERSION_CONFLICT", "A newer version was published. Review it first", {
-      currentVersion: item.latest_version,
-    });
+  }
+  const item = yield* getItemState(actor, itemId);
+  if (!written && item.visibility !== visibility) {
+    if (item.latest_version === 0) {
+      return yield* new NotPublished({ message: "Publish a version before sharing" });
+    }
+    if (item.latest_version !== expectedVersion) {
+      return yield* new VersionConflict({
+        message: "A newer version was published. Review it first",
+        details: { currentVersion: item.latest_version },
+      });
+    }
+    if (isLaterDecision(item, before)) return yield* overtaken(item);
+    const message = "The last change of the sharing is still being recorded. Try again";
+    return yield* new Unavailable({ message });
   }
 
-  const journaled = await tryJournal("sharing", itemId, () => journalSharing(store, itemId));
+  // Another decision may have come since. It must not pass for the one of this request.
+  const decision = written ?? item;
+  const journaled = yield* tryJournal("sharing", itemId, confirmSharing(itemId, decision));
+  // Whoever shares has to know that it did not last. A withdrawal has nothing to fear from that.
+  if (visibility !== "private") {
+    const current = yield* getItemState(actor, itemId);
+    const isOver = current.sharing_revision > decision.sharing_revision;
+    if (isOver || !isSameAccess(decision, current)) return yield* overtaken(current);
+  }
   return {
     visibility: item.visibility,
     shareKey: item.public_id,
     latestVersion: item.latest_version,
     journalPending: !journaled,
   };
-}
+});
+
+const isPending = (item: ItemState) => item.sharing_revision > item.sharing_journaled;
+/** The number alone can also stay or go down, when the journal turns out to be ahead of D1. */
+const isLaterDecision = (item: ItemState, before: ItemState) =>
+  item.sharing_revision > before.sharing_revision || !isSameAccess(item, before);
+/** Not UNAVAILABLE, which asks for the same request again. That would undo the later decision. */
+const overtaken = (item: ItemState) =>
+  new VersionConflict({
+    message: "The sharing was changed in the meantime. Check it first",
+    details: { currentVersion: item.latest_version },
+  });
+
+/**
+ * A withdrawal always counts, also of what is private already. After D1 was restored, the journal
+ * may still share the item, and it would come back with a rebuild.
+ *
+ * Anything else changes nothing unless `last` still is the last decision. What the owner has
+ * decided since the request to share read the item is later than that request. Returns the decision
+ * that was written, or null.
+ */
+const changeSharing = (actor: Actor, itemId: string, input: ShareInput, last: SharingDecision) => {
+  const { visibility } = input;
+  return first<SharingDecision>(
+    `UPDATE items
+     SET visibility = ?3,
+         public_id = CASE WHEN ?3 = 'private' OR visibility = 'private' OR public_id = id
+                          THEN ?4 ELSE public_id END,
+         sharing_revision = sharing_revision + 1
+     WHERE id = ?1 AND workspace_id = ?2 AND deleted_at IS NULL
+       AND (?3 = 'private' OR (visibility <> ?3 AND sharing_revision = ?6 AND visibility = ?7
+                               AND public_id IS ?8
+                               AND sharing_revision <= sharing_journaled
+                               AND latest_version > 0 AND latest_version = ?5))
+     RETURNING sharing_revision, visibility, public_id`,
+    itemId,
+    actor.workspaceId,
+    visibility,
+    // Going private discards the key and sharing again makes a new one, so withdrawn links stay
+    // dead. Items that were public before keys existed have their ID here, which is no secret.
+    visibility === "private" ? null : createShareKey(),
+    input.visibility === "private" ? null : input.expectedVersion,
+    last.sharing_revision,
+    last.visibility,
+    last.public_id,
+  );
+};
+
+export type Sharing = Effect.Success<ReturnType<typeof setSharing>>;

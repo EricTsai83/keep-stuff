@@ -17,7 +17,7 @@ const MESSAGES: Record<ErrorCode, string> = {
   UNAUTHORIZED: "登入已過期，請重新整理頁面",
   FORBIDDEN: "這個帳號沒有權限",
   NOT_FOUND: "找不到這個項目",
-  VERSION_CONFLICT: "作品剛才有更新，請確認最新內容後再試一次",
+  VERSION_CONFLICT: "作品或分享設定剛才有更新，請確認後再決定",
   DRAFT_CONFLICT: "草稿剛才有更新，請確認最新內容後再試一次",
   MISSING_BLOB: "有檔案尚未上傳完成",
   NOT_PUBLISHED: "要先發布一個版本才能分享",

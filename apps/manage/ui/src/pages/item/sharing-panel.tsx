@@ -98,8 +98,8 @@ function ShareDialog({ item, visibility, onClose }: DialogProps) {
     >
       {visibility === "private" ? (
         <p>
-          共同連結、所有固定版本和已嵌入的網頁都會立即失效，而且<strong>無法恢復</strong>
-          。之後再次分享會產生新連結，需要重新傳送和嵌入。
+          共同連結、所有固定版本和已嵌入的網頁都會立即失效。
+          再次用連結分享時，請重新傳送連結並更新嵌入。再次公開時，原本的公開網址也能使用。
         </p>
       ) : (
         <>

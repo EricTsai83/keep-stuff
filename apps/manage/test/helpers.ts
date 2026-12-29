@@ -1,17 +1,26 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { type FileRef, type Scope, sha256Hex, type VersionContent } from "@keepstuff/core";
-import { createToken } from "@keepstuff/store";
-import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
+import { createToken, type Store, storeLayer } from "@keepstuff/store";
+import * as Effect from "effect/Effect";
+import * as Jwks from "effect/jose/Jwks";
+import * as Schema from "effect/Schema";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { createApp } from "../src/app.ts";
 
 export const ORIGIN = "https://manage.example";
-export const store = { db: env.DB, bucket: env.BUCKET };
+
+/** Runs an operation of the store on its own, outside a request. */
+export const inStore = <A, E>(operation: Effect.Effect<A, E, Store>) =>
+  Effect.runPromise(Effect.provide(operation, storeLayer(env)));
 
 const keys = await generateKeyPair("RS256");
 const strangerKeys = await generateKeyPair("RS256");
 const publicKey = { ...(await exportJWK(keys.publicKey)), kid: "k", alg: "RS256" };
-const app = createApp({ accessKeys: () => createLocalJWKSet({ keys: [publicKey] }) });
+/** What Cloudflare publishes about the keys that it signs with. */
+export const keySet = Schema.decodeUnknownSync(Jwks.KeySet)({ keys: [publicKey] });
+const localKeys = Effect.runSync(Jwks.makeLocal(keySet));
+const app = createApp({ accessKeys: () => localKeys });
 
 export async function send(path: string, init: RequestInit = {}, overrides: Partial<Env> = {}) {
   const url = path.startsWith("http") ? path : ORIGIN + path;
@@ -63,7 +72,7 @@ export async function owner<T = Record<string, unknown>>(
 /** Creates a client that uses an API token with the given scopes. */
 export async function client(...scopes: Scope[]) {
   const actor = { workspaceId: "default", name: "owner" };
-  const { token, summary } = await createToken(store, actor, { name: scopes.join("-"), scopes });
+  const { token, summary } = await inStore(createToken(actor, { name: scopes.join("-"), scopes }));
   const headers = { Authorization: `Bearer ${token}` };
 
   const call = async <T = Record<string, unknown>>(
@@ -78,7 +87,7 @@ export async function client(...scopes: Scope[]) {
   };
   const upload = async (text: string, overrides: Partial<Env> = {}) => {
     const bytes = new TextEncoder().encode(text);
-    const sha256 = await sha256Hex(bytes);
+    const sha256 = await Effect.runPromise(sha256Hex(bytes));
     const uploadHeaders = { ...headers, "Content-Length": String(bytes.length) };
     const init = { method: "PUT", headers: uploadHeaders, body: bytes };
     const { status } = await send(`/api/v1/blobs/${sha256}`, init, overrides);

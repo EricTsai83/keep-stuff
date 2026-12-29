@@ -11,7 +11,8 @@
   },
   "dependencies": {
     "@keepstuff/core": "workspace:*",
-    "@keepstuff/store": "workspace:*"
+    "@keepstuff/store": "workspace:*",
+    "effect": "4.2.2"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.13.2",

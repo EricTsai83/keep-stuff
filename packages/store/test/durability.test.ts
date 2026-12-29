@@ -1,5 +1,19 @@
 import { expect, it } from "vitest";
 import {
+  actor,
+  content,
+  count,
+  expectCode,
+  publish,
+  rebuild,
+  store,
+  storeWithoutJournal,
+  streamOf,
+  upload,
+  useDatabase,
+  wipeDatabase,
+} from "./helpers.ts";
+import {
   countPendingJournal,
   deleteItem,
   findMissingBlobs,
@@ -12,45 +26,15 @@ import {
   purgeDeletedItems,
   putBlob,
   RETENTION_DAYS,
-  rebuildStep,
   recordBackup,
   retryPendingJournal,
   setSharing,
   sweepBlobs,
-} from "../src/index.ts";
-import {
-  actor,
-  content,
-  count,
-  expectCode,
-  publish,
-  store,
-  storeWithoutJournal,
-  streamOf,
-  upload,
-  useDatabase,
-} from "./helpers.ts";
+} from "./promised.ts";
 
 useDatabase();
 const DAY = 24 * 60 * 60 * 1000;
 const { db, bucket } = store;
-
-async function rebuild() {
-  const missing: string[] = [];
-  let cursor: string | null = null;
-  do {
-    const step = await rebuildStep(store, actor, cursor);
-    missing.push(...step.missingFiles);
-    cursor = step.nextCursor;
-  } while (cursor);
-  return missing;
-}
-
-async function wipeDatabase() {
-  for (const table of ["version_files", "versions", "draft_files", "drafts", "items", "blobs"]) {
-    await db.prepare(`DELETE FROM ${table}`).run();
-  }
-}
 
 it("rejects bytes that do not match their hash", async () => {
   const bytes = new TextEncoder().encode("actual");
@@ -77,7 +61,7 @@ it("cleans up only old files that nothing uses", async () => {
   expect(await bucket.head("blobs/orphan/1")).toBeNull();
   const [file] = (await getVersion(store, actor, "kept", 1)).files;
   expect(await findMissingBlobs(store, [file?.sha256 ?? ""])).toEqual([]);
-  expect(await rebuild()).toEqual([]);
+  expect((await rebuild()).missing).toEqual([]);
 });
 
 it("never publishes a version whose files a simultaneous cleanup removed", async () => {
@@ -88,7 +72,7 @@ it("never publishes a version whose files a simultaneous cleanup removed", async
     const publishing = publishVersion(store, actor, id, input);
     const [published] = await Promise.allSettled([publishing, sweepBlobs(store, later)]);
     if (published.status === "rejected") {
-      expect(published.reason).toMatchObject({ code: "MISSING_BLOB" });
+      expect(published.reason).toMatchObject({ _tag: "MISSING_BLOB" });
       expect(await count("versions", `item_id = '${id}'`)).toBe(0);
     }
   }
@@ -128,8 +112,8 @@ it("rebuilds versions, times, sharing and deletions from an empty database", asy
   const before = await Promise.all([1, 2].map((n) => getVersion(store, actor, "rebuilt", n)));
 
   await wipeDatabase();
-  expect(await rebuild()).toEqual([]);
-  expect(await rebuild()).toEqual([]); // Running it twice changes nothing.
+  expect((await rebuild()).missing).toEqual([]);
+  expect((await rebuild()).missing).toEqual([]); // Running it twice changes nothing.
 
   const after = await Promise.all([1, 2].map((n) => getVersion(store, actor, "rebuilt", n)));
   expect(after).toEqual(before);
@@ -184,9 +168,9 @@ it("reports files that are missing from R2", async () => {
   const [file] = (await getVersion(store, actor, "damaged", 1)).files;
   const listed = await bucket.list({ prefix: `blobs/${file?.sha256}` });
   await bucket.delete(listed.objects.map((object) => object.key));
-  expect(await rebuild()).toEqual([file?.sha256]);
+  expect((await rebuild()).missing).toEqual([file?.sha256]);
   await deleteItem(store, actor, "damaged", { expectedVersion: 1, expectedDraftRevision: 0 });
-  expect(await rebuild()).toEqual([]);
+  expect((await rebuild()).missing).toEqual([]);
 });
 
 it("purges deleted content after the retention period and keeps the ID reserved", async () => {
@@ -213,23 +197,13 @@ it("imports exported records without trusting their storage keys", async () => {
   const files = detail.files.map((f) => ({ ...f, r2Key: "blobs/elsewhere" }));
   const base = { schemaVersion: 1 as const, itemId: "imported" };
   await importRecord(store, actor, { ...base, ...rest, type: "version", files });
-  await importRecord(store, actor, {
-    ...base,
-    type: "sharing",
-    revision: 4,
-    visibility: "link",
-    publicId: "imported-original",
-  });
   expect(await getVersion(store, actor, "imported", 1)).toEqual({ ...detail, itemId: "imported" });
-  expect(await findSharedItem(db, { name: "imported-original", key: null })).toMatchObject({
-    version: 1,
-    publishedAt: detail.publishedAt,
-  });
-  expect(await bucket.head("journal/sharing/imported/00000004.json")).not.toBeNull();
-  expect(await rebuild()).toEqual([]);
+  expect((await getItem(store, actor, "imported")).item.visibility).toBe("private");
+  expect((await rebuild()).missing).toEqual([]);
 });
 
 it("reports totals and the last backup", async () => {
+  await publish("counted", 0, "counted");
   expect((await getSystemStatus(store)).lastBackupAt).toBeNull();
   await recordBackup(store);
   const status = await getSystemStatus(store);

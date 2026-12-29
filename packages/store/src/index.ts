@@ -1,5 +1,6 @@
 export * from "./api-tokens.ts";
 export * from "./blobs.ts";
+export * from "./bucket.ts";
 export * from "./deletion.ts";
 export * from "./drafts.ts";
 export * from "./items.ts";
@@ -9,6 +10,7 @@ export * from "./public-reads.ts";
 export * from "./publish.ts";
 export * from "./rebuild.ts";
 export * from "./sharing.ts";
-export type { Actor, Store } from "./store.ts";
+export { type Actor, StoreFault } from "./state.ts";
+export * from "./store.ts";
 export * from "./system.ts";
 export * from "./transient.ts";

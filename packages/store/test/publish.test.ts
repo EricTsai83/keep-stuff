@@ -1,15 +1,5 @@
 import { expect, it } from "vitest";
 import {
-  deleteItem,
-  getDraft,
-  getItem,
-  getVersion,
-  listItems,
-  publishVersion,
-  restoreVersion,
-  saveDraft,
-} from "../src/index.ts";
-import {
   actor,
   content,
   count,
@@ -19,6 +9,16 @@ import {
   upload,
   useDatabase,
 } from "./helpers.ts";
+import {
+  deleteItem,
+  getDraft,
+  getItem,
+  getVersion,
+  listItems,
+  publishVersion,
+  restoreVersion,
+  saveDraft,
+} from "./promised.ts";
 
 useDatabase();
 
@@ -64,7 +64,7 @@ it("lets exactly one of many concurrent publishes win", async () => {
   );
   expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
   for (const result of results) {
-    if (result.status === "rejected") expect(result.reason.code).toBe("VERSION_CONFLICT");
+    if (result.status === "rejected") expect(result.reason._tag).toBe("VERSION_CONFLICT");
   }
   expect(await count("version_files", "item_id = 'race'")).toBe(2);
 });
@@ -86,7 +86,7 @@ it("names the files that still need uploading", async () => {
   });
   await expect(
     publishVersion(store, actor, "incomplete", { expectedVersion: 0, content: incomplete }),
-  ).rejects.toMatchObject({ code: "MISSING_BLOB", details: { sha256: [missing] } });
+  ).rejects.toMatchObject({ _tag: "MISSING_BLOB", details: { sha256: [missing] } });
   expect(await count("items", "id = 'incomplete'")).toBe(0);
 });
 

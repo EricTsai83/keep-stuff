@@ -1,0 +1,230 @@
+import { execFileSync, spawn } from "node:child_process";
+import { chmod, mkdtemp, writeFile } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { text } from "node:stream/consumers";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import manifest from "../package.json" with { type: "json" };
+
+/** Runs the command that users get, because how it reads its arguments is a promise to scripts. */
+
+const root = join(import.meta.dirname, "..");
+let folder: string;
+let server: Server;
+let requests: string[] = [];
+
+beforeAll(async () => {
+  execFileSync("pnpm", ["run", "build"], { cwd: root, stdio: "ignore" });
+  folder = await mkdtemp(join(tmpdir(), "keepstuff-command-"));
+  await writeFile(join(folder, "index.html"), "<!doctype html><title>Page</title>");
+  server = createServer((request, response) => {
+    requests.push(`${request.method} ${request.url?.replace("/api/v1", "")}`);
+    const isList = request.url?.startsWith("/api/v1/items?");
+    response.writeHead(isList ? 200 : 404, { "Content-Type": "application/json" });
+    const missing = { ok: false, error: { code: "NOT_FOUND", message: "It does not exist" } };
+    response.end(JSON.stringify(isList ? { items: [], nextCursor: null } : missing));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "localhost", resolve));
+});
+afterAll(() => server.close());
+
+const urlOf = (port = (server.address() as AddressInfo).port) => `http://localhost:${port}`;
+function start(...args: string[]) {
+  const child = spawn(process.execPath, [join(root, "dist/keepstuff.js"), ...args], {
+    cwd: folder,
+    env: {
+      ...process.env,
+      HOME: folder,
+      XDG_CONFIG_HOME: folder,
+      KEEPSTUFF_URL: urlOf(),
+      KEEPSTUFF_TOKEN: "ks_test",
+    },
+  });
+  const end = new Promise<{ code: number | null; signal: string | null }>((resolve) =>
+    child.on("close", (code, signal) => resolve({ code, signal })),
+  );
+  return { child, end };
+}
+
+async function run(...args: string[]) {
+  requests = [];
+  const { child, end } = start(...args);
+  child.stdin.end();
+  const [out, err, { code }] = await Promise.all([text(child.stdout), text(child.stderr), end]);
+  return { code, out, err, requests };
+}
+
+it.each([["--version"], ["-V"], ["--version", "--version"], ["--version", "-V"]])(
+  "prints its version with %s %s",
+  async (...flags) => {
+    expect(await run(...flags)).toMatchObject({
+      code: 0,
+      out: `${manifest.version}\n`,
+      requests: [],
+    });
+  },
+);
+
+it("does not take the version of another command for its own", async () => {
+  const publish = await run("publish", ".", "--id", "a", "--version", "1", "--json");
+  expect(publish).toMatchObject({ code: 1, out: "", requests: [] });
+  expect(publish.err).toContain("--version");
+  expect((await run("get", "a", "--out", "new", "--version", "x")).err).toContain("whole number");
+  expect((await run("get", "a", "--out", "new", "--version", "2")).requests).toEqual([
+    "GET /items/a",
+  ]);
+});
+
+const query = (request: string | undefined) =>
+  Object.fromEntries(new URL(request?.split(" ")[1] ?? "", "http://localhost").searchParams);
+
+it("leaves out what is empty, so that a script can pass on the cursor it was given", async () => {
+  const { code, requests } = await run("list", "--query", "", "--cursor", "", "--limit", "");
+  expect(code).toBe(0);
+  expect(query(requests[0])).toEqual(query((await run("list")).requests[0]));
+  expect(query(requests[0])).not.toHaveProperty("cursor");
+});
+
+it.each<[string[], Record<string, string>]>([
+  [["--query", "-draft-"], { query: "-draft-" }],
+  [["--query=--json", "--json"], { query: "--json" }],
+  [["--query", "--json"], { query: "--json" }],
+  [["--json", "--query", "a=b"], { query: "a=b" }],
+  [["--limit", "3", "--query", "0"], { limit: "3", query: "0" }],
+  [["--query", "a", "--json", "--query=b", "--json"], { query: "b" }],
+])("reads %j as its flags say", async (args, expected) => {
+  expect(query((await run("list", ...args)).requests[0])).toMatchObject(expected);
+});
+
+it("uses the last one of a repeated flag, but only if all of them make sense", async () => {
+  const share = (...args: string[]) => run("share", "a", ...args, "--json");
+  for (const args of [
+    ["--to", "oops", "--to", "public", "--expected-version", "1"],
+    ["--to", "public", "--expected-version", "oops", "--expected-version", "1"],
+  ]) {
+    expect(await share(...args)).toMatchObject({ code: 1, requests: [] });
+  }
+  const version = ["--expected-version", "1"];
+  const { requests } = await share("--to", "private", "--to", "public", ...version, ...version);
+  expect(requests).toEqual(["PUT /items/a/sharing"]);
+});
+
+it.each(["--json", "--json=true"])("reports a failure as JSON with %s", async (flag) => {
+  const { code, out } = await run("history", "a", flag);
+  expect(code).toBe(1);
+  expect(JSON.parse(out)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+});
+
+it.each([
+  ["--json", "--no-json"],
+  ["--json", "--json=false"],
+])("reports a failure as text with %s %s, as it does with a result", async (...flags) => {
+  expect((await run("list", ...flags)).out).not.toContain("{");
+  const { code, out, err } = await run("history", "a", ...flags);
+  expect({ code, out }).toEqual({ code: 1, out: "" });
+  expect(err).toContain("It does not exist");
+});
+
+it.each([".", ".."])("does not take %j for a page", async (id) => {
+  for (const args of [
+    ["history", id],
+    ["share", id, "--to", "private"],
+  ]) {
+    const { code, out, requests } = await run(...args, "--json");
+    expect({ code, requests }).toEqual({ code: 1, requests: [] });
+    expect(JSON.parse(out)).toMatchObject({ error: { code: "NOT_FOUND" } });
+  }
+});
+
+it("does not take the page for the value of the flag before it", async () => {
+  expect(await run("history", "--json", "0")).toMatchObject({
+    code: 1,
+    requests: ["GET /items/0"],
+  });
+  expect((await run("history", "--", "0")).requests).toEqual(["GET /items/0"]);
+});
+
+it("explains itself on request, and mistakes where they cannot pass for a result", async () => {
+  const help = await run("publish", "--help");
+  expect(help).toMatchObject({ code: 0, err: "" });
+  expect(help.out).toContain("--expected-version");
+  expect(await run("help", "publish")).toEqual(help);
+  const install = await run("skill", "install", "--help");
+  expect(await run("skill", "help", "install")).toEqual(install);
+  expect(await run("skill", "help")).toMatchObject({ code: 0, err: "" });
+  expect(await run("publish", "--help", "--help")).toEqual(help);
+  expect(await run("-h", "-h")).toEqual(await run("help"));
+  for (const args of [[], ["skill"], ["nonsense"], ["list", "--nonsense"], ["history"]]) {
+    const mistake = await run(...args);
+    expect(mistake).toMatchObject({ code: 1, out: "", requests: [] });
+    expect(mistake.err).not.toBe("");
+  }
+});
+
+it("runs nothing when it is asked for help, whatever else it was given", async () => {
+  const help = await run("publish", "--help");
+  const publishing = ["publish", "index.html", "--id", "a", "--expected-version", "1"];
+  for (const rest of [["--summary"], ["--"], ["--nonsense"], ["--json"]]) {
+    expect(await run("help", ...publishing, ...rest)).toEqual(help);
+  }
+  const install = await run("skill", "install", "--help");
+  expect(await run("skill", "help", "install", "--dir")).toEqual(install);
+  expect(await run("help", "skill", "install", "--dir", "x")).toEqual(install);
+});
+
+it("takes nothing behind two dashes for a flag", async () => {
+  const mistake = await run("history", "--", "a", "--json");
+  expect(mistake).toMatchObject({ code: 1, out: "", requests: [] });
+  expect(mistake.err).not.toBe("");
+  const missing = await run("history", "--", "--json");
+  expect(missing).toMatchObject({ code: 1, out: "", requests: ["GET /items/--json"] });
+  expect(missing.err).toContain("NOT_FOUND");
+});
+
+it.each(["SIGINT", "SIGTERM"] as const)("ends with the signal it was sent, %s", async (signal) => {
+  const { child, end } = start("preview", ".", "--no-open");
+  await new Promise((resolve) => child.stdout.once("data", resolve));
+  child.kill(signal);
+  expect(await end).toEqual({ code: null, signal });
+});
+
+it("overwrites nothing when the name of the folder is empty, or its content cannot be seen", async () => {
+  for (const command of [
+    ["get", "a", "--out"],
+    ["export", "--out"],
+    ["skill", "install", "--dir"],
+  ]) {
+    const { code, out, requests } = await run(...command, "", "--json");
+    expect({ code, requests }).toEqual({ code: 1, requests: [] });
+    expect(JSON.parse(out).error.code).toBe("INVALID_INPUT");
+  }
+  // The folder that is written to is the one that was looked at.
+  const used = await mkdtemp(join(folder, "used-"));
+  await writeFile(join(used, "mine.txt"), "");
+  const detour = await run("get", "a", "--out", `${used}/missing/..`, "--json");
+  expect(JSON.parse(detour.out).error.code).toBe("OUTPUT_NOT_EMPTY");
+  const backup = await run("export", "--out", `${used}/missing/..`, "--json");
+  expect(JSON.parse(backup.out).error.message).toContain("is not a KeepStuff backup");
+  const hidden = await mkdtemp(join(folder, "hidden-"));
+  await chmod(hidden, 0o300);
+  expect(await run("get", "a", "--out", hidden)).toMatchObject({ code: 1, requests: [] });
+  await chmod(hidden, 0o700);
+});
+
+it("sends no token to an address without encryption", async () => {
+  const { child, end } = start("login", "--url", "http://example.com", "--json");
+  child.stdin.end("ks_secret\n");
+  const [out, err] = await Promise.all([text(child.stdout), text(child.stderr), end]);
+  expect(JSON.parse(out).error).toMatchObject({ code: "NOT_CONFIGURED" });
+  expect(err).not.toContain("API token"); // It does not even ask for one.
+});
+
+it("does not repeat a token that no request can carry", async () => {
+  const { child, end } = start("login", "--url", urlOf(), "--json");
+  child.stdin.end("ks_secret\u0007more\n");
+  const [out, err] = await Promise.all([text(child.stdout), text(child.stderr), end]);
+  expect(JSON.parse(out).error).toMatchObject({ code: "NOT_CONFIGURED" });
+  expect(out + err).not.toContain("secret");
+});

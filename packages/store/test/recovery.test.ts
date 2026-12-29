@@ -1,22 +1,36 @@
 import { fingerprint } from "@keepstuff/core";
-import { beforeEach, expect, it } from "vitest";
+import * as Effect from "effect/Effect";
+import { expect, it } from "vitest";
+import {
+  actor,
+  content,
+  count,
+  expectCode,
+  failingStore,
+  publish,
+  rebuild,
+  store,
+  takeSnapshot,
+  upload,
+  useDatabase,
+  wipeDatabase,
+} from "./helpers.ts";
 import {
   authenticateToken,
   type BlobPage,
-  clearCleanupProblem,
   compareBlobs,
   countPendingJournal,
   countUnknownRecords,
   createToken,
   deleteItem,
   findMissingBlobs,
+  getDraft,
   getItem,
   getSystemStatus,
   getVersion,
   importRecord,
   isTransientFailure,
   journalVersion,
-  markLostRecords,
   openLibraryFile,
   publishVersion,
   purgeDeletedItems,
@@ -30,47 +44,12 @@ import {
   saveDraft,
   setSharing,
   sweepBlobs,
-} from "../src/index.ts";
-import {
-  actor,
-  content,
-  count,
-  expectCode,
-  publish,
-  store,
-  upload,
-  useDatabase,
-} from "./helpers.ts";
+} from "./promised.ts";
 
 useDatabase();
 const DAY = 24 * 60 * 60 * 1000;
 const { db, bucket } = store;
 const later = () => Date.now() + 2 * DAY;
-
-const TABLES = ["version_files", "versions", "draft_files", "drafts", "items", "blobs"];
-async function wipeDatabase() {
-  for (const table of TABLES) await db.prepare(`DELETE FROM ${table}`).run();
-}
-
-beforeEach(async () => {
-  await wipeDatabase();
-  await clearCleanupProblem(store);
-  const { objects } = await bucket.list();
-  if (objects.length > 0) await bucket.delete(objects.map((object) => object.key));
-});
-
-async function rebuild() {
-  const missing: string[] = [];
-  const conflicts: string[] = [];
-  let cursor: string | null = null;
-  do {
-    const step = await rebuildStep(store, actor, cursor);
-    missing.push(...step.missingFiles);
-    conflicts.push(...step.conflicts);
-    cursor = step.nextCursor;
-  } while (cursor);
-  return { missing, conflicts };
-}
 
 const storedFiles = async () => (await bucket.list({ prefix: "blobs/" })).objects.length;
 
@@ -120,10 +99,12 @@ it.each<[string, () => Promise<unknown>]>([
   ["a version", () => rewind("a", 1)],
   [
     "a withdrawal",
-    () =>
-      db
-        .prepare("UPDATE items SET sharing_revision = 1, visibility = 'link', public_id = 'k'")
-        .run(),
+    async () => {
+      const first = await bucket.get("journal/sharing/a/00000001.json");
+      const { publicId } = (await first?.json<{ publicId: string }>()) ?? {};
+      const columns = "sharing_revision = 1, sharing_journaled = 1, visibility = 'link'";
+      await db.prepare(`UPDATE items SET ${columns}, public_id = ?1`).bind(publicId).run();
+    },
   ],
   ["a deletion", () => db.prepare("UPDATE items SET deleted_at = NULL").run()],
 ])("notices that a rewound database lost %s", async (name, forget) => {
@@ -183,7 +164,7 @@ it("does not mix the files of two versions with the same number", async () => {
     itemId: "mixed",
     version: 1,
     ...other,
-    fingerprint: await fingerprint(other),
+    fingerprint: await Effect.runPromise(fingerprint(other)),
     publishedAt: "2026-01-02T03:04:05.000Z",
     publishedBy: "eric",
     files: other.files.map((file) => ({ ...file, size: 1, mediaType: "text/html" })),
@@ -316,7 +297,7 @@ it("stops a rebuild at a record it cannot read", async () => {
   await publish("ok", 0, "ok");
   await bucket.put("journal/deletions/unreadable.json", "{");
   await expect(rebuild()).rejects.toMatchObject({
-    code: "INTERNAL",
+    _tag: "INTERNAL",
     message: expect.stringContaining("journal/deletions/unreadable.json"),
   });
   expect((await getItem(store, actor, "ok")).item.latestVersion).toBe(1);
@@ -329,12 +310,13 @@ it("stops a rebuild at a record that is not about what its key says", async () =
   const record = await (await bucket.get(key))?.json<Record<string, unknown>>();
   await bucket.put(key, JSON.stringify({ ...record, itemId: "other" }));
   await wipeDatabase();
-  const stopped = { code: "INTERNAL", message: expect.stringContaining(key) };
+  const stopped = { _tag: "INTERNAL", message: expect.stringContaining(key) };
   await expect(rebuild()).rejects.toMatchObject(stopped);
   expect(await count("items")).toBe(0);
 
   // Listed, but not there any more: that may be a withdrawal as well.
   await bucket.put(key, JSON.stringify(record));
+  const { nextCursor } = await rebuildStep(store, actor, null);
   const vanishing: Store = {
     db,
     bucket: new Proxy(bucket, {
@@ -345,7 +327,7 @@ it("stops a rebuild at a record that is not about what its key says", async () =
       },
     }),
   };
-  await expectCode(rebuildStep(vanishing, actor, "deletions:"), "UNAVAILABLE");
+  await expectCode(rebuildStep(vanishing, actor, nextCursor), "UNAVAILABLE");
 });
 
 it("stops a rebuild at a version whose files are somewhere else", async () => {
@@ -370,62 +352,32 @@ it.each([
   expect(isTransientFailure(new Error("Failed", { cause: new Error(message) }))).toBe(expected);
 });
 
+it("recognizes an outage of D1 and of R2 in the errors of the store", async () => {
+  await publish("outage", 0, "one");
+  const lost = () => Promise.reject(new Error("D1_ERROR: Network connection lost."));
+  const statement = { bind: () => ({ all: lost, raw: lost }) };
+  const offline = { prepare: () => statement, batch: lost } as unknown as D1Database;
+  const flaky = { db, bucket: { get: lost } as unknown as R2Bucket };
+  for (const failing of [
+    getItem({ db: offline, bucket }, actor, "outage"),
+    getDraft({ db: offline, bucket }, actor, "outage"),
+    openLibraryFile(flaky, actor, "outage", { version: 1 }, "site", "index.html"),
+  ]) {
+    const error = await failing.then(
+      () => null,
+      (reason: unknown) => reason,
+    );
+    expect(isTransientFailure(error), String(error)).toBe(true);
+  }
+});
+
 /** What a backup says about a version. */
 async function recordOf(itemId: string, version = 1) {
   const detail = await getVersion(store, actor, itemId, version);
   return { schemaVersion: 1 as const, type: "version" as const, ...detail };
 }
-/** Takes D1 back to the time this was called, for everything a point-in-time restore covers. */
-async function takeSnapshot() {
-  const tables = ["items", "blobs", "versions", "version_files", "drafts", "draft_files"];
-  const rows = await Promise.all(
-    tables.map((table) => db.prepare(`SELECT * FROM ${table}`).all<Record<string, unknown>>()),
-  );
-  return async () => {
-    await wipeDatabase();
-    for (const [i, { results }] of rows.entries()) {
-      for (const row of results) {
-        const columns = Object.keys(row);
-        const values = columns.map((_, n) => `?${n + 1}`);
-        await db
-          .prepare(`INSERT INTO ${tables[i]} (${columns}) VALUES (${values})`)
-          .bind(...Object.values(row))
-          .run();
-      }
-    }
-  };
-}
-const sharingRecord = (itemId: string, revision: number, visibility: "private" | "public") => ({
-  schemaVersion: 1 as const,
-  type: "sharing" as const,
-  itemId,
-  revision,
-  visibility,
-  publicId: itemId,
-});
 const visibilityOf = async (itemId: string) =>
   (await getItem(store, actor, itemId)).item.visibility;
-
-/** A store in which reading or writing some keys fails. */
-function failingStore(method: "get" | "put", isAffected: (key: string) => boolean): Store {
-  const lost = () => Promise.reject(new Error("Network connection lost."));
-  return {
-    db,
-    bucket: new Proxy(bucket, {
-      get(target, property) {
-        const value = Reflect.get(target, property);
-        if (typeof value !== "function") return value;
-        if (property !== method) return value.bind(target);
-        return async (key: string, ...rest: unknown[]) => {
-          if (!isAffected(key)) return value.call(target, key, ...rest);
-          if (method === "put") return lost();
-          const object = await target.get(key);
-          return object && { ...object, etag: object.etag, text: lost, json: lost };
-        };
-      },
-    }),
-  };
-}
 
 it("never shows an item to more people because of records made for other content", async () => {
   await publish("reborn", 0, "the public page");
@@ -451,7 +403,6 @@ it("never shows an item to more people because of records made for other content
   for (const record of backup) {
     await expectCode(importRecord(store, actor, record), "VERSION_CONFLICT");
   }
-  await importRecord(store, actor, sharingRecord("reborn", 90, "public"));
   expect(await visibilityOf("reborn")).toBe("private");
 });
 
@@ -464,17 +415,15 @@ it("does not lead the link of other content to an item with a conflict", async (
   for (const id of ["linked", "closed"]) await publish(id, 0, "something private");
   const offline = failingStore("put", (key) => key.startsWith("journal/"));
   await setSharing(offline, actor, "linked", { visibility: "link", expectedVersion: 1 });
-  const { shareKey } = (await getItem(store, actor, "linked")).item;
 
   await rebuild();
-  expect((await getItem(store, actor, "linked")).item).toMatchObject({
-    visibility: "link",
-    shareKey,
-  });
-  expect((await getItem(store, actor, "closed")).item).toMatchObject({
-    visibility: "private",
-    shareKey: null,
-  });
+  for (const id of ["linked", "closed"]) {
+    // Its own link closes as well. It looks just like one that was withdrawn after a restore point.
+    expect((await getItem(store, actor, id)).item).toMatchObject({
+      visibility: "private",
+      shareKey: null,
+    });
+  }
 });
 
 it("remembers a conflict that only the journal shows", async () => {
@@ -483,7 +432,6 @@ it("remembers a conflict that only the journal shows", async () => {
   const rival = await recordOf("rival");
   const conflicting = { ...rival, itemId: "guarded" };
   await expectCode(importRecord(store, actor, conflicting), "VERSION_CONFLICT");
-  await importRecord(store, actor, sharingRecord("guarded", 1, "public"));
   expect(await visibilityOf("guarded")).toBe("private");
 });
 
@@ -533,6 +481,29 @@ it("still withdraws an item that has a conflict", async () => {
   expect(await visibilityOf("narrowed")).toBe("private");
 });
 
+it("lets no withdrawn key work again on an item that has a conflict", async () => {
+  const link = { visibility: "link" as const, expectedVersion: 1 };
+  await publish("revived", 0, "one");
+  await setSharing(store, actor, "revived", link);
+  const goBack = await takeSnapshot();
+  await setSharing(store, actor, "revived", { visibility: "private" });
+  await publish("revived", 1, "two");
+  await setSharing(store, actor, "revived", { ...link, expectedVersion: 2 });
+  await goBack();
+  await publish("revived", 1, "another two");
+
+  // The last record shares the item again, but with another key than D1 has gone back to.
+  expect((await rebuild()).conflicts).toEqual(["revived v2"]);
+  for (const prepare of [async () => {}, wipeDatabase]) {
+    await prepare();
+    await rebuild();
+    expect((await getItem(store, actor, "revived")).item).toMatchObject({
+      visibility: "private",
+      shareKey: null,
+    });
+  }
+});
+
 it("puts a decision made after a rewind behind the ones the journal knows", async () => {
   await publish("decided", 0, "one");
   await setSharing(store, actor, "decided", { visibility: "link", expectedVersion: 1 });
@@ -579,7 +550,7 @@ it("goes on using a repaired copy that a rewound database has forgotten", async 
 it("does not count an imported record as safe before the journal has it", async () => {
   await publish("carried", 0, "carried");
   await deleteItem(store, actor, "carried", { expectedVersion: 1, expectedDraftRevision: 0 });
-  const deletion = { ...sharingRecord("carried", 1, "private"), type: "deletion" as const };
+  const deletion = { schemaVersion: 1 as const, itemId: "carried", type: "deletion" as const };
   const record = {
     ...deletion,
     latestVersion: 1,
@@ -696,7 +667,8 @@ it("writes journal records again that R2 has lost", async () => {
   await setSharing(store, actor, "a", { visibility: "link", expectedVersion: 1 });
   await setSharing(store, actor, "a", { visibility: "public", expectedVersion: 1 });
   await deleteItem(store, actor, "removed", { expectedVersion: 1, expectedDraftRevision: 0 });
-  expect(await markLostRecords(store)).toBe(0);
+  await runDailyMaintenance(store, later());
+  expect(await countPendingJournal(store)).toBe(0);
 
   const keys = async () => (await bucket.list({ prefix: "journal/" })).objects.map((o) => o.key);
   const before = await keys();
@@ -858,16 +830,6 @@ it("does not count on a decision made before the rebuild that shows an item to p
   expect(await visibilityOf("reopened")).toBe("public");
 });
 
-it("imports no decision over a later one, even if the journal has lost that", async () => {
-  await publish("closed", 0, "one");
-  await setSharing(store, actor, "closed", { visibility: "public", expectedVersion: 1 });
-  await setSharing(store, actor, "closed", { visibility: "private" });
-  const { objects } = await bucket.list({ prefix: "journal/sharing/" });
-  await bucket.delete(objects.map(({ key }) => key));
-  await importRecord(store, actor, sharingRecord("closed", 1, "public"));
-  expect(await visibilityOf("closed")).toBe("private");
-});
-
 it("does not wait forever for an item of which only the sharing is left", async () => {
   await publish("ghost", 0, "one");
   await setSharing(store, actor, "ghost", { visibility: "public", expectedVersion: 1 });
@@ -926,6 +888,8 @@ it.each([
     }),
   };
   const afterRetention = Date.now() + (RETENTION_DAYS + 1) * DAY;
-  await expect(runDailyMaintenance(restoring, afterRetention)).rejects.toThrow("restored while");
+  await expect(runDailyMaintenance(restoring, afterRetention)).rejects.toThrow(
+    "while the cleanup was running",
+  );
   expect(await storedFiles()).toBe(kept);
 });

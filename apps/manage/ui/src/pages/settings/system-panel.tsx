@@ -124,7 +124,13 @@ function Rebuild() {
           。這些作品保留目前的內容，不會因還原而對更多人開放。處理方式見部署文件「還原」一節。
         </p>
       )}
-      <ErrorMessage error={rebuild.error} />
+      {rebuild.error instanceof ApiError && rebuild.error.code === "VERSION_CONFLICT" ? (
+        <p className="error" role="alert">
+          這次重建已經結束，或被另一次重建取代。如果沒有其他重建正在進行，請再執行一次確認結果。
+        </p>
+      ) : (
+        <ErrorMessage error={rebuild.error} />
+      )}
       {rebuild.error instanceof ApiError && rebuild.error.code === "INTERNAL" && (
         <p className="muted">
           <code>{rebuild.error.detail}</code>。處理方式見部署文件「還原」一節。

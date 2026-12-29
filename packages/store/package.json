@@ -3,13 +3,16 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "exports": "./src/index.ts",
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@keepstuff/core": "workspace:*"
+    "@effect/sql-d1": "4.2.2",
+    "@keepstuff/core": "workspace:*",
+    "effect": "4.2.2"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.13.2",

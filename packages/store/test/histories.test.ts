@@ -1,9 +1,17 @@
-import { AppError, type SharingRecord, type VersionRecord, type Visibility } from "@keepstuff/core";
+import type { AppError, VersionRecord, Visibility } from "@keepstuff/core";
 import { expect, it } from "vitest";
+import {
+  actor,
+  eraseBucket,
+  publish,
+  store,
+  storeWithoutJournal,
+  upload,
+  useDatabase,
+} from "./helpers.ts";
 import {
   countPendingJournal,
   getItem,
-  getSharingRecord,
   getVersion,
   importRecord,
   openLibraryFile,
@@ -11,8 +19,7 @@ import {
   runDailyMaintenance,
   runHourlyMaintenance,
   setSharing,
-} from "../src/index.ts";
-import { actor, publish, store, storeWithoutJournal, upload, useDatabase } from "./helpers.ts";
+} from "./promised.ts";
 
 /**
  * Runs random operations on one item. Among them are restoring D1 to any earlier time, losing it,
@@ -27,12 +34,12 @@ const STEPS = 20;
 const ITEM = "item";
 const LEVEL: Record<Visibility, number> = { private: 0, link: 1, public: 2 };
 const TABLES = ["items", "blobs", "versions", "version_files", "drafts", "draft_files"];
-const { db, bucket } = store;
+const { db } = store;
 
 useDatabase();
 
 type Tables = Map<string, Record<string, unknown>[]>;
-type Backup = { versions: VersionRecord[]; sharing: SharingRecord | null };
+type Backup = VersionRecord[];
 
 async function readTables(): Promise<Tables> {
   const tables: Tables = new Map();
@@ -75,16 +82,11 @@ function randomNumbers(seed: number) {
   };
 }
 
-const ignoring = (code: AppError["code"]) => (error: unknown) => {
-  if (!(error instanceof AppError && error.code === code)) throw error;
+const ignoring = (code: AppError["_tag"]) => (error: { _tag?: string }) => {
+  if (error._tag !== code) throw error;
   return null;
 };
 const findItem = () => getItem(store, actor, ITEM).catch(ignoring("NOT_FOUND"));
-
-async function eraseBucket() {
-  const { objects } = await bucket.list();
-  if (objects.length > 0) await bucket.delete(objects.map(({ key }) => key));
-}
 
 async function rebuild() {
   let cursor: string | null = null;
@@ -102,15 +104,14 @@ async function backUp(): Promise<Backup> {
     const detail = await getVersion(store, actor, ITEM, version);
     versions.push({ schemaVersion: 1, type: "version", ...detail });
   }
-  return { versions, sharing: await getSharingRecord(store, actor, ITEM) };
+  return versions;
 }
 
-async function importBackup({ versions, sharing }: Backup) {
+async function importBackup(versions: Backup, to = store) {
   for (const record of versions) {
     await upload(record.title);
-    await importRecord(store, actor, record);
+    await importRecord(to, actor, record);
   }
-  if (sharing) await importRecord(store, actor, sharing);
 }
 
 async function run(seed: number, log: string[]) {
@@ -148,7 +149,9 @@ async function run(seed: number, log: string[]) {
       if (!found?.item.latestVersion) return;
       const visibility = pick(["link", "public"] as const);
       const expectedVersion = found.item.latestVersion;
-      await setSharing(writer(), actor, ITEM, { visibility, expectedVersion });
+      const sharing = setSharing(writer(), actor, ITEM, { visibility, expectedVersion });
+      // While R2 fails, one decision at a time can wait to be recorded.
+      if (!(await sharing.catch(ignoring("UNAVAILABLE")))) return;
       // The dialog lists the older versions, because they can be opened as well.
       for (const { title } of found.versions) agree(title, visibility);
       hasWithdrawn = false;
@@ -174,7 +177,12 @@ async function run(seed: number, log: string[]) {
     async importBackup() {
       if (backups.length === 0) return;
       await settle();
+      // Another backup may have come first, and have been interrupted.
+      if (random() < 0.3) await importBackup(pick(backups), storeWithoutJournal).catch(() => {});
+      const key = (await findItem())?.item.shareKey;
+      if (key) withdrawnKeys.add(key);
       await importBackup(pick(backups));
+      hasWithdrawn = true;
       await rebuild();
     },
     /** The account is gone, and only the last backup is left. */
@@ -187,7 +195,7 @@ async function run(seed: number, log: string[]) {
       backups = [last];
       await importBackup(last);
       await rebuild();
-      hasWithdrawn = last.sharing?.visibility === "private";
+      hasWithdrawn = true;
       withdrawnKeys.clear();
     },
     hourly: () => runHourlyMaintenance(store),
@@ -234,7 +242,7 @@ it.each(SEEDS)("keeps its promises in any order of events, seed %i", async (seed
   });
 });
 
-it.each(SEEDS.slice(0, 30))("brings back exactly what was there, seed %i", async (seed) => {
+it.each(SEEDS.slice(0, 30))("restores sharing only from the journal, seed %i", async (seed) => {
   const random = randomNumbers(seed);
   await eraseBucket();
   await writeTables(new Map());
@@ -258,13 +266,10 @@ it.each(SEEDS.slice(0, 30))("brings back exactly what was there, seed %i", async
   expect(await readState()).toEqual(before);
   expect(await runHourlyMaintenance(store)).toMatchObject({ state: "current" });
 
-  // The same from a backup, over any earlier state and with or without a journal.
+  // Import restores all content privately, with or without a journal.
   await goBack();
-  if (random() < 0.5) {
-    const { objects: records } = await bucket.list({ prefix: "journal/" });
-    await bucket.delete(records.map(({ key }) => key));
-  }
+  if (random() < 0.5) await eraseBucket("journal/");
   await importBackup(backup);
   await rebuild();
-  expect(await readState()).toEqual(before);
+  expect(await readState()).toEqual({ ...before, visibility: "private", shareKey: null });
 });

@@ -2,7 +2,7 @@ import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { hasOutdatedSkill, installSkills } from "../src/skill.ts";
+import { hasOutdatedSkill, installSkills } from "./promised.ts";
 
 const OLD = "# Old\n";
 const NEW = "# New\n";
@@ -70,6 +70,14 @@ describe("the agent skill", () => {
     await rm(join(other, "keepstuff"), { recursive: true });
     expect(await states(NEW)).toEqual(["missing"]);
     await expect(read(other)).rejects.toThrow("ENOENT");
+  });
+
+  it("forgets a folder that it could not have remembered", async () => {
+    const config = join(home, ".config/keepstuff");
+    await mkdir(config, { recursive: true });
+    await writeFile(join(config, "skills.json"), JSON.stringify(["", "skills", other]));
+    await installSkills(OLD, other);
+    expect(JSON.parse(await readFile(join(config, "skills.json"), "utf8"))).toEqual([other]);
   });
 
   it("never writes through a link", async () => {

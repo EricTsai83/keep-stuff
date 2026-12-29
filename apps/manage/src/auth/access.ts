@@ -1,82 +1,149 @@
-import { AppError } from "@keepstuff/core";
-import type { MiddlewareHandler } from "hono";
-import { createRemoteJWKSet, errors, type JWTVerifyGetKey, jwtVerify } from "jose";
-import type { AppContext, AppEnv } from "../context.ts";
+import { Forbidden, Unauthorized, Unavailable } from "@keepstuff/core";
+import * as Clock from "effect/Clock";
+import * as Console from "effect/Console";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Signature from "effect/crypto/Signature";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import type { JoseError } from "effect/jose/JoseError";
+import * as Jwks from "effect/jose/Jwks";
+import * as Jwt from "effect/jose/Jwt";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
+import type { Bindings, Session } from "../context.ts";
 
 /** Stands for the only workspace of the first release. */
 const OWNER_WORKSPACE = "default";
 
 /** Returns the keys that Cloudflare Access signs with, for a team domain. */
-export type AccessKeys = (teamDomain: string) => JWTVerifyGetKey;
+export type AccessKeys = (teamDomain: string) => Jwks.Jwks["Service"];
 
-const keySets = new Map<string, JWTVerifyGetKey>();
-
-/** The key set caches Cloudflare's public keys, so it is shared between requests. */
-export const remoteAccessKeys: AccessKeys = (teamDomain) => {
-  let keys = keySets.get(teamDomain);
-  if (!keys) {
-    keys = createRemoteJWKSet(new URL("/cdn-cgi/access/certs", teamDomain));
-    keySets.set(teamDomain, keys);
-  }
-  return keys;
+const MAX_AGE_MS = 10 * 60 * 1000;
+/** An unknown key may be a new one, but not more often than this. */
+const COOLDOWN_MS = 30 * 1000;
+type KeySet = {
+  readonly keys: Jwks.Jwks["Service"];
+  readonly scope: Scope.Closeable;
+  readonly fetchedAt: number;
+  /** Which fetch it is from, because an earlier one may be answered later. */
+  readonly fetch: number;
 };
+const keySets = new Map<string, KeySet>();
+let fetches = 0;
+
+/**
+ * Cloudflare's public keys, shared between requests once they are here. Effect's own remote key
+ * set is not kept for longer than one fetch, because it lets a request wait for the fetch of
+ * another one. In a Worker that fetch ends with its request, and the others would wait forever.
+ */
+export const remoteAccessKeys: AccessKeys = (teamDomain) => ({
+  resolve: Effect.fn("resolveAccessKey")(function* (selection) {
+    const now = yield* Clock.currentTimeMillis;
+    const known = keySets.get(teamDomain);
+    const age = known ? now - known.fetchedAt : Number.POSITIVE_INFINITY;
+    if (known && age < MAX_AGE_MS) {
+      const key = known.keys.resolve(selection);
+      if (age < COOLDOWN_MS) return yield* key;
+      const found = yield* Effect.option(key);
+      if (found._tag === "Some") return found.value;
+    }
+
+    const fetch = ++fetches;
+    const fetchWith = Effect.fnUntraced(function* (scope: Scope.Closeable) {
+      const keys = yield* Jwks.makeRemote({
+        url: new URL("/cdn-cgi/access/certs", teamDomain).href,
+        // The age is checked above, so what was fetched never fetches again by itself.
+        timeToLive: "1 day",
+        cooldown: "1 day",
+      }).pipe(Effect.provide(keyClient), Scope.provide(scope));
+      const found = yield* Effect.result(keys.resolve(selection));
+      const latest = keySets.get(teamDomain);
+      if (latest && latest.fetch > fetch) return yield* latest.keys.resolve(selection);
+      if (found._tag === "Success" || !isKeyOutage(found.failure)) {
+        keySets.set(teamDomain, { keys, scope, fetchedAt: now, fetch });
+        if (latest) yield* Scope.close(latest.scope, Exit.void);
+      }
+      return yield* Effect.fromResult(found);
+    });
+    // The keys can only be used while their scope is open. That of a fetch that brought none ends
+    // here, and so does the fetch if nobody waits for it any more.
+    return yield* Effect.acquireUseRelease(Scope.make(), fetchWith, (scope, exit) =>
+      keySets.get(teamDomain)?.scope === scope ? Effect.void : Scope.close(scope, exit),
+    );
+  }),
+});
+
+/** Following a redirect could fetch the keys from somewhere else. */
+const keyClient = FetchHttpClient.layer.pipe(
+  Layer.provide(Layer.succeed(FetchHttpClient.RequestInit, { redirect: "manual" })),
+);
+const signatures = Signature.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto));
+
+/** The keys could not be fetched: a network error, a timeout, or an answer other than 200. */
+const isKeyOutage = ({ reason }: JoseError) => reason._tag === "KeySetUnavailable";
 
 /**
  * Lets the owner in. Cloudflare Access already asks for a sign-in at the edge. Checking its
  * token here as well keeps the UI closed if Access is ever removed or misconfigured.
  */
-export function requireOwner(accessKeys: AccessKeys): MiddlewareHandler<AppEnv> {
-  return async (c, next) => {
-    const email = devUser(c) ?? (await accessUser(c, accessKeys));
-    if (email.toLowerCase() !== c.env.OWNER_EMAIL.toLowerCase()) {
-      throw new AppError("FORBIDDEN", "This account cannot use this installation");
-    }
-    c.set("actor", { workspaceId: OWNER_WORKSPACE, name: email });
-    c.set("scopes", null);
-    await next();
-  };
-}
+export const authenticateOwner = Effect.fn("authenticateOwner")(function* (
+  request: Request,
+  env: Bindings,
+  accessKeys: AccessKeys,
+) {
+  const email = devUser(request, env) ?? (yield* accessUser(request, env, accessKeys));
+  if (email.toLowerCase() !== env.OWNER_EMAIL.toLowerCase()) {
+    return yield* new Forbidden({ message: "This account cannot use this installation" });
+  }
+  const session: Session = { actor: { workspaceId: OWNER_WORKSPACE, name: email }, scopes: null };
+  return session;
+});
 
 /** Cloudflare routes requests by host name, so a deployed Worker never sees localhost. */
-function devUser(c: AppContext): string | null {
-  const isLocal = new URL(c.req.url).hostname === "localhost";
-  return (isLocal && c.env.DEV_USER_EMAIL) || null;
+function devUser(request: Request, env: Bindings): string | null {
+  const isLocal = new URL(request.url).hostname === "localhost";
+  return (isLocal && env.DEV_USER_EMAIL) || null;
 }
 
-async function accessUser(c: AppContext, accessKeys: AccessKeys): Promise<string> {
-  const { ACCESS_TEAM_DOMAIN: teamDomain, ACCESS_AUD: audience } = c.env;
-  const token = c.req.header("Cf-Access-Jwt-Assertion");
-  if (!token || !teamDomain || !audience) throw new AppError("UNAUTHORIZED", "Sign in first");
-  try {
-    const { payload } = await jwtVerify(token, accessKeys(teamDomain), {
-      issuer: teamDomain,
-      audience,
-      requiredClaims: ["exp"],
-    });
-    if (typeof payload.email === "string") return payload.email;
-  } catch (error) {
-    console.warn({ event: "access_token_rejected", error: String(error) });
-    // Signing in again does not help while Cloudflare's keys cannot be fetched.
-    if (isKeyOutage(error)) {
-      throw new AppError("UNAVAILABLE", "The sign-in could not be checked. Try again");
-    }
+const AccessClaims = Schema.Struct({ email: Schema.String });
+
+const accessUser = Effect.fn("accessUser")(function* (
+  request: Request,
+  { ACCESS_TEAM_DOMAIN: teamDomain, ACCESS_AUD: audience }: Env,
+  accessKeys: AccessKeys,
+) {
+  const token = request.headers.get("Cf-Access-Jwt-Assertion");
+  if (!token || !teamDomain || !audience) {
+    return yield* new Unauthorized({ message: "Sign in first" });
   }
-  throw new AppError("UNAUTHORIZED", "Sign in again");
-}
-
-/** The keys could not be fetched: a network error, a timeout, or an answer other than 200. */
-const isKeyOutage = (error: unknown) =>
-  !(error instanceof errors.JOSEError) ||
-  error instanceof errors.JWKSTimeout ||
-  error.code === "ERR_JOSE_GENERIC";
+  const { claims } = yield* Jwt.verifyWithKeySet(AccessClaims, token, {
+    algorithms: ["RS256"],
+    issuer: teamDomain,
+    audience,
+    requiredClaims: ["exp"],
+  }).pipe(
+    Effect.provideService(Jwks.Jwks, accessKeys(teamDomain)),
+    Effect.provide(signatures),
+    Effect.tapError((error) =>
+      Console.warn({ event: "access_token_rejected", error: String(error) }),
+    ),
+    Effect.mapError((error) =>
+      // Signing in again does not help while Cloudflare's keys cannot be fetched.
+      error._tag === "JoseError" && isKeyOutage(error)
+        ? new Unavailable({ message: "The sign-in could not be checked. Try again" })
+        : new Unauthorized({ message: "Sign in again" }),
+    ),
+  );
+  return claims.email;
+});
 
 /** Blocks writes that another site makes the owner's browser send. */
-export const requireSameOrigin: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (c.req.method !== "GET" && c.req.method !== "HEAD") {
-    const sameOrigin = c.req.header("Origin") === new URL(c.req.url).origin;
-    if (!sameOrigin || c.req.header("X-KeepStuff") !== "1") {
-      throw new AppError("FORBIDDEN", "This request did not come from the management UI");
-    }
+export const requireSameOrigin = Effect.fn("requireSameOrigin")(function* (request: Request) {
+  if (request.method === "GET" || request.method === "HEAD") return;
+  const isSameOrigin = request.headers.get("Origin") === new URL(request.url).origin;
+  if (!isSameOrigin || request.headers.get("X-KeepStuff") !== "1") {
+    return yield* new Forbidden({ message: "This request did not come from the management UI" });
   }
-  await next();
-};
+});

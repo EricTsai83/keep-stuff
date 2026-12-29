@@ -1,7 +1,9 @@
 // What `pnpm release` and `pnpm secrets` share: the production settings and a way to run Wrangler.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { request } from "node:https";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 const root = join(import.meta.dirname, "..");
 const PLACEHOLDERS = {
@@ -35,17 +37,92 @@ export async function requireOpenSite(): Promise<void> {
   process.exit(1);
 }
 
+const originOf = (name: "SITE_ORIGIN" | "CONTENT_ORIGIN") =>
+  new RegExp(`"${name}": "([^"]+)"`).exec(productionSettings("manage"))?.[1];
+
+const PROBES_PER_ROUND = 3;
+const QUIET_MS = 60_000;
+const LONGEST_WAIT_MS = 5 * 60_000;
+const LONGEST_GAP_MS = 20_000;
+
+/**
+ * Copies of the old version go on answering for a while after a deployment, half a minute when it
+ * was measured. One that is open would show what a restore brings back, and accept changes to it.
+ */
+export async function waitUntilClosed(): Promise<void> {
+  console.log("\nWaiting until every copy of both Workers is closed. This takes a minute or more.");
+  const [site, content] = [originOf("SITE_ORIGIN"), originOf("CONTENT_ORIGIN")];
+  // Only the management Worker answers the first one. The others are answers of the content Worker:
+  // passed on, and its own.
+  const urls = [`${site}/api/v1/items`, `${site}/explore/index.json`, `${content}/`];
+  const started = Date.now();
+  let problem = "";
+  let closedSince: number | null = null;
+  let lastRound = started;
+  do {
+    if (Date.now() - started > LONGEST_WAIT_MS) {
+      console.error(
+        `Could not make sure that the site is closed: ${problem}. Do not restore anything yet. Run
+"pnpm release --maintenance" again.`,
+      );
+      process.exit(1);
+    }
+    const round = Date.now();
+    // A computer that slept has not seen what happened meanwhile.
+    if (round - lastRound > LONGEST_GAP_MS) closedSince = null;
+    const probes = Array.from({ length: PROBES_PER_ROUND }, () => urls.map(findOpen)).flat();
+    const found = (await Promise.all(probes)).find((answer) => answer !== null);
+    if (found) problem = found;
+    closedSince = found ? null : (closedSince ?? round);
+    lastRound = round;
+    await sleep(1000);
+  } while (closedSince === null || lastRound - closedSince < QUIET_MS);
+}
+
+/**
+ * Returns null if the address is closed, and otherwise what is wrong. Uses a new connection every
+ * time, because one that stays open can keep reaching the same copy.
+ */
+const findOpen = (url: string) =>
+  new Promise<string | null>((resolve) => {
+    const probe = request(url, { agent: false, timeout: 10_000 }, (response) => {
+      response.resume();
+      const isClosed = "x-keepstuff-maintenance" in response.headers;
+      resolve(isClosed ? null : `${url} is still open`);
+    });
+    probe.on("timeout", () => probe.destroy(new Error("no answer within 10 seconds")));
+    probe.on("error", (error) => resolve(`${url} could not be reached (${error.message})`));
+    probe.end();
+  });
+
+type SiteAnswer = { items?: unknown; error?: { code?: string } } | null;
+
+/** Closed also if only one of the two Workers is, and open only if both answer as they should. */
 export async function readSiteState(): Promise<"open" | "closed" | { problem: string }> {
-  const [, origin] = /"SITE_ORIGIN": "([^"]+)"/.exec(productionSettings("manage")) ?? [];
-  try {
-    const signal = AbortSignal.timeout(20_000);
-    const response = await fetch(`${origin}/explore/index.json`, { signal, redirect: "manual" });
-    if (response.headers.has("X-KeepStuff-Maintenance")) return "closed";
-    const isOpen = response.ok && "items" in ((await response.json()) as object);
-    return isOpen ? "open" : { problem: `HTTP ${response.status}` };
-  } catch (error) {
-    return { problem: String(error) };
+  const ask = async (path: string) => {
+    try {
+      const response = await fetch(originOf("SITE_ORIGIN") + path, {
+        signal: AbortSignal.timeout(20_000),
+        redirect: "manual",
+      });
+      const isClosed = response.headers.has("X-KeepStuff-Maintenance");
+      // An error page of Cloudflare is no JSON.
+      const body = (await response.json().catch(() => null)) as SiteAnswer;
+      return { isClosed, body, status: response.status, result: `HTTP ${response.status}` };
+    } catch (error) {
+      return { isClosed: false, body: null, status: 0, result: String(error) };
+    }
+  };
+  // The content Worker answers the first one. The management Worker answers the second, which it
+  // refuses for lack of a token.
+  const [index, api] = await Promise.all([ask("/explore/index.json"), ask("/api/v1/items")]);
+  if (index.isClosed || api.isClosed) return "closed";
+  if (index.status !== 200 || !index.body?.items)
+    return { problem: `/explore/index.json: ${index.result}` };
+  if (api.status !== 401 || api.body?.error?.code !== "UNAUTHORIZED") {
+    return { problem: `/api/v1/items: ${api.result}` };
   }
+  return "open";
 }
 
 /** Runs one statement in the production database and returns its rows. */
@@ -93,9 +170,13 @@ export function requireRebuild(state: "closed" | { problem: string }): void {
   process.exit(1);
 }
 
-/** Every closing of the site needs its own rebuild. */
-export function forgetRebuild(): void {
-  queryDatabase("DELETE FROM system_state WHERE key = 'rebuilt_at'");
+/**
+ * Every closing of the site needs its own rebuild, and all of its steps. A cleanup that is running
+ * stops, also when D1 was restored to a time at which it had begun already.
+ */
+export function forgetRuns(): void {
+  const keys = "'rebuilt_at', 'rebuild_run', 'cleanup_run'";
+  queryDatabase(`DELETE FROM system_state WHERE key IN (${keys})`);
 }
 
 /** Stops before anything is deployed with the example values of the repository. */

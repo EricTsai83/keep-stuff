@@ -1,5 +1,6 @@
-import { readFile } from "node:fs/promises";
 import { ENTRY_FILE } from "@keepstuff/core";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import { type DefaultTreeAdapterTypes, parse } from "parse5";
 import type { LocalFile } from "./local-files.ts";
 
@@ -11,31 +12,37 @@ export type Issue = {
 };
 
 export type PageMetadata = { title: string | null; description: string | null };
-export type SiteCheck = { issues: Issue[]; metadata: PageMetadata };
 
 type Element = DefaultTreeAdapterTypes.Element;
 type Node = DefaultTreeAdapterTypes.Node;
 
 /** Attributes that make the browser load something. */
-const RESOURCE_ATTRIBUTES: Record<string, string[]> = {
-  audio: ["src"],
-  embed: ["src"],
-  iframe: ["src"],
-  image: ["href", "xlink:href"],
-  img: ["src", "srcset"],
-  input: ["src"],
-  link: ["href"],
-  object: ["data"],
-  script: ["src"],
-  source: ["src", "srcset"],
-  track: ["src"],
-  use: ["href", "xlink:href"],
-  video: ["src", "poster"],
-};
+const RESOURCE_ATTRIBUTES = new Map<string, string[]>(
+  Object.entries({
+    audio: ["src"],
+    embed: ["src"],
+    iframe: ["src"],
+    image: ["href", "xlink:href"],
+    img: ["src", "srcset"],
+    input: ["src"],
+    link: ["href"],
+    object: ["data"],
+    script: ["src"],
+    source: ["src", "srcset"],
+    track: ["src"],
+    use: ["href", "xlink:href"],
+    video: ["src", "poster"],
+  }),
+);
 /** Link types that only describe the page. */
 const DESCRIPTIVE_LINKS = /^(canonical|alternate|author|license|help|next|prev|search|me)$/i;
 
-const BASE = "https://page.invalid/";
+/**
+ * Pages have a folder of their own on the site, and nothing outside of it belongs to them. No page
+ * can know this name, so what leaves the folder does not get back in.
+ */
+const ROOT = `/${crypto.randomUUID()}/`;
+const BASE = `https://page.invalid${ROOT}`;
 
 /** What the page's isolation blocks at run time. Found by text search, so only warnings. */
 const SCRIPT_WARNINGS: [RegExp, string, string][] = [
@@ -63,14 +70,21 @@ const SCRIPT_WARNINGS: [RegExp, string, string][] = [
 ];
 
 /** Finds what would be missing or blocked once the page is published. */
-export async function checkSite(files: LocalFile[]): Promise<SiteCheck> {
+export const checkSite = Effect.fn("checkSite")(function* (files: readonly LocalFile[]) {
+  const fs = yield* FileSystem.FileSystem;
   const checker = new SiteChecker(new Set(files.map((file) => file.path)));
   for (const { path, absolutePath } of files) {
-    if (/\.html?$/i.test(path)) checker.checkHtml(path, await readFile(absolutePath, "utf8"));
-    else if (/\.css$/i.test(path)) checker.checkCss(path, await readFile(absolutePath, "utf8"));
-    else if (/\.m?js$/i.test(path)) checker.checkScript(path, await readFile(absolutePath, "utf8"));
+    const check = checkFor(checker, path);
+    if (check) check(yield* fs.readFileString(absolutePath));
   }
   return { issues: checker.issues, metadata: checker.metadata };
+});
+
+function checkFor(checker: SiteChecker, path: string): ((text: string) => void) | null {
+  if (/\.html?$/i.test(path)) return (text) => checker.checkHtml(path, text);
+  if (/\.css$/i.test(path)) return (text) => checker.checkCss(path, text);
+  if (/\.m?js$/i.test(path)) return (text) => checker.checkScript(path, text);
+  return null;
 }
 
 class SiteChecker {
@@ -118,7 +132,7 @@ class SiteChecker {
     );
     const { tagName } = element;
 
-    for (const name of RESOURCE_ATTRIBUTES[tagName] ?? []) {
+    for (const name of RESOURCE_ATTRIBUTES.get(tagName) ?? []) {
       const value = attributes.get(name);
       if (value === undefined) continue;
       if (tagName === "link" && DESCRIPTIVE_LINKS.test(attributes.get("rel") ?? "")) continue;
@@ -204,17 +218,27 @@ function resolve(from: string, reference: string): Target | null {
   }
   if (url.origin !== new URL(BASE).origin) return { type: "external" };
   if (value.startsWith("/")) return { type: "root" };
+  if (!url.pathname.startsWith(ROOT)) return { type: "file", path: url.pathname };
   try {
-    const path = decodeURIComponent(url.pathname.slice(1));
+    const path = decodeURIComponent(url.pathname.slice(ROOT.length));
     return { type: "file", path: path === "" || path.endsWith("/") ? path + ENTRY_FILE : path };
   } catch {
     return { type: "file", path: url.pathname };
   }
 }
 
+/** A URL goes on until a space, so it may hold commas, as data: URLs do, but not end with one. */
 function splitSrcset(value: string): string[] {
-  if (value.trim().startsWith("data:")) return [];
-  return value.split(",").map((candidate) => candidate.trim().split(/\s+/)[0] ?? "");
+  const urls: string[] = [];
+  let rest = value;
+  while (true) {
+    rest = rest.replace(/^[\s,]+/, "");
+    const [url] = /^\S+/.exec(rest) ?? [];
+    if (!url) return urls;
+    urls.push(url.replace(/,+$/, ""));
+    rest = rest.slice(url.length);
+    if (!url.endsWith(",")) rest = rest.replace(/^[^,]*/, "");
+  }
 }
 
 function textOf(element: Element): string {
