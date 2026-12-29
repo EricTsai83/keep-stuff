@@ -1791,32 +1791,38 @@ it("keeps files of a stopped download next to the whole draft that the server we
   expect(await readFile(join(item, "draft/site/index.html"), "utf8")).toBe("a");
 });
 
-it("changes nothing of a folder that was taken over while it asked about an item", async () => {
-  const out = await backupOf("a");
-  const item = join(out, "items/a");
-  await addVersion(out, "a", 2, "second");
-  await leavePartialVersion(out, "a", 3, "third");
-  await saveSharing(out, sharingOf("a", 3, closed));
-  const listAll = async () => (await readdir(item, { recursive: true })).sort();
-  const before = await listAll();
-  const version = await versionOf("a", "a");
-  let asked = 0;
-  const { api } = await serveRoutes({
-    "GET /deletions": () => ({ deletions: [] }),
-    "GET /items": () => list("a"),
-    "GET /items/a": async () => {
-      asked++;
-      for (const name of await readdir(out)) {
-        if (asked === 2 && name.startsWith(".in-use-")) await rm(join(out, name));
-      }
-      return { id: "a", latestVersion: 1, versions: [listed(version)] };
-    },
-    "GET /items/a/sharing": () => ({ sharing: sharingOf("a", 1, closed) }),
-  });
-  await expect(exportCommand(api, { out, json: true })).rejects.toThrow();
-  expect(await listAll()).toEqual(before);
-  expect(JSON.parse(await readFile(join(item, "sharing.json"), "utf8")).revision).toBe(3);
-});
+it.each([1, 2])(
+  "changes nothing of a folder that was taken over during request %i",
+  async (last) => {
+    const out = await backupOf("a");
+    const item = join(out, "items/a");
+    await addVersion(out, "a", 2, "second");
+    await leavePartialVersion(out, "a", 3, "third");
+    await saveSharing(out, sharingOf("a", 3, closed));
+    const listAll = async () => (await readdir(item, { recursive: true })).sort();
+    const before = await listAll();
+    const version = await versionOf("a", "a");
+    let asked = 0;
+    const { api } = await serveRoutes({
+      "GET /deletions": () => ({ deletions: [] }),
+      "GET /items": () => list("a"),
+      "GET /items/a": async () => {
+        asked++;
+        for (const name of await readdir(out)) {
+          if (asked === last && name.startsWith(".in-use-")) await rm(join(out, name));
+        }
+        return { id: "a", latestVersion: 1, versions: [listed(version)] };
+      },
+      "GET /items/a/sharing": () => ({ sharing: sharingOf("a", 1, closed) }),
+    });
+    await expect(exportCommand(api, { out, json: true })).rejects.toThrow();
+    // The decision goes as soon as it is known to hold no more, which is before the second request.
+    const sharing = last === 1 ? "sharing.json" : "sharing.json.outdated";
+    const after = before.map((name) => (name === "sharing.json" ? sharing : name));
+    expect(await listAll()).toEqual(after);
+    expect(JSON.parse(await readFile(join(item, sharing), "utf8")).revision).toBe(3);
+  },
+);
 
 it.each([
   ["the backup's own", "second", ["v1", "v2", "link 2"]],
@@ -1945,8 +1951,9 @@ it("never moves a version into place under a decision that was not about it", as
   });
   await mkdir(join(folder, "items/a/sharing.json.partial")); // So the new decision is not saved.
   await expect(exportCommand(api, { out: folder, json: true })).rejects.toMatchObject(incomplete);
-  const { asked } = await importInto(folder, { a: (n) => (n === 1 ? undefined : page) });
-  expect(asked).toEqual(["v1", "v2"]);
+  const { asked, result } = await importInto(folder, { a: (n) => (n === 1 ? undefined : page) });
+  expect(asked).toEqual(["private 1", "v1", "private 1", "v2", "private 1"]);
+  expect(result).toMatchObject({ ok: true, unshared: ["a"] });
 });
 
 it("withdraws nothing if it has restored no version", async () => {
@@ -1961,6 +1968,81 @@ it("withdraws nothing if it has restored no version", async () => {
   const { asked, result } = await importInto(folder, { a: () => page });
   expect(asked).toEqual([]);
   expect(result).toMatchObject({ ok: true, versions: 0, unshared: ["a"] });
+});
+
+const otherLink: Shown = { visibility: "link", publicId: "otherotherotherotherot" };
+const link: Shown = { ...aLink, visibility: "link" };
+const lost = () => new Answer(500, failure("INTERNAL"));
+
+it.each<[string, Shown, Shown, "sharing" | "versions" | "item"]>([
+  ["withdrawn, and that cannot be saved", aLink, closed, "sharing"],
+  ["withdrawn, and the item cannot be read again", aLink, closed, "item"],
+  ["withdrawn, and the versions cannot be listed", aLink, closed, "versions"],
+  ["limited to a link, and that cannot be saved", aLink, link, "sharing"],
+  ["limited to a link, and the versions cannot be listed", aLink, link, "versions"],
+  ["shared by another link, and that cannot be saved", link, otherLink, "sharing"],
+])("shares nothing from an export that failed after a page was %s", async (...given) => {
+  const [, before, after, broken] = given;
+  const folder = await backupOf("a");
+  const item = join(folder, "items/a");
+  await addVersion(folder, "a", 2, "second");
+  await saveSharing(folder, sharingOf("a", 2, before));
+  if (broken === "sharing") await mkdir(join(item, "sharing.json.partial"));
+  if (broken === "versions") {
+    await rename(join(item, "versions"), join(item, "kept"));
+    await writeFile(join(item, "versions"), "This is no folder");
+  }
+  const first = await versionOf("a", "a");
+  const second = { ...(await versionOf("a", "second")), version: 2 };
+  const page = { id: "a", latestVersion: 2, versions: [listed(second), listed(first)] };
+  const { api } = await serveRoutes({
+    "GET /deletions": () => ({ deletions: [] }),
+    "GET /items": () => list("a"),
+    "GET /items/a": (n) => (broken === "item" && n > 1 ? lost() : page),
+    "GET /items/a/sharing": () => ({ sharing: sharingOf("a", 4, after) }),
+    "POST /backups": () => ({ ok: true }),
+  });
+  await expect(exportCommand(api, { out: folder, json: true })).rejects.toThrow();
+  if (broken === "versions") {
+    await rm(join(item, "versions"));
+    await rename(join(item, "kept"), join(item, "versions"));
+  }
+  const { asked, result } = await importInto(folder, { a: (n) => (n === 1 ? undefined : page) });
+  // A withdrawal, or a rebuild could apply an even older decision from the journal to version 2.
+  const isSaved = broken === "versions" && after === closed; // It needs nothing else.
+  const withdrawal = `private ${isSaved ? 4 : 2}`;
+  expect(asked.slice(0, 4)).toEqual([withdrawal, "v1", withdrawal, "v2"]);
+  expect(asked.filter((name) => /^(public|link)/.test(name))).toEqual([]);
+  expect(result).toMatchObject(isSaved ? { ok: true } : { ok: true, unshared: ["a"] });
+});
+
+it("leaves alone who can see a page if the backup lacks the last decision about it", async () => {
+  const folder = await backupOf("a");
+  await saveSharing(folder, sharingOf("a", 1));
+  const sharing = join(folder, "items/a/sharing.json");
+  await rename(sharing, `${sharing}.outdated`);
+  const versions = [listed(await versionOf("a", "a"))];
+  const page = { id: "a", visibility: "public", latestVersion: 1, versions };
+  const { asked, result } = await importInto(folder, { a: () => page });
+  expect(asked).toEqual(["v1"]);
+  expect(result).not.toHaveProperty("unshared");
+});
+
+it.each([
+  ["removes", 1, 0],
+  ["keeps", 3, 1],
+])("%s what is left of an outdated decision once it has the next one", async (_, saved, kept) => {
+  const folder = await backupOf("a");
+  const item = join(folder, "items/a");
+  await saveSharing(folder, sharingOf("a", saved));
+  await rename(join(item, "sharing.json"), join(item, "sharing.json.outdated"));
+  const version = await versionOf("a", "a");
+  const draft = await draftOf("a", 1, "a");
+  await (await serveItem({ version, draft, sharing: sharingOf("a", 2, link) }, {}))(folder);
+  const names = await readdir(item);
+  expect(names).toContain("sharing.json");
+  expect(names).not.toContain("sharing.json.outdated");
+  expect(names.filter((name) => name.startsWith("sharing.json.replaced-"))).toHaveLength(kept);
 });
 
 it.each(["private", "link"] as const)(

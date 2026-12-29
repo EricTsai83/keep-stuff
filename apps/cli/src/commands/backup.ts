@@ -49,6 +49,9 @@ const COPY_ATTEMPTS = 3;
  */
 const MARKER = "backup.json";
 const DELETIONS = "deletions.json";
+const SHARING = "sharing.json";
+/** A decision that holds no more, until the next one is saved. */
+const OUTDATED_SHARING = "sharing.json.outdated";
 
 const Marker = Schema.Struct({ schemaVersion: Schema.Number });
 const Deletions = Schema.Array(DeletionEntry);
@@ -260,35 +263,42 @@ const exportItem = Effect.fn("exportItem")(function* (
   if (sharing && sharing.itemId !== item.id) {
     return yield* internal("The server sent the sharing of another item");
   }
-  // It may be about a version published just now, which this copy would then share without having.
-  if (!hasSameVersions(yield* api.getItem(item.id), item)) return yield* changedMeanwhile();
 
   // Everything that belongs to something else goes away before anything is added, and who may see
   // the item comes before its versions. If this run stops halfway, the folder lacks something, but
   // it never shares what nobody agreed to.
-  const sharingPath = join(folder, "sharing.json");
+  const sharingPath = join(folder, SHARING);
+  const outdatedPath = join(folder, OUTDATED_SHARING);
   const savedSharing = yield* readSaved(sharingPath, SharingRecord, (record) =>
     Effect.succeed(record.itemId === item.id),
   );
-  // An earlier decision stays until the next one is saved. It is about what is there already.
-  const isEarlier =
-    savedSharing && savedSharing !== DAMAGED && sharing && sharing.revision > savedSharing.revision;
-  if (savedSharing && !isEarlier && !isSameDecision(savedSharing, sharing)) {
-    yield* setAside(sharingPath, sharingPath, `${item.id} sharing`, replaced);
+  if (savedSharing) {
+    // Left if an export was stopped right after it had saved the next one.
+    if (yield* fs.exists(outdatedPath)) {
+      yield* setAside(outdatedPath, sharingPath, `${item.id} sharing`, replaced);
+    }
+    // An earlier decision stays until the next one is saved. It is about what is there already.
+    if (!(yield* mayStay(folder, savedSharing, sharing))) {
+      // In one step that needs no space, and that tells an import that there was a decision.
+      yield* confirmLock;
+      yield* fs.rename(sharingPath, outdatedPath);
+    }
   }
-  // It does not stay if the next one lets in fewer people. Nor if there is a copy that was never
-  // moved into its place: the decision may be older than that one, and once it is in its place, an
-  // import would take the decision to be about it as well. A withdrawal replaces it at once.
-  if (isEarlier && savedSharing.visibility !== "private" && sharing.visibility !== "private") {
-    const mayStay =
-      letsInAll(sharing, savedSharing) &&
-      !(yield* Effect.orElseSucceed(hasLeftover(folder, item.id), () => true));
-    if (!mayStay) yield* Effect.andThen(confirmLock, fs.remove(sharingPath));
-  }
+  // The decision may be about a version published just now, which this copy would then share without
+  // having.
+  if (!hasSameVersions(yield* api.getItem(item.id), item)) return yield* changedMeanwhile();
+
   const saveSharing = Effect.gen(function* () {
     yield* confirmLock;
-    yield* fs.makeDirectory(folder, { recursive: true });
-    yield* writeJson(sharingPath, sharing);
+    if (sharing) {
+      yield* fs.makeDirectory(folder, { recursive: true });
+      yield* writeJson(sharingPath, sharing);
+    }
+    const outdated = yield* readSaved(outdatedPath, SharingRecord, () => Effect.succeed(true));
+    if (outdated === null) return;
+    yield* confirmLock;
+    if (isEarlier(outdated, sharing)) yield* fs.remove(outdatedPath);
+    else yield* setAside(outdatedPath, sharingPath, `${item.id} sharing`, replaced);
   });
   // This one shares nothing. Without it, versions that nobody ever got to see could be added to a
   // page that is still shared somewhere else.
@@ -319,7 +329,7 @@ const exportItem = Effect.fn("exportItem")(function* (
   });
 
   // From here on, there is nothing in the folder that this is not about.
-  if (sharing && sharing.visibility !== "private") yield* saveSharing;
+  if (sharing?.visibility !== "private") yield* saveSharing;
   let added = 0;
   for (const { version, fingerprint, publishedAt } of item.versions) {
     if (saved.has(version)) continue;
@@ -405,7 +415,30 @@ const isComplete = Effect.fn("isComplete")(function* (
   return true;
 });
 
-function isSameDecision(a: SharingRecord | typeof DAMAGED, b: SharingRecord | null): boolean {
+type SavedSharing = SharingRecord | typeof DAMAGED;
+/** Otherwise the server went back in time, and the two belong to different histories. */
+const isEarlier = (saved: SavedSharing, next: SharingRecord | null): saved is SharingRecord =>
+  saved !== DAMAGED && next !== null && next.revision > saved.revision;
+
+/**
+ * Tells whether a saved decision may stay until the next one is saved. It has to go if the next one
+ * lets in fewer people. Also if there is a copy that was never moved into its place: the decision
+ * may be older than that one, and once it is in its place, an import would take the decision to be
+ * about it as well.
+ */
+const mayStay = Effect.fn("mayStay")(function* (
+  folder: string,
+  saved: SavedSharing,
+  next: SharingRecord | null,
+) {
+  if (isSameDecision(saved, next)) return true;
+  if (!isEarlier(saved, next)) return false;
+  if (saved.visibility === "private") return true;
+  if (!next || !letsInAll(next, saved)) return false;
+  return !(yield* Effect.orElseSucceed(hasLeftover(folder, saved.itemId), () => true));
+});
+
+function isSameDecision(a: SavedSharing, b: SharingRecord | null): boolean {
   if (a === DAMAGED) return false;
   const essence = ({ revision, visibility, publicId }: SharingRecord) =>
     JSON.stringify([revision, visibility, publicId]);
@@ -736,12 +769,23 @@ const importItem = Effect.fn("importItem")(function* (
   unshared: string[],
 ) {
   const api = yield* ApiClient;
-  const readSharing = readRecord(join(folder, "sharing.json"), SharingRecord, id, "sharing.json");
+  const fs = yield* FileSystem.FileSystem;
+  const isShared = current !== null && current.visibility !== "private";
+  // An export was stopped before it had saved the decision that came after this one. What that one
+  // says is not known, and an older one may be in the journal. So nobody gets to see the item.
+  const isUnsettled =
+    !isShared &&
+    !(yield* fs.exists(join(folder, SHARING))) &&
+    (yield* fs.exists(join(folder, OUTDATED_SHARING)));
+  const sharingName = isUnsettled ? OUTDATED_SHARING : SHARING;
+  const readSharing = Effect.map(
+    readRecord(join(folder, sharingName), SharingRecord, id, sharingName),
+    (record) => record && (isUnsettled ? { ...record, ...NOBODY } : record),
+  );
   // A damaged one is reported below, after everything else is restored.
   const agreed = yield* Effect.orElseSucceed(readSharing, () => null);
   // First, in case that a version is damaged and stops this. A rebuild would find what came before
   // it, and an older decision to share. One that is shared here may be about something else.
-  const isShared = current !== null && current.visibility !== "private";
   if (agreed?.visibility === "private" && !isShared) yield* api.restoreRecord(agreed);
   const versions: RestoredVersions = {
     restored: 0,
@@ -751,8 +795,13 @@ const importItem = Effect.fn("importItem")(function* (
   const importSharing = Effect.gen(function* () {
     const sharing = versions.hasConflict ? null : yield* readSharing;
     if (!sharing) {
-      if (versions.hasLeftover && !isShared) unshared.push(id);
+      if ((versions.hasLeftover || isUnsettled) && !isShared) unshared.push(id);
       return;
+    }
+    if (isUnsettled) {
+      unshared.push(id);
+      yield* progress(`${id}: not shared, because the backup lacks the last decision about it`);
+      return yield* api.restoreRecord(sharing);
     }
     const item = yield* findItem(id);
     const access = typeof item === "string" ? NOBODY : accessOf(item);

@@ -131,7 +131,7 @@ keepstuff export --out ~/Backups/keepstuff
 
 有作品無法備份時，其他作品仍會完成，指令以 `BACKUP_INCOMPLETE` 結束並列出原因。這次不算完成的備份，管理介面的時間不會更新。
 
-伺服器還原後可能重複使用版本號，草稿也可能變回較舊的。備份發現內容不同時，舊的資料夾會改名為 `<版本>.replaced-<時間>`、`draft.replaced-<時間>` 或 `sharing.json.replaced-<時間>` 保留，並列在 `replaced`。匯入時會略過它們。維護期間匯出會停止並回傳 `UNAVAILABLE`，不會動到已有的備份。備份中的刪除紀錄只增不減，即使伺服器還原後忘了某次刪除也會保留。
+伺服器還原後可能重複使用版本號，草稿也可能變回較舊的。備份發現內容不同時，舊的資料夾會改名為 `<版本>.replaced-<時間>`、`draft.replaced-<時間>` 或 `sharing.json.replaced-<時間>` 保留，並列在 `replaced`。匯入時會略過它們。匯出中途失敗時可能留下 `sharing.json.outdated`：舊的分享設定已失效，但新的還沒存好。用這份備份匯入時，這件作品會還原成私人並列在 `unshared`；重新匯出成功後它就會消失。維護期間匯出會停止並回傳 `UNAVAILABLE`，不會動到已有的備份。備份中的刪除紀錄只增不減，即使伺服器還原後忘了某次刪除也會保留。
 
 備份是一般檔案，沒有 KeepStuff 也能直接打開 `items/<ID>/versions/<版本>/site/index.html`。
 

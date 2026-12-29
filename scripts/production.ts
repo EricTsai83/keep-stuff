@@ -95,22 +95,31 @@ const findOpen = (url: string) =>
     probe.end();
   });
 
-/** Closed also if only one of the two Workers is. */
+type SiteAnswer = { items?: unknown; error?: { code?: string } } | null;
+
+/** Closed also if only one of the two Workers is, and open only if both answer as they should. */
 export async function readSiteState(): Promise<"open" | "closed" | { problem: string }> {
-  const ask = (path: string) => {
-    const options = { signal: AbortSignal.timeout(20_000), redirect: "manual" } as const;
-    return fetch(originOf("SITE_ORIGIN") + path, options);
+  const ask = async (path: string) => {
+    try {
+      const response = await fetch(originOf("SITE_ORIGIN") + path, {
+        signal: AbortSignal.timeout(20_000),
+        redirect: "manual",
+      });
+      const isClosed = response.headers.has("X-KeepStuff-Maintenance");
+      // An error page of Cloudflare is no JSON.
+      const body = (await response.json().catch(() => null)) as SiteAnswer;
+      return { isClosed, body, result: `HTTP ${response.status}` };
+    } catch (error) {
+      return { isClosed: false, body: null, result: String(error) };
+    }
   };
-  try {
-    // The content Worker answers the first one, and the management Worker the second.
-    const [index, api] = await Promise.all([ask("/explore/index.json"), ask("/api/v1/items")]);
-    const isClosed = [index, api].some(({ headers }) => headers.has("X-KeepStuff-Maintenance"));
-    if (isClosed) return "closed";
-    const isOpen = index.ok && "items" in ((await index.json()) as object);
-    return isOpen ? "open" : { problem: `HTTP ${index.status}` };
-  } catch (error) {
-    return { problem: String(error) };
-  }
+  // The content Worker answers the first one. The management Worker answers the second, which it
+  // refuses for lack of a token.
+  const [index, api] = await Promise.all([ask("/explore/index.json"), ask("/api/v1/items")]);
+  if (index.isClosed || api.isClosed) return "closed";
+  if (!index.body?.items) return { problem: `/explore/index.json: ${index.result}` };
+  if (api.body?.error?.code !== "UNAUTHORIZED") return { problem: `/api/v1/items: ${api.result}` };
+  return "open";
 }
 
 /** Runs one statement in the production database and returns its rows. */

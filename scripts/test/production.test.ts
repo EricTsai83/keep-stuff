@@ -56,16 +56,31 @@ it("does not count the time that the computer slept", async () => {
   expect(await wait(() => false, 100_000)).toBe(161);
 });
 
+const maintenance = { "X-KeepStuff-Maintenance": "true" };
+const index = () => Response.json({ items: [] });
+const refusal = () => Response.json({ error: { code: "UNAUTHORIZED" } }, { status: 401 });
+const closed = () => Response.json({}, { status: 503, headers: maintenance });
+const lost = () => Promise.reject(new Error("Lost"));
+const unknown = { problem: expect.any(String) };
+
 it.each([
-  ["open", []],
-  ["closed", ["/explore/index.json"]],
-  ["closed", ["/api/v1/items"]],
-])("takes the site for %s if these say that they are closed: %s", async (state, closed) => {
-  vi.stubGlobal("fetch", async (url: string) => {
-    const isClosed = (closed as string[]).includes(new URL(url).pathname);
-    const headers = isClosed ? { "X-KeepStuff-Maintenance": "true" } : undefined;
-    return Response.json({ items: [] }, { headers });
-  });
-  expect(await readSiteState()).toBe(state);
+  ["open", index, refusal],
+  ["closed", closed, refusal],
+  ["closed", index, closed],
+  // One that says it is closed counts, whatever happens to the other.
+  ["closed", closed, lost],
+  ["closed", lost, closed],
+  [unknown, index, lost],
+  [unknown, lost, refusal],
+  [unknown, index, () => new Response("Bad gateway", { status: 502 })],
+  [unknown, index, () => new Response(null, { status: 302, headers: { Location: "/login" } })],
+  [unknown, () => new Response("Bad gateway", { status: 502 }), refusal],
+])("takes the site for what the two Workers say, case %#", async (state, content, manage) => {
+  const answers: Record<string, () => Response | Promise<Response>> = {
+    "/explore/index.json": content,
+    "/api/v1/items": manage,
+  };
+  vi.stubGlobal("fetch", async (url: string) => answers[new URL(url).pathname]?.());
+  expect(await readSiteState()).toEqual(state);
   vi.unstubAllGlobals();
 });

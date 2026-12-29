@@ -29,7 +29,10 @@ import {
 
 const LAST_RUN = "last_maintenance_at";
 const CLEANUP_PROBLEM = "cleanup_problem";
-/** There only while a cleanup runs, or if Cloudflare stopped it before it could say anything. */
+/**
+ * When the first cleanup began that nobody has made up for yet. If that is long ago, it failed, also
+ * if Cloudflare stopped it before it could say so. Only a cleanup that succeeds settles it.
+ */
 const CLEANUP_STARTED = "cleanup_started_at";
 /** Cloudflare stops scheduled work after 15 minutes at the latest. */
 const LONGEST_CLEANUP_MS = 20 * 60 * 1000;
@@ -67,28 +70,19 @@ export const runHourlyMaintenance = Effect.fn("runHourlyMaintenance")(function* 
  * Erases what is no longer needed. This is the only work that destroys files, so it first makes
  * sure that D1 can be trusted to know which files are needed.
  */
-const cleanUp = Effect.fn("cleanUp")(function* (time: number, cleanup: string) {
+const cleanUp = Effect.fn("cleanUp")(function* (time: number, cleanup: string, started: string) {
   const nothing = { isWaiting: false, purged: 0, removed: 0 };
   // Restoring D1 takes this back as well. A cleanup that is under way then notices, instead of
   // erasing the files of versions that D1 has just forgotten. So it comes before the comparison.
   const start = run(
     `INSERT INTO system_state (key, value) VALUES (?1, ?2), (?3, ?4)
-     ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+     ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE key <> ?3`,
     CLEANUP_RUN,
     cleanup,
     CLEANUP_STARTED,
-    yield* now,
+    started,
   );
-  // An earlier cleanup that was stopped is only known by the time that is replaced here.
-  const keepFailure = run(
-    `INSERT INTO system_state (key, value)
-     SELECT ?1, 'FAILED' FROM system_state WHERE key = ?2 AND value < ?3
-     ON CONFLICT (key) DO NOTHING`,
-    CLEANUP_PROBLEM,
-    CLEANUP_STARTED,
-    new Date((yield* Clock.currentTimeMillis) - LONGEST_CLEANUP_MS).toISOString(),
-  );
-  yield* Effect.tapError(Effect.andThen(keepFailure, start), () =>
+  yield* Effect.tapError(start, () =>
     // An earlier warning says more. This cleanup has not found out anything.
     run(
       "INSERT INTO system_state (key, value) VALUES (?1, 'FAILED') ON CONFLICT (key) DO NOTHING",
@@ -109,18 +103,22 @@ const cleanUp = Effect.fn("cleanUp")(function* (time: number, cleanup: string) {
   return { ...nothing, problem, purged, removed };
 });
 
-const endCleanup = (cleanup: string): Statement => [
-  `DELETE FROM system_state WHERE key = ?1 AND ${isLatestCleanup("?2")}`,
+/** One that did not get to clean up only takes back its own start, and settles no earlier one. */
+const forgetStart = (cleanup: string, started: string): Statement => [
+  `DELETE FROM system_state WHERE key = ?1 AND value = ?2 AND ${isLatestCleanup("?3")}`,
   CLEANUP_STARTED,
+  started,
   cleanup,
 ];
 
 /** Tells the management UI how a cleanup went, unless there has been another one since. */
-const reportCleanup = (problem: CleanupProblem | null, cleanup: string) => {
+const reportCleanup = (problem: CleanupProblem | null, cleanup: string, started: string) => {
   const isLatest = isLatestCleanup("?2");
+  const forget = `DELETE FROM system_state WHERE key = ?1 AND ${isLatest}`;
   return batch([
-    [`DELETE FROM system_state WHERE key = ?1 AND ${isLatest}`, CLEANUP_PROBLEM, cleanup],
-    endCleanup(cleanup),
+    [forget, CLEANUP_PROBLEM, cleanup],
+    ...(problem === null ? [[forget, CLEANUP_STARTED, cleanup] as const] : []),
+    ...(problem === "DATABASE_BEHIND" ? [forgetStart(cleanup, started)] : []),
     [
       `INSERT INTO system_state (key, value)
        SELECT ?1, ?3 WHERE ?3 IS NOT NULL AND ${isLatest}
@@ -137,25 +135,23 @@ const reportCleanup = (problem: CleanupProblem | null, cleanup: string) => {
  * may say more.
  */
 const reportFailure = (cleanup: string) =>
-  batch([
-    endCleanup(cleanup),
-    [
-      `INSERT INTO system_state (key, value) SELECT ?1, 'FAILED' WHERE ${isLatestCleanup("?2")}
-       ON CONFLICT (key) DO NOTHING`,
-      CLEANUP_PROBLEM,
-      cleanup,
-    ],
-  ]);
+  run(
+    `INSERT INTO system_state (key, value) SELECT ?1, 'FAILED' WHERE ${isLatestCleanup("?2")}
+     ON CONFLICT (key) DO NOTHING`,
+    CLEANUP_PROBLEM,
+    cleanup,
+  );
 
 /** Also leaves word of how it went. One that has to wait has found out nothing new. */
 export const runDailyMaintenance = Effect.fn("runDailyMaintenance")(function* (at?: number) {
   const time = at ?? (yield* Clock.currentTimeMillis);
   const cleanup = crypto.randomUUID();
-  return yield* Effect.onExit(cleanUp(time, cleanup), (exit) => {
+  const started = yield* now;
+  return yield* Effect.onExit(cleanUp(time, cleanup, started), (exit) => {
     if (Exit.isFailure(exit)) return reportFailure(cleanup);
     return exit.value.isWaiting
-      ? run(...endCleanup(cleanup))
-      : reportCleanup(exit.value.problem, cleanup);
+      ? run(...forgetStart(cleanup, started))
+      : reportCleanup(exit.value.problem, cleanup, started);
   });
 });
 

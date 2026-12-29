@@ -489,6 +489,15 @@ it("says that a cleanup failed which Cloudflare stopped halfway", async () => {
   expect(await runDailyMaintenance(unread)).toMatchObject({ isWaiting: true });
   expect(await problem()).toBe("FAILED");
 
+  // Nor has the hourly job, when it warns of something else and that is over.
+  await bucket.delete(key);
+  await db.exec(
+    "INSERT INTO system_state (key, value) VALUES ('cleanup_problem', 'DATABASE_BEHIND')",
+  );
+  expect(await problem()).toBe("DATABASE_BEHIND");
+  await runHourlyMaintenance(store);
+  expect(await problem()).toBe("FAILED");
+
   await runDailyMaintenance(store);
   expect(await problem()).toBeNull();
   expect(await count("system_state", "key = 'cleanup_started_at'")).toBe(0);
