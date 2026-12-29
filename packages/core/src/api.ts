@@ -36,6 +36,7 @@ import {
   SharingRecord,
   SystemStatus,
   VersionDetail,
+  WithdrawItemInput,
 } from "./contract.ts";
 import {
   type AppError,
@@ -222,6 +223,11 @@ export class AgentApi extends HttpApi.make("keepstuff")
         // Restoring runs only while the installation is closed, and nothing else may write then.
         HttpApiEndpoint.post("restoreRecord", "/restore/records", {
           payload: DurableRecord,
+          success: Done,
+        }).annotateMerge(rule(["restore"], { onlyFor: "restoring a backup" })),
+        // Comes before a version of which the backup does not say who may see it.
+        HttpApiEndpoint.post("withdrawItem", "/restore/withdrawals", {
+          payload: WithdrawItemInput,
           success: Done,
         }).annotateMerge(rule(["restore"], { onlyFor: "restoring a backup" })),
       )

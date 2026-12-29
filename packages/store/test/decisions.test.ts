@@ -1,3 +1,4 @@
+import type { DurableRecord } from "@keepstuff/core";
 import { beforeEach, expect, it } from "vitest";
 import {
   actor,
@@ -8,6 +9,7 @@ import {
   rebuild,
   store,
   takeSnapshot,
+  upload,
   useDatabase,
   wipeDatabase,
 } from "./helpers.ts";
@@ -21,6 +23,7 @@ import {
   runHourlyMaintenance,
   saveDraft,
   setSharing,
+  withdrawForImport,
 } from "./promised.ts";
 
 /** The number of a decision about sharing does not tell which one it is, nor that R2 has it. */
@@ -249,4 +252,39 @@ it("does not take the record of another item for a withdrawal of this one", asyn
   await wipeDatabase();
   await rebuild();
   expect(await visibilityOf("a")).toBe("private");
+});
+
+it.each(["lost", "there"])(
+  "shares no version of an import that is withdrawn, although the journal does, with D1 %s",
+  async (d1) => {
+    await share("public");
+    const onlyFirst = await takeSnapshot();
+    await publish("a", 1, "second");
+    // The version records are gone, and only a backup has them. The one about sharing survived.
+    const records: DurableRecord[] = [];
+    for (const { key } of (await bucket.list({ prefix: "journal/versions/a/" })).objects) {
+      records.push((await (await bucket.get(key))?.json<DurableRecord>()) as DurableRecord);
+      await bucket.delete(key);
+    }
+    await (d1 === "lost" ? wipeDatabase() : onlyFirst());
+    for (const text of ["one", "second"]) await upload(text);
+    await withdrawForImport(store, actor, "a");
+    for (const record of records) await importRecord(store, actor, record);
+    expect(await countPendingJournal(store)).toBe(0);
+    await wipeDatabase();
+    await rebuild();
+    const { item } = await getItem(store, actor, "a");
+    expect(item).toMatchObject({ visibility: "private", latestVersion: 2 });
+  },
+);
+
+it("adds nothing before a withdrawal is in the journal", async () => {
+  await share("public");
+  await expect(withdrawForImport(offline, actor, "a")).rejects.toMatchObject({
+    _tag: "UNAVAILABLE",
+  });
+  expect(await visibilityOf("a")).toBe("private");
+  // Of an item that nobody ever shared, there is nothing to record.
+  await withdrawForImport(store, actor, "new");
+  expect((await bucket.list({ prefix: "journal/sharing/new/" })).objects).toEqual([]);
 });

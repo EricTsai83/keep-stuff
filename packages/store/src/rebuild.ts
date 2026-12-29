@@ -4,6 +4,7 @@ import {
   fingerprint,
   InvalidInput,
   REBUILD_PHASES,
+  RECORD_SCHEMA_VERSION,
   type RebuildPhase,
   type RebuildStep,
   type SharingRecord,
@@ -39,6 +40,7 @@ import {
   unreadableRecord,
 } from "./journal.ts";
 import { finishRebuild, startRebuild } from "./maintenance.ts";
+import { setSharing } from "./sharing.ts";
 import { type Actor, now } from "./state.ts";
 import { confirmRebuild, rebuildBatch } from "./system-state.ts";
 
@@ -318,6 +320,32 @@ const findLater = Effect.fn("findLater")(function* (
     return { ...next, visibility: "private" as const, publicId: null };
   }
   return stored.visibility === "link" ? null : next;
+});
+
+/**
+ * Makes an item private before an import adds a version that nobody may have agreed to share. The
+ * journal may know a decision that D1 does not, and a rebuild must not apply it to that version. So
+ * the withdrawal is in the journal, behind everything else, once this has succeeded.
+ */
+export const withdrawForImport = Effect.fn("withdrawForImport")(function* (
+  actor: Actor,
+  itemId: string,
+) {
+  if (yield* first("SELECT 1 FROM items WHERE id = ?1", itemId)) {
+    const { journalPending } = yield* setSharing(actor, itemId, { visibility: "private" });
+    if (!journalPending) return;
+    return yield* new Unavailable({ message: "The withdrawal could not be recorded. Try again" });
+  }
+  const last = yield* findLastSharing(itemId);
+  if (!last) return;
+  yield* journalForgotten({
+    schemaVersion: RECORD_SCHEMA_VERSION,
+    type: "sharing",
+    itemId,
+    revision: last.revision + 1,
+    visibility: "private",
+    publicId: null,
+  });
 });
 
 const importVersion = Effect.fn("importVersion")(function* (actor: Actor, record: VersionRecord) {

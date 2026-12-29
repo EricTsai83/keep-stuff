@@ -134,6 +134,7 @@ export const DeleteItemInput = Schema.Struct({
   expectedVersion: Counter,
   expectedDraftRevision: Counter,
 });
+export const WithdrawItemInput = Schema.Struct({ itemId: ItemId });
 export const RestoreVersionInput = Schema.Struct({ expectedVersion: Position });
 export const CreatePreviewInput = Schema.Struct({
   type: Schema.Literals(["version", "draft"]),

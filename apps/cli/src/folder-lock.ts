@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { hostname } from "node:os";
+import { hostname, uptime } from "node:os";
 import { join } from "node:path";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -15,9 +15,9 @@ const LOCK = /^\.in-use-(\d+)-(.+)-[0-9a-f-]{36}$/;
 export const isLock = (name: string) => LOCK.test(name);
 const host = encodeURIComponent(hostname());
 /**
- * A process that is at work shows that all the time. One that has not for this long was killed, or
- * its computer sleeps. The computer may have a new name since, or have given the number of the
- * process to another one, and then nothing else would tell that nobody is at work.
+ * A process that is at work shows that all the time. One on another computer that has not for this
+ * long was killed, or its computer sleeps. Nothing here can tell which. If it wakes up, it finds
+ * its file gone, and stops. The computer may also be this one, with a new name since.
  */
 const LONGEST_MS = 24 * 60 * 60 * 1000;
 const SIGN_OF_LIFE_MS = 60 * 1000;
@@ -28,6 +28,9 @@ const SIGN_OF_LIFE_MS = 60 * 1000;
  * but they never both go on, and clearing away what a killed process has left cannot remove the
  * file of one that is running.
  *
+ * What uses the folder has to run against the result, which shows that it is still at work, and
+ * fails once the file is gone.
+ *
  * A backup can be on a disk that is read-only. Reading it goes on without a file then, which only
  * an export from a computer that can write there would miss.
  */
@@ -36,28 +39,25 @@ export const lockFolder = Effect.fn("lockFolder")(function* (
   use: "read" | "write",
 ) {
   const fs = yield* FileSystem.FileSystem;
-  const own = `.in-use-${process.pid}-${host}-${randomUUID()}`;
-  const announce = fs.writeFileString(join(folder, own), "").pipe(
+  const own = join(folder, `.in-use-${process.pid}-${host}-${randomUUID()}`);
+  const announce = fs.writeFileString(own, "").pipe(
+    Effect.as(true),
     Effect.catchIf(
       (error) => use === "read" && isReadOnly(error),
-      () => progress(`${folder} is read-only. Let no export write to it before this ends`),
+      () =>
+        Effect.as(
+          progress(`${folder} is read-only. Let no export write to it before this ends`),
+          false,
+        ),
     ),
   );
-  yield* Effect.acquireRelease(announce, () =>
-    Effect.ignore(fs.remove(join(folder, own), { force: true })),
-  );
-  yield* Clock.currentTimeMillis.pipe(
-    Effect.flatMap((time) => fs.utimes(join(folder, own), new Date(time), new Date(time))),
-    Effect.ignore, // There is no file in a read-only folder.
-    Effect.delay(SIGN_OF_LIFE_MS),
-    Effect.forever,
-    Effect.forkScoped,
+  const isLocked = yield* Effect.acquireRelease(announce, () =>
+    Effect.ignore(fs.remove(own, { force: true })),
   );
   for (const name of yield* fs.readDirectory(folder)) {
-    const [, pid, owner] = LOCK.exec(name) ?? [];
-    if (!pid || name === own) continue;
     const path = join(folder, name);
-    if ((owner === host && !isRunning(Number(pid))) || (yield* isOutdated(path))) {
+    if (path === own || !isLock(name)) continue;
+    if (yield* isAbandoned(name, path)) {
       yield* Effect.ignore(fs.remove(path, { force: true })); // Clears up, if it can.
       continue;
     }
@@ -66,19 +66,40 @@ export const lockFolder = Effect.fn("lockFolder")(function* (
       message: `Another export or import is using ${folder}. If that is wrong, delete ${path}`,
     });
   }
+
+  const showLife = Effect.gen(function* () {
+    const time = new Date(yield* Clock.currentTimeMillis);
+    // A disk that cannot be reached for a moment says nothing about the file.
+    const isThere = yield* orNull(Effect.as(fs.utimes(own, time, time), true)).pipe(
+      Effect.orElseSucceed(() => true),
+    );
+    if (isThere) return;
+    const message = `Another export or import has taken over ${folder}. Run this again`;
+    return yield* new CliError({ code: "UNAVAILABLE", message });
+  });
+  return isLocked
+    ? showLife.pipe(Effect.delay(SIGN_OF_LIFE_MS), Effect.forever)
+    : (Effect.never as Effect.Effect<never, CliError>);
+});
+
+/**
+ * On this computer, the number of the process tells, unless it is from before the last restart. That
+ * one may have slept for long, and would not notice in time if its file was taken away.
+ */
+const isAbandoned = Effect.fn("isAbandoned")(function* (name: string, path: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const [, pid, owner] = LOCK.exec(name) ?? [];
+  const info = yield* orNull(fs.stat(path));
+  if (info === null) return true;
+  const lastSign = Option.getOrUndefined(info.mtime)?.getTime() ?? Number.POSITIVE_INFINITY;
+  const time = yield* Clock.currentTimeMillis;
+  if (owner !== host) return lastSign < time - LONGEST_MS;
+  return !isRunning(Number(pid)) || lastSign < time - uptime() * 1000;
 });
 
 const READ_ONLY = new Set(["EACCES", "EPERM", "EROFS"]);
 const isReadOnly = ({ reason }: PlatformError) =>
   READ_ONLY.has((reason.cause as NodeJS.ErrnoException | undefined)?.code ?? "");
-
-const isOutdated = Effect.fn("isOutdated")(function* (path: string) {
-  const fs = yield* FileSystem.FileSystem;
-  const info = yield* orNull(fs.stat(path));
-  if (info === null) return true;
-  const since = Option.getOrUndefined(info.mtime);
-  return since !== undefined && since.getTime() < (yield* Clock.currentTimeMillis) - LONGEST_MS;
-});
 
 function isRunning(pid: number): boolean {
   try {

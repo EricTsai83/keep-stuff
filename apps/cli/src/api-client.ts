@@ -1,7 +1,7 @@
 import {
   AgentApi,
   type DurableRecord,
-  type ErrorBody,
+  type ErrorCode,
   type FileKind,
   type SaveDraftInput,
   type VersionContent,
@@ -17,6 +17,8 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { type Connection, loadConnection } from "./credentials.ts";
 import { CliError, internal } from "./errors.ts";
 
@@ -115,6 +117,7 @@ const make = Effect.fn("ApiClient.make")(function* ({ url, token }: Connection) 
     },
     recordBackup: () => call(client.recordBackup()),
     restoreRecord: (record: DurableRecord) => call(client.restoreRecord({ payload: record })),
+    withdrawItem: (itemId: string) => call(client.withdrawItem({ payload: { itemId } })),
   };
 });
 
@@ -182,17 +185,30 @@ const checkJson = (body: ArrayBuffer) =>
 
 function unreachable(url: string, error: HttpClientError | SyntaxError): CliError {
   const cause = error.cause instanceof Error ? (error.cause.cause ?? error.cause) : error;
-  return new CliError({ code: "UNAVAILABLE", message: `Could not reach ${url}: ${cause}` });
+  const message = `Could not reach ${url}: ${cause}`;
+  return new CliError({ code: "UNAVAILABLE", message, cause: error });
 }
 
+/** A newer server may have codes that this CLI does not know. */
+const decodeFailure = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      error: Schema.Struct({
+        code: Schema.String,
+        message: Schema.String,
+        details: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+      }),
+    }),
+  ),
+);
+
 function toError(status: number, body: ArrayBuffer): CliError {
-  try {
-    const { code, message, details } = (JSON.parse(new TextDecoder().decode(body)) as ErrorBody)
-      .error;
-    return new CliError({ code, message, details });
-  } catch {
-    // Not from KeepStuff: a proxy, or Cloudflare Access guarding the API path by mistake.
-    const code = status >= 500 || status === 429 ? "UNAVAILABLE" : "INTERNAL";
-    return new CliError({ code, message: `Unexpected answer from the server (HTTP ${status})` });
+  const failure = decodeFailure(new TextDecoder().decode(body));
+  if (Option.isSome(failure)) {
+    const { code, message, details } = failure.value.error;
+    return new CliError({ code: code as ErrorCode, message, details });
   }
+  // Not from KeepStuff: a proxy, or Cloudflare Access guarding the API path by mistake.
+  const code = status >= 500 || status === 429 ? "UNAVAILABLE" : "INTERNAL";
+  return new CliError({ code, message: `Unexpected answer from the server (HTTP ${status})` });
 }

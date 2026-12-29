@@ -67,3 +67,4 @@ export const findSharedItem = promisedRead(store.findSharedItem);
 export const findSharedManifest = promisedRead(store.findSharedManifest);
 export const listPublicItems = promisedRead(store.listPublicItems);
 export const listSharedVersions = promisedRead(store.listSharedVersions);
+export const withdrawForImport = promised(store.withdrawForImport);

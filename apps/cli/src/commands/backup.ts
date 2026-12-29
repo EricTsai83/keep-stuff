@@ -7,6 +7,7 @@ import {
   type ItemDetail,
   isItemId,
   RECORD_SCHEMA_VERSION,
+  SHARE_KEY_PARAMETER,
   SharingRecord,
   type StoredFile,
   sha256Hex,
@@ -21,7 +22,7 @@ import type { PlatformError } from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import { ApiClient } from "../api-client.ts";
 import { uploadMissing } from "../content.ts";
-import { orNull, readJson, writeJson } from "../disk.ts";
+import { checkFolderName, orNull, readJson, writeJson } from "../disk.ts";
 import { CliError, type CliErrorCode, hasCode, internal, invalidInput } from "../errors.ts";
 import { isLock, lockFolder } from "../folder-lock.ts";
 import { printResult, progress } from "../output.ts";
@@ -50,14 +51,16 @@ const DELETIONS = "deletions.json";
 const Marker = Schema.Struct({ schemaVersion: Schema.Number });
 const Deletions = Schema.Array(DeletionEntry);
 
-export const exportCommand = Effect.fn("export")(function* (options: {
-  out: string;
-  json: boolean;
-  verify?: boolean;
-}) {
+type ExportOptions = { out: string; json: boolean; verify?: boolean };
+
+export const exportCommand = Effect.fn("export")(function* (options: ExportOptions) {
+  const untilTaken = yield* openBackup(options.out);
+  yield* Effect.raceFirst(exportTo(options), untilTaken);
+}, Effect.scoped);
+
+const exportTo = Effect.fn("exportTo")(function* (options: ExportOptions) {
   const api = yield* ApiClient;
   const { out } = options;
-  yield* openBackup(out);
   const counts = { items: 0, newVersions: 0, removed: 0 };
   const replaced: string[] = [];
   const failed: FailedItem[] = [];
@@ -110,7 +113,7 @@ export const exportCommand = Effect.fn("export")(function* (options: {
   yield* api.recordBackup();
   const text = `Backed up ${counts.items} items (${counts.newVersions} new versions) to ${out}`;
   yield* printResult(options.json, { ok: true, out, completedAt, ...counts, replaced }, text);
-}, Effect.scoped);
+});
 
 type FailedItem = { id: string; message: string };
 /** Without permission, every other item would fail the same way. */
@@ -173,16 +176,20 @@ const copyItem = Effect.fn("copyItem")(function* (
  */
 const openBackup = Effect.fn("openBackup")(function* (out: string) {
   const fs = yield* FileSystem.FileSystem;
+  yield* checkFolderName(out);
   const isEmpty = Effect.map(orNull(fs.readDirectory(out)), (names) => !names?.some(isEntry));
   if (!(yield* isEmpty)) yield* checkMarker(out);
   yield* fs.makeDirectory(out, { recursive: true });
-  yield* lockFolder(out, "write");
-  if (!(yield* isEmpty)) return;
-  const marker = { schemaVersion: RECORD_SCHEMA_VERSION, completedAt: null };
-  yield* writeJson(join(out, MARKER), marker);
+  const untilTaken = yield* lockFolder(out, "write");
+  if (yield* isEmpty) {
+    const marker = { schemaVersion: RECORD_SCHEMA_VERSION, completedAt: null };
+    yield* writeJson(join(out, MARKER), marker);
+  }
+  return untilTaken;
 });
 
-const isEntry = (name: string) => !isLock(name);
+/** The first export of a folder may have been killed while it was marking it, or before that. */
+const isEntry = (name: string) => !isLock(name) && name !== partialOf(MARKER);
 
 const checkMarker = Effect.fn("checkMarker")(function* (folder: string) {
   const marker = yield* readJson(join(folder, MARKER), Marker);
@@ -247,6 +254,12 @@ const exportItem = Effect.fn("exportItem")(function* (
       yield* fs.remove(sharingPath);
     } else yield* setAside(sharingPath, sharingPath, `${item.id} sharing`, replaced);
   }
+  if (sharing?.visibility === "private") {
+    // This one shares nothing. Without it, versions that nobody ever got to see could be added to a
+    // page that is still shared somewhere else.
+    yield* fs.makeDirectory(folder, { recursive: true });
+    yield* writeJson(sharingPath, sharing);
+  }
   const listed = new Map(item.versions.map((version) => [version.version, version]));
   const saved = new Set<number>();
   for (const number of yield* versionNumbers(folder)) {
@@ -273,10 +286,15 @@ const exportItem = Effect.fn("exportItem")(function* (
   });
 
   let added = 0;
-  for (const { version, fingerprint } of item.versions) {
+  for (const { version, fingerprint, publishedAt } of item.versions) {
     if (saved.has(version)) continue;
     const detail = yield* api.getVersion(item.id, version);
-    if (detail.fingerprint !== fingerprint) return yield* changedMeanwhile();
+    const isListed =
+      detail.itemId === item.id &&
+      detail.version === version &&
+      detail.fingerprint === fingerprint &&
+      detail.publishedAt === publishedAt;
+    if (!isListed) return yield* changedMeanwhile();
     if (!(yield* isGenuine(detail))) return yield* damagedOnServer(`v${version}`);
     const record: VersionRecord = {
       schemaVersion: RECORD_SCHEMA_VERSION,
@@ -289,7 +307,7 @@ const exportItem = Effect.fn("exportItem")(function* (
   }
   if (item.draftRevision > 0 && !hasDraft) {
     const draft = yield* api.getDraft(item.id);
-    if (!isSameDraft(draft)) return yield* changedMeanwhile();
+    if (draft.itemId !== item.id || !isSameDraft(draft)) return yield* changedMeanwhile();
     if (!(yield* isGenuine(draft))) return yield* damagedOnServer("draft");
     yield* writeFolder(draftPlace, draft);
   }
@@ -446,17 +464,22 @@ type Settling<A extends Content> = {
 };
 
 /**
- * Compares every copy of a version or draft with the server, and leaves at most one, in its place.
- * Whatever the server does not have is set aside, also if it is not in its place: an import would
- * take it for a part of this backup. Returns whether the copy is what the server has, with all its
- * files. If not, it stays until a new one replaces it.
+ * Compares every copy of a version or draft with the server, and leaves at most one that is whole, in
+ * its place. Whatever the server does not have is set aside, also if it is not in its place: an
+ * import would take it for a part of this backup. Returns whether the copy is what the server has,
+ * with all its files.
+ *
+ * If not, what is damaged stays until there is a new one, because the server may have lost those
+ * files. In its place, it could pass for a good copy later.
  */
 const settleCopies = Effect.fn("settleCopies")(function* <A extends Content>(
   place: Place<A>,
   { name, isCurrent, isReplaceable, verify, replaced }: Settling<A>,
 ) {
   const { target } = place;
+  const [partial, previous] = [partialOf(target), previousOf(target)];
   const fs = yield* FileSystem.FileSystem;
+  const remove = (copy: string) => fs.remove(copy, { recursive: true, force: true });
   const copies = yield* copiesOf(place);
   // Sizes are enough for a copy that was moved into its place, unless another one may be better.
   const isSure = verify || copies.length > 1 || copies[0] !== target;
@@ -474,21 +497,27 @@ const settleCopies = Effect.fn("settleCopies")(function* <A extends Content>(
       revision: "revision" in record ? record.revision : 0,
     });
   }
-  const whole = kept.filter((one) => one.isWhole);
-  const best = whole.find((one) => one.isCurrent) ?? whole.sort(byRevision)[0];
-  if (best) {
-    if (best.copy !== target) yield* replaceBy(best.copy, target);
-    yield* fs.remove(partialOf(target), { recursive: true, force: true });
-    yield* fs.remove(previousOf(target), { recursive: true, force: true });
-    return best.isCurrent;
-  }
-  // In its place, a copy that is known to be damaged could pass for a good one later.
-  if (kept.length === 1 && kept[0]?.copy === partialOf(target)) {
-    yield* fs.rename(partialOf(target), previousOf(target));
-  }
-  return false;
+  // The current one comes first. Nothing else is as late, or it would have been set aside.
+  const [best = null, ...others] = kept.filter((one) => one.isWhole).sort(byAge);
+  for (const { copy } of others) yield* remove(copy);
+  const damaged = kept.filter((one) => !one.isWhole).sort(byAge);
+  const isUseful = (one: { isCurrent: boolean }) => !best || (!best.isCurrent && one.isCurrent);
+  for (const { copy } of damaged.filter((one) => !isUseful(one))) yield* remove(copy);
+  const [first, ...rest] = damaged.filter(isUseful);
+  for (const { copy } of rest) yield* setAside(copy, target, name, replaced);
+  // What is found by its size now will be found again.
+  if (!best && !isSure) return false;
+
+  // Never into the place of the other one.
+  const spare = best?.copy === previous ? partial : previous;
+  if (first && first.copy !== spare) yield* fs.rename(first.copy, spare);
+  if (best && best.copy !== target) yield* fs.rename(best.copy, target);
+  if (first && spare === partial) yield* fs.rename(partial, previous);
+  if (!first) yield* remove(partial); // Never finished, or it would be one of the copies.
+  return best?.isCurrent ?? false;
 });
-const byRevision = (a: { revision: number }, b: { revision: number }) => b.revision - a.revision;
+type Age = { isCurrent: boolean; revision: number };
+const byAge = (a: Age, b: Age) => +b.isCurrent - +a.isCurrent || b.revision - a.revision;
 
 /**
  * Finds the copy to restore, without changing the backup. If there are several, only one that is
@@ -518,15 +547,14 @@ const findCopy = Effect.fn("findCopy")(function* <A extends Content>(
 });
 
 /** The copy that is there goes last, so that one of the two exists whatever happens. */
-const replaceBy = Effect.fn("replaceBy")(function* (copy: string, target: string) {
+const replaceByPartial = Effect.fn("replaceByPartial")(function* (target: string) {
   const fs = yield* FileSystem.FileSystem;
   const previous = previousOf(target);
-  if (copy === previous) yield* fs.remove(target, { recursive: true, force: true });
-  else if (yield* fs.exists(target)) {
+  if (yield* fs.exists(target)) {
     yield* fs.remove(previous, { recursive: true, force: true });
     yield* fs.rename(target, previous);
   }
-  yield* fs.rename(copy, target);
+  yield* fs.rename(partialOf(target), target);
   yield* fs.remove(previous, { recursive: true, force: true });
 }, Effect.uninterruptible);
 
@@ -541,7 +569,7 @@ const writeFolder = Effect.fn("writeFolder")(function* <A extends Content>(
   yield* fs.makeDirectory(partial, { recursive: true });
   yield* downloadFiles(record, record.files, (kind) => join(partial, kind));
   yield* writeJson(join(partial, recordName), record);
-  yield* replaceBy(partial, target);
+  yield* replaceByPartial(target);
 });
 
 /** Loads a backup into an installation that is in maintenance mode. Safe to run again. */
@@ -549,10 +577,16 @@ export const importCommand = Effect.fn("import")(function* (
   folder: string,
   options: { json: boolean },
 ) {
+  yield* checkFolderName(folder);
+  yield* checkMarker(folder);
+  // An export could mix what it writes with what is read here.
+  const untilTaken = yield* lockFolder(folder, "read");
+  yield* Effect.raceFirst(importFrom(folder, options), untilTaken);
+}, Effect.scoped);
+
+const importFrom = Effect.fn("importFrom")(function* (folder: string, options: { json: boolean }) {
   const api = yield* ApiClient;
   const fs = yield* FileSystem.FileSystem;
-  yield* checkMarker(folder);
-  yield* lockFolder(folder, "read"); // An export could mix what it writes with what is read here.
   const deletions = yield* readJson(join(folder, DELETIONS), Deletions);
   if (!deletions) {
     return yield* invalidInput(`${DELETIONS} is missing, so deleted items could come back`);
@@ -595,7 +629,7 @@ export const importCommand = Effect.fn("import")(function* (
   const review = `Review and share again: ${unshared.join(", ")}`;
   const lines = [text, ...(conflicts.length ? [kept] : []), ...(left ? [review] : [])];
   yield* printResult(options.json, result, lines.join("\n"));
-}, Effect.scoped);
+});
 
 /**
  * Adds to an installation that still has data. What it already holds is newer and stays. Returns
@@ -626,64 +660,119 @@ const importItem = Effect.fn("importItem")(function* (
   unshared: string[],
 ) {
   const api = yield* ApiClient;
-  const { restored, hasConflict, isUncertain } = yield* importVersions(
-    folder,
-    id,
-    current,
-    conflicts,
-  );
+  const readSharing = readRecord(join(folder, "sharing.json"), SharingRecord, id, "sharing.json");
+  // A damaged one is reported below, after everything else is restored.
+  const agreed = yield* Effect.orElseSucceed(readSharing, () => null);
+  const versions = yield* importVersions(folder, id, current, agreed, conflicts);
   const importSharing = Effect.gen(function* () {
-    if (hasConflict) return;
-    const name = "sharing.json";
-    const sharing = yield* readRecord(join(folder, name), SharingRecord, id, name);
+    if (versions.hasConflict) return;
+    const sharing = yield* readSharing;
     if (!sharing) return;
-    if (sharing.visibility === "private" || !isUncertain) return yield* api.restoreRecord(sharing);
+    const item = yield* findItem(id);
+    const access = typeof item === "string" ? NOBODY : accessOf(item);
+    // The decision is only about the versions that the author knew of when making it.
+    const hasOthers = typeof item !== "string" && item.latestVersion > versions.latest;
+    if ((!versions.hasLeftover && !hasOthers) || letsInAll(access, sharing)) {
+      return yield* api.restoreRecord(sharing);
+    }
     unshared.push(id);
-    yield* progress(`${id}: not shared, because a version is left from an export that was stopped`);
+    yield* progress(`${id}: not shared, because it has versions that this may not have been about`);
+    // The journal may still have this decision or an earlier one, and a rebuild would apply it.
+    if (access.visibility !== "private") return;
+    yield* api.restoreRecord({ ...sharing, visibility: "private", publicId: null });
   });
   // A page that was never published only exists once its draft does.
+  const { restored } = versions;
   if (restored > 0) yield* importSharing;
-  yield* importDraft(folder, id, conflicts);
+  const hasDraft = yield* importDraft(folder, id, conflicts);
   if (restored === 0) yield* importSharing;
+  if (versions.latest === 0 && !hasDraft) {
+    return yield* invalidInput("The backup has neither a version nor a draft of it");
+  }
   return restored;
+});
+
+type Access = Pick<SharingRecord, "visibility" | "publicId">;
+const NOBODY: Access = { visibility: "private", publicId: null };
+const accessOf = ({ visibility, shareUrl }: ItemDetail): Access => ({
+  visibility,
+  publicId: shareUrl && new URL(shareUrl).searchParams.get(SHARE_KEY_PARAMETER),
+});
+/** Tells whether the one lets in everyone that the other does. */
+const letsInAll = (one: Access, other: Access) =>
+  other.visibility === "private" ||
+  one.visibility === "public" ||
+  (one.visibility === "link" && other.visibility === "link" && one.publicId === other.publicId);
+
+/**
+ * Readers get to see a version at once if it is added to a page that is shared. So the backup has to
+ * say that they may. Its decision comes first if it lets in fewer of them.
+ */
+const checkReaders = Effect.fn("checkReaders")(function* (
+  item: ItemDetail,
+  version: number,
+  agreed: SharingRecord | null,
+) {
+  if (agreed) {
+    if (letsInAll(agreed, accessOf(item))) return;
+    const api = yield* ApiClient;
+    yield* api.restoreRecord(agreed);
+    if (letsInAll(agreed, accessOf(yield* api.getItem(item.id)))) return;
+  }
+  const reason = `The page is shared, and the backup does not say that its readers may see v${version}`;
+  return yield* invalidInput(`${reason}. Make it private first`);
 });
 
 const importVersions = Effect.fn("importVersions")(function* (
   folder: string,
   id: string,
   current: ItemDetail | null,
+  agreed: SharingRecord | null,
   conflicts: string[],
 ) {
   const api = yield* ApiClient;
-  let restored = 0;
-  /** A later export may have been about other content, and have left such a copy where it was. */
-  let isUncertain = false;
+  const result = {
+    restored: 0,
+    latest: 0,
+    hasConflict: false,
+    /** A later export may have been about other content, and have left such a copy where it was. */
+    hasLeftover: false,
+  };
+  const isShared = current !== null && current.visibility !== "private";
   for (const number of yield* versionNumbers(folder)) {
     const place = placeOfVersion(folder, id, number);
     const copy = yield* findCopy(place, "target");
     if (copy === null) continue;
-    if (copy !== place.target) {
-      isUncertain = true;
-      const isKnown = current?.versions.some(({ version }) => version === number);
-      if (current && current.visibility !== "private" && !isKnown) {
-        const reason = `v${number} is left from an export that was stopped, and the page is shared`;
-        return yield* invalidInput(`${reason}. Make it private first, or delete ${copy}`);
-      }
+    const isLeftover = copy !== place.target;
+    const isKnown = current?.versions.some(({ version }) => version === number) ?? false;
+    if (isLeftover && isShared && !isKnown) {
+      const reason = `v${number} is left from an export that was stopped, and the page is shared`;
+      return yield* invalidInput(`${reason}. Make it private first, or delete ${copy}`);
     }
     const name = `v${number}/version.json`;
     const record = yield* readRecord(join(copy, place.recordName), VersionRecord, id, name);
     if (record?.version !== number) return yield* invalidInput(`${name} is damaged`);
+    // One that is missing between others was a part of the page that the owner has shared.
+    if (isShared && number > current.latestVersion) yield* checkReaders(current, number, agreed);
     yield* uploadMissing(localFiles(copy, record.files));
+    if (isLeftover) {
+      result.hasLeftover = true;
+      // Now, so that there is no moment in which a rebuild could share it.
+      if (!isShared) yield* api.withdrawItem(id);
+    }
     const restore = api.restoreRecord(record);
     // Later versions, and who may see them, were decided for a page that is not this one.
     if (!(yield* unlessConflict("VERSION_CONFLICT", `${id} v${number}`, conflicts, restore))) {
-      return { restored, hasConflict: true, isUncertain };
+      result.hasConflict = true;
+      return result;
     }
-    restored++;
+    result.restored++;
+    result.latest = number;
   }
-  return { restored, hasConflict: false, isUncertain };
+  return result;
 });
 
+/** Tells whether there is one. */
 const importDraft = Effect.fn("importDraft")(function* (
   folder: string,
   id: string,
@@ -691,14 +780,15 @@ const importDraft = Effect.fn("importDraft")(function* (
 ) {
   const place = placeOfDraft(folder, id);
   const copy = yield* findCopy(place, "partial");
-  if (copy === null) return;
+  if (copy === null) return false;
   const name = "draft/draft.json";
   const draft = yield* readRecord(join(copy, place.recordName), DraftDetail, id, name);
-  if (!draft) return;
+  if (!draft) return yield* invalidInput(`${name} is missing`);
   // Nothing else checks this: the server takes it for a draft that was just written.
   if (!(yield* isGenuine(draft))) return yield* invalidInput(`${name} is damaged`);
   const restore = saveDraft(copy, id, draft);
   yield* unlessConflict("DRAFT_CONFLICT", `${id} draft`, conflicts, restore);
+  return true;
 });
 
 /** Null if there is none. Files in the wrong folder would restore one item as another. */

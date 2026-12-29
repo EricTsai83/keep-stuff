@@ -17,6 +17,10 @@ export const orNull = <A, E, R>(
 const isPlatformError = (error: unknown): error is PlatformError =>
   error instanceof Error && "_tag" in error && error._tag === "PlatformError";
 
+/** An empty name, as from a variable that is not set, would stand for the current folder. */
+export const checkFolderName = (folder: string) =>
+  folder === "" ? Effect.fail(invalidInput("The name of the folder is empty")) : Effect.void;
+
 /** Null only if the file does not exist. A damaged one must not pass for one that is not there. */
 export const readJson = Effect.fn("readJson")(function* <
   S extends Schema.ConstraintDecoder<unknown>,

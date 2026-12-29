@@ -10,6 +10,7 @@ import {
   putBlob,
   recordBackup,
   saveDraft,
+  withdrawForImport,
 } from "@keepstuff/store";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
@@ -62,6 +63,12 @@ const library = HttpApiBuilder.group(AgentApi, "library", (handlers) =>
       restoreRecord: ({ payload }) =>
         answer(
           Effect.flatMap(CurrentActor, (actor) => Effect.as(importRecord(actor, payload), done)),
+        ),
+      withdrawItem: ({ payload }) =>
+        answer(
+          Effect.flatMap(CurrentActor, (actor) =>
+            Effect.as(withdrawForImport(actor, payload.itemId), done),
+          ),
         ),
     })
     // Files are streamed in both directions.

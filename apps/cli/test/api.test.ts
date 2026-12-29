@@ -15,7 +15,7 @@ import type { AddressInfo } from "node:net";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
-import type { DraftDetail, ItemDetail, VersionDetail } from "@keepstuff/core";
+import type { DraftDetail, ItemDetail, VersionDetail, Visibility } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ApiClient } from "../src/api-client.ts";
@@ -499,6 +499,7 @@ it("restores what an export was replacing when it was killed", async () => {
   const { api, calls } = await serveRoutes({
     "POST /blobs/missing": () => ({ missing: [] }),
     "POST /restore/records": () => ({ ok: true }),
+    "POST /restore/withdrawals": () => ({ ok: true }),
     "PUT /items/whole/draft": save,
     "PUT /items/torn/draft": save,
   });
@@ -537,7 +538,7 @@ it("loses no newer draft of an export that was killed, when the server went back
   expect(JSON.parse(await readFile(kept, "utf8")).revision).toBe(6);
 });
 
-type Shown = { visibility: "public" | "private"; publicId: string | null };
+type Shown = { visibility: Visibility; publicId: string | null };
 const aLink: Shown = { visibility: "public", publicId: "abcdefgh12345678" };
 const sharingOf = (itemId: string, revision: number, shown = aLink) => ({
   schemaVersion: 1,
@@ -580,6 +581,10 @@ it("does not share a version that a stopped export has left behind", async () =>
       restored.push(`${itemId} ${type}${version}`);
       return { ok: true };
     },
+    "POST /restore/withdrawals": (_, body) => {
+      restored.push(`${JSON.parse(body).itemId} withdrawal`);
+      return { ok: true };
+    },
     "PUT /items/shared/draft": () => ({}),
     "PUT /items/closed/draft": () => ({}),
   });
@@ -591,14 +596,12 @@ it("does not share a version that a stopped export has left behind", async () =>
       failed: [{ id: "kept", message: expect.stringContaining("Make it private first") }],
     },
   });
-  expect(restored.sort()).toEqual([
-    "closed sharing",
-    "closed version1",
-    "closed version2",
-    "kept version1",
-    "shared version1",
-    "shared version2",
-  ]);
+  const of = (id: string) => restored.filter((name) => name.startsWith(id));
+  // The journal may still share the page, so it hears of the withdrawal before the version comes.
+  const versions = ["version1", "withdrawal", "version2"];
+  expect(of("shared")).toEqual([...versions, "sharing"].map((name) => `shared ${name}`));
+  expect(of("closed")).toEqual([...versions, "sharing"].map((name) => `closed ${name}`));
+  expect(of("kept")).toEqual(["kept version1"]);
 });
 
 it("leaves no copy behind that a later import could take for a part of the backup", async () => {
@@ -762,6 +765,7 @@ it.each(["there", "removed"] as const)(
     const { api, calls } = await serveRoutes({
       "POST /blobs/missing": () => ({ missing: [] }),
       "POST /restore/records": () => ({ ok: true }),
+      "POST /restore/withdrawals": () => ({ ok: true }),
       "PUT /items/sketch/draft": save,
       "PUT /items/torn/draft": save,
     });
@@ -1233,4 +1237,260 @@ it("repeats a request to share only if it makes the page private", async () => {
   expect(calls).toHaveLength(1);
   await expect(api.share("a", "private")).rejects.toMatchObject({ code: "UNAVAILABLE" });
   expect(calls).toHaveLength(4);
+});
+
+/** Adds a version to a backup, as an export that had time to finish it. */
+async function addVersion(folder: string, id: string, version: number, page: string) {
+  const partial = await leavePartialVersion(folder, id, version, page);
+  await rename(partial, partial.replace(".partial", ""));
+}
+const saveSharing = (folder: string, record: ReturnType<typeof sharingOf>) =>
+  writeFile(join(folder, `items/${record.itemId}/sharing.json`), JSON.stringify(record));
+const closed: Shown = { visibility: "private", publicId: null };
+
+/** Imports a backup into an installation that has these items, and tells what it was asked to do. */
+async function importInto(folder: string, items: Record<string, () => object>) {
+  const asked: string[] = [];
+  const routes = Object.entries(items).map(([id, item]) => [`GET /items/${id}`, item]);
+  const { api } = await serveRoutes({
+    ...Object.fromEntries(routes),
+    "POST /blobs/missing": () => ({ missing: [] }),
+    "POST /restore/records": (_, body) => {
+      const { type, version, revision, visibility } = JSON.parse(body);
+      asked.push(type === "version" ? `v${version}` : `${visibility} ${revision}`);
+      return { ok: true };
+    },
+    "POST /restore/withdrawals": () => {
+      asked.push("withdrawal");
+      return { ok: true };
+    },
+    ...Object.fromEntries(Object.keys(items).map((id) => [`PUT /items/${id}/draft`, () => ({})])),
+  });
+  const result = await importCommand(api, folder, { json: true }).catch((error) => error);
+  const output = vi.mocked(process.stdout.write).mock.calls.at(-1)?.[0];
+  return { asked, result: result ?? JSON.parse(String(output)) };
+}
+
+it.each<[string, ReturnType<typeof sharingOf> | null, string[], boolean]>([
+  // The backup of an export that was stopped before it got to the decision about version 2.
+  ["nothing", null, ["v1"], false],
+  [
+    "one for fewer people",
+    sharingOf("a", 1, { ...aLink, visibility: "link" }),
+    ["v1", "link 1"],
+    false,
+  ],
+  ["the same", sharingOf("a", 1), ["v1", "v2", "public 1"], true],
+])(
+  "adds to a shared page only what its readers may see, by a decision that is %s",
+  async (...given) => {
+    const [, sharing, expected, isRestored] = given;
+    const folder = await backupOf("a");
+    await addVersion(folder, "a", 2, "second");
+    if (sharing) await saveSharing(folder, sharing);
+    const versions = [listed(await versionOf("a", "a"))];
+    const { asked, result } = await importInto(folder, {
+      a: () => ({ id: "a", visibility: "public", latestVersion: 1, versions }),
+    });
+    expect(asked).toEqual(expected);
+    const message = expect.stringContaining("Make it private first");
+    if (isRestored) expect(result).toMatchObject({ ok: true });
+    else expect(result.details.failed).toEqual([{ id: "a", message }]);
+  },
+);
+
+it("makes a page private before it adds what came after that", async () => {
+  const folder = await backupOf("a");
+  await addVersion(folder, "a", 2, "second");
+  await saveSharing(folder, sharingOf("a", 2, closed));
+  const versions = [listed(await versionOf("a", "a"))];
+  let isShared = true;
+  const { asked, result } = await importInto(folder, {
+    a: () => {
+      const visibility = isShared ? "public" : "private";
+      isShared = false;
+      return { id: "a", visibility, latestVersion: 1, versions };
+    },
+  });
+  expect(asked).toEqual(["v1", "private 2", "v2", "private 2"]);
+  expect(result).toMatchObject({ ok: true });
+});
+
+it("does not share a page with versions that the backup does not know", async () => {
+  const folder = await backupOf("a");
+  await saveSharing(folder, sharingOf("a", 1));
+  const versions = [listed(await versionOf("a", "a"))];
+  const page = { id: "a", latestVersion: 2, versions };
+  const { asked, result } = await importInto(folder, { a: () => page });
+  // Otherwise a rebuild could apply the same decision from the journal.
+  expect(asked).toEqual(["v1", "private 1"]);
+  expect(result).toMatchObject({ ok: true, unshared: ["a"] });
+});
+
+it("does not ask to share again what everyone can see already", async () => {
+  const folder = await backupOf("a");
+  await leavePartialVersion(folder, "a", 2, "second");
+  await saveSharing(folder, sharingOf("a", 1));
+  const second = { ...(await versionOf("a", "second")), version: 2 };
+  const versions = [listed(second), listed(await versionOf("a", "a"))];
+  const { asked, result } = await importInto(folder, {
+    a: () => ({ id: "a", visibility: "public", latestVersion: 2, versions }),
+  });
+  expect(asked).toEqual(["v1", "v2", "public 1"]);
+  expect(result).not.toHaveProperty("unshared");
+});
+
+it("does not call an item restored of which there was nothing to restore", async () => {
+  const folder = await backupOf("lost", "empty");
+  await rm(join(folder, "items/lost/draft/draft.json"));
+  await rm(join(folder, "items/lost/versions"), { recursive: true });
+  await rm(join(folder, "items/empty"), { recursive: true });
+  await mkdir(join(folder, "items/empty/versions/1.partial/site"), { recursive: true });
+  const { result } = await importInto(folder, {});
+  expect(result).toMatchObject({ code: "RESTORE_INCOMPLETE", details: { items: 0 } });
+  expect(result.details.failed.map(({ message }: { message: string }) => message).sort()).toEqual([
+    "The backup has neither a version nor a draft of it",
+    "draft/draft.json is missing",
+  ]);
+});
+
+/** Serves one item with this version and draft. Files that are not named cannot be downloaded. */
+async function serveItem(
+  {
+    version,
+    draft,
+    sharing = null,
+  }: Partial<Record<"version" | "draft" | "sharing", object | null>>,
+  files: Record<string, string>,
+  detail = version,
+) {
+  const latest = version as VersionDetail | undefined;
+  const { revision = 0, fingerprint = null } = (draft ?? {}) as Partial<DraftDetail>;
+  const downloads = Object.entries(files).map(([path, page]) => [
+    `GET /items/a/${path}/files/site/index.html`,
+    () => page,
+  ]);
+  const { api } = await serveRoutes({
+    "GET /deletions": () => ({ deletions: [] }),
+    "GET /items": () => list("a"),
+    "GET /items/a": () => ({
+      id: "a",
+      latestVersion: latest?.version ?? 0,
+      draftRevision: revision,
+      draftFingerprint: fingerprint,
+      versions: latest ? [listed(latest)] : [],
+    }),
+    "GET /items/a/sharing": () => ({ sharing }),
+    [`GET /items/a/versions/${latest?.version}`]: () => detail,
+    "GET /items/a/draft": () => draft,
+    ...Object.fromEntries(downloads),
+    "POST /backups": () => ({ ok: true }),
+  });
+  return (out: string, verify = false) => exportCommand(api, { out, json: true, verify });
+}
+const incomplete = { code: "BACKUP_INCOMPLETE" };
+
+it("records a withdrawal before the versions that came after it", async () => {
+  const folder = await backupOf("a");
+  await saveSharing(folder, sharingOf("a", 1));
+  const version = { ...(await versionOf("a", "second")), version: 2 };
+  const runExport = await serveItem({ version, sharing: sharingOf("a", 2, closed) }, {});
+  await expect(runExport(folder)).rejects.toMatchObject(incomplete);
+  const saved = await readFile(join(folder, "items/a/sharing.json"), "utf8");
+  expect(JSON.parse(saved)).toMatchObject({ revision: 2, visibility: "private" });
+});
+
+it("does not trust the size of a copy that was found to be damaged", async () => {
+  const folder = await backupOf("a");
+  const versions = join(folder, "items/a/versions");
+  await writeFile(join(versions, "1/site/index.html"), "b"); // Of the same size.
+  const parts = { version: await versionOf("a", "a"), draft: await draftOf("a", 1, "a") };
+  const broken = await serveItem(parts, {});
+  await expect(broken(folder, true)).rejects.toMatchObject(incomplete);
+  await expect(broken(folder)).rejects.toMatchObject(incomplete);
+  expect(await readFile(join(versions, "1.previous/site/index.html"), "utf8")).toBe("b");
+  await (await serveItem(parts, { "versions/1": "a" }))(folder);
+  expect(await readdir(versions)).toEqual(["1"]);
+});
+
+it.each([["partial"], ["previous"], ["partial", "previous"]])(
+  "keeps what there is of the current draft until it has all of it: %s %s",
+  async (...places) => {
+    const folder = await backupOf("a");
+    const draft = await draftOf("a", 2, "newer");
+    for (const place of places) {
+      const copy = join(folder, `items/a/draft.${place}`);
+      await mkdir(join(copy, "site"), { recursive: true });
+      await writeFile(join(copy, "draft.json"), JSON.stringify(draft));
+      await writeFile(join(copy, "site/rest.html"), place);
+    }
+    const parts = { version: await versionOf("a", "a"), draft };
+    const names = async () => (await readdir(join(folder, "items/a"))).sort();
+    for (const _ of [1, 2]) {
+      await expect((await serveItem(parts, {}))(folder)).rejects.toMatchObject(incomplete);
+      const kept = (await names()).filter((name) => /^draft\.(previous|replaced)/.test(name));
+      expect(kept).toHaveLength(places.length);
+      expect(await readFile(join(folder, "items/a/draft/site/index.html"), "utf8")).toBe("a");
+    }
+    await (await serveItem(parts, { draft: "newer" }))(folder);
+    expect(await readFile(join(folder, "items/a/draft/site/index.html"), "utf8")).toBe("newer");
+    expect(await names()).not.toContain("draft.previous");
+  },
+);
+
+it("puts a whole draft back into its place, and what is damaged out of it", async () => {
+  const folder = await backupOf("a");
+  const item = join(folder, "items/a");
+  const draft = await draftOf("a", 2, "newer");
+  await rename(join(item, "draft"), join(item, "draft.previous"));
+  await mkdir(join(item, "draft/site"), { recursive: true });
+  await writeFile(join(item, "draft/draft.json"), JSON.stringify(draft));
+  await writeFile(join(item, "draft/site/index.html"), "n");
+  const runExport = await serveItem({ version: await versionOf("a", "a"), draft }, {});
+  await expect(runExport(folder)).rejects.toMatchObject(incomplete);
+  expect(await readFile(join(item, "draft/site/index.html"), "utf8")).toBe("a");
+  expect(await readFile(join(item, "draft.previous/site/index.html"), "utf8")).toBe("n");
+});
+
+it.each([{ itemId: "b" }, { version: 2 }, { publishedAt: "2026-02-02T03:04:05.000Z" }])(
+  "does not save a version that is not the one of the list: %o",
+  async (other) => {
+    const version = await versionOf("a", "a");
+    const parts = { version };
+    const runExport = await serveItem(parts, { "versions/1": "a" }, { ...version, ...other });
+    const out = await newFolder();
+    await expect(runExport(out)).rejects.toMatchObject(incomplete);
+    expect(await orEmpty(readdir(join(out, "items/a/versions")))).toEqual([]);
+  },
+);
+const orEmpty = (names: Promise<string[]>) => names.catch(() => []);
+
+it("goes on where the first export of a folder was killed while it was marking it", async () => {
+  const out = await newFolder();
+  await writeFile(join(out, "backup.json.partial"), "{");
+  await (await serveItem({}, {}))(out);
+  expect((await readdir(out)).sort()).toEqual(["backup.json", "deletions.json"]);
+  await rm(join(out, "backup.json"));
+  await writeFile(join(out, "backup.json.partial"), "{");
+  await expect((await serveItem({}, {}))(out)).rejects.toMatchObject({ code: "INVALID_INPUT" });
+});
+
+it("understands an outage that somebody else reports as JSON", async () => {
+  let attempts = 0;
+  const api = await serve((_request, response) => {
+    attempts++;
+    response.writeHead(503, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ error: "temporary outage" }));
+  });
+  await expect(api.listItems({})).rejects.toMatchObject({
+    code: "UNAVAILABLE",
+    message: expect.stringContaining("503"),
+  });
+  expect(attempts).toBe(3);
+});
+
+it("keeps what is behind a server that it cannot reach", async () => {
+  const api = connect({ url: "http://localhost:1", token: "ks_test" });
+  const error = await api.share("a", "public", 1).catch((error) => error);
+  expect(error).toMatchObject({ code: "UNAVAILABLE", cause: { _tag: "HttpClientError" } });
 });
