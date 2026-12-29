@@ -297,12 +297,12 @@ const importSharing = Effect.fn("importSharing")(function* (actor: Actor, record
   // Without an older record, there is nothing that a rebuild could bring back.
   if (!before) return last && later ? yield* journalForgotten(later) : undefined;
   // The journal gets to know the record, or what D1 has and R2 has lost, if that is even later. An
-  // item with a conflict only ever loses readers by a record.
-  const isRepair =
-    before.sharing_revision > Math.max(last?.revision ?? 0, later ? later.revision : 0);
+  // item with a conflict only ever loses readers by a record, but R2 may not know those either.
+  const isLost = before.sharing_revision > (last?.revision ?? 0);
+  const isRepair = isLost && (!later || before.sharing_revision > later.revision);
   const shares = isRepair
     ? before.visibility !== "private"
-    : later && later.visibility !== "private" && !before.has_conflict;
+    : later && later.visibility !== "private" && (isLost || !before.has_conflict);
   if (shares) yield* confirmVersionsKnown(itemId);
   if (later) yield* replaySharing(actor, later, "backup", revision);
   // R2 may have lost what D1 counts on, or an earlier attempt of this import did not get to write

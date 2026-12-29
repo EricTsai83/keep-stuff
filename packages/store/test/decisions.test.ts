@@ -461,3 +461,15 @@ it("writes no share that R2 has lost because of a withdrawal that came before it
   await rebuild();
   expect(await visibilityOf("a")).toBe("private");
 });
+
+it("writes no share that R2 has lost for an item with a conflict either", async () => {
+  await share("public");
+  const shared = await savedDecision();
+  const goBack = await takeSnapshot();
+  await publish("a", 1, "nobody may see this");
+  await goBack();
+  await bucket.delete(recordKey(1));
+  await db.exec("UPDATE items SET has_conflict = 1");
+  const later = importRecord(store, actor, { ...shared, revision: 5 });
+  await expect(later).rejects.toThrow("Rebuild first");
+});

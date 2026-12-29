@@ -509,6 +509,15 @@ const settleCopies = Effect.fn("settleCopies")(function* <A extends Content>(
   const remove = (copy: string) =>
     Effect.andThen(confirmLock, fs.remove(copy, { recursive: true, force: true }));
   const copies = yield* copiesOf(place);
+  if (!copies.includes(partial)) {
+    // Never finished, if it is there. Unless it is known to be of what the server has, nobody else
+    // may have these files any more.
+    const record = yield* readSaved(join(partial, UNFINISHED), place.schema, place.isRight);
+    const isKnown = record && record !== DAMAGED && (isCurrent(record) || isReplaceable(record));
+    const names = isKnown ? null : yield* orNull(fs.readDirectory(partial));
+    if (names?.length) yield* setAside(partial, target, name, replaced);
+    else yield* remove(partial);
+  }
   // Sizes are enough for a copy that was moved into its place, unless another one may be better.
   const isSure = verify || copies.length > 1 || copies[0] !== target;
   const kept: { copy: string; isCurrent: boolean; isWhole: boolean; revision: number }[] = [];
@@ -544,15 +553,6 @@ const settleCopies = Effect.fn("settleCopies")(function* <A extends Content>(
   if (first && first.copy !== spare) yield* fs.rename(first.copy, spare);
   if (best && best.copy !== target) yield* fs.rename(best.copy, target);
   if (first && spare === partial) yield* fs.rename(partial, previous);
-  if (!first) {
-    // Never finished, or it would be one of the copies. Unless it is known to be of what the server
-    // has, nobody else may have these files any more.
-    const record = yield* readSaved(join(partial, UNFINISHED), place.schema, place.isRight);
-    const isKnown = record && record !== DAMAGED && (isCurrent(record) || isReplaceable(record));
-    const names = isKnown ? null : yield* orNull(fs.readDirectory(partial));
-    if (names?.length) yield* setAside(partial, target, name, replaced);
-    else yield* remove(partial);
-  }
   return best?.isCurrent ?? false;
 });
 type Age = { isCurrent: boolean; revision: number };

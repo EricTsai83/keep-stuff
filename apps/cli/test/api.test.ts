@@ -1883,3 +1883,16 @@ it("saves who may see an item before anything that can stop the export", async (
   const saved = await readFile(join(folder, "items/a/sharing.json"), "utf8");
   expect(JSON.parse(saved)).toMatchObject({ revision: 2, visibility: "link" });
 });
+
+it("keeps an unfinished draft also if the server went back further than the saved one", async () => {
+  const folder = await backupOf("a");
+  const item = join(folder, "items/a");
+  await writeFile(join(item, "draft/draft.json"), JSON.stringify(await draftOf("a", 2, "a")));
+  await mkdir(join(item, "draft.partial/site"), { recursive: true });
+  await writeFile(join(item, "draft.partial/site/index.html"), "the only copy");
+  const parts = { version: await versionOf("a", "a"), draft: await draftOf("a", 1, "first") };
+  await (await serveItem(parts, { draft: "first" }))(folder);
+  const kept = (await readdir(item)).filter((name) => name.startsWith("draft.replaced-"));
+  const pages = kept.map((name) => readFile(join(item, name, "site/index.html"), "utf8"));
+  expect((await Promise.all(pages)).sort()).toEqual(["a", "the only copy"]);
+});
