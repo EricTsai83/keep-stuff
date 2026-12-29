@@ -60,6 +60,27 @@ pnpm wrangler r2 bucket create keepstuff --location apac
 
 少加一個路徑，讀者會看到登入頁。多加了路徑，管理 Worker 仍會自己驗證登入，不會因此對外開放。
 
+**用 Google 登入（選用）**
+
+預設每次登入都要收信箱驗證碼。加上 [Google 登入](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/google/)後，兩種方式可以並存，驗證碼當作備用。一般 Google 帳號即可，不需要 Workspace。
+
+1. 在 [Google Cloud Console](https://console.cloud.google.com/apis/credentials) 建立專案並設定同意畫面，目標對象選「外部」。
+2. 在「用戶端」建立「網頁應用程式」，填入以下網址，並記下用戶端 ID 與密鑰：
+
+   | 欄位                     | 值                                                            |
+   | ------------------------ | ------------------------------------------------------------- |
+   | 已授權的 JavaScript 來源 | `https://<team>.cloudflareaccess.com`                         |
+   | 已授權的重新導向 URI     | `https://<team>.cloudflareaccess.com/cdn-cgi/access/callback` |
+
+3. 在 Zero Trust 的 **Integrations → Identity providers** 新增 Google，貼上用戶端 ID 與密鑰，其他欄位維持預設。瀏覽器可能會在這兩格自動填入你的帳號密碼，儲存前先確認用戶端 ID 的結尾是 `.apps.googleusercontent.com`。
+4. 按 **Test**。Google 顯示沒有存取權時，在同意畫面的「目標對象」把自己加入測試使用者。
+5. 在應用程式的 **Login methods** 確認 Google 與 One-time PIN 都已允許。
+6. 用無痕視窗以 Google 登入，確認看得到作品清單。
+
+**Google 帳號的 Email 必須與政策、`OWNER_EMAIL` 相同**，因為 KeepStuff 只接受一個 Email。要換成另一個 Email 時，先更新政策，再執行 `pnpm run secrets`。這也會更換預覽金鑰，開啟中的預覽會失效，作品不受影響。
+
+**減少登入次數：** 在 **Access controls → Access settings** 把 [global session duration](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/) 從預設的 24 小時延長，最多一個月。這會套用到同一個團隊的所有 Access 應用程式。只延長應用程式自己的 Session Duration 沒有效果。
+
 ## 4. 填入設定並部署
 
 編輯 `apps/content/wrangler.jsonc` 與 `apps/manage/wrangler.jsonc` 的 `env.production`：
@@ -74,7 +95,7 @@ pnpm wrangler r2 bucket create keepstuff --location apac
 這些值都不是密碼，可以提交到 Git。Email 與簽章金鑰則以 secret 保存：
 
 ```sh
-pnpm run secrets    # 只需一次，會詢問登入用的 Email
+pnpm run secrets    # 第一次部署或更換 Email 時執行，會詢問登入用的 Email
 pnpm release        # 更新資料庫並部署兩個 Worker
 ```
 
