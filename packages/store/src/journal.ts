@@ -256,18 +256,44 @@ export const journalSharing = Effect.fn("journalSharing")(function* (
   return revision;
 });
 
+/**
+ * Writes the current sharing if that is still to be done, and fails unless it is the last decision
+ * in the journal then. One that nothing marks as pending may also have been dropped.
+ */
+export const confirmSharing = Effect.fn("confirmSharing")(function* (itemId: string) {
+  if ((yield* journalSharing(itemId)) !== null) return;
+  const row = yield* first<SharingRow>(
+    "SELECT id, public_id, visibility, sharing_revision FROM items WHERE id = ?1",
+    itemId,
+  );
+  const last = yield* findLastSharing(itemId);
+  if (row && last && (yield* isRecordOf(last, row))) return;
+  return yield* new StoreFault({ message: "The journal does not have this decision" });
+});
+
 type LastSharing = { key: string; revision: number };
 
 /** Tells whether the journal has nothing that D1 lacks: at most this very decision. */
-const isWritten = Effect.fn("isWritten")(function* (last: LastSharing, row: SharingRow) {
-  if (last.revision !== row.sharing_revision) return last.revision < row.sharing_revision;
+const isWritten = (last: LastSharing, row: SharingRow) =>
+  last.revision < row.sharing_revision ? Effect.succeed(true) : isRecordOf(last, row);
+
+const isRecordOf = Effect.fn("isRecordOf")(function* (last: LastSharing, row: SharingRow) {
+  if (last.revision !== row.sharing_revision) return false;
   const object = yield* inBucket((bucket) => bucket.get(last.key));
   const stored = object && (yield* parseRecord(object));
   return (
     stored?.type === "sharing" &&
+    journalKey(stored) === last.key &&
     stored.visibility === row.visibility &&
     stored.publicId === row.public_id
   );
+});
+
+/** Writes a withdrawal of an item that D1 does not know. */
+export const journalForgotten = Effect.fn("journalForgotten")(function* (record: SharingRecord) {
+  if (yield* putRecord(record, IF_ABSENT)) return;
+  const message = `${journalKey(record)} appeared while it was being written`;
+  return yield* new StoreFault({ message });
 });
 
 /** Finds the last decision the journal has about an item, and keys that are no name of a record. */

@@ -8,7 +8,13 @@ import {
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { run } from "./database.ts";
-import { attemptJournal, journalSharing, type SharingDecision, tryJournal } from "./journal.ts";
+import {
+  attemptJournal,
+  confirmSharing,
+  journalSharing,
+  type SharingDecision,
+  tryJournal,
+} from "./journal.ts";
 import { type Actor, getItemState, type ItemState } from "./state.ts";
 
 /**
@@ -57,7 +63,7 @@ export const setSharing = Effect.fn("setSharing")(function* (
     return yield* new Unavailable({ message });
   }
 
-  const journaled = yield* tryJournal("sharing", itemId, journalSharing(itemId));
+  const journaled = yield* tryJournal("sharing", itemId, confirmSharing(itemId));
   return {
     visibility: item.visibility,
     shareKey: item.public_id,
@@ -67,9 +73,11 @@ export const setSharing = Effect.fn("setSharing")(function* (
 });
 
 const isPending = (item: ItemState) => item.sharing_revision > item.sharing_journaled;
-/** The number alone can also go down, when the journal turns out to be ahead of D1. */
+/** The number alone can also stay or go down, when the journal turns out to be ahead of D1. */
 const isLaterDecision = (item: ItemState, before: ItemState) =>
-  item.sharing_revision > before.sharing_revision || item.visibility !== before.visibility;
+  item.sharing_revision > before.sharing_revision ||
+  item.visibility !== before.visibility ||
+  item.public_id !== before.public_id;
 
 /**
  * A withdrawal always counts, also of what is private already. After D1 was restored, the journal

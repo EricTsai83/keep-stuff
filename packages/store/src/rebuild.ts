@@ -26,6 +26,7 @@ import {
   findVersionRecord,
   JOURNAL,
   journalDeletion,
+  journalForgotten,
   journalKey,
   journalSharing,
   journalVersion,
@@ -234,19 +235,41 @@ export const importRecord = Effect.fn("importRecord")(function* (
   }
 });
 
+type ImportedInto = SharingDecision & {
+  is_withdrawing: number;
+  latest_version: number;
+  deleted_at: string | null;
+};
+
 const importSharing = Effect.fn("importSharing")(function* (actor: Actor, record: SharingRecord) {
   const { itemId } = record;
-  const before = yield* first<SharingDecision & { is_withdrawing: number }>(
-    `SELECT sharing_revision, visibility, public_id, ${IS_WITHDRAWING} AS is_withdrawing
+  const before = yield* first<ImportedInto>(
+    `SELECT sharing_revision, visibility, public_id, ${IS_WITHDRAWING} AS is_withdrawing,
+            latest_version, deleted_at
      FROM items WHERE id = ?1`,
     itemId,
   );
+  if (before?.deleted_at) return; // That settles who can see it.
+  if (record.visibility !== "private" && !before?.latest_version) {
+    return yield* new InvalidInput({
+      message: `Restore a version of "${itemId}" before sharing it`,
+    });
+  }
   let revision = before?.sharing_revision ?? 0;
   // Has to get its number first. Only then is it known whether the record is the later decision.
   if (before?.is_withdrawing) revision = (yield* journalSharing(itemId, before)) ?? revision;
   const last = yield* findLastSharing(itemId);
   if (last && last.revision >= record.revision) return;
+  // Without an older record, there is nothing that a rebuild could bring back.
+  if (!before) return last ? yield* journalForgotten(record) : undefined;
   yield* replaySharing(actor, record, "backup", revision);
+  // R2 may have lost what D1 counts on. If the record did not replace that, it is written again.
+  yield* run(
+    `UPDATE items SET sharing_journaled = 0
+     WHERE id = ?1 AND deleted_at IS NULL AND sharing_journaled > ?2`,
+    itemId,
+    last?.revision ?? 0,
+  );
   yield* journalSharing(itemId);
 });
 
@@ -432,7 +455,11 @@ const IS_WITHDRAWING = "(visibility = 'private' AND sharing_revision > sharing_j
  * does a record undo a withdrawal that is still pending, or that was made since an import has read
  * the revision `before` it.
  *
- * In both cases, the state that results is a new decision. It goes behind the record, and stays
+ * D1 may also count on a decision with the number of the record that is another one, if both D1 and
+ * R2 were restored. Then nobody knows which is later, and the item is only shown to those who both
+ * let in.
+ *
+ * In all these cases, the state that results is a new decision. It goes behind the record, and stays
  * pending until the journal has it.
  */
 function replaySharing(
@@ -441,7 +468,7 @@ function replaySharing(
   origin: Origin,
   before: number | null = null,
 ) {
-  const isNew = `(has_conflict = 1 OR ${IS_WITHDRAWING}
+  const isNew = `(has_conflict = 1 OR ${IS_WITHDRAWING} OR sharing_revision = ?5
                   OR (?7 IS NOT NULL AND visibility = 'private' AND sharing_revision <> ?7))`;
   const closes = `(?3 = 'private' OR (?3 = 'link' AND visibility = 'public')
                    OR public_id IS NOT ?4)`;
@@ -454,7 +481,10 @@ function replaySharing(
          public_id = ${orNew("?4", "public_id", "NULL")},
          sharing_revision = ?5 + ${isNew},
          sharing_journaled = CASE WHEN ?6 AND NOT ${isNew} THEN ?5 ELSE ?5 + ${isNew} - 1 END
-       WHERE id = ?1 AND workspace_id = ?2 AND deleted_at IS NULL AND sharing_revision < ?5
+       WHERE id = ?1 AND workspace_id = ?2 AND deleted_at IS NULL
+         AND (sharing_revision < ?5
+              OR (sharing_revision = ?5 AND sharing_journaled = ?5
+                  AND (visibility <> ?3 OR (?3 <> 'private' AND public_id IS NOT ?4))))
          AND (?3 = 'private' OR latest_version > 0)`,
       record.itemId,
       actor.workspaceId,
