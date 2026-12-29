@@ -540,62 +540,63 @@ export const listUnknownFolders = Effect.gen(function* () {
   return unknown;
 });
 
-/**
- * Records are told apart by a mark that the listing shows. Those from before there was one are
- * written again with it. That fails if D1 has another version than the record, and leaves the
- * version unconfirmed, so that it counts as unknown.
- */
-const confirmUnmarkedVersions = Effect.fn("confirmUnmarked")(function* (records: ListedRecord[]) {
-  const unmarked = yield* batch<{ id: string; version: number }>([
-    [
-      `UPDATE versions SET journaled_at = NULL
-       WHERE (item_id, version) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?1))
-         AND item_id IN (SELECT id FROM items WHERE purged_at IS NULL)
-       RETURNING item_id AS id, version`,
-      JSON.stringify(records.filter(([, , mark]) => mark === null)),
-    ],
-  ]);
-  for (const { id, version } of unmarked[0] ?? []) {
-    yield* tryJournal("version", id, journalVersion(id, version));
-  }
-});
+/** After an update from before there were marks, all records lack one. Each run gives it to a few. */
+const MARKS_PER_RUN = 100;
+/** Matches no decision and no version. */
+const UNREADABLE = "unreadable";
 
-/** The same for decisions about sharing. Only the ones that D1 counts on have to be told apart. */
-const confirmUnmarkedSharing = Effect.fn("confirmUnmarkedSharing")(function* (
-  records: ListedRecord[],
+/**
+ * Records are told apart by a mark that the listing shows. One from before there was any is written
+ * again, as it is, with its mark. If that fails, it stays without for now.
+ */
+const giveMark = Effect.fn("giveMark")(function* (
+  name: "versions" | "sharing",
+  listed: ListedRecord,
 ) {
-  const unmarked = records.filter(([, , mark]) => mark === null);
-  const rows = yield* all<SharingRow>(
-    `SELECT id, public_id, visibility, sharing_revision FROM items
-     WHERE (id, sharing_revision) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?1))
-       AND sharing_journaled = sharing_revision AND deleted_at IS NULL`,
-    JSON.stringify(unmarked),
-  );
-  for (const row of rows) {
-    const record = recordOf.sharing(row);
-    const last = { key: journalKey(record), revision: row.sharing_revision };
-    const existing = yield* findRecordOf(last, row);
-    if (!existing) continue;
-    yield* tryJournal("sharing", row.id, putRecord(record, { etagMatches: existing.etag }));
-    const listed = unmarked.find(([id, number]) => id === row.id && number === last.revision);
-    if (listed) listed[2] = markOf(record);
-  }
+  const [id, number] = listed;
+  const key = `${JOURNAL[name]}${id}/${sequence(number)}.json`;
+  const write = Effect.gen(function* () {
+    const object = yield* inBucket((bucket) => bucket.get(key));
+    if (!object) return;
+    const text = yield* fromStorage(() => object.text());
+    const record = Option.getOrNull(decodeRecord(text));
+    const mark = record && journalKey(record) === key ? markOf(record) : null;
+    listed[2] = mark ?? UNREADABLE;
+    if (mark === null) return;
+    yield* inBucket((bucket) =>
+      bucket.put(key, text, {
+        httpMetadata: object.httpMetadata,
+        customMetadata: { mark },
+        onlyIf: { etagMatches: object.etag },
+      }),
+    );
+  });
+  yield* tryJournal(name === "versions" ? "version" : "sharing", id, write);
 });
 
 /**
  * Counts journal records that D1 does not know. Any at all means D1 was lost or rewound and not
  * rebuilt yet. Files that look unused may then belong to versions D1 has forgotten. Keys that are
- * no name of a record count as well, because nobody knows what they are about.
+ * no name of a record count as well, because nobody knows what they are about. Those that still lack
+ * a mark cannot be compared yet.
  */
 export const compareRecords = Effect.fn("compareRecords")(function* () {
-  let unknown = (yield* listUnknownFolders).length;
-  let kept = 0;
+  const unreadable = yield* listUnknownFolders;
+  let [unknown, kept, unmarked, marksLeft] = [0, 0, 0, MARKS_PER_RUN];
   for (const name of LISTED_NAMES) {
     let cursor: string | undefined;
     do {
       const page = yield* listRecords(name, cursor);
-      if (name === "versions") yield* confirmUnmarkedVersions(page.records);
-      if (name === "sharing") yield* confirmUnmarkedSharing(page.records);
+      if (name === "versions" || name === "sharing") {
+        const bare = page.records.filter(([, , mark]) => mark === null);
+        const next = bare.splice(0, marksLeft);
+        yield* Effect.forEach(next, (record) => giveMark(name, record), {
+          concurrency: 10,
+          discard: true,
+        });
+        marksLeft -= next.length;
+        unmarked += bare.length + next.filter(([, , mark]) => mark === null).length;
+      }
       // D1 is asked after R2 was listed, so an operation finishing in between is known to both.
       const row = yield* first<{ unknown: number; kept: number }>(
         `SELECT COUNT(*) FILTER (WHERE ${LISTED[name].unknown}) AS unknown,
@@ -603,12 +604,13 @@ export const compareRecords = Effect.fn("compareRecords")(function* () {
          FROM json_each(?1) AS record`,
         JSON.stringify(page.records),
       );
-      unknown += page.unreadable.length + (row?.unknown ?? 0);
+      unreadable.push(...page.unreadable);
+      unknown += row?.unknown ?? 0;
       kept += row?.kept ?? 0;
       cursor = page.cursor;
     } while (cursor);
   }
-  return { unknown, kept };
+  return { unknown: unknown + unreadable.length, kept, unmarked, unreadable };
 });
 export const countUnknownRecords = () => Effect.map(compareRecords(), ({ unknown }) => unknown);
 

@@ -351,3 +351,28 @@ it("leaves the word of a later cleanup alone", async () => {
   ).catch(() => {});
   expect((await getSystemStatus(store)).cleanupProblem).toBe("DATABASE_BEHIND");
 });
+
+it("gives old records their mark a few at a time, and erases nothing until all have it", async () => {
+  const names = Array.from({ length: 101 }, (_, i) => `old-${i}`);
+  await upload("the same page"); // Or each of them would store a copy of its own.
+  await Promise.all(names.map((name) => publish(name, 0, "the same page")));
+  for (const name of names) {
+    const key = `journal/versions/${name}/00000001.json`;
+    await copyRecord(key, key);
+  }
+  await upload("unused");
+  let queries = 0;
+  const counting = new Proxy(db, {
+    get(target, property) {
+      if (property === "prepare") queries++;
+      const value = Reflect.get(target, property);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const first = await runDailyMaintenance({ db: counting, bucket }, inDays(2));
+  expect(first).toMatchObject({ problem: null, removed: 0 });
+  // Cloudflare allows 50 for each run, or 1000 where they are paid for.
+  expect(queries).toBeLessThan(30);
+  expect(await runHourlyMaintenance(store)).toMatchObject({ state: "current" });
+  expect(await runDailyMaintenance(store, inDays(2))).toMatchObject({ removed: 1 });
+});

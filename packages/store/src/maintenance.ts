@@ -114,11 +114,18 @@ const compareWithJournal = Effect.fn("compareWithJournal")(function* (unwritten:
   if (unwritten === 0 && (yield* countPendingJournal()) > 0) {
     return { state: "waiting" as const, kept: 0 };
   }
-  let { unknown, kept } = yield* compareRecords();
+  let compared = yield* compareRecords();
   // A publish that was just being confirmed looks the same for a moment.
-  if (unknown > 0) ({ unknown, kept } = yield* compareRecords());
-  if (unknown === 0 && !(yield* isDatabaseBlank)) return { state: "current" as const, kept };
-  yield* Console.error({ event: "database_behind", unknownRecords: unknown });
+  if (compared.unknown > 0) compared = yield* compareRecords();
+  const { unknown, kept, unmarked, unreadable } = compared;
+  if (unknown === 0 && !(yield* isDatabaseBlank)) {
+    return { state: unmarked > 0 ? ("waiting" as const) : ("current" as const), kept };
+  }
+  yield* Console.error({
+    event: "database_behind",
+    unknownRecords: unknown,
+    ...(unreadable.length > 0 && { unreadable: unreadable.slice(0, 10) }),
+  });
   return { state: "behind" as const, kept };
 });
 
