@@ -1,7 +1,7 @@
 /**
  * The first run of any code is many times slower than the next, and on the free plan a request may
- * use only 10 ms. With few readers, most requests are the first one of their Worker. So each Worker
- * answers these made-up requests while it starts, which has a limit of its own.
+ * use only 10 ms. With few readers, many requests are the first one of a new copy. So each copy of the
+ * public Worker answers these made-up requests while it starts, which has a limit of its own.
  *
  * No data is involved: this database gives the same row to every question.
  */

@@ -456,3 +456,31 @@ it("does not replace the warning about D1 by one that says less", async () => {
   await expect(runDailyMaintenance(lost)).rejects.toThrow();
   expect((await getSystemStatus(store)).cleanupProblem).toBe("DATABASE_BEHIND");
 });
+
+it("says that a cleanup failed which Cloudflare stopped halfway", async () => {
+  await publish("a", 0, "one");
+  let isUnderWay = () => {};
+  const underWay = new Promise<void>((resolve) => {
+    isUnderWay = resolve;
+  });
+  // What was stopped never goes on, and has no chance to say so.
+  const list = () => {
+    isUnderWay();
+    return new Promise<never>(() => {});
+  };
+  const stopped = { db, bucket: { list, get: list, put: list } as unknown as R2Bucket };
+  void runDailyMaintenance(stopped);
+  await underWay;
+  const problem = async () => (await getSystemStatus(store)).cleanupProblem;
+  expect(await problem()).toBeNull(); // It may still be running.
+  const earlier = new Date(Date.now() - DAY).toISOString();
+  await db
+    .prepare("UPDATE system_state SET value = ?1 WHERE key = 'cleanup_started_at'")
+    .bind(earlier)
+    .run();
+  expect(await problem()).toBe("FAILED");
+
+  await runDailyMaintenance(store);
+  expect(await problem()).toBeNull();
+  expect(await count("system_state", "key = 'cleanup_started_at'")).toBe(0);
+});

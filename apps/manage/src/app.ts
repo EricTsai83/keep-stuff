@@ -83,8 +83,9 @@ const respond = Effect.fn("respond")(function* (visit: Visit, accessKeys: Access
   const response = request.method === "HEAD" ? new Response(null, answer) : answer;
   response.headers.set("X-Content-Type-Options", "nosniff");
   response.headers.set("Referrer-Policy", "no-referrer");
-  // `pnpm release --maintenance` waits until no copy of this Worker answers without it.
-  if (inMaintenance(env)) response.headers.set(MAINTENANCE_HEADER, "true");
+  // `pnpm release --maintenance` waits until no copy of this Worker answers without it. The public
+  // pages come from the other Worker, which says so itself.
+  if (inMaintenance(env) && !isPublicPage(visit)) response.headers.set(MAINTENANCE_HEADER, "true");
   if (env.SITE_ORIGIN.startsWith("https:")) {
     response.headers.set("Strict-Transport-Security", "max-age=31536000");
   }
@@ -93,11 +94,13 @@ const respond = Effect.fn("respond")(function* (visit: Visit, accessKeys: Access
 
 const isUnder = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
 const isRead = ({ method }: Request) => method === "GET" || method === "HEAD";
+const isPublicPage = ({ request, path }: Visit) =>
+  isRead(request) && PUBLIC_PATHS.some((folder) => isUnder(path, folder));
 
 /** Decides who may come in, from the most public address to the most private one. */
 const route = Effect.fn("route")(function* (visit: Visit, accessKeys: AccessKeys) {
   const { request, path, env, context } = visit;
-  if (isRead(request) && PUBLIC_PATHS.some((folder) => isUnder(path, folder))) {
+  if (isPublicPage(visit)) {
     return yield* publicPage(visit);
   }
 

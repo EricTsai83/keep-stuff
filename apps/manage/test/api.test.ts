@@ -472,6 +472,11 @@ describe("maintenance mode", () => {
       (await send("/api/v1/items", {}, overrides)).headers.has("X-KeepStuff-Maintenance");
     expect(await isMarked(closed)).toBe(true);
     expect(await isMarked()).toBe(false);
+
+    // The other Worker may still be open, and then this one must not speak for it.
+    const pages = { fetch: async () => new Response("open") } as never;
+    const passedOn = await send("/explore/", {}, { ...closed, PUBLIC_PAGES: pages });
+    expect(passedOn.headers.has("X-KeepStuff-Maintenance")).toBe(false);
   });
 
   it("lets nobody back up a database that is being restored", async () => {

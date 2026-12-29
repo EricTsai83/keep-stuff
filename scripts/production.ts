@@ -37,10 +37,9 @@ export async function requireOpenSite(): Promise<void> {
   process.exit(1);
 }
 
-const siteOrigin = () => /"SITE_ORIGIN": "([^"]+)"/.exec(productionSettings("manage"))?.[1];
+const originOf = (name: "SITE_ORIGIN" | "CONTENT_ORIGIN") =>
+  new RegExp(`"${name}": "([^"]+)"`).exec(productionSettings("manage"))?.[1];
 
-/** One for each Worker: the first is answered by the content Worker, the second by the other. */
-const CLOSED_PATHS = ["/explore/index.json", "/api/v1/items"];
 const PROBES_PER_ROUND = 3;
 const QUIET_MS = 60_000;
 const LONGEST_WAIT_MS = 5 * 60_000;
@@ -51,39 +50,51 @@ const LONGEST_WAIT_MS = 5 * 60_000;
  */
 export async function waitUntilClosed(): Promise<void> {
   console.log("\nWaiting until every copy of both Workers is closed. This takes a minute or more.");
+  const [site, content] = [originOf("SITE_ORIGIN"), originOf("CONTENT_ORIGIN")];
+  // Only the management Worker answers the first one. The others are answers of the content Worker:
+  // passed on, and its own.
+  const urls = [`${site}/api/v1/items`, `${site}/explore/index.json`, `${content}/`];
   const started = Date.now();
   let quietSince = started;
+  let problem = "";
   while (Date.now() - quietSince < QUIET_MS) {
     if (Date.now() - started > LONGEST_WAIT_MS) {
       console.error(
-        `Some answers still come from an open site. Do not restore anything yet. Run "pnpm release
---maintenance" again.`,
+        `Could not make sure that the site is closed: ${problem}. Do not restore anything yet. Run
+"pnpm release --maintenance" again.`,
       );
       process.exit(1);
     }
-    const urls = CLOSED_PATHS.map((path) => siteOrigin() + path);
-    const probes = Array.from({ length: PROBES_PER_ROUND }, () => urls.map(isClosed)).flat();
-    if ((await Promise.all(probes)).includes(false)) quietSince = Date.now();
+    const probes = Array.from({ length: PROBES_PER_ROUND }, () => urls.map(findOpen)).flat();
+    const found = (await Promise.all(probes)).find((answer) => answer !== null);
+    if (found) {
+      problem = found;
+      quietSince = Date.now();
+    }
     await sleep(1000);
   }
 }
 
-/** Uses a new connection every time, because one that stays open can keep reaching the same copy. */
-const isClosed = (url: string) =>
-  new Promise<boolean>((resolve) => {
+/**
+ * Returns null if the address is closed, and otherwise what is wrong. Uses a new connection every
+ * time, because one that stays open can keep reaching the same copy.
+ */
+const findOpen = (url: string) =>
+  new Promise<string | null>((resolve) => {
     const probe = request(url, { agent: false, timeout: 10_000 }, (response) => {
       response.resume();
-      resolve("x-keepstuff-maintenance" in response.headers);
+      const isClosed = "x-keepstuff-maintenance" in response.headers;
+      resolve(isClosed ? null : `${url} is still open`);
     });
-    probe.on("timeout", () => probe.destroy());
-    probe.on("error", () => resolve(false));
+    probe.on("timeout", () => probe.destroy(new Error("no answer within 10 seconds")));
+    probe.on("error", (error) => resolve(`${url} could not be reached (${error.message})`));
     probe.end();
   });
 
 export async function readSiteState(): Promise<"open" | "closed" | { problem: string }> {
   try {
     const signal = AbortSignal.timeout(20_000);
-    const response = await fetch(`${siteOrigin()}/explore/index.json`, {
+    const response = await fetch(`${originOf("SITE_ORIGIN")}/explore/index.json`, {
       signal,
       redirect: "manual",
     });

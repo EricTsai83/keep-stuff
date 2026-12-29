@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { BLOB_PREFIX, sweepBlobs } from "./blobs.ts";
 import { inBucket } from "./bucket.ts";
-import { all, batch, first, run } from "./database.ts";
+import { all, batch, first, run, type Statement } from "./database.ts";
 import { purgeDeletedItems } from "./deletion.ts";
 import {
   applyRevocations,
@@ -24,12 +24,15 @@ import {
   readState,
   rebuildBatch,
   setState,
-  startCleanup,
   writeState,
 } from "./system-state.ts";
 
 const LAST_RUN = "last_maintenance_at";
 const CLEANUP_PROBLEM = "cleanup_problem";
+/** There only while a cleanup runs, or if Cloudflare stopped it before it could say anything. */
+const CLEANUP_STARTED = "cleanup_started_at";
+/** Cloudflare stops scheduled work after 15 minutes at the latest. */
+const LONGEST_CLEANUP_MS = 20 * 60 * 1000;
 export const LAST_BACKUP = "last_backup_at";
 /** `pnpm release` reads this before it opens the site again. See scripts/production.ts. */
 const REBUILT_AT = "rebuilt_at";
@@ -68,7 +71,15 @@ const cleanUp = Effect.fn("cleanUp")(function* (time: number, cleanup: string) {
   const nothing = { isWaiting: false, purged: 0, removed: 0 };
   // Restoring D1 takes this back as well. A cleanup that is under way then notices, instead of
   // erasing the files of versions that D1 has just forgotten. So it comes before the comparison.
-  yield* Effect.tapError(startCleanup(cleanup), () =>
+  const start = run(
+    `INSERT INTO system_state (key, value) VALUES (?1, ?2), (?3, ?4)
+     ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+    CLEANUP_RUN,
+    cleanup,
+    CLEANUP_STARTED,
+    yield* now,
+  );
+  yield* Effect.tapError(start, () =>
     // An earlier warning says more. This cleanup has not found out anything.
     run(
       "INSERT INTO system_state (key, value) VALUES (?1, 'FAILED') ON CONFLICT (key) DO NOTHING",
@@ -89,11 +100,18 @@ const cleanUp = Effect.fn("cleanUp")(function* (time: number, cleanup: string) {
   return { ...nothing, problem, purged, removed };
 });
 
+const endCleanup = (cleanup: string): Statement => [
+  `DELETE FROM system_state WHERE key = ?1 AND ${isLatestCleanup("?2")}`,
+  CLEANUP_STARTED,
+  cleanup,
+];
+
 /** Tells the management UI how a cleanup went, unless there has been another one since. */
 const reportCleanup = (problem: CleanupProblem | null, cleanup: string) => {
   const isLatest = isLatestCleanup("?2");
   return batch([
     [`DELETE FROM system_state WHERE key = ?1 AND ${isLatest}`, CLEANUP_PROBLEM, cleanup],
+    endCleanup(cleanup),
     [
       `INSERT INTO system_state (key, value)
        SELECT ?1, ?3 WHERE ?3 IS NOT NULL AND ${isLatest}
@@ -111,7 +129,9 @@ export const runDailyMaintenance = Effect.fn("runDailyMaintenance")(function* (a
   const cleanup = crypto.randomUUID();
   return yield* Effect.onExit(cleanUp(time, cleanup), (exit) => {
     if (Exit.isFailure(exit)) return reportCleanup("FAILED", cleanup);
-    return exit.value.isWaiting ? Effect.void : reportCleanup(exit.value.problem, cleanup);
+    return exit.value.isWaiting
+      ? run(...endCleanup(cleanup))
+      : reportCleanup(exit.value.problem, cleanup);
   });
 });
 
@@ -152,14 +172,20 @@ const isDatabaseBlank = Effect.gen(function* () {
 /** What the scheduled work last reported, for the management UI. */
 export const getMaintenanceState = Effect.fn("getMaintenanceState")(function* () {
   const rows = yield* all<{ key: string; value: string }>(
-    "SELECT key, value FROM system_state WHERE key IN (?1, ?2)",
+    "SELECT key, value FROM system_state WHERE key IN (?1, ?2, ?3)",
     LAST_RUN,
     CLEANUP_PROBLEM,
+    CLEANUP_STARTED,
   );
   const state = new Map(rows.map((row) => [row.key, row.value]));
+  const started = state.get(CLEANUP_STARTED);
+  const wasStopped =
+    started !== undefined &&
+    (yield* Clock.currentTimeMillis) - Date.parse(started) > LONGEST_CLEANUP_MS;
   return {
     lastMaintenanceAt: state.get(LAST_RUN) ?? null,
-    cleanupProblem: (state.get(CLEANUP_PROBLEM) ?? null) as CleanupProblem | null,
+    cleanupProblem: (state.get(CLEANUP_PROBLEM) ??
+      (wasStopped ? "FAILED" : null)) as CleanupProblem | null,
   };
 });
 
@@ -186,7 +212,7 @@ export const startRebuild = Effect.gen(function* () {
  */
 export const finishRebuild = Effect.fn("finishRebuild")(function* (rebuild: string) {
   yield* rebuildBatch(rebuild, [
-    ["DELETE FROM system_state WHERE key = ?1", CLEANUP_PROBLEM],
+    ["DELETE FROM system_state WHERE key IN (?1, ?2)", CLEANUP_PROBLEM, CLEANUP_STARTED],
     // Without ELSE, the value is NULL, which fails NOT NULL and rolls back.
     [
       `INSERT INTO system_state (key, value)
