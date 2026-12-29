@@ -211,7 +211,7 @@ keepstuff export --out ~/Backups/keepstuff
 
 1. 依第 2 到 4 節重新建立服務，最後改用 `pnpm release --maintenance`。
 2. 在管理介面建立一個 token，勾選「讀取」「保存草稿」「匯入備份」，並執行 `keepstuff login --url https://<管理網址>`。
-3. 執行 `keepstuff import ~/Backups/keepstuff`。同一個網站一次只執行一個匯入，期間不要重建或更改分享。若中斷或回報 `RESTORE_INCOMPLETE`，依 `failed` 的原因修正後重新執行到完成。用 `--json` 可取得已確認停止分享的 ID 清單 `unshared`。若整個程序被中止，先前處理過的作品也可能已經停止分享。
+3. 執行 `keepstuff import ~/Backups/keepstuff`。同一個網站一次只執行一個匯入，期間不要重建或更改分享。若回報 `RESTORE_INCOMPLETE`，依 `failed` 的原因修正後重新執行到完成。用 `--json` 可取得已確認停止分享的 ID 清單 `unshared`。**匯入失敗的作品也可能已停止分享**，例如停止分享後才發現本機缺檔，這件作品就會同時列在 `failed` 和 `unshared`。若整個程序被中止，先前處理過的作品也可能已停止分享，請重新執行匯入到完成。
 4. 在「設定」按「開始重建」，確認「所有檔案都在」。
 5. 依「重新開放前的檢查」確認，撤銷這個 token，再執行 `pnpm release`。
 
