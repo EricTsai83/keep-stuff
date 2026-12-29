@@ -561,6 +561,9 @@ const MARKS_PER_RUN = 100;
 /** Matches no decision and no version. */
 const UNREADABLE = "unreadable";
 
+const keyOfListed = (name: "versions" | "sharing", id: string, number: number) =>
+  `${JOURNAL[name]}${id}/${sequence(number)}.json`;
+
 /**
  * Records are told apart by a mark that the listing shows. One from before there was any is written
  * again, as it is, with its mark. If that fails, it stays without for now.
@@ -570,7 +573,7 @@ const giveMark = Effect.fn("giveMark")(function* (
   listed: ListedRecord,
 ) {
   const [id, number] = listed;
-  const key = `${JOURNAL[name]}${id}/${sequence(number)}.json`;
+  const key = keyOfListed(name, id, number);
   const write = Effect.gen(function* () {
     const object = yield* inBucket((bucket) => bucket.get(key));
     if (!object) return;
@@ -601,6 +604,7 @@ const giveMark = Effect.fn("giveMark")(function* (
  */
 export const compareRecords = Effect.fn("compareRecords")(function* () {
   const unreadable = yield* listUnknownFolders;
+  const damaged: string[] = [];
   let [unknown, kept, unmarked, marksLeft] = [0, 0, 0, MARKS_PER_RUN];
   for (const name of LISTED_NAMES) {
     let cursor: string | undefined;
@@ -614,6 +618,8 @@ export const compareRecords = Effect.fn("compareRecords")(function* () {
           discard: true,
         });
         marksLeft -= next.length;
+        const odd = next.filter(([, , mark]) => mark === UNREADABLE);
+        damaged.push(...odd.map(([id, number]) => keyOfListed(name, id, number)));
         unmarked += bare.length + next.filter(([, , mark]) => mark === null).length;
       }
       // D1 is asked after R2 was listed, so an operation finishing in between is known to both.
@@ -629,7 +635,9 @@ export const compareRecords = Effect.fn("compareRecords")(function* () {
       cursor = page.cursor;
     } while (cursor);
   }
-  return { unknown: unknown + unreadable.length, kept, unmarked, unreadable };
+  // Those that are damaged are among the unknown ones already, unless their item was deleted.
+  unknown += unreadable.length;
+  return { unknown, kept, unmarked, unreadable: [...unreadable, ...damaged] };
 });
 export const countUnknownRecords = () => Effect.map(compareRecords(), ({ unknown }) => unknown);
 

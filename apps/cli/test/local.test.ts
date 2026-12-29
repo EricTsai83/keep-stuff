@@ -88,12 +88,15 @@ describe("checking a page", () => {
 
     const target = await folder({ "index.html": "" });
     await symlink(target, join(linked, "link"));
-    for (const name of ["link", "link/", "link//", "link/."]) {
-      expect((await readPage(`${linked}/${name}`)).issues[0]?.message).toContain("not a file or");
-      const { issues } = await readPage(target, `${linked}/${name}`);
-      expect(issues[0]?.message).toContain("not a file or");
+    expect((await readPage(`${linked}/link`)).issues[0]?.message).toContain("not a file or");
+    expect((await readPage(target, `${linked}/link`)).issues[0]?.message).toContain(
+      "not a file or",
+    );
+    // As everywhere, a slash at the end asks for the folder that it leads to. Shells add it.
+    for (const name of ["link/", "link//", "link/."]) {
+      expect((await readPage(`${linked}/${name}`)).issues).toEqual([]);
+      expect((await readPage(target, `${linked}/${name}`)).issues).toEqual([]);
     }
-    expect((await readPage(`${target}/`)).issues).toEqual([]);
 
     // What was looked at is what is read, also where the way to it leads through a link.
     const root = await folder({ "page.html": "<title>Seen</title>", "real/sub/x": "" });
@@ -101,8 +104,10 @@ describe("checking a page", () => {
     await symlink(join(root, "secret.html"), join(root, "real/page.html"));
     await symlink(join(root, "real/sub"), join(root, "alias"));
     for (const way of ["alias", "missing"]) {
-      expect((await readPage(`${root}/${way}/../page.html`)).metadata.title).toBe("Seen");
+      const { issues } = await readPage(`${root}/${way}/../page.html`);
+      expect(issues[0]?.message).toContain("not a file or");
     }
+    expect((await readPage(`${root}/real/../page.html`)).metadata.title).toBe("Seen");
   });
 
   it("leaves private files out of the source with a warning", async () => {

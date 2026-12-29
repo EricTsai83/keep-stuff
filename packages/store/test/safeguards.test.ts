@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   actor,
   count,
@@ -175,7 +175,7 @@ it("keeps the files of the version that a deleted item had in the journal", asyn
   await rebuild();
   // Nothing is wrong that the owner could settle, so there is no warning either.
   const early = await runDailyMaintenance(store, inDays(2));
-  expect(early).toEqual({ purged: 0, removed: 0, problem: null });
+  expect(early).toMatchObject({ purged: 0, removed: 0, problem: null });
   expect(await filesLeft()).toBe(2);
   const last = await runDailyMaintenance(store, inDays(RETENTION_DAYS + 2));
   expect(last).toMatchObject({ purged: 1, removed: 0 });
@@ -388,12 +388,34 @@ it("gives old records their mark a few at a time, and erases nothing until all h
   expect(await runDailyMaintenance(store, inDays(2))).toMatchObject({ removed: 1 });
 });
 
-it("says that a cleanup failed whose very first answer was lost", async () => {
-  const lost = interruptedQuery("after", "INSERT INTO system_state", () =>
-    Promise.reject(new Error("Network connection lost.")),
-  );
-  await expect(runDailyMaintenance(lost)).rejects.toThrow();
+it.each(["before", "after"] as const)(
+  "says that a cleanup failed whose connection was lost %s its very first write",
+  async (moment) => {
+    await publish("a", 0, "one");
+    await runDailyMaintenance(store);
+    const lost = interruptedQuery(moment, "INSERT INTO system_state", () =>
+      Promise.reject(new Error("Network connection lost.")),
+    );
+    await expect(runDailyMaintenance(lost)).rejects.toThrow();
+    expect((await getSystemStatus(store)).cleanupProblem).toBe("FAILED");
+  },
+);
+
+it("keeps a warning while a cleanup has to wait, and names a record that is damaged", async () => {
+  await publish("a", 0, "one");
+  await share("a");
+  const key = "journal/sharing/a/00000001.json";
+  await copyRecord(key, key);
+  await db.exec("INSERT INTO system_state (key, value) VALUES ('cleanup_problem', 'FAILED')");
+  const unread = failingStore("get", (name) => name === key);
+  expect(await runDailyMaintenance(unread)).toMatchObject({ problem: null, removed: 0 });
   expect((await getSystemStatus(store)).cleanupProblem).toBe("FAILED");
+
+  await bucket.put(key, "{");
+  const log = vi.spyOn(console, "error");
+  expect(await runDailyMaintenance(store)).toMatchObject({ problem: "DATABASE_BEHIND" });
+  expect(JSON.stringify(log.mock.calls)).toContain(key);
+  log.mockRestore();
 });
 
 it("replaces no record that is about something else, although its content is the same", async () => {

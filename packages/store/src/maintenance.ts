@@ -19,7 +19,6 @@ import {
 import { now } from "./state.ts";
 import {
   CLEANUP_RUN,
-  isLatestCleanup,
   REBUILD_RUN,
   readState,
   rebuildBatch,
@@ -65,44 +64,49 @@ export const runHourlyMaintenance = Effect.fn("runHourlyMaintenance")(function* 
  * sure that D1 can be trusted to know which files are needed.
  */
 const cleanUp = Effect.fn("cleanUp")(function* (time: number, cleanup: string) {
-  const nothing = { purged: 0, removed: 0 };
+  const nothing = { isWaiting: false, purged: 0, removed: 0 };
   // Restoring D1 takes this back as well. A cleanup that is under way then notices, instead of
   // erasing the files of versions that D1 has just forgotten. So it comes before the comparison.
-  yield* startCleanup(cleanup);
+  const previous = yield* readState(CLEANUP_RUN);
+  yield* Effect.tapError(startCleanup(cleanup), () => reportCleanup("FAILED", previous));
   const { failed: unwritten } = yield* retryPendingJournal();
   const { state, kept } = yield* compareWithJournal(unwritten);
   if (state === "behind") return { problem: "DATABASE_BEHIND" as const, ...nothing };
-  if (state === "waiting") return { problem: null, ...nothing };
+  if (state === "waiting") return { ...nothing, problem: null, isWaiting: true };
 
   const { purged, failed } = yield* purgeDeletedItems(time, cleanup);
   // Only the journal knows which files these versions need. Purging their items settles it.
   const { removed } = yield* sweepBlobs(time, cleanup, kept === 0);
   const lostRecords = yield* markLostRecords(cleanup);
   if (lostRecords > 0) yield* Console.error({ event: "journal_records_lost", lostRecords });
-  return { problem: failed === 0 ? null : ("FAILED" as const), purged, removed };
+  const problem = failed === 0 ? null : ("FAILED" as const);
+  return { ...nothing, problem, purged, removed };
 });
 
-/** Also leaves word of how it went, for the management UI, unless that is out of date. */
+/** Tells the management UI how a cleanup went, unless another one than expected is the latest. */
+const reportCleanup = (problem: CleanupProblem | null, latest: string | null) => {
+  const isLatest = `(SELECT value FROM system_state WHERE key = '${CLEANUP_RUN}') IS ?2`;
+  return batch([
+    [`DELETE FROM system_state WHERE key = ?1 AND ${isLatest}`, CLEANUP_PROBLEM, latest],
+    [
+      `INSERT INTO system_state (key, value)
+       SELECT ?1, ?3 WHERE ?3 IS NOT NULL AND ${isLatest}
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+      CLEANUP_PROBLEM,
+      latest,
+      problem,
+    ],
+  ]);
+};
+
+/** Also leaves word of how it went. One that has to wait has found out nothing new. */
 export const runDailyMaintenance = Effect.fn("runDailyMaintenance")(function* (at?: number) {
   const time = at ?? (yield* Clock.currentTimeMillis);
   const cleanup = crypto.randomUUID();
-  return yield* Effect.onExit(cleanUp(time, cleanup), (exit) =>
-    batch([
-      [
-        `DELETE FROM system_state WHERE key = ?1 AND ${isLatestCleanup("?2")}`,
-        CLEANUP_PROBLEM,
-        cleanup,
-      ],
-      [
-        `INSERT INTO system_state (key, value)
-         SELECT ?1, ?3 WHERE ?3 IS NOT NULL AND ${isLatestCleanup("?2")}
-         ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-        CLEANUP_PROBLEM,
-        cleanup,
-        Exit.isSuccess(exit) ? exit.value.problem : "FAILED",
-      ],
-    ]),
-  );
+  return yield* Effect.onExit(cleanUp(time, cleanup), (exit) => {
+    if (Exit.isFailure(exit)) return reportCleanup("FAILED", cleanup);
+    return exit.value.isWaiting ? Effect.void : reportCleanup(exit.value.problem, cleanup);
+  });
 });
 
 /**

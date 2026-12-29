@@ -1,4 +1,4 @@
-import { basename, join, resolve } from "node:path";
+import { basename, join } from "node:path";
 import {
   ENTRY_FILE,
   type FileKind,
@@ -22,22 +22,18 @@ type FoundFiles = { files: FoundFile[]; issues: Issue[] };
 /** Files the operating system scatters around. Nobody means to publish them. */
 const SYSTEM_FILES = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
 
-/** Looking and reading have to mean the same file, also where the way to it leads through a link. */
-const absolute = (path: string) => (path === "" ? path : resolve(path));
-
 /** Reads a page: one HTML file, or a folder with an index.html. */
 export const readSite = (input: string) => Effect.flatMap(findSite(input), hashFiles);
 
 /** Lists what `readSite` would read, without opening the files. */
 export const findSite = Effect.fn("findSite")(function* (input: string) {
-  const absolutePath = absolute(input);
-  const stats = yield* inspect(absolutePath);
-  if (stats?.type === "File") {
+  const found = yield* inspect(input);
+  if (found?.type === "File") {
     if (!/\.html?$/i.test(input)) {
       const issues = [error("INVALID_INPUT", basename(input), "is not an HTML file")];
       return { files: [], issues } satisfies FoundFiles;
     }
-    const size = Number(stats.size);
+    const { absolutePath, size } = found;
     const file = { kind: "site" as const, path: ENTRY_FILE, absolutePath, size };
     return { files: [file], issues: sizeIssues([file]) } satisfies FoundFiles;
   }
@@ -51,11 +47,19 @@ export const findSite = Effect.fn("findSite")(function* (input: string) {
 /** Reads editable source. Files that must not be uploaded are left out with a warning. */
 export const readSource = (input: string) => Effect.flatMap(findFiles("source", input), hashFiles);
 
-/** Links are looked at themselves, not followed. Null if there is nothing to look at. */
-const inspect = Effect.fn("inspect")(function* (path: string) {
-  const fs = yield* FileSystem.FileSystem;
-  return yield* fs.lstat(path).pipe(Effect.catch(() => Effect.succeed(null)));
-});
+/**
+ * A link is looked at itself, not followed, unless there is a slash at its end. The way to it may lead
+ * through others, so this also tells the real path, for reading just what was looked at. Null if
+ * there is nothing to look at.
+ */
+const inspect = Effect.fn("inspect")(
+  function* (path: string) {
+    const fs = yield* FileSystem.FileSystem;
+    const { type, size } = yield* fs.lstat(path);
+    return { type, size: Number(size), absolutePath: yield* fs.realPath(path) };
+  },
+  Effect.catch(() => Effect.succeed(null)),
+);
 
 const findFiles = Effect.fn("findFiles")(function* (kind: FileKind, root: string) {
   const fs = yield* FileSystem.FileSystem;
@@ -92,12 +96,12 @@ const findFiles = Effect.fn("findFiles")(function* (kind: FileKind, root: string
       }
     }
   });
-  const start = absolute(root);
-  if ((yield* inspect(start))?.type !== "Directory") {
+  const start = yield* inspect(root);
+  if (start?.type !== "Directory") {
     issues.push(error("INVALID_INPUT", root, "is not a file or folder"));
     return { files, issues };
   }
-  yield* visit(start, "");
+  yield* visit(start.absolutePath, "");
 
   const collision = findPathCollision(files.map((file) => file.path));
   if (collision)
