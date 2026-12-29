@@ -537,6 +537,202 @@ it("loses no newer draft of an export that was killed, when the server went back
   expect(JSON.parse(await readFile(kept, "utf8")).revision).toBe(6);
 });
 
+type Shown = { visibility: "public" | "private"; publicId: string | null };
+const aLink: Shown = { visibility: "public", publicId: "abcdefgh12345678" };
+const sharingOf = (itemId: string, revision: number, shown = aLink) => ({
+  schemaVersion: 1,
+  type: "sharing",
+  itemId,
+  revision,
+  ...shown,
+});
+
+/** Leaves a version as an export does that is killed before it moves it into its place. */
+async function leavePartialVersion(folder: string, id: string, version: number, page: string) {
+  const partial = join(folder, `items/${id}/versions/${version}.partial`);
+  await mkdir(join(partial, "site"), { recursive: true });
+  await writeFile(join(partial, "site/index.html"), page);
+  const record = { schemaVersion: 1, type: "version", ...(await versionOf(id, page)), version };
+  await writeFile(join(partial, "version.json"), JSON.stringify(record));
+  return partial;
+}
+
+it("does not share a version that a stopped export has left behind", async () => {
+  const folder = await backupOf("shared", "closed", "kept");
+  for (const id of ["shared", "closed", "kept"]) {
+    await leavePartialVersion(folder, id, 2, "never shared");
+    const shown = id === "closed" ? { visibility: "private" as const, publicId: null } : aLink;
+    const text = JSON.stringify(sharingOf(id, 1, shown));
+    await writeFile(join(folder, `items/${id}/sharing.json`), text);
+  }
+  const restored: string[] = [];
+  const { api } = await serveRoutes({
+    // People can see this one already, so its latest version would be shown at once.
+    "GET /items/kept": async () => ({
+      id: "kept",
+      visibility: "public",
+      latestVersion: 1,
+      versions: [listed(await versionOf("kept", "kept"))],
+    }),
+    "POST /blobs/missing": () => ({ missing: [] }),
+    "POST /restore/records": (_, body) => {
+      const { itemId, type, version = "" } = JSON.parse(body);
+      restored.push(`${itemId} ${type}${version}`);
+      return { ok: true };
+    },
+    "PUT /items/shared/draft": () => ({}),
+    "PUT /items/closed/draft": () => ({}),
+  });
+  await expect(importCommand(api, folder, { json: true })).rejects.toMatchObject({
+    code: "RESTORE_INCOMPLETE",
+    details: {
+      items: 2,
+      unshared: ["shared"],
+      failed: [{ id: "kept", message: expect.stringContaining("Make it private first") }],
+    },
+  });
+  expect(restored.sort()).toEqual([
+    "closed sharing",
+    "closed version1",
+    "closed version2",
+    "kept version1",
+    "shared version1",
+    "shared version2",
+  ]);
+});
+
+it("leaves no copy behind that a later import could take for a part of the backup", async () => {
+  const folder = await backupOf("tidy");
+  const versions = join(folder, "items/tidy/versions");
+  await leavePartialVersion(folder, "tidy", 1, "forgotten");
+  await leavePartialVersion(folder, "tidy", 2, "forgotten too");
+  await mkdir(join(versions, "2.previous"));
+  await writeFile(join(versions, "2.previous/version.json"), "{");
+  // Both drafts are newer than the one of the server, which went back in time.
+  await leavePartialDraft(folder, "tidy", "there");
+  const draft = join(folder, "items/tidy/draft/draft.json");
+  await writeFile(draft, JSON.stringify(await draftOf("tidy", 5, "tidy")));
+  const older = await draftOf("tidy", 3, "older");
+  const { api } = await serveRoutes({
+    "GET /deletions": () => ({ deletions: [] }),
+    "GET /items": () => list("tidy"),
+    "GET /items/tidy": async () => ({
+      id: "tidy",
+      latestVersion: 1,
+      draftRevision: 3,
+      draftFingerprint: older.fingerprint,
+      versions: [listed(await versionOf("tidy", "tidy"))],
+    }),
+    "GET /items/tidy/sharing": () => ({ sharing: sharingOf("tidy", 1) }),
+    "GET /items/tidy/draft": () => older,
+    "GET /items/tidy/draft/files/site/index.html": () => "older",
+    "POST /backups": () => ({ ok: true }),
+  });
+  await exportCommand(api, { out: folder, json: true });
+  const withoutTime = (names: string[]) => names.map((name) => name.replace(/\d{5,}$/, "")).sort();
+  expect(withoutTime(await readdir(versions))).toEqual([
+    "1",
+    "1.replaced-",
+    "2.replaced-",
+    "2.replaced-",
+  ]);
+  expect(await readFile(join(versions, "1/site/index.html"), "utf8")).toBe("tidy");
+  const names = await readdir(join(folder, "items/tidy"));
+  expect(withoutTime(names)).toEqual([
+    "draft",
+    "draft.replaced-",
+    "draft.replaced-",
+    "sharing.json",
+    "versions",
+  ]);
+  const aside = names.filter((name) => name.startsWith("draft.replaced-"));
+  const revisions = aside.map(async (name) => {
+    const record = await readFile(join(folder, "items/tidy", name, "draft.json"), "utf8");
+    return JSON.parse(record).revision;
+  });
+  expect((await Promise.all(revisions)).sort()).toEqual([5, 6]);
+});
+
+it("does not count a copy that it knows is damaged as a backup, now or later", async () => {
+  const folder = await backupOf("broken");
+  const versions = join(folder, "items/broken/versions");
+  await rename(join(versions, "1"), join(versions, "1.partial"));
+  await writeFile(join(versions, "1.partial/site/index.html"), "br0ken"); // Of the same size.
+  let isWorking = false;
+  const version = await versionOf("broken", "broken");
+  const { api } = await serveRoutes({
+    "GET /deletions": () => ({ deletions: [] }),
+    "GET /items": () => list("broken"),
+    "GET /items/broken": async () => ({
+      id: "broken",
+      latestVersion: 1,
+      draftRevision: 1,
+      draftFingerprint: version.fingerprint,
+      versions: [listed(version)],
+    }),
+    "GET /items/broken/sharing": () => ({ sharing: null }),
+    "GET /items/broken/versions/1": () => version,
+    "GET /items/broken/versions/1/files/site/index.html": () => (isWorking ? "broken" : undefined),
+    "POST /backups": () => ({ ok: true }),
+  });
+  for (const _ of [1, 2]) {
+    await expect(exportCommand(api, { out: folder, json: true })).rejects.toMatchObject({
+      code: "BACKUP_INCOMPLETE",
+    });
+    // It may be the last one, and most of it may be fine.
+    expect(await readdir(versions)).toContain("1.previous");
+  }
+  isWorking = true;
+  await exportCommand(api, { out: folder, json: true });
+  expect(await readdir(versions)).toEqual(["1"]);
+  expect(await readFile(join(versions, "1/site/index.html"), "utf8")).toBe("broken");
+});
+
+it("restores the copy that it can read, and a withdrawal of a page never published", async () => {
+  const folder = await backupOf("whole", "sketch");
+  await leavePartialVersion(folder, "whole", 1, "whole");
+  const unreadable = [
+    join(folder, "items/whole/versions/1.partial/version.json"),
+    join(folder, "items/whole/draft.partial"),
+  ];
+  await leavePartialDraft(folder, "whole", "there");
+  for (const path of unreadable) await chmod(path, 0o000);
+  await rm(join(folder, "items/sketch/versions"), { recursive: true });
+  const withdrawn = sharingOf("sketch", 1, { visibility: "private", publicId: null });
+  await writeFile(join(folder, "items/sketch/sharing.json"), JSON.stringify(withdrawn));
+  const { api, calls } = await serveRoutes({
+    "POST /blobs/missing": () => ({ missing: [] }),
+    "POST /restore/records": () => ({ ok: true }),
+    "PUT /items/whole/draft": () => ({}),
+    "PUT /items/sketch/draft": () => ({}),
+  });
+  await importCommand(api, folder, { json: true });
+  const ofSketch = calls.filter((call) => /sketch.draft|records/.test(call));
+  expect(ofSketch).toHaveLength(3);
+  expect(ofSketch.at(-1)).toBe("POST /restore/records");
+});
+
+it("copies an item again when its latest version turns into another one with that number", async () => {
+  const [first, second] = [await versionOf("reused", "one"), await versionOf("reused", "two")];
+  const { api } = await serveRoutes({
+    "GET /deletions": () => ({ deletions: [] }),
+    "GET /items": () => list("reused"),
+    "GET /items/reused": (attempt) => ({
+      id: "reused",
+      latestVersion: 1,
+      versions: [listed(attempt === 1 ? first : second)],
+    }),
+    "GET /items/reused/versions/1": () => second,
+    "GET /items/reused/versions/1/files/site/index.html": () => "two",
+    "GET /items/reused/sharing": () => ({ sharing: sharingOf("reused", 1) }),
+    "POST /backups": () => ({ ok: true }),
+  });
+  const out = await newFolder();
+  await exportCommand(api, { out, json: true });
+  const page = join(out, "items/reused/versions/1/site/index.html");
+  expect(await readFile(page, "utf8")).toBe("two");
+});
+
 /** What is left when an export is killed before it moves the draft that it has built into place. */
 async function leavePartialDraft(folder: string, id: string, old: "there" | "removed") {
   const draft = join(folder, `items/${id}/draft`);

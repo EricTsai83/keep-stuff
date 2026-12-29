@@ -15,11 +15,12 @@ const LOCK = /^\.in-use-(\d+)-(.+)-[0-9a-f-]{36}$/;
 export const isLock = (name: string) => LOCK.test(name);
 const host = encodeURIComponent(hostname());
 /**
- * No export or import takes this long. A computer may have a new name since, or have given the
- * number of the killed process to another one, and then nothing else would tell that nobody is at
- * work.
+ * A process that is at work shows that all the time. One that has not for this long was killed, or
+ * its computer sleeps. The computer may have a new name since, or have given the number of the
+ * process to another one, and then nothing else would tell that nobody is at work.
  */
 const LONGEST_MS = 24 * 60 * 60 * 1000;
+const SIGN_OF_LIFE_MS = 60 * 1000;
 
 /**
  * Keeps other exports and imports out of a backup, until the scope closes. Each one leaves a file
@@ -44,6 +45,13 @@ export const lockFolder = Effect.fn("lockFolder")(function* (
   );
   yield* Effect.acquireRelease(announce, () =>
     Effect.ignore(fs.remove(join(folder, own), { force: true })),
+  );
+  yield* Clock.currentTimeMillis.pipe(
+    Effect.flatMap((time) => fs.utimes(join(folder, own), new Date(time), new Date(time))),
+    Effect.ignore, // There is no file in a read-only folder.
+    Effect.delay(SIGN_OF_LIFE_MS),
+    Effect.forever,
+    Effect.forkScoped,
   );
   for (const name of yield* fs.readDirectory(folder)) {
     const [, pid, owner] = LOCK.exec(name) ?? [];
