@@ -85,8 +85,11 @@ const cleanUp = Effect.fn("cleanUp")(function* (time: number, cleanup: string, s
   yield* Effect.tapError(start, () =>
     // An earlier warning says more. This cleanup has not found out anything.
     run(
-      "INSERT INTO system_state (key, value) VALUES (?1, 'FAILED') ON CONFLICT (key) DO NOTHING",
+      `INSERT INTO system_state (key, value) VALUES (?1, 'FAILED'), (?2, ?3)
+       ON CONFLICT (key) DO NOTHING`,
       CLEANUP_PROBLEM,
+      CLEANUP_STARTED,
+      started,
     ),
   );
   const { failed: unwritten } = yield* retryPendingJournal();

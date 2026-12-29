@@ -75,6 +75,8 @@ it.each([
   [unknown, index, () => new Response("Bad gateway", { status: 502 })],
   [unknown, index, () => new Response(null, { status: 302, headers: { Location: "/login" } })],
   [unknown, () => new Response("Bad gateway", { status: 502 }), refusal],
+  [unknown, () => Response.json({ items: [] }, { status: 502 }), refusal],
+  [unknown, index, () => Response.json({ error: { code: "UNAUTHORIZED" } }, { status: 502 })],
 ])("takes the site for what the two Workers say, case %#", async (state, content, manage) => {
   const answers: Record<string, () => Response | Promise<Response>> = {
     "/explore/index.json": content,

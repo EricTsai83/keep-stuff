@@ -398,6 +398,13 @@ it.each(["before", "after"] as const)(
     );
     await expect(runDailyMaintenance(lost)).rejects.toThrow();
     expect((await getSystemStatus(store)).cleanupProblem).toBe("FAILED");
+    // The hourly job knows nothing about it, and does not make up for it.
+    await db.exec("UPDATE system_state SET value = 'DATABASE_BEHIND' WHERE value = 'FAILED'");
+    await runHourlyMaintenance(store);
+    const earlier = new Date(Date.now() - DAY).toISOString();
+    const age = "UPDATE system_state SET value = ?1 WHERE key = 'cleanup_started_at'";
+    await db.prepare(age).bind(earlier).run();
+    expect((await getSystemStatus(store)).cleanupProblem).toBe("FAILED");
   },
 );
 

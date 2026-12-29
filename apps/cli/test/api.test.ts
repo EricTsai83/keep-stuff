@@ -1952,7 +1952,7 @@ it("never moves a version into place under a decision that was not about it", as
   await mkdir(join(folder, "items/a/sharing.json.partial")); // So the new decision is not saved.
   await expect(exportCommand(api, { out: folder, json: true })).rejects.toMatchObject(incomplete);
   const { asked, result } = await importInto(folder, { a: (n) => (n === 1 ? undefined : page) });
-  expect(asked).toEqual(["private 1", "v1", "private 1", "v2", "private 1"]);
+  expect(asked).toEqual(["withdrawal", "v1", "v2"]);
   expect(result).toMatchObject({ ok: true, unshared: ["a"] });
 });
 
@@ -2010,8 +2010,8 @@ it.each<[string, Shown, Shown, "sharing" | "versions" | "item"]>([
   const { asked, result } = await importInto(folder, { a: (n) => (n === 1 ? undefined : page) });
   // A withdrawal, or a rebuild could apply an even older decision from the journal to version 2.
   const isSaved = broken === "versions" && after === closed; // It needs nothing else.
-  const withdrawal = `private ${isSaved ? 4 : 2}`;
-  expect(asked.slice(0, 4)).toEqual([withdrawal, "v1", withdrawal, "v2"]);
+  const expected = isSaved ? ["private 4", "v1", "private 4", "v2"] : ["withdrawal", "v1", "v2"];
+  expect(asked.slice(0, expected.length)).toEqual(expected);
   expect(asked.filter((name) => /^(public|link)/.test(name))).toEqual([]);
   expect(result).toMatchObject(isSaved ? { ok: true } : { ok: true, unshared: ["a"] });
 });
@@ -2060,3 +2060,68 @@ it.each(["private", "link"] as const)(
     expect(JSON.parse(saved).visibility).not.toBe("public");
   },
 );
+
+it("takes a decision back also if one before it was left", async () => {
+  const folder = await backupOf("a");
+  const item = join(folder, "items/a");
+  await saveSharing(folder, sharingOf("a", 1));
+  await rename(join(item, "sharing.json"), join(item, "sharing.json.outdated"));
+  await saveSharing(folder, sharingOf("a", 2, link));
+  await mkdir(join(item, "sharing.json.partial")); // So the withdrawal is not saved.
+  const parts = { version: await versionOf("a", "a"), sharing: sharingOf("a", 3, closed) };
+  await expect((await serveItem(parts, {}))(folder)).rejects.toMatchObject(incomplete);
+  expect(await readdir(item)).not.toContain("sharing.json");
+  await rm(join(folder, "items/a/draft"), { recursive: true });
+  const { asked, result } = await importInto(folder, {});
+  expect(asked).toEqual(["withdrawal", "v1"]);
+  expect(result).toMatchObject({ ok: true, unshared: ["a"] });
+});
+
+it("shares nothing that the server had forgotten to be shared", async () => {
+  const folder = await backupOf("a");
+  await saveSharing(folder, sharingOf("a", 1));
+  const parts = { version: await versionOf("a", "a"), draft: await draftOf("a", 1, "a") };
+  await (await serveItem(parts, {}))(folder);
+  await rm(join(folder, "items/a/draft"), { recursive: true });
+  const { asked, result } = await importInto(folder, {});
+  expect(asked).toEqual(["withdrawal", "v1"]);
+  expect(result).toMatchObject({ ok: true, unshared: ["a"] });
+});
+
+it.each(["sharing.json", "sharing.json.outdated"])(
+  "does not discard the decision about another item in %s",
+  async (name) => {
+    const folder = await backupOf("a");
+    const item = join(folder, "items/a");
+    await writeFile(join(item, name), JSON.stringify(sharingOf("b", 1)));
+    const version = await versionOf("a", "a");
+    const draft = await draftOf("a", 1, "a");
+    await (await serveItem({ version, draft, sharing: sharingOf("a", 2, link) }, {}))(folder);
+    const kept = (await readdir(item)).filter((one) => one.startsWith("sharing.json.replaced-"));
+    expect(kept).toHaveLength(1);
+    expect(JSON.parse(await readFile(join(item, String(kept[0])), "utf8")).itemId).toBe("b");
+  },
+);
+
+it("reports a damaged decision also if a version has a conflict", async () => {
+  const folder = await backupOf("a");
+  await addVersion(folder, "a", 2, "second");
+  await writeFile(join(folder, "items/a/sharing.json"), "{");
+  const conflict = { ok: false, error: { code: "VERSION_CONFLICT", message: "Another" } };
+  const { result } = await importInto(folder, {}, { v2: new Answer(409, conflict) });
+  expect(result).toMatchObject({
+    code: "RESTORE_INCOMPLETE",
+    details: { conflicts: ["a v2"], failed: [{ id: "a", message: "sharing.json is damaged" }] },
+  });
+});
+
+it("names an item that stays private because of a later decision", async () => {
+  const folder = await backupOf("a");
+  await saveSharing(folder, sharingOf("a", 2, link));
+  const versions = [listed(await versionOf("a", "a"))];
+  const page = (visibility: Visibility) => ({ id: "a", latestVersion: 1, visibility, versions });
+  const { result } = await importInto(folder, { a: () => page("private") });
+  expect(result).toMatchObject({ ok: true, unshared: ["a"] });
+  const shared = await importInto(folder, { a: (n) => page(n < 3 ? "private" : "link") });
+  expect(shared.result).not.toHaveProperty("unshared");
+});

@@ -269,17 +269,16 @@ const exportItem = Effect.fn("exportItem")(function* (
   // it never shares what nobody agreed to.
   const sharingPath = join(folder, SHARING);
   const outdatedPath = join(folder, OUTDATED_SHARING);
-  const savedSharing = yield* readSaved(sharingPath, SharingRecord, (record) =>
-    Effect.succeed(record.itemId === item.id),
-  );
-  if (savedSharing) {
-    // Left if an export was stopped right after it had saved the next one.
+  const readDecision = (path: string) =>
+    readSaved(path, SharingRecord, (record) => Effect.succeed(record.itemId === item.id));
+  const savedSharing = yield* readDecision(sharingPath);
+  // An earlier decision stays until the next one is saved. It is about what is there already.
+  if (savedSharing && !(yield* mayStay(folder, savedSharing, sharing))) {
+    // In one step that needs no space, and that tells an import that there was a decision. The name
+    // is taken if an export was stopped right after it had saved the one that goes now.
     if (yield* fs.exists(outdatedPath)) {
-      yield* setAside(outdatedPath, sharingPath, `${item.id} sharing`, replaced);
-    }
-    // An earlier decision stays until the next one is saved. It is about what is there already.
-    if (!(yield* mayStay(folder, savedSharing, sharing))) {
-      // In one step that needs no space, and that tells an import that there was a decision.
+      yield* setAside(sharingPath, sharingPath, `${item.id} sharing`, replaced);
+    } else {
       yield* confirmLock;
       yield* fs.rename(sharingPath, outdatedPath);
     }
@@ -294,7 +293,7 @@ const exportItem = Effect.fn("exportItem")(function* (
       yield* fs.makeDirectory(folder, { recursive: true });
       yield* writeJson(sharingPath, sharing);
     }
-    const outdated = yield* readSaved(outdatedPath, SharingRecord, () => Effect.succeed(true));
+    const outdated = yield* readDecision(outdatedPath);
     if (outdated === null) return;
     yield* confirmLock;
     if (isEarlier(outdated, sharing)) yield* fs.remove(outdatedPath);
@@ -414,6 +413,10 @@ const isComplete = Effect.fn("isComplete")(function* (
   }
   return true;
 });
+
+/** Tells whether a file has a decision that holds no more. */
+const isFormerSharing = (name: string) =>
+  name === OUTDATED_SHARING || name.startsWith(`${SHARING}.replaced-`);
 
 type SavedSharing = SharingRecord | typeof DAMAGED;
 /** Otherwise the server went back in time, and the two belong to different histories. */
@@ -771,17 +774,7 @@ const importItem = Effect.fn("importItem")(function* (
   const api = yield* ApiClient;
   const fs = yield* FileSystem.FileSystem;
   const isShared = current !== null && current.visibility !== "private";
-  // An export was stopped before it had saved the decision that came after this one. What that one
-  // says is not known, and an older one may be in the journal. So nobody gets to see the item.
-  const isUnsettled =
-    !isShared &&
-    !(yield* fs.exists(join(folder, SHARING))) &&
-    (yield* fs.exists(join(folder, OUTDATED_SHARING)));
-  const sharingName = isUnsettled ? OUTDATED_SHARING : SHARING;
-  const readSharing = Effect.map(
-    readRecord(join(folder, sharingName), SharingRecord, id, sharingName),
-    (record) => record && (isUnsettled ? { ...record, ...NOBODY } : record),
-  );
+  const readSharing = readRecord(join(folder, SHARING), SharingRecord, id, SHARING);
   // A damaged one is reported below, after everything else is restored.
   const agreed = yield* Effect.orElseSucceed(readSharing, () => null);
   // First, in case that a version is damaged and stops this. A rebuild would find what came before
@@ -790,25 +783,30 @@ const importItem = Effect.fn("importItem")(function* (
   const versions: RestoredVersions = {
     restored: 0,
     hasConflict: false,
-    hasLeftover: false,
+    // There was a decision, and it holds no more. Either an export was stopped before it had saved
+    // the next one, or the server had gone back to a time before there was any.
+    isUnsettled:
+      !(yield* fs.exists(join(folder, SHARING))) &&
+      (yield* fs.readDirectory(folder)).some(isFormerSharing),
   };
   const importSharing = Effect.gen(function* () {
-    const sharing = versions.hasConflict ? null : yield* readSharing;
-    if (!sharing) {
-      if ((versions.hasLeftover || isUnsettled) && !isShared) unshared.push(id);
+    const sharing = yield* readSharing; // Also if there is a conflict, to report a damaged one.
+    if (!sharing || versions.hasConflict) {
+      if (versions.isUnsettled && !isShared) unshared.push(id);
       return;
-    }
-    if (isUnsettled) {
-      unshared.push(id);
-      yield* progress(`${id}: not shared, because the backup lacks the last decision about it`);
-      return yield* api.restoreRecord(sharing);
     }
     const item = yield* findItem(id);
     const access = typeof item === "string" ? NOBODY : accessOf(item);
     // The decision is only about the versions that the author knew of when making it.
     const hasOthers = typeof item !== "string" && !(yield* hasAllVersions(folder, item));
-    if ((!versions.hasLeftover && !hasOthers) || letsInAll(access, sharing)) {
-      return yield* api.restoreRecord(sharing);
+    if ((!versions.isUnsettled && !hasOthers) || letsInAll(access, sharing)) {
+      yield* api.restoreRecord(sharing);
+      if (sharing.visibility === "private") return;
+      // What is there may be later, also a withdrawal by an import of a backup that was unsettled.
+      const restored = yield* findItem(id);
+      if (typeof restored === "string" || restored.visibility !== "private") return;
+      unshared.push(id);
+      return yield* progress(`${id}: not shared, because a later decision is already there`);
     }
     const reason = "it has versions that the backup's decision may not have been about";
     if (access.visibility !== "private") {
@@ -826,7 +824,7 @@ const importItem = Effect.fn("importItem")(function* (
   // withdrawal with this number would win over the decision in every later attempt.
   const shareWhatIsThere = Effect.gen(function* () {
     // A withdrawal is there already.
-    if (!agreed || agreed.visibility === "private" || isShared || versions.hasLeftover) return;
+    if (!agreed || agreed.visibility === "private" || isShared || versions.isUnsettled) return;
     if (versions.restored === 0) return; // The server may not have looked at any of them.
     const item = yield* findItem(id);
     if (typeof item === "string") return;
@@ -897,8 +895,11 @@ const hasAllVersions = Effect.fn("hasAllVersions")(function* (folder: string, it
 type RestoredVersions = {
   restored: number;
   hasConflict: boolean;
-  /** A later export may have been about other content, and have left such a copy where it was. */
-  hasLeftover: boolean;
+  /**
+   * The backup does not say who may see all of what it has. A later export may have been about other
+   * content, and have left such a copy where it was.
+   */
+  isUnsettled: boolean;
 };
 
 /** Notes in `result` what it has done, also if it fails after that. */
@@ -913,6 +914,7 @@ const importVersions = Effect.fn("importVersions")(function* (
   const api = yield* ApiClient;
   const isShared = current !== null && current.visibility !== "private";
   let shown = current;
+  let isWithdrawn = false;
   for (const number of yield* versionNumbers(folder)) {
     const place = placeOfVersion(folder, id, number);
     const copy = yield* findCopy(place, "target");
@@ -928,15 +930,15 @@ const importVersions = Effect.fn("importVersions")(function* (
     if (record?.version !== number) return yield* invalidInput(`${name} is damaged`);
     if (shown && isShared && !isKnown) shown = yield* checkReaders(folder, shown, number, agreed);
     yield* uploadMissing(localFiles(copy, record.files));
-    if (isLeftover) {
-      result.hasLeftover = true;
-      // Now, so that there is no moment in which a rebuild could share it.
-      if (!isShared) {
-        yield* api.withdrawItem(id);
-        yield* progress(
-          `${id}: private, because v${number} is left from an export that was stopped`,
-        );
-      }
+    if (isLeftover) result.isUnsettled = true;
+    // Now, so that there is no moment in which a rebuild could share it, by whatever the journal has.
+    if (result.isUnsettled && !isShared && !isWithdrawn) {
+      yield* api.withdrawItem(id);
+      isWithdrawn = true;
+      const reason = isLeftover
+        ? `v${number} is left from an export that was stopped`
+        : "the backup lacks the last decision about it";
+      yield* progress(`${id}: private, because ${reason}`);
     }
     const restore = api.restoreRecord(record);
     // Later versions, and who may see them, were decided for a page that is not this one.

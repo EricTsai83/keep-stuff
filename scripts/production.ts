@@ -108,17 +108,20 @@ export async function readSiteState(): Promise<"open" | "closed" | { problem: st
       const isClosed = response.headers.has("X-KeepStuff-Maintenance");
       // An error page of Cloudflare is no JSON.
       const body = (await response.json().catch(() => null)) as SiteAnswer;
-      return { isClosed, body, result: `HTTP ${response.status}` };
+      return { isClosed, body, status: response.status, result: `HTTP ${response.status}` };
     } catch (error) {
-      return { isClosed: false, body: null, result: String(error) };
+      return { isClosed: false, body: null, status: 0, result: String(error) };
     }
   };
   // The content Worker answers the first one. The management Worker answers the second, which it
   // refuses for lack of a token.
   const [index, api] = await Promise.all([ask("/explore/index.json"), ask("/api/v1/items")]);
   if (index.isClosed || api.isClosed) return "closed";
-  if (!index.body?.items) return { problem: `/explore/index.json: ${index.result}` };
-  if (api.body?.error?.code !== "UNAUTHORIZED") return { problem: `/api/v1/items: ${api.result}` };
+  if (index.status !== 200 || !index.body?.items)
+    return { problem: `/explore/index.json: ${index.result}` };
+  if (api.status !== 401 || api.body?.error?.code !== "UNAUTHORIZED") {
+    return { problem: `/api/v1/items: ${api.result}` };
+  }
   return "open";
 }
 

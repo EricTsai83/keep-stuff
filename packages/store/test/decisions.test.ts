@@ -278,6 +278,19 @@ it.each(["lost", "there"])(
   },
 );
 
+it("withdraws what only the journal knows to be shared, as often as it is asked", async () => {
+  const unshared = await takeSnapshot();
+  await share("link");
+  await share("public");
+  await unshared();
+  expect(await visibilityOf("a")).toBe("private");
+  await withdrawForImport(store, actor, "a");
+  await withdrawForImport(store, actor, "a");
+  await wipeDatabase();
+  await rebuild();
+  expect(await visibilityOf("a")).toBe("private");
+});
+
 it("adds nothing before a withdrawal is in the journal", async () => {
   await share("public");
   await expect(withdrawForImport(offline, actor, "a")).rejects.toMatchObject({
