@@ -1917,9 +1917,48 @@ it("decides nothing about an item before anything of it is restored", async () =
 it("keeps the decision about what is there until it has saved the next one", async () => {
   const folder = await backupOf("a");
   await saveSharing(folder, sharingOf("a", 1));
-  await writeFile(join(folder, "items/a/versions/2.partial"), "This is no folder");
+  await rm(join(folder, "items/a/draft"), { recursive: true });
+  await writeFile(join(folder, "items/a/draft.partial"), "This is no folder");
   const parts = { version: await versionOf("a", "a"), sharing: sharingOf("a", 2, aLink) };
   await expect((await serveItem(parts, {}))(folder)).rejects.toMatchObject(incomplete);
   const saved = await readFile(join(folder, "items/a/sharing.json"), "utf8");
   expect(JSON.parse(saved)).toMatchObject({ visibility: "public" });
+});
+
+it("never moves a version into place under a decision that was not about it", async () => {
+  const folder = await backupOf("a");
+  await saveSharing(folder, sharingOf("a", 1));
+  await leavePartialVersion(folder, "a", 2, "only by link");
+  const second = { ...(await versionOf("a", "only by link")), version: 2 };
+  const page = {
+    id: "a",
+    latestVersion: 2,
+    versions: [listed(second), listed(await versionOf("a", "a"))],
+  };
+  const { api } = await serveRoutes({
+    "GET /deletions": () => ({ deletions: [] }),
+    "GET /items": () => list("a"),
+    "GET /items/a": () => page,
+    "GET /items/a/sharing": () => ({
+      sharing: sharingOf("a", 2, { ...aLink, visibility: "link" }),
+    }),
+  });
+  await mkdir(join(folder, "items/a/sharing.json.partial")); // So the new decision is not saved.
+  await expect(exportCommand(api, { out: folder, json: true })).rejects.toMatchObject(incomplete);
+  const { asked } = await importInto(folder, { a: (n) => (n === 1 ? undefined : page) });
+  expect(asked).toEqual(["v1", "v2"]);
+});
+
+it("withdraws nothing if it has restored no version", async () => {
+  const folder = await newFolder();
+  const draft = await draftOf("a", 1, "draft");
+  await (await serveItem({ draft }, { draft: "draft" }))(folder);
+  const version = await versionOf("a", "first");
+  const sharing = sharingOf("a", 2, { ...aLink, visibility: "link" });
+  const next = await serveItem({ version, draft, sharing }, {});
+  await expect(next(folder)).rejects.toMatchObject(incomplete);
+  const page = { id: "a", latestVersion: 1, versions: [listed(version)] };
+  const { asked, result } = await importInto(folder, { a: () => page });
+  expect(asked).toEqual([]);
+  expect(result).toMatchObject({ ok: true, versions: 0, unshared: ["a"] });
 });

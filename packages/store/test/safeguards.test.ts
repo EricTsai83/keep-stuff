@@ -455,6 +455,8 @@ it("does not replace the warning about D1 by one that says less", async () => {
   );
   await expect(runDailyMaintenance(lost)).rejects.toThrow();
   expect((await getSystemStatus(store)).cleanupProblem).toBe("DATABASE_BEHIND");
+  await expect(runDailyMaintenance(failingStore("list", () => true))).rejects.toThrow();
+  expect((await getSystemStatus(store)).cleanupProblem).toBe("DATABASE_BEHIND");
 });
 
 it("says that a cleanup failed which Cloudflare stopped halfway", async () => {

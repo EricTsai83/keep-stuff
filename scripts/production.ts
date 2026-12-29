@@ -43,6 +43,7 @@ const originOf = (name: "SITE_ORIGIN" | "CONTENT_ORIGIN") =>
 const PROBES_PER_ROUND = 3;
 const QUIET_MS = 60_000;
 const LONGEST_WAIT_MS = 5 * 60_000;
+const LONGEST_GAP_MS = 20_000;
 
 /**
  * Copies of the old version go on answering for a while after a deployment, half a minute when it
@@ -55,9 +56,10 @@ export async function waitUntilClosed(): Promise<void> {
   // passed on, and its own.
   const urls = [`${site}/api/v1/items`, `${site}/explore/index.json`, `${content}/`];
   const started = Date.now();
-  let quietSince = started;
   let problem = "";
-  while (Date.now() - quietSince < QUIET_MS) {
+  let closedSince: number | null = null;
+  let lastRound = started;
+  do {
     if (Date.now() - started > LONGEST_WAIT_MS) {
       console.error(
         `Could not make sure that the site is closed: ${problem}. Do not restore anything yet. Run
@@ -65,14 +67,16 @@ export async function waitUntilClosed(): Promise<void> {
       );
       process.exit(1);
     }
+    const round = Date.now();
+    // A computer that slept has not seen what happened meanwhile.
+    if (round - lastRound > LONGEST_GAP_MS) closedSince = null;
     const probes = Array.from({ length: PROBES_PER_ROUND }, () => urls.map(findOpen)).flat();
     const found = (await Promise.all(probes)).find((answer) => answer !== null);
-    if (found) {
-      problem = found;
-      quietSince = Date.now();
-    }
+    if (found) problem = found;
+    closedSince = found ? null : (closedSince ?? round);
+    lastRound = round;
     await sleep(1000);
-  }
+  } while (closedSince === null || lastRound - closedSince < QUIET_MS);
 }
 
 /**

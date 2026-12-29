@@ -115,14 +115,21 @@ export const findVersionRecord = Effect.fn("findVersionRecord")(function* (recor
 
 /**
  * Finds a version that a rebuild would add to an item, now or after D1 was lost. Another one with a
- * number that D1 has counts as well, and so does one that cannot be read.
+ * number that D1 has counts as well, and so does one that makes no sense. Fails if that cannot be
+ * told: at a name that stops a rebuild as well, or if storage did not answer.
  */
 export const findUnknownVersion = Effect.fn("findUnknownVersion")(function* (itemId: string) {
   let cursor: string | undefined;
   do {
     const page: Listing = yield* listRecords("versions", cursor, `${itemId}/`);
+    const [odd] = page.unreadable;
+    if (odd) return yield* unreadableRecord(odd);
     const bare = page.records.filter(([, , mark]) => mark === null);
     yield* Effect.forEach(bare, (record) => giveMark("versions", record), GIVING_MARKS);
+    if (bare.some(([, , mark]) => mark === null)) {
+      const message = `The versions of "${itemId}" in the journal could not be compared. Try again`;
+      return yield* new Unavailable({ message });
+    }
     const unknown = yield* first<{ version: number }>(
       `SELECT record.value ->> 1 AS version FROM json_each(?2) AS record
        WHERE NOT EXISTS (SELECT 1 FROM versions

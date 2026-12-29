@@ -15,7 +15,7 @@
     "lint": "biome check .",
     "release": "node scripts/release.ts",
     "secrets": "node scripts/secrets.ts",
-    "test": "pnpm -r --filter=!@keepstuff/e2e run test",
+    "test": "vitest run --root scripts && pnpm -r --filter=!@keepstuff/e2e run test",
     "test:e2e": "pnpm --filter @keepstuff/e2e test",
     "typecheck": "tsc -p scripts && pnpm -r run typecheck"
   },

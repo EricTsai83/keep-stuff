@@ -276,6 +276,12 @@ const exportItem = Effect.fn("exportItem")(function* (
   if (savedSharing && !isEarlier && !isSameDecision(savedSharing, sharing)) {
     yield* setAside(sharingPath, sharingPath, `${item.id} sharing`, replaced);
   }
+  // Unless there is a copy that was never moved into its place. The decision may be older than that
+  // one, and once it is in its place, an import would take the decision to be about it as well.
+  if (isEarlier && savedSharing.visibility !== "private" && (yield* hasLeftover(folder, item.id))) {
+    yield* confirmLock;
+    yield* fs.remove(sharingPath);
+  }
   const saveSharing = Effect.gen(function* () {
     yield* confirmLock;
     yield* fs.makeDirectory(folder, { recursive: true });
@@ -479,6 +485,15 @@ const copiesOf = Effect.fn("copiesOf")(function* ({
     if (yield* Effect.orElseSucceed(fs.exists(sign), () => true)) copies.push(copy);
   }
   return copies;
+});
+
+/** Tells whether an export that was killed has left a version next to its place. */
+const hasLeftover = Effect.fn("hasLeftover")(function* (folder: string, id: string) {
+  for (const number of yield* versionNumbers(folder)) {
+    const place = placeOfVersion(folder, id, number);
+    if ((yield* copiesOf(place)).some((copy) => copy !== place.target)) return true;
+  }
+  return false;
 });
 
 type Settling<A extends Content> = {
@@ -749,8 +764,10 @@ const importItem = Effect.fn("importItem")(function* (
     }
     unshared.push(id);
     yield* progress(`${id}: not shared, because ${reason}`);
-    // The journal may still have this decision or an earlier one, and a rebuild would apply it.
-    yield* api.restoreRecord({ ...sharing, visibility: "private", publicId: null });
+    // The journal may still have this decision or an earlier one, and a rebuild would apply it to
+    // what was added. If nothing was, a withdrawal could only take a link from its readers.
+    if (versions.restored > 0)
+      yield* api.restoreRecord({ ...sharing, visibility: "private", publicId: null });
   });
   // If a damaged one stops this, what came before it stays, and a rebuild could apply an older
   // decision that lets in more people. If there is something else as well, nothing is certain: a

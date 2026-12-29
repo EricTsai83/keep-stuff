@@ -507,3 +507,20 @@ it.each(["with", "without"])(
     await importRecord(store, actor, { ...shared, ...{ visibility: "private", publicId: null } });
   },
 );
+
+it("tells a version that could not be compared from one that is unknown", async () => {
+  await share("public");
+  const shared = { ...(await savedDecision()), revision: 2 };
+  const key = "journal/versions/a/00000001.json";
+  const text = (await (await bucket.get(key))?.text()) ?? "";
+  await bucket.put(key, text); // From before there were marks.
+  const unwritten = failingStore("put", (name) => name === key);
+  await expect(importRecord(unwritten, actor, shared)).rejects.toMatchObject({
+    _tag: "UNAVAILABLE",
+  });
+  await importRecord(store, actor, shared);
+
+  await bucket.put(`${key}.bak`, "{}");
+  const later = importRecord(store, actor, { ...shared, revision: 3 });
+  await expect(later).rejects.toThrow("is not readable"); // A rebuild stops there as well.
+});

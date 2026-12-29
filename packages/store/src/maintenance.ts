@@ -123,12 +123,27 @@ const reportCleanup = (problem: CleanupProblem | null, cleanup: string) => {
   ]);
 };
 
+/**
+ * A cleanup that broke off has not found out whether an earlier warning still holds, and that one
+ * may say more.
+ */
+const reportFailure = (cleanup: string) =>
+  batch([
+    endCleanup(cleanup),
+    [
+      `INSERT INTO system_state (key, value) SELECT ?1, 'FAILED' WHERE ${isLatestCleanup("?2")}
+       ON CONFLICT (key) DO NOTHING`,
+      CLEANUP_PROBLEM,
+      cleanup,
+    ],
+  ]);
+
 /** Also leaves word of how it went. One that has to wait has found out nothing new. */
 export const runDailyMaintenance = Effect.fn("runDailyMaintenance")(function* (at?: number) {
   const time = at ?? (yield* Clock.currentTimeMillis);
   const cleanup = crypto.randomUUID();
   return yield* Effect.onExit(cleanUp(time, cleanup), (exit) => {
-    if (Exit.isFailure(exit)) return reportCleanup("FAILED", cleanup);
+    if (Exit.isFailure(exit)) return reportFailure(cleanup);
     return exit.value.isWaiting
       ? run(...endCleanup(cleanup))
       : reportCleanup(exit.value.problem, cleanup);
