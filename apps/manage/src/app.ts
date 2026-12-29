@@ -169,6 +169,9 @@ const EMPTY_PART = /\/(?:\/|$)/;
 /** Letters, digits and `-._~`, which mean the same whether they are encoded or not. */
 const NEEDLESSLY_ENCODED = /%(?:3\d|[46][1-9a-f]|[57][\da]|2[de]|5f|7e)/gi;
 
+/** The path as the router sees it. */
+const asRouted = (path: string) => path.replace(NEEDLESSLY_ENCODED, decodeURIComponent);
+
 /** Built once for all requests. What belongs to a single request is provided to each run. */
 const routesOf = <A, E, R>(api: Layer.Layer<A, E, R>) =>
   HttpRouter.toHttpEffect(api).pipe(
@@ -216,8 +219,8 @@ const callApi = Effect.fn("callApi")(function* <E>(
 
 const readRequest = Effect.fn("readRequest")(function* (visit: Visit) {
   const { request } = visit;
-  // As the router sees it. Who may come in was decided by the path as it is.
-  const path = visit.path.replace(NEEDLESSLY_ENCODED, decodeURIComponent);
+  // Who may come in was decided by the path as it is.
+  const path = asRouted(visit.path);
   if (EMPTY_PART.test(path)) return yield* notFound;
   // The path of a file is a single parameter to the router, so its slashes must not separate
   // anything.
@@ -253,7 +256,7 @@ function firstOfEach(url: string): string {
 
 /** Who changed what, without its content. Uploads are left out: a publish names its files. */
 function logWrite({ request, path }: Visit, session: Session, status: number, duration: number) {
-  if (isRead(request) || path.startsWith("/api/v1/blobs/")) return;
+  if (isRead(request) || asRouted(path).startsWith("/api/v1/blobs/")) return;
   // Token names tell agents apart. The owner's name is an email address and stays out.
   const by = session.scopes === null ? "owner" : session.actor.name;
   console.log({

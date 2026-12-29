@@ -31,31 +31,36 @@ import { sharePage } from "./share-page.ts";
 
 export default {
   async fetch(request, env, context): Promise<Response> {
-    if (request.method !== "GET" && request.method !== "HEAD") {
-      return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
-    }
-    const origins = { site: env.SITE_ORIGIN, content: env.CONTENT_ORIGIN };
-    if (env.MAINTENANCE === "true") {
-      const closed = unavailable(origins);
-      closed.headers.set(MAINTENANCE_HEADER, "true");
-      return closed;
-    }
-
-    const secure = httpsLocation(request.url, origins.content);
-    if (secure) return redirect(secure);
-    return Effect.runPromise(
-      respond(request, origins, env, context).pipe(
-        Effect.map((response) => response ?? notFound(origins)),
-        // Never fall back to an answer that skipped the access check.
-        Effect.catchCause((cause) => {
-          console.error({ event: "request_failed", error: Cause.pretty(cause) });
-          return Effect.succeed(unavailable(origins));
-        }),
-        Effect.provide(storeLayer(env)),
-      ),
-    );
+    const response = await answer(request, env, context);
+    return request.method === "HEAD" ? new Response(null, response) : response;
   },
 } satisfies ExportedHandler<Env>;
+
+async function answer(request: Request, env: Env, context: ExecutionContext): Promise<Response> {
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
+  }
+  const origins = { site: env.SITE_ORIGIN, content: env.CONTENT_ORIGIN };
+  if (env.MAINTENANCE === "true") {
+    const closed = unavailable(origins);
+    closed.headers.set(MAINTENANCE_HEADER, "true");
+    return closed;
+  }
+
+  const secure = httpsLocation(request.url, origins.content);
+  if (secure) return redirect(secure);
+  return Effect.runPromise(
+    respond(request, origins, env, context).pipe(
+      Effect.map((response) => response ?? notFound(origins)),
+      // Never fall back to an answer that skipped the access check.
+      Effect.catchCause((cause) => {
+        console.error({ event: "request_failed", error: Cause.pretty(cause) });
+        return Effect.succeed(unavailable(origins));
+      }),
+      Effect.provide(storeLayer(env)),
+    ),
+  );
+}
 
 /** What the reader gets, or null when there is nothing they may see. */
 type Answer = Effect.Effect<Response | null, unknown, Store>;

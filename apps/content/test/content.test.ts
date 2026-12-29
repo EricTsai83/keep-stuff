@@ -122,6 +122,19 @@ describe("fixed versions", () => {
     expect(response.headers.get("Content-Range")).toBe(contentRange);
   });
 
+  it("answers HEAD without a body, also when there is nothing to see", async () => {
+    for (const [url, status, overrides] of [
+      [`${SITE}/explore/`, 200, {}],
+      [`${ORIGIN}/a/nothing/v/1/`, 404, {}],
+      [`${ORIGIN}/a/lesson/v/1/`, 503, { MAINTENANCE: "true" }],
+    ] as const) {
+      const request = new Request(url, { method: "HEAD" }) as Parameters<typeof worker.fetch>[0];
+      const environment = { ...env, ...overrides } as Env;
+      const response = await worker.fetch(request, environment, createExecutionContext());
+      expect([url, response.status, response.body]).toEqual([url, status, null]);
+    }
+  });
+
   it("answers HEAD and serves empty files", async () => {
     const head = await get("/a/lesson/v/1/", { method: "HEAD" });
     expect(head.headers.get("Content-Length")).toBe("11");

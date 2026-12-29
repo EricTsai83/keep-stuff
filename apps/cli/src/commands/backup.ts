@@ -758,7 +758,12 @@ const importVersions = Effect.fn("importVersions")(function* (
     if (isLeftover) {
       result.hasLeftover = true;
       // Now, so that there is no moment in which a rebuild could share it.
-      if (!isShared) yield* api.withdrawItem(id);
+      if (!isShared) {
+        yield* api.withdrawItem(id);
+        yield* progress(
+          `${id}: private, because v${number} is left from an export that was stopped`,
+        );
+      }
     }
     const restore = api.restoreRecord(record);
     // Later versions, and who may see them, were decided for a page that is not this one.

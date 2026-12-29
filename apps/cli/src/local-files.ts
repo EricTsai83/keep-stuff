@@ -117,10 +117,16 @@ const hashFiles = Effect.fn("hashFiles")(function* ({ files, issues }: FoundFile
   return { files: hashed, issues } satisfies LocalFiles;
 });
 
-function sizeIssues(files: FoundFile[]): Issue[] {
+function sizeIssues(files: readonly FoundFile[]): Issue[] {
   const issues = files
     .filter((file) => file.size > LIMITS.fileBytes)
     .map((file) => error("TOO_LARGE", file.path, `is larger than ${LIMITS.fileBytes / 1e6} MB`));
+  return [...issues, ...totalIssues(files)];
+}
+
+/** The page and its source are published together, so these limits are about both. */
+export function totalIssues(files: readonly FoundFile[]): Issue[] {
+  const issues: Issue[] = [];
   const total = files.reduce((sum, file) => sum + file.size, 0);
   if (total > LIMITS.versionBytes) {
     issues.push(error("TOO_LARGE", ".", `is larger than ${LIMITS.versionBytes / 1e6} MB in total`));

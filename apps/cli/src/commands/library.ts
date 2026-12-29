@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import { ApiClient } from "../api-client.ts";
 import { buildContent, type MetadataFlags, readPublishablePage, submit } from "../content.ts";
+import { checkFolderName, orNull } from "../disk.ts";
 import { CliError, internal, invalidInput } from "../errors.ts";
 import { localTime, printResult, progress } from "../output.ts";
 import { verifyPublished } from "../verify.ts";
@@ -167,8 +168,9 @@ export const getCommand = Effect.fn("get")(function* (
   if (options.draft && options.version !== undefined) {
     return yield* invalidInput("Pass either --draft or --version");
   }
-  const present = yield* fs.readDirectory(out).pipe(Effect.catch(() => Effect.succeed([])));
-  if (present.length > 0) {
+  yield* checkFolderName(out);
+  const present = yield* orNull(fs.readDirectory(out));
+  if (present && present.length > 0) {
     return yield* new CliError({ code: "OUTPUT_NOT_EMPTY", message: `${out} is not empty` });
   }
   const item = yield* api.getItem(id);
@@ -221,10 +223,11 @@ export const downloadFiles = Effect.fn("downloadFiles")(function* (
       return yield* internal(`${path} was damaged during the download`);
     }
     const target = join(folderFor(kind), path);
+    // Never replaces a file, so nothing of the user's gets lost whatever the folder holds.
     // Once a write has begun, others that failed wait for it, so it cannot disturb a retry.
     yield* fs
       .makeDirectory(dirname(target), { recursive: true })
-      .pipe(Effect.andThen(fs.writeFile(target, bytes)), Effect.uninterruptible);
+      .pipe(Effect.andThen(fs.writeFile(target, bytes, { flag: "wx" })), Effect.uninterruptible);
   });
   yield* Effect.forEach(files, download, { concurrency: PARALLEL_DOWNLOADS, discard: true });
 });

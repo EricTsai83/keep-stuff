@@ -4,7 +4,13 @@ import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 import { ApiClient } from "./api-client.ts";
 import { CliError, hasCode, invalidInput } from "./errors.ts";
-import { type LocalFile, type LocalFiles, readSite, readSource } from "./local-files.ts";
+import {
+  type LocalFile,
+  type LocalFiles,
+  readSite,
+  readSource,
+  totalIssues,
+} from "./local-files.ts";
 import { progress } from "./output.ts";
 import { checkSite, type Issue, type PageMetadata } from "./validate.ts";
 
@@ -32,9 +38,12 @@ export const readPage = Effect.fn("readPage")(function* (input: string, source?:
     { concurrency: "unbounded" },
   );
   const check = yield* checkSite(site.files);
+  const files = [...site.files, ...extra.files];
+  // One that is too large by itself has no files here, and was reported already.
+  const total = extra.files.length > 0 && site.files.length > 0 ? totalIssues(files) : [];
   const page: LocalPage = {
-    files: [...site.files, ...extra.files],
-    issues: [...site.issues, ...extra.issues, ...check.issues],
+    files,
+    issues: [...site.issues, ...extra.issues, ...total, ...check.issues],
     metadata: check.metadata,
   };
   return page;

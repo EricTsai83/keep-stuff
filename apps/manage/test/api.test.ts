@@ -315,6 +315,20 @@ describe("outages and logs", () => {
     }
   });
 
+  it("keeps uploads out of the log, however their address is written", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const headers = { ...agent.headers, "Content-Length": "1" };
+      for (const name of ["blobs", "%62lobs", "bl%6Fbs"]) {
+        const url = `/api/v1/${name}/${await Effect.runPromise(sha256Hex("x"))}`;
+        expect((await send(url, { method: "PUT", headers, body: "x" })).status).toBe(201);
+      }
+      expect(log.mock.calls.filter(([entry]) => entry?.event === "write")).toEqual([]);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it("logs who changed what, without personal data, content or strangers", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
@@ -350,6 +364,7 @@ describe("token permissions", () => {
     [["share"], "PUT", "/items/x/sharing", { visibility: "private" }],
     [["write", "publish", "restore"], "POST", "/blobs/missing", { sha256: [] }],
     [["restore"], "POST", "/restore/records", {}],
+    [["restore"], "POST", "/restore/withdrawals", {}],
   ];
 
   it.each(attempts)("only %s may %s %s", async (allowed, method, path, payload) => {
@@ -423,6 +438,19 @@ describe("maintenance mode", () => {
     expect((await restorer.call("POST", "/restore/records", record, closed)).status).toBe(200);
     const { body } = await agent.call("GET", "/items/restored");
     expect(body).toMatchObject({ latestVersion: 1, publishedAt: "2026-01-02T03:04:05.000Z" });
+  });
+
+  it("withdraws an item for a restore, and only then", async () => {
+    await publish(agent, "withdrawn", 0, "one");
+    const sharing = { visibility: "public", expectedVersion: 1 };
+    expect((await owner("PUT", "/items/withdrawn/sharing", sharing)).status).toBe(200);
+    const restorer = await client("restore");
+    const withdraw = (overrides?: Partial<Env>) =>
+      restorer.call("POST", "/restore/withdrawals", { itemId: "withdrawn" }, overrides);
+    expect((await withdraw()).status).toBe(403);
+    expect((await agent.call("GET", "/items/withdrawn")).body.visibility).toBe("public");
+    expect(await withdraw(closed)).toMatchObject({ status: 200, body: { ok: true } });
+    expect((await agent.call("GET", "/items/withdrawn")).body.visibility).toBe("private");
   });
 
   it("lets nobody back up a database that is being restored", async () => {

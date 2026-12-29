@@ -110,6 +110,12 @@ describe("checking a page", () => {
     expect(page.issues.map((issue) => issue.code)).toContain("TOO_MANY_FILES");
   });
 
+  it("counts the source with the page, because both are published together", async () => {
+    const files = Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`f${i}.ts`, "x"]));
+    const page = await readPage(await folder({ "index.html": "" }), await folder(files));
+    expect(page.issues.map((issue) => issue.code)).toContain("TOO_MANY_FILES");
+  });
+
   it("previews go on when a file cannot be read", async () => {
     const root = await folder({ "index.html": "page", "locked.txt": "x" });
     await chmod(join(root, "locked.txt"), 0);

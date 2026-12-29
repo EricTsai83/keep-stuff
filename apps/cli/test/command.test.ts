@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -188,4 +188,24 @@ it.each(["SIGINT", "SIGTERM"] as const)("ends with the signal it was sent, %s", 
   await new Promise((resolve) => child.stdout.once("data", resolve));
   child.kill(signal);
   expect(await end).toEqual({ code: null, signal });
+});
+
+it("overwrites nothing when the name of the folder is empty, or its content cannot be seen", async () => {
+  for (const command of [["get", "a"], ["export"]]) {
+    const { code, out, requests } = await run(...command, "--out", "", "--json");
+    expect({ code, requests }).toEqual({ code: 1, requests: [] });
+    expect(JSON.parse(out).error.code).toBe("INVALID_INPUT");
+  }
+  const hidden = await mkdtemp(join(folder, "hidden-"));
+  await chmod(hidden, 0o300);
+  expect(await run("get", "a", "--out", hidden)).toMatchObject({ code: 1, requests: [] });
+  await chmod(hidden, 0o700);
+});
+
+it("sends no token to an address without encryption", async () => {
+  const { child, end } = start("login", "--url", "http://example.com", "--json");
+  child.stdin.end("ks_secret\n");
+  const [out, err] = await Promise.all([text(child.stdout), text(child.stderr), end]);
+  expect(JSON.parse(out).error).toMatchObject({ code: "NOT_CONFIGURED" });
+  expect(err).not.toContain("API token"); // It does not even ask for one.
 });

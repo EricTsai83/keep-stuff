@@ -6,10 +6,11 @@ import {
 import { env } from "cloudflare:workers";
 import { verifyPreviewToken } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as JoseError from "effect/jose/JoseError";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
-import type { AccessKeys } from "../src/auth/access.ts";
+import { type AccessKeys, remoteAccessKeys } from "../src/auth/access.ts";
 import worker from "../src/index.ts";
 import {
   accessToken,
@@ -141,6 +142,23 @@ describe("signing in", () => {
       expect(await Promise.all([attempt(), attempt()])).toEqual([200, 200]);
       expect(await attempt(await accessToken({ issuer: team, forged: true }))).toBe(401);
       expect(fetching).toHaveBeenCalledTimes(5);
+    } finally {
+      fetching.mockRestore();
+    }
+  });
+
+  it("stops fetching Cloudflare's keys for a request that has ended", async () => {
+    let signal: AbortSignal | null | undefined;
+    const fetching = vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) => {
+      signal = init?.signal;
+      return new Promise(() => {});
+    });
+    try {
+      const keys = remoteAccessKeys("https://slow-team.cloudflareaccess.com");
+      const waiting = Effect.runFork(keys.resolve({ algorithm: "RS256" }));
+      await vi.waitFor(() => expect(signal).toBeDefined());
+      await Effect.runPromise(Fiber.interrupt(waiting));
+      expect(signal?.aborted).toBe(true);
     } finally {
       fetching.mockRestore();
     }

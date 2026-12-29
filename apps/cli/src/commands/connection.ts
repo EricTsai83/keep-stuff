@@ -2,23 +2,20 @@ import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
 import * as Effect from "effect/Effect";
 import { ApiClient } from "../api-client.ts";
-import { loadConnection, saveConnection } from "../credentials.ts";
+import { loadConnection, normalizeUrl, saveConnection } from "../credentials.ts";
 import { type CliError, notConfigured } from "../errors.ts";
 import { openBrowser } from "../open-browser.ts";
 import { printResult, progress } from "../output.ts";
 
 export const loginCommand = Effect.fn("login")(function* (options: { url: string; json: boolean }) {
-  const settings = yield* Effect.try({
-    try: () => new URL("/settings", options.url),
-    catch: () => notConfigured(`"${options.url}" is not a URL`),
-  });
-  yield* progress(`Create a token at ${settings}`);
-  const connection = { url: options.url, token: yield* readSecret("API token: ") };
+  const url = yield* normalizeUrl(options.url); // Before a token is sent anywhere.
+  yield* progress(`Create a token at ${new URL("/settings", url)}`);
+  const connection = { url, token: yield* readSecret("API token: ") };
   yield* Effect.flatMap(ApiClient, (api) => api.listItems({ limit: 1 })).pipe(
     Effect.provide(ApiClient.layerOf(connection)), // Proves the token works.
   );
   yield* saveConnection(connection);
-  yield* printResult(options.json, { ok: true, url: options.url }, `Connected to ${options.url}`);
+  yield* printResult(options.json, { ok: true, url }, `Connected to ${url}`);
 });
 
 export const manageCommand = Effect.fn("manage")(function* (options: { json: boolean }) {

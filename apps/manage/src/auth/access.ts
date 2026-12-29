@@ -4,6 +4,7 @@ import * as Console from "effect/Console";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Signature from "effect/crypto/Signature";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type { JoseError } from "effect/jose/JoseError";
 import * as Jwks from "effect/jose/Jwks";
@@ -22,7 +23,11 @@ export type AccessKeys = (teamDomain: string) => Jwks.Jwks["Service"];
 const MAX_AGE_MS = 10 * 60 * 1000;
 /** An unknown key may be a new one, but not more often than this. */
 const COOLDOWN_MS = 30 * 1000;
-type KeySet = { readonly keys: Jwks.Jwks["Service"]; readonly fetchedAt: number };
+type KeySet = {
+  readonly keys: Jwks.Jwks["Service"];
+  readonly scope: Scope.Closeable;
+  readonly fetchedAt: number;
+};
 const keySets = new Map<string, KeySet>();
 
 /**
@@ -42,16 +47,27 @@ export const remoteAccessKeys: AccessKeys = (teamDomain) => ({
       if (found._tag === "Some") return found.value;
     }
 
-    const keys = yield* Jwks.makeRemote({
-      url: new URL("/cdn-cgi/access/certs", teamDomain).href,
-      // The age is checked above, so what was fetched never fetches again by itself.
-      timeToLive: "1 day",
-      cooldown: "1 day",
-    }).pipe(Effect.provide(keyClient), Scope.provide(Scope.makeUnsafe()));
-    const remember = Effect.sync(() => keySets.set(teamDomain, { keys, fetchedAt: now }));
-    return yield* keys.resolve(selection).pipe(
-      Effect.tap(() => remember),
-      Effect.tapError((error) => (isKeyOutage(error) ? Effect.void : remember)),
+    const fetchWith = Effect.fnUntraced(function* (scope: Scope.Closeable) {
+      const keys = yield* Jwks.makeRemote({
+        url: new URL("/cdn-cgi/access/certs", teamDomain).href,
+        // The age is checked above, so what was fetched never fetches again by itself.
+        timeToLive: "1 day",
+        cooldown: "1 day",
+      }).pipe(Effect.provide(keyClient), Scope.provide(scope));
+      const remember = Effect.suspend(() => {
+        const replaced = keySets.get(teamDomain);
+        keySets.set(teamDomain, { keys, scope, fetchedAt: now });
+        return replaced ? Scope.close(replaced.scope, Exit.void) : Effect.void;
+      });
+      return yield* keys.resolve(selection).pipe(
+        Effect.tap(() => remember),
+        Effect.tapError((error) => (isKeyOutage(error) ? Effect.void : remember)),
+      );
+    });
+    // The keys can only be used while their scope is open. That of a fetch that brought none ends
+    // here, and so does the fetch if nobody waits for it any more.
+    return yield* Effect.acquireUseRelease(Scope.make(), fetchWith, (scope, exit) =>
+      keySets.get(teamDomain)?.scope === scope ? Effect.void : Scope.close(scope, exit),
     );
   }),
 });
