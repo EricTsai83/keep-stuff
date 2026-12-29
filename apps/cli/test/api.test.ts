@@ -537,6 +537,75 @@ it("loses no newer draft of an export that was killed, when the server went back
   expect(JSON.parse(await readFile(kept, "utf8")).revision).toBe(6);
 });
 
+/** What is left when an export is killed before it moves the draft that it has built into place. */
+async function leavePartialDraft(folder: string, id: string, old: "there" | "removed") {
+  const draft = join(folder, `items/${id}/draft`);
+  await mkdir(`${draft}.partial/site`, { recursive: true });
+  await writeFile(`${draft}.partial/site/index.html`, "newest");
+  await writeFile(`${draft}.partial/draft.json`, JSON.stringify(await draftOf(id, 6, "newest")));
+  if (old === "removed") await rm(draft, { recursive: true });
+}
+
+it.each(["there", "removed"] as const)(
+  "restores the draft that a killed export had built, with the old one %s",
+  async (old) => {
+    const folder = await backupOf("sketch", "torn");
+    await leavePartialDraft(folder, "sketch", old);
+    // Without all of its files, it does not count more than the one that is there.
+    await leavePartialDraft(folder, "torn", "there");
+    await writeFile(join(folder, "items/torn/draft.partial/site/index.html"), "new");
+    await rename(
+      join(folder, "items/torn/versions/1"),
+      join(folder, "items/torn/versions/1.partial"),
+    );
+    const drafts: string[] = [];
+    const save = (_: number, body: string) => {
+      drafts.push(JSON.parse(body).content.files[0].sha256);
+      return { ok: true };
+    };
+    const { api, calls } = await serveRoutes({
+      "POST /blobs/missing": () => ({ missing: [] }),
+      "POST /restore/records": () => ({ ok: true }),
+      "PUT /items/sketch/draft": save,
+      "PUT /items/torn/draft": save,
+    });
+    await importCommand(api, folder, { json: true });
+    expect(drafts.sort()).toEqual([await sha256Hex("newest"), await sha256Hex("torn")].sort());
+    expect(calls.filter((call) => call === "POST /restore/records")).toHaveLength(2);
+  },
+);
+
+it.each(["there", "removed"] as const)(
+  "sets aside what a killed export had built when the server went back, with the old one %s",
+  async (old) => {
+    const folder = await backupOf("sketch");
+    await leavePartialDraft(folder, "sketch", old);
+    const version = await versionOf("sketch", "sketch");
+    await mkdir(join(folder, "items/sketch/versions/2.partial")); // Has nothing yet.
+    const older = await draftOf("sketch", 3, "older");
+    const { api } = await serveRoutes({
+      "GET /deletions": () => ({ deletions: [] }),
+      "GET /items": () => list("sketch"),
+      "GET /items/sketch": () => ({
+        id: "sketch",
+        latestVersion: 1,
+        draftRevision: 3,
+        draftFingerprint: older.fingerprint,
+        versions: [listed(version)],
+      }),
+      "GET /items/sketch/draft": () => older,
+      "GET /items/sketch/draft/files/site/index.html": () => "older",
+      "GET /items/sketch/sharing": () => ({ sharing: null }),
+      "POST /backups": () => ({ ok: true }),
+    });
+    await exportCommand(api, { out: folder, json: true });
+    const names = (await readdir(join(folder, "items/sketch"))).sort();
+    expect(names).toEqual(["draft", expect.stringMatching(/^draft\.replaced-\d+$/), "versions"]);
+    const kept = join(folder, "items/sketch", names[1] ?? "", "draft.json");
+    expect(JSON.parse(await readFile(kept, "utf8")).revision).toBe(6);
+  },
+);
+
 it("does not call a list complete that lacks the latest version", async () => {
   const first = await versionOf("quick", "quick");
   const second = { ...first, version: 2 };
@@ -810,6 +879,37 @@ it("lets only one export at a time write to a folder", async () => {
   // Nothing is left behind, so the next one can start.
   await exportCommand(api, { out: folder, json: true });
   expect((await readdir(folder)).filter((name) => name.startsWith("."))).toEqual([]);
+});
+
+it("does not let an export change a backup while it is being restored", async () => {
+  const folder = await backupOf("kept");
+  let second: unknown;
+  const { api } = await serveRoutes({
+    "GET /deletions": () => ({ deletions: [] }),
+    "GET /items": () => list(),
+    "POST /backups": () => ({ ok: true }),
+    "POST /blobs/missing": () => ({ missing: [] }),
+    "POST /restore/records": async () => {
+      second = await exportCommand(api, { out: folder, json: true }).catch((error) => error);
+      return { ok: true };
+    },
+    "PUT /items/kept/draft": () => ({}),
+  });
+  await importCommand(api, folder, { json: true });
+  expect(second).toMatchObject({ code: "UNAVAILABLE" });
+  expect((await readdir(folder)).sort()).toEqual(["backup.json", "deletions.json", "items"]);
+});
+
+it("restores a backup that it cannot write to", async () => {
+  const folder = await backupOf("kept");
+  await chmod(folder, 0o500);
+  const { api, calls } = await serveRoutes({
+    "POST /blobs/missing": () => ({ missing: [] }),
+    "POST /restore/records": () => ({ ok: true }),
+    "PUT /items/kept/draft": () => ({}),
+  });
+  await importCommand(api, folder, { json: true });
+  expect(calls).toContain("PUT /items/kept/draft");
 });
 
 it("goes on after an export that was killed, but not next to one on another computer", async () => {

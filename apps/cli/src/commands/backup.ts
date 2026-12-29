@@ -11,7 +11,6 @@ import {
   type StoredFile,
   sha256Hex,
   VersionContent,
-  type VersionDetail,
   VersionRecord,
 } from "@keepstuff/core";
 import * as Clock from "effect/Clock";
@@ -169,15 +168,15 @@ const copyItem = Effect.fn("copyItem")(function* (
 });
 
 /**
- * Refuses folders that are not backups, because an export also removes purged items. Keeps out other
- * exports until this one ends, because each would replace what the other is still writing.
+ * Refuses folders that are not backups, because an export also removes purged items. Keeps out
+ * others until this one ends, because each would replace what the other is still using.
  */
 const openBackup = Effect.fn("openBackup")(function* (out: string) {
   const fs = yield* FileSystem.FileSystem;
   const isEmpty = Effect.map(orNull(fs.readDirectory(out)), (names) => !names?.some(isEntry));
   if (!(yield* isEmpty)) yield* checkMarker(out);
   yield* fs.makeDirectory(out, { recursive: true });
-  yield* lockFolder(out);
+  yield* lockFolder(out, "write");
   if (!(yield* isEmpty)) return;
   const marker = { schemaVersion: RECORD_SCHEMA_VERSION, completedAt: null };
   yield* writeJson(join(out, MARKER), marker);
@@ -231,7 +230,6 @@ const exportItem = Effect.fn("exportItem")(function* (
     return yield* changedMeanwhile();
   }
   const folder = join(out, "items", item.id);
-  const versionsFolder = join(folder, "versions");
   // Asked first, because the server refuses it while it is being restored. What a database went
   // back to must not replace the copies here.
   const sharing = yield* api.getSharing(item.id);
@@ -252,14 +250,11 @@ const exportItem = Effect.fn("exportItem")(function* (
   }
   const listed = new Map(item.versions.map((version) => [version.version, version]));
   const saved = new Set<number>();
-  for (const number of yield* versionNumbers(versionsFolder)) {
-    const target = join(versionsFolder, String(number));
-    yield* finishReplacing(target, "version.json");
-    const record = yield* readSaved(join(target, "version.json"), VersionRecord, (version) =>
-      version.itemId === item.id && version.version === number
-        ? isGenuine(version)
-        : Effect.succeed(false),
-    );
+  for (const number of yield* versionNumbers(folder)) {
+    const place = placeOfVersion(folder, item.id, number);
+    const { target } = place;
+    if (!(yield* finishReplacing(place))) continue;
+    const record = yield* readCopy(target, place);
     const current = listed.get(number);
     const isCurrent =
       record !== null &&
@@ -271,13 +266,12 @@ const exportItem = Effect.fn("exportItem")(function* (
       if (yield* isComplete(target, record.files, verify)) saved.add(number);
     } else yield* setAside(target, `${item.id} v${number}`, replaced);
   }
-  const draftFolder = join(folder, "draft");
-  yield* finishReplacing(draftFolder, "draft.json");
+  const draftPlace = placeOfDraft(folder, item.id);
+  const draftFolder = draftPlace.target;
+  yield* finishReplacing(draftPlace);
   const isSameDraft = (draft: DraftDetail) =>
     draft.revision === item.draftRevision && draft.fingerprint === item.draftFingerprint;
-  const savedDraft = yield* readSaved(join(draftFolder, "draft.json"), DraftDetail, (draft) =>
-    isDraftOf(item.id, draft),
-  );
+  const savedDraft = yield* readCopy(draftFolder, draftPlace);
   let hasDraft = false;
   if (savedDraft === DAMAGED) yield* setAside(draftFolder, `${item.id} draft`, replaced);
   else if (savedDraft && isSameDraft(savedDraft)) {
@@ -297,7 +291,7 @@ const exportItem = Effect.fn("exportItem")(function* (
       type: "version",
       ...detail,
     };
-    yield* writeFolder(join(versionsFolder, String(version)), "version.json", record, detail);
+    yield* writeFolder(placeOfVersion(folder, item.id, version), record);
     added++;
     yield* progress(`${item.id} v${version}`);
   }
@@ -305,7 +299,7 @@ const exportItem = Effect.fn("exportItem")(function* (
     const draft = yield* api.getDraft(item.id);
     if (!isSameDraft(draft)) return yield* changedMeanwhile();
     if (!(yield* isGenuine(draft))) return yield* damagedOnServer("draft");
-    yield* writeFolder(draftFolder, "draft.json", draft, draft);
+    yield* writeFolder(draftPlace, draft);
   }
   if (sharing) yield* writeJson(sharingPath, sharing);
   return added;
@@ -326,9 +320,6 @@ const isGenuine = Effect.fn("isGenuine")(function* (content: { readonly fingerpr
   const known = Schema.decodeUnknownOption(VersionContent)(content);
   return Option.isSome(known) && (yield* fingerprint(known.value)) === content.fingerprint;
 });
-
-const isDraftOf = (id: string, draft: DraftDetail) =>
-  draft.itemId === id ? isGenuine(draft) : Effect.succeed(false);
 
 const DAMAGED = "damaged";
 /** Reads what an earlier export wrote. One that makes no sense is made again, not trusted. */
@@ -382,65 +373,106 @@ const setAside = Effect.fn("setAside")(function* (
   yield* progress(`${name}: the saved copy is not what the server has. It was set aside`);
 });
 
-/** Lists the saved versions, also one whose folder is only there under its other name. */
-const versionNumbers = Effect.fn("versionNumbers")(function* (versionsFolder: string) {
+/** Lists the saved versions, also those whose folder is only there under another name. */
+const versionNumbers = Effect.fn("versionNumbers")(function* (folder: string) {
   const fs = yield* FileSystem.FileSystem;
-  const names = (yield* orNull(fs.readDirectory(versionsFolder))) ?? [];
-  const numbers = names.flatMap((name) => /^(\d+)(?:\.previous)?$/.exec(name)?.[1] ?? []);
+  const names = (yield* orNull(fs.readDirectory(join(folder, "versions")))) ?? [];
+  const numbers = names.flatMap((name) => /^(\d+)(?:\.previous|\.partial)?$/.exec(name)?.[1] ?? []);
   return [...new Set(numbers.map(Number))].sort((a, b) => a - b);
 });
+
+type Content = VersionRecord | DraftDetail;
+/** Where a version or a draft belongs in a backup, and what tells that a record is about it. */
+type Place<A extends Content> = {
+  readonly target: string;
+  readonly recordName: string;
+  readonly schema: Schema.ConstraintDecoder<A>;
+  readonly isRight: (record: A) => Effect.Effect<boolean>;
+};
+const placeOfVersion = (folder: string, id: string, number: number): Place<VersionRecord> => ({
+  target: join(folder, "versions", String(number)),
+  recordName: "version.json",
+  schema: VersionRecord,
+  isRight: (record) =>
+    record.itemId === id && record.version === number ? isGenuine(record) : Effect.succeed(false),
+});
+const placeOfDraft = (folder: string, id: string): Place<DraftDetail> => ({
+  target: join(folder, "draft"),
+  recordName: "draft.json",
+  schema: DraftDetail,
+  isRight: (record) => (record.itemId === id ? isGenuine(record) : Effect.succeed(false)),
+});
+
+/** Reads the record of a copy, which may still be in another folder than its own. */
+const readCopy = <A extends Content>(folder: string, place: Place<A>) =>
+  readSaved(join(folder, place.recordName), place.schema, place.isRight);
 
 const partialOf = (target: string) => `${target}.partial`;
 const previousOf = (target: string) => `${target}.previous`;
 
 /**
  * Tells where the copy of a version or draft is. An export that was killed while it replaced one
- * may have moved the old copy away, and not the new one into its place. Null if there is none.
+ * may have built the new copy, and not have moved it into its place, with the old one there, moved
+ * away, or removed already, as earlier versions of this CLI did. Null if there is none.
  */
-const findCopy = Effect.fn("findCopy")(function* (target: string, recordName: string) {
+const findCopy = Effect.fn("findCopy")(function* <A extends Content>(place: Place<A>) {
+  const { target, recordName } = place;
   const fs = yield* FileSystem.FileSystem;
-  if (yield* fs.exists(target)) return target;
-  if (!(yield* fs.exists(previousOf(target)))) return null;
-  // The record is written last, so with it, everything is there.
-  const isBuilt = yield* fs.exists(join(partialOf(target), recordName));
-  return isBuilt ? partialOf(target) : previousOf(target);
+  const partial = partialOf(target);
+  // The record is written last, so with it, everything should be there. That is made sure of before
+  // this copy counts more than another one.
+  const isBuilt = yield* fs.exists(join(partial, recordName));
+  if (isBuilt) {
+    const record = yield* readCopy(partial, place);
+    if (record && record !== DAMAGED && (yield* isComplete(partial, record.files, false))) {
+      return partial;
+    }
+  }
+  for (const copy of [target, previousOf(target)]) if (yield* fs.exists(copy)) return copy;
+  return isBuilt ? partial : null;
 });
 
 /**
  * Moves the copy to where it belongs, so that it is compared with the server like any other, and
- * clears away the one that it replaces.
+ * clears away the one that it replaces. Returns whether there is a copy.
  */
-const finishReplacing = Effect.fn("finishReplacing")(function* (
-  target: string,
-  recordName: string,
+const finishReplacing = Effect.fn("finishReplacing")(function* <A extends Content>(
+  place: Place<A>,
 ) {
+  const { target } = place;
   const fs = yield* FileSystem.FileSystem;
-  const copy = yield* findCopy(target, recordName);
-  if (copy === null) return;
-  if (copy !== target) yield* fs.rename(copy, target);
+  const copy = yield* findCopy(place);
+  if (copy === null) return false;
+  if (copy === partialOf(target)) yield* replaceBy(copy, target);
+  else if (copy !== target) yield* fs.rename(copy, target);
   yield* fs.remove(previousOf(target), { recursive: true, force: true });
+  return true;
 });
 
+/** The copy that is there goes last, so that one of the two exists whatever happens. */
+const replaceBy = Effect.fn("replaceBy")(function* (partial: string, target: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const previous = previousOf(target);
+  if (yield* fs.exists(target)) {
+    yield* fs.remove(previous, { recursive: true, force: true });
+    yield* fs.rename(target, previous);
+  }
+  yield* fs.rename(partial, target);
+  yield* fs.remove(previous, { recursive: true, force: true });
+}, Effect.uninterruptible);
+
 /** Builds the folder aside and moves it into place, so a half-written one is never trusted. */
-const writeFolder = Effect.fn("writeFolder")(function* (
-  target: string,
-  recordName: string,
-  record: VersionRecord | DraftDetail,
-  content: VersionDetail | DraftDetail,
+const writeFolder = Effect.fn("writeFolder")(function* <A extends Content>(
+  { target, recordName }: Place<A>,
+  record: A,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const partial = partialOf(target);
-  const previous = previousOf(target);
   yield* fs.remove(partial, { recursive: true, force: true });
   yield* fs.makeDirectory(partial, { recursive: true });
-  yield* downloadFiles(content, content.files, (kind) => join(partial, kind));
+  yield* downloadFiles(record, record.files, (kind) => join(partial, kind));
   yield* writeJson(join(partial, recordName), record);
-  // The copy that is there goes last, so that one of the two exists whatever happens.
-  yield* orNull(fs.rename(target, previous)).pipe(
-    Effect.andThen(fs.rename(partial, target)),
-    Effect.andThen(fs.remove(previous, { recursive: true, force: true })),
-    Effect.uninterruptible,
-  );
+  yield* replaceBy(partial, target);
 });
 
 /** Loads a backup into an installation that is in maintenance mode. Safe to run again. */
@@ -451,6 +483,7 @@ export const importCommand = Effect.fn("import")(function* (
   const api = yield* ApiClient;
   const fs = yield* FileSystem.FileSystem;
   yield* checkMarker(folder);
+  yield* lockFolder(folder, "read"); // An export could mix what it writes with what is read here.
   const deletions = yield* readJson(join(folder, DELETIONS), Deletions);
   if (!deletions) {
     return yield* invalidInput(`${DELETIONS} is missing, so deleted items could come back`);
@@ -488,7 +521,7 @@ export const importCommand = Effect.fn("import")(function* (
   const kept = `Kept what was already there: ${conflicts.join(", ")}`;
   const lines = [text, ...(conflicts.length ? [kept] : [])];
   yield* printResult(options.json, result, lines.join("\n"));
-});
+}, Effect.scoped);
 
 /**
  * Adds to an installation that still has data. What it already holds is newer and stays. Returns
@@ -517,11 +550,10 @@ const importItem = Effect.fn("importItem")(function* (
   conflicts: string[],
 ) {
   const api = yield* ApiClient;
-  const versionsFolder = join(folder, "versions");
   let restored = 0;
   let hasConflict = false;
-  for (const number of yield* versionNumbers(versionsFolder)) {
-    const versionFolder = yield* findCopy(join(versionsFolder, String(number)), "version.json");
+  for (const number of yield* versionNumbers(folder)) {
+    const versionFolder = yield* findCopy(placeOfVersion(folder, id, number));
     if (versionFolder === null) continue;
     const name = `v${number}/version.json`;
     const record = yield* readRecord(join(versionFolder, "version.json"), VersionRecord, id, name);
@@ -546,7 +578,7 @@ const importItem = Effect.fn("importItem")(function* (
     : yield* readRecord(join(folder, name), SharingRecord, id, name);
   if (sharing) yield* api.restoreRecord(sharing);
 
-  const draftFolder = yield* findCopy(join(folder, "draft"), "draft.json");
+  const draftFolder = yield* findCopy(placeOfDraft(folder, id));
   if (draftFolder === null) return restored;
   const draftName = "draft/draft.json";
   const draft = yield* readRecord(join(draftFolder, "draft.json"), DraftDetail, id, draftName);

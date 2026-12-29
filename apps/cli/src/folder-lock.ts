@@ -13,21 +13,29 @@ const LOCK = /^\.in-use-(\d+)-(.+)-[0-9a-f-]{36}$/;
 export const isLock = (name: string) => LOCK.test(name);
 const host = encodeURIComponent(hostname());
 /**
- * No export takes this long. A computer may have a new name since, or have given the number of the
- * killed process to another one, and then nothing else would tell that nobody is at work.
+ * No export or import takes this long. A computer may have a new name since, or have given the
+ * number of the killed process to another one, and then nothing else would tell that nobody is at
+ * work.
  */
 const LONGEST_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Keeps other processes that ask for the same out of a folder, until the scope closes. Each one
- * leaves a file of its own first, and looks for those of others then. Two that start together may
- * both give way, but they never both go on, and clearing away what a killed process has left cannot
- * remove the file of one that is running.
+ * Keeps other exports and imports out of a backup, until the scope closes. Each one leaves a file
+ * of its own first, and looks for those of others then. Two that start together may both give way,
+ * but they never both go on, and clearing away what a killed process has left cannot remove the
+ * file of one that is running.
+ *
+ * A backup can be on a disk that is read-only. Reading it goes on without a file then, because an
+ * export could not write there either.
  */
-export const lockFolder = Effect.fn("lockFolder")(function* (folder: string) {
+export const lockFolder = Effect.fn("lockFolder")(function* (
+  folder: string,
+  use: "read" | "write",
+) {
   const fs = yield* FileSystem.FileSystem;
   const own = `.in-use-${process.pid}-${host}-${randomUUID()}`;
-  yield* Effect.acquireRelease(fs.writeFileString(join(folder, own), ""), () =>
+  const announce = fs.writeFileString(join(folder, own), "");
+  yield* Effect.acquireRelease(use === "read" ? Effect.ignore(announce) : announce, () =>
     Effect.ignore(fs.remove(join(folder, own), { force: true })),
   );
   for (const name of yield* fs.readDirectory(folder)) {
@@ -35,12 +43,12 @@ export const lockFolder = Effect.fn("lockFolder")(function* (folder: string) {
     if (!pid || name === own) continue;
     const path = join(folder, name);
     if ((owner === host && !isRunning(Number(pid))) || (yield* isOutdated(path))) {
-      yield* fs.remove(path, { force: true });
+      yield* Effect.ignore(fs.remove(path, { force: true })); // Clears up, if it can.
       continue;
     }
     return yield* new CliError({
       code: "UNAVAILABLE",
-      message: `Another export to ${folder} is running. If that is wrong, delete ${path}`,
+      message: `Another export or import is using ${folder}. If that is wrong, delete ${path}`,
     });
   }
 });

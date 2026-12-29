@@ -110,6 +110,16 @@ it.each(["--json", "--json=true"])("reports a failure as JSON with %s", async (f
   expect(JSON.parse(out)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
 });
 
+it.each([
+  ["--json", "--no-json"],
+  ["--json", "--json=false"],
+])("reports a failure as text with %s %s, as it does with a result", async (...flags) => {
+  expect((await run("list", ...flags)).out).not.toContain("{");
+  const { code, out, err } = await run("history", "a", ...flags);
+  expect({ code, out }).toEqual({ code: 1, out: "" });
+  expect(err).toContain("It does not exist");
+});
+
 it.each([".", ".."])("does not take %j for a page", async (id) => {
   for (const args of [
     ["history", id],

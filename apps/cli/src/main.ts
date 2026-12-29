@@ -270,16 +270,15 @@ const presenter = CliOutput.Presenter.of({
 });
 
 /** Asks the arguments themselves, because the mistake may be in another one of them. */
-const WANTS_JSON = /^--json(?:=(?:true|1|y|yes|on))?$/;
+const wantsJson = () => {
+  const flag = attached.findLast((argument) => /^--json(?:=|$)/.test(argument)) ?? "";
+  return /^--json(?:=(?:true|1|y|yes|on))?$/.test(flag);
+};
 
 const fail = Effect.fnUntraced(function* (cause: Cause.Cause<unknown>) {
   if (Cause.hasInterruptsOnly(cause)) return yield* Effect.interrupt;
   const error = Cause.squash(cause);
-  if (!(error instanceof ShowHelp))
-    yield* printError(
-      given.some((argument) => WANTS_JSON.test(argument)),
-      error,
-    );
+  if (!(error instanceof ShowHelp)) yield* printError(wantsJson(), error);
   // Ending by itself, instead of with `process.exit`, lets a piped result get through completely.
   process.exitCode = 1;
 });
@@ -301,8 +300,9 @@ const given = process.argv.slice(2);
 /** `keepstuff help publish` asks for the same as `keepstuff publish --help`. So does `skill help`. */
 const helpAt = given[0] === "skill" ? 1 : 0;
 const args = given[helpAt] === "help" ? [...given.toSpliced(helpAt, 1), "--help"] : given;
+const attached = attachValues(keepstuff, args);
 
-Command.runWith(keepstuff, { version: manifest.version })(attachValues(keepstuff, args)).pipe(
+Command.runWith(keepstuff, { version: manifest.version })(attached).pipe(
   Effect.catchCause(fail),
   Effect.provide(
     Layer.mergeAll(
