@@ -67,7 +67,12 @@ test("the author previews, shares, restores and deletes an item", async ({
   await page.getByRole("link", { name: "管理" }).click();
   await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}`);
 
+  await page.getByRole("radio", { name: "只有自己" }).check();
+  await expect(dialog).toContainText("再次公開時，原本的公開網址也能使用");
+  await dialog.getByRole("button", { name: "取消" }).click();
+
   await page.getByRole("button", { name: "刪除作品…" }).click();
+  await expect(dialog).toContainText("刪除後無法自行復原");
   await dialog.getByRole("button", { name: "取消" }).click();
   expect((await reader.reload())?.status()).toBe(200);
   await page.getByRole("button", { name: "刪除作品…" }).click();

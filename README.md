@@ -7,7 +7,7 @@ KeepStuff turns AI-made HTML tutorials, diagrams and prototypes into standalone 
 - Publish an HTML file or a folder of web assets with one command.
 - Share one link that always shows the latest version. Readers with the page open are told when a new one appears.
 - Link to or embed a fixed version that never changes. Every version shows when it was published.
-- New pages are visible only to you. Share them by link, or make them public. Links stop working for good once you stop sharing.
+- New pages are visible only to you. Share them by link, or make them public. Stopping sharing revokes the link key. Making a page public again reopens its public URL.
 - Save private drafts, restore old versions and delete pages from a web UI that works on a phone.
 - Let AI agents find and update your pages through a CLI with JSON output.
 - Export everything as plain files. Import restores pages privately. Review them before sharing again.
