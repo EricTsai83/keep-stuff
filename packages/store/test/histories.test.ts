@@ -1,6 +1,14 @@
 import type { AppError, SharingRecord, VersionRecord, Visibility } from "@keepstuff/core";
 import { expect, it } from "vitest";
-import { actor, publish, store, storeWithoutJournal, upload, useDatabase } from "./helpers.ts";
+import {
+  actor,
+  eraseBucket,
+  publish,
+  store,
+  storeWithoutJournal,
+  upload,
+  useDatabase,
+} from "./helpers.ts";
 import {
   countPendingJournal,
   getItem,
@@ -27,7 +35,7 @@ const STEPS = 20;
 const ITEM = "item";
 const LEVEL: Record<Visibility, number> = { private: 0, link: 1, public: 2 };
 const TABLES = ["items", "blobs", "versions", "version_files", "drafts", "draft_files"];
-const { db, bucket } = store;
+const { db } = store;
 
 useDatabase();
 
@@ -80,11 +88,6 @@ const ignoring = (code: AppError["_tag"]) => (error: { _tag?: string }) => {
   return null;
 };
 const findItem = () => getItem(store, actor, ITEM).catch(ignoring("NOT_FOUND"));
-
-async function eraseBucket() {
-  const { objects } = await bucket.list();
-  if (objects.length > 0) await bucket.delete(objects.map(({ key }) => key));
-}
 
 async function rebuild() {
   let cursor: string | null = null;
@@ -264,10 +267,7 @@ it.each(SEEDS.slice(0, 30))("brings back exactly what was there, seed %i", async
 
   // The same from a backup, over any earlier state and with or without a journal.
   await goBack();
-  if (random() < 0.5) {
-    const { objects: records } = await bucket.list({ prefix: "journal/" });
-    await bucket.delete(records.map(({ key }) => key));
-  }
+  if (random() < 0.5) await eraseBucket("journal/");
   await importBackup(backup);
   await rebuild();
   expect(await readState()).toEqual(before);

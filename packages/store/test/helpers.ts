@@ -80,9 +80,13 @@ async function eraseEverything() {
   for (const table of ["system_state", "api_tokens"]) {
     await store.db.prepare(`DELETE FROM ${table}`).run();
   }
+  await eraseBucket();
+}
+
+export async function eraseBucket(prefix = "") {
   let page: R2Objects;
   do {
-    page = await store.bucket.list();
+    page = await store.bucket.list({ prefix });
     if (page.objects.length > 0) await store.bucket.delete(page.objects.map(({ key }) => key));
   } while (page.truncated);
 }

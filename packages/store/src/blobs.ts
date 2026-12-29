@@ -224,7 +224,8 @@ export const sweepBlobs = Effect.fn("sweepBlobs")(function* (
   partOf?: string,
   erase = true,
 ) {
-  const cleanup = partOf ?? (yield* startCleanup);
+  const cleanup = partOf ?? crypto.randomUUID();
+  if (!partOf) yield* startCleanup(cleanup);
   const cutoff = new Date((at ?? (yield* Clock.currentTimeMillis)) - GRACE_MS);
   let removed = erase ? yield* deleteUnreferencedBlobs(cutoff, cleanup) : 0;
   let lost = 0;

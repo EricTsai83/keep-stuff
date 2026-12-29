@@ -286,21 +286,27 @@ it("replays no version whose number has too many digits, however genuine its rec
   await expect(getVersion(store, actor, "a", 100_000_000)).rejects.toThrow();
 });
 
-it("erases nothing while D1 waits to write another decision than the one the journal has", async () => {
-  await publish("a", 0, "one");
-  await share("a");
-  const shared = await takeSnapshot();
-  await withdraw("a");
-  await shared();
-  // As D1 was while that share was still to be written.
-  await db.prepare("UPDATE items SET visibility = 'link', sharing_revision = 2").run();
-  await upload("unused");
-  const offline = failingStore("get", (key) => key.startsWith("journal/sharing/"));
-  expect(await runDailyMaintenance(offline, inDays(2))).toMatchObject({
-    problem: "DATABASE_BEHIND",
-    removed: 0,
-  });
-});
+it.each([
+  ["with", "DATABASE_BEHIND"],
+  ["without", null],
+])(
+  "erases nothing while D1 waits to write another decision than a record %s a mark",
+  async (mark, problem) => {
+    await publish("a", 0, "one");
+    await share("a");
+    const shared = await takeSnapshot();
+    await withdraw("a");
+    await shared();
+    const record = "journal/sharing/a/00000002.json";
+    if (mark === "without") await copyRecord(record, record);
+    // As D1 was while that share was still to be written.
+    await db.prepare("UPDATE items SET visibility = 'link', sharing_revision = 2").run();
+    await upload("unused");
+    const offline = failingStore("get", (key) => key.startsWith("journal/sharing/"));
+    const result = await runDailyMaintenance(offline, inDays(2));
+    expect(result).toMatchObject({ problem, removed: 0 });
+  },
+);
 
 it("still finds lost files of other items while it keeps those of a deleted one", async () => {
   await publish("a", 0, "one");
@@ -319,13 +325,18 @@ it("still finds lost files of other items while it keeps those of a deleted one"
   expect((await getSystemStatus(store)).missingFiles).toBe(1);
 });
 
-it("does not erase next to a sharing record under a name that no item has", async () => {
-  await publish("a", 0, "one");
-  await share("a");
-  await withdraw("a");
-  await copyRecord("journal/sharing/a/00000002.json", "journal/sharing/a.bak/00000002.json");
-  expect(await runDailyMaintenance(store, inDays(2))).toMatchObject({ problem: "DATABASE_BEHIND" });
-});
+it.each(["a.bak", "-a", "a-", "a--b", "a".repeat(65)])(
+  "does not erase next to a sharing record of %s, which is no name of an item",
+  async (name) => {
+    await publish("a", 0, "one");
+    await share("a");
+    await withdraw("a");
+    await copyRecord("journal/sharing/a/00000002.json", `journal/sharing/${name}/00000002.json`);
+    expect(await runDailyMaintenance(store, inDays(2))).toMatchObject({
+      problem: "DATABASE_BEHIND",
+    });
+  },
+);
 
 it("keeps the site closed when a rebuild could not even start", async () => {
   await publish("a", 0, "one");
@@ -375,4 +386,20 @@ it("gives old records their mark a few at a time, and erases nothing until all h
   expect(queries).toBeLessThan(30);
   expect(await runHourlyMaintenance(store)).toMatchObject({ state: "current" });
   expect(await runDailyMaintenance(store, inDays(2))).toMatchObject({ removed: 1 });
+});
+
+it("says that a cleanup failed whose very first answer was lost", async () => {
+  const lost = interruptedQuery("after", "INSERT INTO system_state", () =>
+    Promise.reject(new Error("Network connection lost.")),
+  );
+  await expect(runDailyMaintenance(lost)).rejects.toThrow();
+  expect((await getSystemStatus(store)).cleanupProblem).toBe("FAILED");
+});
+
+it("replaces no record that is about something else, although its content is the same", async () => {
+  await publish("a", 0, "one");
+  await publish("b", 0, "one");
+  await copyRecord("journal/versions/b/00000001.json", "journal/versions/a/00000001.json");
+  await db.prepare("UPDATE versions SET journaled_at = NULL WHERE item_id = 'a'").run();
+  await expect(rebuild()).rejects.toThrow("journal/versions/a/00000001.json is not readable");
 });

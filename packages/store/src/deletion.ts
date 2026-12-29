@@ -66,7 +66,8 @@ export const purgeDeletedItems = Effect.fn("purgeDeletedItems")(function* (
   at?: number,
   partOf?: string,
 ) {
-  const cleanup = partOf ?? (yield* startCleanup);
+  const cleanup = partOf ?? crypto.randomUUID();
+  if (!partOf) yield* startCleanup(cleanup);
   const time = at ?? (yield* Clock.currentTimeMillis);
   const cutoff = new Date(time - RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const expired = yield* all<{ id: string }>(

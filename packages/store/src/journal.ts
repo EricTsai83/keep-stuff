@@ -2,6 +2,7 @@ import {
   type DeletionRecord,
   DurableRecord,
   Internal,
+  isItemId,
   RECORD_SCHEMA_VERSION,
   type SharingRecord,
   Unavailable,
@@ -102,7 +103,11 @@ export const findVersionRecord = Effect.fn("findVersionRecord")(function* (recor
   const existing = yield* inBucket((bucket) => bucket.get(key));
   if (!existing) return null;
   const stored = yield* parseRecord(existing);
-  if (stored?.type !== "version" || stored.fingerprint !== record.fingerprint) {
+  const isSame =
+    stored?.type === "version" &&
+    journalKey(stored) === key &&
+    stored.fingerprint === record.fingerprint;
+  if (!isSame) {
     return yield* new VersionConflict({ message: `${key} holds a different version` });
   }
   return existing;
@@ -492,7 +497,7 @@ const unlessItem = (condition: string) => `
 
 const LISTED = {
   revocations: {
-    key: /^journal\/revocations\/([^/]+)()\.json$/,
+    key: /^journal\/revocations\/([0-9a-f-]{36})()\.json$/,
     unknown: `EXISTS (SELECT 1 FROM api_tokens t
                       WHERE t.id = record.value ->> 0 AND t.revoked_at IS NULL)`,
   },
@@ -688,7 +693,8 @@ const listRecords = Effect.fn("listRecords")(function* (
   for (const { key, customMetadata } of page.objects) {
     const [, id, text] = LISTED[name].key.exec(key) ?? [];
     const number = text === "" ? 0 : numberOf(text);
-    if (id === undefined || number === null) unreadable.push(key);
+    const isId = id !== undefined && (name === "revocations" || isItemId(id));
+    if (!isId || number === null) unreadable.push(key);
     else records.push([id, number, customMetadata?.mark ?? null]);
   }
   return { records, unreadable, cursor: page.truncated ? page.cursor : undefined };

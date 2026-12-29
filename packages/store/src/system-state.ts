@@ -35,11 +35,7 @@ export const CLEANUP_RUN = "cleanup_run";
 export const isLatestCleanup = (parameter: string) =>
   `EXISTS (SELECT 1 FROM system_state WHERE key = '${CLEANUP_RUN}' AND value = ${parameter})`;
 
-export const startCleanup = Effect.gen(function* () {
-  const cleanup = crypto.randomUUID();
-  yield* writeState(CLEANUP_RUN, cleanup);
-  return cleanup;
-});
+export const startCleanup = (cleanup: string) => writeState(CLEANUP_RUN, cleanup);
 
 /** Rejects the steps of a rebuild that is over. */
 export const confirmRebuild = Effect.fn("confirmRebuild")(function* (rebuild: string) {

@@ -66,6 +66,9 @@ export const runHourlyMaintenance = Effect.fn("runHourlyMaintenance")(function* 
  */
 const cleanUp = Effect.fn("cleanUp")(function* (time: number, cleanup: string) {
   const nothing = { purged: 0, removed: 0 };
+  // Restoring D1 takes this back as well. A cleanup that is under way then notices, instead of
+  // erasing the files of versions that D1 has just forgotten. So it comes before the comparison.
+  yield* startCleanup(cleanup);
   const { failed: unwritten } = yield* retryPendingJournal();
   const { state, kept } = yield* compareWithJournal(unwritten);
   if (state === "behind") return { problem: "DATABASE_BEHIND" as const, ...nothing };
@@ -82,9 +85,7 @@ const cleanUp = Effect.fn("cleanUp")(function* (time: number, cleanup: string) {
 /** Also leaves word of how it went, for the management UI, unless that is out of date. */
 export const runDailyMaintenance = Effect.fn("runDailyMaintenance")(function* (at?: number) {
   const time = at ?? (yield* Clock.currentTimeMillis);
-  // Restoring D1 takes this back as well. A cleanup that is under way then notices, instead of
-  // erasing the files of versions that D1 has just forgotten. So it comes before the comparison.
-  const cleanup = yield* startCleanup;
+  const cleanup = crypto.randomUUID();
   return yield* Effect.onExit(cleanUp(time, cleanup), (exit) =>
     batch([
       [
