@@ -445,3 +445,19 @@ it("writes no share that R2 has lost next to versions that only the journal has"
   await rebuild();
   expect(await visibilityOf("a")).toBe("private");
 });
+
+it("writes no share that R2 has lost because of a withdrawal that came before it", async () => {
+  await share("public");
+  await withdraw();
+  const withdrawn = await savedDecision();
+  await share("public");
+  const goBack = await takeSnapshot();
+  await bucket.delete([recordKey(2), recordKey(3)]);
+  await bucket.put(recordKey(1), JSON.stringify({ ...withdrawn, revision: 1 }));
+  await publish("a", 1, "nobody may see this");
+  await goBack();
+  await expect(importRecord(store, actor, withdrawn)).rejects.toThrow("Rebuild first");
+  await wipeDatabase();
+  await rebuild();
+  expect(await visibilityOf("a")).toBe("private");
+});

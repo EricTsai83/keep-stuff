@@ -220,6 +220,7 @@ const removeItem = Effect.fn("removeItem")(function* (out: string, itemId: strin
   const fs = yield* FileSystem.FileSystem;
   const folder = join(out, "items", itemId);
   const existed = (yield* orNull(fs.readDirectory(folder))) !== null;
+  yield* confirmLock;
   yield* fs.remove(folder, { recursive: true, force: true });
   return existed;
 });
@@ -262,8 +263,9 @@ const exportItem = Effect.fn("exportItem")(function* (
   // It may be about a version published just now, which this copy would then share without having.
   if (!hasSameVersions(yield* api.getItem(item.id), item)) return yield* changedMeanwhile();
 
-  // Everything that belongs to something else goes away before anything is added. If this run
-  // stops halfway, the folder lacks something, but it never shares what nobody agreed to.
+  // Everything that belongs to something else goes away before anything is added, and who may see
+  // the item comes before its versions. If this run stops halfway, the folder lacks something, but
+  // it never shares what nobody agreed to.
   const sharingPath = join(folder, "sharing.json");
   const savedSharing = yield* readSaved(sharingPath, SharingRecord, (record) =>
     Effect.succeed(record.itemId === item.id),
@@ -273,13 +275,14 @@ const exportItem = Effect.fn("exportItem")(function* (
       yield* Effect.andThen(confirmLock, fs.remove(sharingPath));
     } else yield* setAside(sharingPath, sharingPath, `${item.id} sharing`, replaced);
   }
-  if (sharing?.visibility === "private") {
-    // This one shares nothing. Without it, versions that nobody ever got to see could be added to a
-    // page that is still shared somewhere else.
+  const saveSharing = Effect.gen(function* () {
     yield* confirmLock;
     yield* fs.makeDirectory(folder, { recursive: true });
     yield* writeJson(sharingPath, sharing);
-  }
+  });
+  // This one shares nothing. Without it, versions that nobody ever got to see could be added to a
+  // page that is still shared somewhere else.
+  if (sharing?.visibility === "private") yield* saveSharing;
   const listed = new Map(item.versions.map((version) => [version.version, version]));
   const saved = new Set<number>();
   for (const number of yield* versionNumbers(folder)) {
@@ -289,7 +292,6 @@ const exportItem = Effect.fn("exportItem")(function* (
       isCurrent: (record) =>
         record.fingerprint === current?.fingerprint && record.publishedAt === current.publishedAt,
       isReplaceable: () => false,
-      isListed: current !== undefined,
       verify,
       replaced,
     });
@@ -302,11 +304,12 @@ const exportItem = Effect.fn("exportItem")(function* (
     name: `${item.id} draft`,
     isCurrent: isSameDraft,
     isReplaceable: (draft) => draft.revision < item.draftRevision,
-    isListed: item.draftRevision > 0,
     verify,
     replaced,
   });
 
+  // From here on, there is nothing in the folder that this is not about.
+  if (sharing && sharing.visibility !== "private") yield* saveSharing;
   let added = 0;
   for (const { version, fingerprint, publishedAt } of item.versions) {
     if (saved.has(version)) continue;
@@ -333,7 +336,6 @@ const exportItem = Effect.fn("exportItem")(function* (
     if (!(yield* isGenuine(draft))) return yield* damagedOnServer("draft");
     yield* writeFolder(draftPlace, draft);
   }
-  if (sharing) yield* Effect.andThen(confirmLock, writeJson(sharingPath, sharing));
   return added;
 });
 
@@ -453,6 +455,8 @@ const placeOfDraft = (folder: string, id: string): Place<DraftDetail> => ({
 const readCopy = <A extends Content>(folder: string, place: Place<A>) =>
   readSaved(join(folder, place.recordName), place.schema, place.isRight);
 
+/** The record of a copy that is being downloaded. It gets its own name once all files are there. */
+const UNFINISHED = "download.json";
 const partialOf = (target: string) => `${target}.partial`;
 const previousOf = (target: string) => `${target}.previous`;
 
@@ -482,8 +486,6 @@ type Settling<A extends Content> = {
   readonly isCurrent: (record: A) => boolean;
   /** Tells whether it is of no use any more once the current one is there. */
   readonly isReplaceable: (record: A) => boolean;
-  /** Tells whether the server has any such version or draft. */
-  readonly isListed: boolean;
   readonly verify: boolean;
   readonly replaced: string[];
 };
@@ -499,7 +501,7 @@ type Settling<A extends Content> = {
  */
 const settleCopies = Effect.fn("settleCopies")(function* <A extends Content>(
   place: Place<A>,
-  { name, isCurrent, isReplaceable, isListed, verify, replaced }: Settling<A>,
+  { name, isCurrent, isReplaceable, verify, replaced }: Settling<A>,
 ) {
   const { target } = place;
   const [partial, previous] = [partialOf(target), previousOf(target)];
@@ -543,10 +545,11 @@ const settleCopies = Effect.fn("settleCopies")(function* <A extends Content>(
   if (best && best.copy !== target) yield* fs.rename(best.copy, target);
   if (first && spare === partial) yield* fs.rename(partial, previous);
   if (!first) {
-    // Never finished, or it would be one of the copies. If this is not what comes next, it was about
-    // something that the server does not have any more.
-    const isNext = isListed && !best?.isCurrent;
-    const names = isNext ? null : yield* orNull(fs.readDirectory(partial));
+    // Never finished, or it would be one of the copies. Unless it is known to be of what the server
+    // has, nobody else may have these files any more.
+    const record = yield* readSaved(join(partial, UNFINISHED), place.schema, place.isRight);
+    const isKnown = record && record !== DAMAGED && (isCurrent(record) || isReplaceable(record));
+    const names = isKnown ? null : yield* orNull(fs.readDirectory(partial));
     if (names?.length) yield* setAside(partial, target, name, replaced);
     else yield* remove(partial);
   }
@@ -604,9 +607,10 @@ const writeFolder = Effect.fn("writeFolder")(function* <A extends Content>(
   yield* confirmLock;
   yield* fs.remove(partial, { recursive: true, force: true });
   yield* fs.makeDirectory(partial, { recursive: true });
-  yield* downloadFiles(record, record.files, (kind) => join(partial, kind));
-  yield* writeJson(join(partial, recordName), record);
+  yield* writeJson(join(partial, UNFINISHED), record);
+  yield* downloadFiles(record, record.files, (kind) => join(partial, kind), confirmLock);
   yield* confirmLock;
+  yield* fs.rename(join(partial, UNFINISHED), join(partial, recordName));
   yield* replaceByPartial(target);
 });
 
@@ -721,13 +725,12 @@ const importItem = Effect.fn("importItem")(function* (
   const isShared = current !== null && current.visibility !== "private";
   if (agreed?.visibility === "private" && !isShared) yield* api.restoreRecord(agreed);
   const versions: RestoredVersions = {
-    numbers: new Set(),
+    restored: 0,
     hasConflict: false,
     hasLeftover: false,
   };
   const importSharing = Effect.gen(function* () {
-    if (versions.hasConflict) return;
-    const sharing = yield* readSharing;
+    const sharing = versions.hasConflict ? null : yield* readSharing;
     if (!sharing) {
       if (versions.hasLeftover && !isShared) unshared.push(id);
       return;
@@ -735,8 +738,7 @@ const importItem = Effect.fn("importItem")(function* (
     const item = yield* findItem(id);
     const access = typeof item === "string" ? NOBODY : accessOf(item);
     // The decision is only about the versions that the author knew of when making it.
-    const hasOthers =
-      typeof item !== "string" && item.versions.some((one) => !versions.numbers.has(one.version));
+    const hasOthers = typeof item !== "string" && !(yield* hasAllVersions(folder, item));
     if ((!versions.hasLeftover && !hasOthers) || letsInAll(access, sharing)) {
       return yield* api.restoreRecord(sharing);
     }
@@ -749,16 +751,21 @@ const importItem = Effect.fn("importItem")(function* (
     // The journal may still have this decision or an earlier one, and a rebuild would apply it.
     yield* api.restoreRecord({ ...sharing, visibility: "private", publicId: null });
   });
+  // If a damaged one stops this, what came before it stays, and a rebuild could apply an older
+  // decision that lets in more people. If there is something else as well, nothing is certain: a
+  // withdrawal with this number would win over the decision in every later attempt.
+  const shareWhatIsThere = Effect.gen(function* () {
+    // A withdrawal is there already.
+    if (!agreed || agreed.visibility === "private" || isShared || versions.hasLeftover) return;
+    const item = yield* findItem(id);
+    if (typeof item === "string" || item.versions.length === 0) return;
+    if (yield* hasAllVersions(folder, item)) yield* api.restoreRecord(agreed);
+  });
   yield* importVersions(folder, id, current, agreed, conflicts, versions).pipe(
-    // If a damaged one stops this, what came before it stays, and a rebuild could apply an older
-    // decision that lets in more people. A withdrawal is there already.
-    Effect.tapError(() => {
-      const isSettled = isShared || versions.hasLeftover || agreed?.visibility === "private";
-      return isSettled || versions.numbers.size === 0 ? Effect.void : Effect.ignore(importSharing);
-    }),
+    Effect.tapError(() => Effect.ignore(shareWhatIsThere)),
   );
   // A page that was never published only exists once its draft does.
-  const restored = versions.numbers.size;
+  const { restored } = versions;
   if (restored > 0) yield* importSharing;
   const hasDraft = yield* importDraft(folder, id, conflicts);
   if (restored === 0) yield* importSharing;
@@ -783,7 +790,8 @@ const letsInAll = (one: Access, other: Access) =>
 /**
  * Readers get to see a version at once if it is added to a page that is shared. So the backup has to
  * say that they may. Its decision comes first if it lets in fewer of them, or if the backup has all
- * that they could see then. Otherwise, others would get to see what it does not know.
+ * that they could see then. Otherwise, others would get to see what it does not know. Returns the
+ * item as it is after that.
  */
 const checkReaders = Effect.fn("checkReaders")(function* (
   folder: string,
@@ -793,11 +801,12 @@ const checkReaders = Effect.fn("checkReaders")(function* (
 ) {
   if (agreed) {
     const access = accessOf(item);
-    if (letsInAll(agreed, access)) return;
+    if (letsInAll(agreed, access)) return item;
     if (letsInAll(access, agreed) || (yield* hasAllVersions(folder, item))) {
       const api = yield* ApiClient;
       yield* api.restoreRecord(agreed);
-      if (letsInAll(agreed, accessOf(yield* api.getItem(item.id)))) return;
+      const changed = yield* api.getItem(item.id);
+      if (letsInAll(agreed, accessOf(changed))) return changed;
     }
   }
   const reason = `The page is shared, and the backup does not say that its readers may see v${version}`;
@@ -815,7 +824,7 @@ const hasAllVersions = Effect.fn("hasAllVersions")(function* (folder: string, it
 });
 
 type RestoredVersions = {
-  numbers: Set<number>;
+  restored: number;
   hasConflict: boolean;
   /** A later export may have been about other content, and have left such a copy where it was. */
   hasLeftover: boolean;
@@ -832,6 +841,7 @@ const importVersions = Effect.fn("importVersions")(function* (
 ) {
   const api = yield* ApiClient;
   const isShared = current !== null && current.visibility !== "private";
+  let shown = current;
   for (const number of yield* versionNumbers(folder)) {
     const place = placeOfVersion(folder, id, number);
     const copy = yield* findCopy(place, "target");
@@ -845,7 +855,7 @@ const importVersions = Effect.fn("importVersions")(function* (
     const name = `v${number}/version.json`;
     const record = yield* readRecord(join(copy, place.recordName), VersionRecord, id, name);
     if (record?.version !== number) return yield* invalidInput(`${name} is damaged`);
-    if (isShared && !isKnown) yield* checkReaders(folder, current, number, agreed);
+    if (shown && isShared && !isKnown) shown = yield* checkReaders(folder, shown, number, agreed);
     yield* uploadMissing(localFiles(copy, record.files));
     if (isLeftover) {
       result.hasLeftover = true;
@@ -865,10 +875,10 @@ const importVersions = Effect.fn("importVersions")(function* (
     }
     // Now there is an item that has to remember it. What comes next may be damaged and stop this,
     // and an older backup must not share the item then.
-    if (current === null && result.numbers.size === 0 && agreed?.visibility === "private") {
+    if (current === null && result.restored === 0 && agreed?.visibility === "private") {
       yield* api.restoreRecord(agreed);
     }
-    result.numbers.add(number);
+    result.restored++;
   }
 });
 

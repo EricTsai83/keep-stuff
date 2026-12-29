@@ -206,11 +206,15 @@ export const getCommand = Effect.fn("get")(function* (
   yield* printResult(options.json, result, text);
 });
 
-/** Downloads files into the folder chosen for their kind, and checks every byte. */
+/**
+ * Downloads files into the folder chosen for their kind, and checks every byte. Before each write,
+ * `confirm` can still stop it.
+ */
 export const downloadFiles = Effect.fn("downloadFiles")(function* (
   content: VersionDetail | DraftDetail,
   files: readonly StoredFile[],
   folderFor: (kind: FileKind) => string,
+  confirm: Effect.Effect<void, CliError> = Effect.void,
 ) {
   const api = yield* ApiClient;
   const fs = yield* FileSystem.FileSystem;
@@ -224,6 +228,7 @@ export const downloadFiles = Effect.fn("downloadFiles")(function* (
       return yield* internal(`${path} was damaged during the download`);
     }
     const target = join(folderFor(kind), path);
+    yield* confirm;
     // Never replaces a file, so nothing of the user's gets lost whatever the folder holds.
     // Once a write has begun, others that failed wait for it, so it cannot disturb a retry.
     yield* fs

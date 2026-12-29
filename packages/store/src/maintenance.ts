@@ -19,6 +19,7 @@ import {
 import { now } from "./state.ts";
 import {
   CLEANUP_RUN,
+  isLatestCleanup,
   REBUILD_RUN,
   readState,
   rebuildBatch,
@@ -67,8 +68,7 @@ const cleanUp = Effect.fn("cleanUp")(function* (time: number, cleanup: string) {
   const nothing = { isWaiting: false, purged: 0, removed: 0 };
   // Restoring D1 takes this back as well. A cleanup that is under way then notices, instead of
   // erasing the files of versions that D1 has just forgotten. So it comes before the comparison.
-  const previous = yield* readState(CLEANUP_RUN);
-  yield* Effect.tapError(startCleanup(cleanup), () => reportCleanup("FAILED", previous));
+  yield* Effect.tapError(startCleanup(cleanup), () => writeState(CLEANUP_PROBLEM, "FAILED"));
   const { failed: unwritten } = yield* retryPendingJournal();
   const { state, kept } = yield* compareWithJournal(unwritten);
   if (state === "behind") return { problem: "DATABASE_BEHIND" as const, ...nothing };
@@ -83,17 +83,17 @@ const cleanUp = Effect.fn("cleanUp")(function* (time: number, cleanup: string) {
   return { ...nothing, problem, purged, removed };
 });
 
-/** Tells the management UI how a cleanup went, unless another one than expected is the latest. */
-const reportCleanup = (problem: CleanupProblem | null, latest: string | null) => {
-  const isLatest = `(SELECT value FROM system_state WHERE key = '${CLEANUP_RUN}') IS ?2`;
+/** Tells the management UI how a cleanup went, unless there has been another one since. */
+const reportCleanup = (problem: CleanupProblem | null, cleanup: string) => {
+  const isLatest = isLatestCleanup("?2");
   return batch([
-    [`DELETE FROM system_state WHERE key = ?1 AND ${isLatest}`, CLEANUP_PROBLEM, latest],
+    [`DELETE FROM system_state WHERE key = ?1 AND ${isLatest}`, CLEANUP_PROBLEM, cleanup],
     [
       `INSERT INTO system_state (key, value)
        SELECT ?1, ?3 WHERE ?3 IS NOT NULL AND ${isLatest}
        ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
       CLEANUP_PROBLEM,
-      latest,
+      cleanup,
       problem,
     ],
   ]);
