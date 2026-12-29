@@ -7,7 +7,7 @@ import {
 } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { run } from "./database.ts";
+import { first } from "./database.ts";
 import {
   attemptJournal,
   confirmSharing,
@@ -31,19 +31,19 @@ export const setSharing = Effect.fn("setSharing")(function* (
   const { visibility } = input;
   const expectedVersion = input.visibility === "private" ? null : input.expectedVersion;
   const before = yield* getItemState(actor, itemId);
-  let changes = yield* changeSharing(actor, itemId, input, before);
-  if (changes === 0 && before.visibility !== visibility && isPending(before)) {
+  let written = yield* changeSharing(actor, itemId, input, before);
+  if (!written && before.visibility !== visibility && isPending(before)) {
     // The journal tells whether D1 went back in time, but only as long as a single decision is
     // open. Two in a row could pass over a withdrawal that D1 has forgotten, and revive its link.
     const write = journalSharing(itemId, before);
     const recorded = Option.getOrNull(yield* attemptJournal("sharing", itemId, write));
     if (recorded !== null) {
       const last = { ...before, sharing_revision: recorded };
-      changes = yield* changeSharing(actor, itemId, input, last);
+      written = yield* changeSharing(actor, itemId, input, last);
     }
   }
   const item = yield* getItemState(actor, itemId);
-  if (changes === 0 && item.visibility !== visibility) {
+  if (!written && item.visibility !== visibility) {
     if (item.latest_version === 0) {
       return yield* new NotPublished({ message: "Publish a version before sharing" });
     }
@@ -58,13 +58,14 @@ export const setSharing = Effect.fn("setSharing")(function* (
     return yield* new Unavailable({ message });
   }
 
-  const journaled = yield* tryJournal("sharing", itemId, confirmSharing(itemId, item));
+  // Another decision may have come since. It must not pass for the one of this request.
+  const decision = written ?? item;
+  const journaled = yield* tryJournal("sharing", itemId, confirmSharing(itemId, decision));
   // Whoever shares has to know that it did not last. A withdrawal has nothing to fear from that.
   if (visibility !== "private") {
     const current = yield* getItemState(actor, itemId);
-    if (item.visibility !== visibility || !isSameAccess(item, current)) {
-      return yield* overtaken(current);
-    }
+    const isOver = current.sharing_revision > decision.sharing_revision;
+    if (isOver || !isSameAccess(decision, current)) return yield* overtaken(current);
   }
   return {
     visibility: item.visibility,
@@ -90,11 +91,12 @@ const overtaken = (item: ItemState) =>
  * may still share the item, and it would come back with a rebuild.
  *
  * Anything else changes nothing unless `last` still is the last decision. What the owner has
- * decided since the request to share read the item is later than that request.
+ * decided since the request to share read the item is later than that request. Returns the decision
+ * that was written, or null.
  */
 const changeSharing = (actor: Actor, itemId: string, input: ShareInput, last: SharingDecision) => {
   const { visibility } = input;
-  return run(
+  return first<SharingDecision>(
     `UPDATE items
      SET visibility = ?3,
          public_id = CASE WHEN ?3 = 'private' OR visibility = 'private' OR public_id = id
@@ -104,7 +106,8 @@ const changeSharing = (actor: Actor, itemId: string, input: ShareInput, last: Sh
        AND (?3 = 'private' OR (visibility <> ?3 AND sharing_revision = ?6 AND visibility = ?7
                                AND public_id IS ?8
                                AND sharing_revision <= sharing_journaled
-                               AND latest_version > 0 AND latest_version = ?5))`,
+                               AND latest_version > 0 AND latest_version = ?5))
+     RETURNING sharing_revision, visibility, public_id`,
     itemId,
     actor.workspaceId,
     visibility,

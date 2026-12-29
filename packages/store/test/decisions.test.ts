@@ -288,3 +288,63 @@ it("adds nothing before a withdrawal is in the journal", async () => {
   await withdrawForImport(store, actor, "new");
   expect((await bucket.list({ prefix: "journal/sharing/new/" })).objects).toEqual([]);
 });
+
+it("revives no withdrawn link when D1, the journal and a backup differ about one number", async () => {
+  const { shareKey } = await share("link");
+  const onlyFirst = await takeSnapshot();
+  await share("public");
+  const shared = await savedDecision();
+  await onlyFirst();
+  await bucket.delete(recordKey(2));
+  await withdraw();
+  await bucket.put(recordKey(2), JSON.stringify(shared));
+  await importRecord(store, actor, { ...shared, visibility: "link" });
+  expect(await visibilityOf("a")).toBe("private");
+  await wipeDatabase();
+  await rebuild();
+  expect(await visibilityOf("a")).toBe("private");
+  expect(await findSharedItem(db, { name: "", key: shareKey })).toBeNull();
+});
+
+it("adds nothing when the item was shared again since its withdrawal", async () => {
+  await share("public");
+  const overtaken = interruptedQuery("after", "UPDATE items", () => share("public"));
+  await expect(withdrawForImport(overtaken, actor, "a")).rejects.toMatchObject({
+    _tag: "UNAVAILABLE",
+  });
+});
+
+it("records what R2 has lost when an import is repeated after it could not", async () => {
+  await share("link");
+  const older = await savedDecision();
+  await share("public");
+  await bucket.delete(recordKey(2));
+  const readOnly = failingStore("put", (key) => key.startsWith("journal/sharing/"));
+  await expect(importRecord(readOnly, actor, older)).rejects.toThrow();
+  await importRecord(store, actor, older);
+  expect(await countPendingJournal(store)).toBe(0);
+  await wipeDatabase();
+  await rebuild();
+  expect(await visibilityOf("a")).toBe("public");
+});
+
+it("does not confirm a share after which two others came", async () => {
+  await share("link");
+  const twoOthers = async () => {
+    await share("link");
+    await share("public");
+  };
+  const overtaken = interruptedQuery("after", "UPDATE items", twoOthers);
+  await expect(share("public", 1, overtaken)).rejects.toMatchObject({ _tag: "VERSION_CONFLICT" });
+});
+
+it("keeps the link when a backup has a narrower decision with the number of D1", async () => {
+  await share("link");
+  const first = await savedDecision();
+  await share("public");
+  await bucket.delete(recordKey(2));
+  await importRecord(store, actor, { ...first, revision: 2 });
+  const { publicId, visibility } = await savedDecision();
+  expect({ publicId, visibility }).toEqual({ publicId: first.publicId, visibility: "link" });
+  expect(await visibilityOf("a")).toBe("link");
+});

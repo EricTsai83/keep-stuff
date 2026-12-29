@@ -286,41 +286,61 @@ const importSharing = Effect.fn("importSharing")(function* (actor: Actor, record
   // Has to get its number first. Only then is it known whether the record is the later decision.
   if (before?.is_withdrawing) revision = (yield* journalSharing(itemId, before)) ?? revision;
   const last = yield* findLastSharing(itemId);
-  const later = yield* findLater(record, last, revision);
+  const own = before && { ...before, sharing_revision: revision };
+  const later = yield* findLater(record, last, own);
   // Without an older record, there is nothing that a rebuild could bring back.
   if (!before) return last && later ? yield* journalForgotten(later) : undefined;
   if (later) yield* replaySharing(actor, later, "backup", revision);
-  // R2 may have lost what D1 counts on. If the record did not replace that, it is written again.
+  // R2 may have lost what D1 counts on, or an earlier attempt of this import did not get to write
+  // it. If the record did not replace that, it is written now.
   const lost = yield* run(
-    `UPDATE items SET sharing_journaled = 0
-     WHERE id = ?1 AND deleted_at IS NULL AND sharing_journaled > ?2`,
+    `UPDATE items SET sharing_journaled = MIN(sharing_journaled, ?2)
+     WHERE id = ?1 AND deleted_at IS NULL AND sharing_revision > ?2`,
     itemId,
     last?.revision ?? 0,
   );
-  if (later || lost > 0) yield* journalSharing(itemId);
+  if (lost > 0) yield* journalSharing(itemId);
 });
 
 /**
- * Returns what an import has to apply: the record, if the journal has nothing as late. Two decisions
- * with the same number come from two histories, and nobody knows which one is later. So if the one
- * in the journal lets in more people, only those whom both let in remain, as a new decision.
+ * Returns what an import has to apply: the record, if nothing here is as late. Decisions with the
+ * same number come from different histories, and nobody knows which one is later. So only those
+ * people remain whom all of them let in, by a new decision, unless they are the same.
  */
 const findLater = Effect.fn("findLater")(function* (
   record: SharingRecord,
   last: LastSharing | null,
-  revision: number,
+  own: SharingDecision | null,
 ) {
-  if (!last || last.revision < record.revision) return record;
-  if (last.revision > record.revision || revision > record.revision) return null;
+  const { revision } = record;
+  // What D1 has is compared when the record is applied, unless the journal has to be as well.
+  if (!last || last.revision < revision) return record;
+  if (last.revision > revision || (own?.sharing_revision ?? 0) > revision) return null;
   const stored = yield* readRecord(last.key);
-  if (stored.type !== "sharing" || stored.visibility === "private") return null;
-  if (stored.visibility === record.visibility && stored.publicId === record.publicId) return null;
-  const next: SharingRecord = { ...record, revision: last.revision + 1 };
-  if (record.visibility === "private" || stored.publicId !== record.publicId) {
-    return { ...next, visibility: "private" as const, publicId: null };
+  if (stored.type !== "sharing") return null;
+  const rivals: Access[] = [record];
+  if (own?.sharing_revision === revision) {
+    rivals.push({ visibility: own.visibility, publicId: own.public_id });
   }
-  return stored.visibility === "link" ? null : next;
+  if (rivals.every((rival) => isSame(rival, stored))) return null;
+  const next: SharingRecord = {
+    ...record,
+    ...rivals.reduce(whomBothLetIn, stored),
+    revision: revision + 1,
+  };
+  return next;
 });
+
+type Access = Pick<SharingRecord, "visibility" | "publicId">;
+const NOBODY: Access = { visibility: "private", publicId: null };
+/** Older records of a withdrawal still name the key. */
+const isSame = (a: Access, b: Access) =>
+  a.visibility === b.visibility && (a.visibility === "private" || a.publicId === b.publicId);
+const whomBothLetIn = (a: Access, b: Access): Access => {
+  if (a.visibility === "private" || b.visibility === "private") return NOBODY;
+  if (a.publicId !== b.publicId) return NOBODY;
+  return { visibility: a.visibility === "link" ? "link" : b.visibility, publicId: a.publicId };
+};
 
 /**
  * Makes an item private before an import adds a version that nobody may have agreed to share. The
@@ -332,8 +352,8 @@ export const withdrawForImport = Effect.fn("withdrawForImport")(function* (
   itemId: string,
 ) {
   if (yield* first("SELECT 1 FROM items WHERE id = ?1", itemId)) {
-    const { journalPending } = yield* setSharing(actor, itemId, { visibility: "private" });
-    if (!journalPending) return;
+    const sharing = yield* setSharing(actor, itemId, { visibility: "private" });
+    if (sharing.visibility === "private" && !sharing.journalPending) return;
     return yield* new Unavailable({ message: "The withdrawal could not be recorded. Try again" });
   }
   const last = yield* findLastSharing(itemId);
@@ -545,10 +565,11 @@ function replaySharing(
 ) {
   const isNew = `(has_conflict = 1 OR ${IS_WITHDRAWING} OR sharing_revision = ?5
                   OR (?7 IS NOT NULL AND visibility = 'private' AND sharing_revision <> ?7))`;
-  const closes = `(?3 = 'private' OR (?3 = 'link' AND visibility = 'public')
-                   OR public_id IS NOT ?4)`;
+  const narrows = "(?3 = 'link' AND visibility = 'public')";
+  const closes = `(?3 = 'private' OR public_id IS NOT ?4 OR (has_conflict = 1 AND ${narrows}))`;
   const orNew = (value: string, current: string, closed: string) =>
-    `CASE WHEN NOT ${isNew} THEN ${value} WHEN ${closes} THEN ${closed} ELSE ${current} END`;
+    `CASE WHEN NOT ${isNew} OR (NOT ${closes} AND ${narrows}) THEN ${value}
+          WHEN ${closes} THEN ${closed} ELSE ${current} END`;
   return replay(origin, [
     [
       `UPDATE items SET
