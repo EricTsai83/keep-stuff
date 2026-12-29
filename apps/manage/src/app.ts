@@ -60,8 +60,11 @@ export function createApp({ accessKeys = remoteAccessKeys }: { accessKeys?: Acce
   return {
     fetch: (request: Request, env: Bindings, context: ExecutionContext): Promise<Response> => {
       const visit = { request, path: new URL(request.url).pathname, env, context };
-      // Not tied to the request's signal, because a write must not stop when the caller hangs up.
-      return Effect.runPromise(respond(visit, accessKeys));
+      const response = Effect.runPromise(respond(visit, accessKeys));
+      // Cloudflare stops a request whose caller hangs up. A write could then be in D1 and not yet in
+      // the journal.
+      if (!isRead(request)) context.waitUntil(response);
+      return response;
     },
   };
 }

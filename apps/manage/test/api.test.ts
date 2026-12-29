@@ -4,12 +4,14 @@ import { fingerprint, SCOPES, type Scope, sha256Hex } from "@keepstuff/core";
 import { revokeToken } from "@keepstuff/store";
 import * as Effect from "effect/Effect";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { createApp } from "../src/app.ts";
 import {
   accessToken,
   type Client,
   client,
   contentOf,
   inStore,
+  ORIGIN,
   owner,
   publish,
   send,
@@ -22,6 +24,18 @@ beforeAll(async () => {
 });
 
 describe("publishing through the API", () => {
+  it("finishes a write whose caller hangs up, and only a write", async () => {
+    const keptAlive = async (method: string, path: string) => {
+      const waiting: Promise<unknown>[] = [];
+      const context = { waitUntil: (work: Promise<unknown>) => void waiting.push(work) };
+      const request = new Request(ORIGIN + path, { method, headers: agent.headers });
+      await createApp().fetch(request, env, context as unknown as ExecutionContext);
+      return (await Promise.all(waiting)).filter((result) => result instanceof Response).length;
+    };
+    expect(await keptAlive("POST", "/api/v1/items/unfinished/versions")).toBe(1);
+    expect(await keptAlive("GET", "/api/v1/items")).toBe(0);
+  });
+
   it("uploads what is missing, publishes privately and reads it back", async () => {
     const content = await contentOf(agent, "<p>hello</p>", "source code");
     const missing = await agent.call("POST", "/blobs/missing", {

@@ -28,6 +28,7 @@ import { indexDocument, jsonResponse, manifestDocument, versionsDocument } from 
 import { errorPage } from "./page.ts";
 import { type ContentRoute, parseContentRoute, parseSiteRoute, type SiteRoute } from "./routes.ts";
 import { sharePage } from "./share-page.ts";
+import { warmUp } from "./warm-up.ts";
 
 export default {
   async fetch(request, env, context): Promise<Response> {
@@ -176,3 +177,6 @@ function unavailable(origins: Origins): Response {
   response.headers.set("Retry-After", "30");
   return response;
 }
+
+// At the end, because it needs everything above.
+await warmUp(answer);

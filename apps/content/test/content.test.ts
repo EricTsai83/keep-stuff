@@ -13,6 +13,7 @@ import {
 import * as Effect from "effect/Effect";
 import { beforeAll, describe, expect, it } from "vitest";
 import worker from "../src/index.ts";
+import { warmUp } from "../src/warm-up.ts";
 
 const ORIGIN = "https://pages.example";
 const SITE = "https://site.example";
@@ -419,5 +420,13 @@ describe("addresses", () => {
         expect((await fetchFrom(origin)(path)).status, origin + path).toBe(404);
       }
     }
+  });
+});
+
+describe("starting", () => {
+  it("warms up with requests that get a real answer, without touching storage", async () => {
+    type Incoming = Parameters<typeof worker.fetch>[0];
+    const statuses = await warmUp((request, ...rest) => worker.fetch(request as Incoming, ...rest));
+    expect(statuses).toEqual([304, 304]);
   });
 });
