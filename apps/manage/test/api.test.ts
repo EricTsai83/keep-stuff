@@ -467,6 +467,13 @@ describe("maintenance mode", () => {
     expect((await agent.call("GET", "/items/withdrawn")).body.visibility).toBe("private");
   });
 
+  it("says that it is closed even to strangers, because a release waits for that", async () => {
+    const isMarked = async (overrides?: Partial<Env>) =>
+      (await send("/api/v1/items", {}, overrides)).headers.has("X-KeepStuff-Maintenance");
+    expect(await isMarked(closed)).toBe(true);
+    expect(await isMarked()).toBe(false);
+  });
+
   it("lets nobody back up a database that is being restored", async () => {
     expect((await agent.call("GET", "/deletions", undefined, closed)).status).toBe(503);
     expect((await agent.call("GET", "/items/any/sharing", undefined, closed)).status).toBe(503);

@@ -15,6 +15,7 @@ import {
   requireRebuild,
   requireSettings,
   run,
+  waitUntilClosed,
 } from "./production.ts";
 
 const { values } = parseArgs({
@@ -44,4 +45,7 @@ else {
 for (const app of APPS) {
   run(app, "wrangler", ["deploy", ...production, ...mode]);
 }
-if (values.maintenance) console.log('\nClosed. Run "pnpm release" to open again.');
+if (values.maintenance) {
+  await waitUntilClosed();
+  console.log('\nClosed. Run "pnpm release" to open again.');
+}

@@ -5,6 +5,7 @@ import {
   Internal,
   InvalidInput,
   isAppError,
+  MAINTENANCE_HEADER,
   managePolicy,
   NotFound,
   toErrorBody,
@@ -82,6 +83,8 @@ const respond = Effect.fn("respond")(function* (visit: Visit, accessKeys: Access
   const response = request.method === "HEAD" ? new Response(null, answer) : answer;
   response.headers.set("X-Content-Type-Options", "nosniff");
   response.headers.set("Referrer-Policy", "no-referrer");
+  // `pnpm release --maintenance` waits until no copy of this Worker answers without it.
+  if (inMaintenance(env)) response.headers.set(MAINTENANCE_HEADER, "true");
   if (env.SITE_ORIGIN.startsWith("https:")) {
     response.headers.set("Strict-Transport-Security", "max-age=31536000");
   }

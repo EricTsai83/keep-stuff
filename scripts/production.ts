@@ -1,7 +1,9 @@
 // What `pnpm release` and `pnpm secrets` share: the production settings and a way to run Wrangler.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { request } from "node:https";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 const root = join(import.meta.dirname, "..");
 const PLACEHOLDERS = {
@@ -35,11 +37,56 @@ export async function requireOpenSite(): Promise<void> {
   process.exit(1);
 }
 
+const siteOrigin = () => /"SITE_ORIGIN": "([^"]+)"/.exec(productionSettings("manage"))?.[1];
+
+/** One for each Worker: the first is answered by the content Worker, the second by the other. */
+const CLOSED_PATHS = ["/explore/index.json", "/api/v1/items"];
+const PROBES_PER_ROUND = 3;
+const QUIET_MS = 60_000;
+const LONGEST_WAIT_MS = 5 * 60_000;
+
+/**
+ * Copies of the old version go on answering for a while after a deployment, half a minute when it
+ * was measured. One that is open would show what a restore brings back, and accept changes to it.
+ */
+export async function waitUntilClosed(): Promise<void> {
+  console.log("\nWaiting until every copy of both Workers is closed. This takes a minute or more.");
+  const started = Date.now();
+  let quietSince = started;
+  while (Date.now() - quietSince < QUIET_MS) {
+    if (Date.now() - started > LONGEST_WAIT_MS) {
+      console.error(
+        `Some answers still come from an open site. Do not restore anything yet. Run "pnpm release
+--maintenance" again.`,
+      );
+      process.exit(1);
+    }
+    const urls = CLOSED_PATHS.map((path) => siteOrigin() + path);
+    const probes = Array.from({ length: PROBES_PER_ROUND }, () => urls.map(isClosed)).flat();
+    if ((await Promise.all(probes)).includes(false)) quietSince = Date.now();
+    await sleep(1000);
+  }
+}
+
+/** Uses a new connection every time, because one that stays open can keep reaching the same copy. */
+const isClosed = (url: string) =>
+  new Promise<boolean>((resolve) => {
+    const probe = request(url, { agent: false, timeout: 10_000 }, (response) => {
+      response.resume();
+      resolve("x-keepstuff-maintenance" in response.headers);
+    });
+    probe.on("timeout", () => probe.destroy());
+    probe.on("error", () => resolve(false));
+    probe.end();
+  });
+
 export async function readSiteState(): Promise<"open" | "closed" | { problem: string }> {
-  const [, origin] = /"SITE_ORIGIN": "([^"]+)"/.exec(productionSettings("manage")) ?? [];
   try {
     const signal = AbortSignal.timeout(20_000);
-    const response = await fetch(`${origin}/explore/index.json`, { signal, redirect: "manual" });
+    const response = await fetch(`${siteOrigin()}/explore/index.json`, {
+      signal,
+      redirect: "manual",
+    });
     if (response.headers.has("X-KeepStuff-Maintenance")) return "closed";
     const isOpen = response.ok && "items" in ((await response.json()) as object);
     return isOpen ? "open" : { problem: `HTTP ${response.status}` };
