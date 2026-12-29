@@ -7,6 +7,7 @@ import {
   count,
   expectCode,
   failingStore,
+  interrupted,
   publish,
   rebuild,
   store,
@@ -855,6 +856,35 @@ it("imports no decision over a later one, even if the journal has lost that", as
   await bucket.delete(objects.map(({ key }) => key));
   await importRecord(store, actor, sharingRecord("closed", 1, "public"));
   expect(await visibilityOf("closed")).toBe("private");
+});
+
+it("imports a later decision over a withdrawal that still waits for the journal", async () => {
+  await publish("later", 0, "one");
+  const offline = failingStore("put", (key) => key.startsWith("journal/sharing/"));
+  const waiting = importRecord(offline, actor, sharingRecord("later", 2, "private"));
+  await expect(waiting).rejects.toThrow("Network connection lost");
+  await importRecord(store, actor, sharingRecord("later", 4, "private"));
+  await rebuild();
+  await importRecord(store, actor, sharingRecord("later", 3, "public"));
+  await rebuild();
+  expect(await visibilityOf("later")).toBe("private");
+  await importRecord(store, actor, sharingRecord("later", 5, "public"));
+  expect(await visibilityOf("later")).toBe("public");
+});
+
+it("puts a withdrawal that is made during an import behind the imported decision", async () => {
+  await publish("closed-meanwhile", 0, "one");
+  const offline = failingStore("put", (key) => key.startsWith("journal/sharing/"));
+  const overtaken = interrupted(
+    "list",
+    "after",
+    (options) => (options as R2ListOptions).prefix === "journal/sharing/closed-meanwhile/",
+    () => setSharing(offline, actor, "closed-meanwhile", { visibility: "private" }),
+  );
+  await importRecord(overtaken, actor, sharingRecord("closed-meanwhile", 4, "public"));
+  await importRecord(store, actor, sharingRecord("closed-meanwhile", 3, "public"));
+  await rebuild();
+  expect(await visibilityOf("closed-meanwhile")).toBe("private");
 });
 
 it("does not wait forever for an item of which only the sharing is left", async () => {

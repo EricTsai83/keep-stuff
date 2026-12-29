@@ -19,6 +19,7 @@ import {
 } from "./helpers.ts";
 import {
   clearCleanupProblem,
+  countPendingJournal,
   deleteItem,
   getItem,
   getVersion,
@@ -473,3 +474,41 @@ it.each(["link", "public"] as const)(
     expect(await visibilityOf("a")).toBe("private");
   },
 );
+
+it("does not take the record of a decision that D1 has forgotten for the current one", async () => {
+  await publish("a", 0, "one");
+  await setSharing(store, actor, "a", { visibility: "link", expectedVersion: 1 });
+  const rewind = await takeSnapshot();
+  await setSharing(store, actor, "a", { visibility: "private" });
+  const overtaken = interrupted("put", "after", startsWith("journal/sharing/a/"), rewind);
+  await setSharing(overtaken, actor, "a", { visibility: "public", expectedVersion: 1 });
+  await setSharing(store, actor, "a", { visibility: "private" });
+  await rebuild();
+  expect(await visibilityOf("a")).toBe("private");
+});
+
+it("does not take the record of a version that D1 has forgotten for the current one", async () => {
+  const offline = failingStore("put", startsWith("journal/versions/"));
+  const overtaken = interrupted("put", "after", startsWith("journal/versions/a/"), async () => {
+    await wipeDatabase();
+    await publish("a", 0, "another one", offline);
+  });
+  await publish("a", 0, "one", overtaken);
+  expect(await countPendingJournal(store)).toBe(1);
+});
+
+it("does not finish a rebuild over a withdrawal that comes in at the last moment", async () => {
+  await publish("a", 0, "one");
+  await setSharing(store, actor, "a", { visibility: "public", expectedVersion: 1 });
+  const cursor = await rebuildUntil("files");
+  const offline = failingStore("put", startsWith("journal/sharing/"));
+  const overtaken = interruptedQuery("after", "AS total", () =>
+    setSharing(offline, actor, "a", { visibility: "private" }),
+  );
+  await expectCode(rebuildStep(overtaken, actor, cursor), "UNAVAILABLE");
+  expect(await count("system_state", "key = 'rebuilt_at'")).toBe(0);
+  expect((await rebuildStep(store, actor, cursor)).nextCursor).toBeNull();
+  await wipeDatabase();
+  await rebuild();
+  expect(await visibilityOf("a")).toBe("private");
+});

@@ -18,11 +18,11 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { BLOB_PREFIX, compareBlobs, DAMAGED_ITEMS } from "./blobs.ts";
 import { inBucket } from "./bucket.ts";
-import { all, batch, run, type Statement } from "./database.ts";
+import { all, batch, first, run, type Statement } from "./database.ts";
 import { assertFilesReady, mediaTypeOf } from "./files.ts";
 import {
   applyRevocations,
-  countPendingJournal,
+  confirmWithdrawals,
   findLastSharing,
   findVersionRecord,
   JOURNAL,
@@ -32,6 +32,7 @@ import {
   journalVersion,
   parseRecord,
   retryPendingJournal,
+  type SharingDecision,
 } from "./journal.ts";
 import { finishRebuild, startRebuild } from "./maintenance.ts";
 import { type Actor, now } from "./state.ts";
@@ -79,14 +80,7 @@ export const rebuildStep = Effect.fn("rebuildStep")(function* (
 });
 
 /** Older records must not win over a withdrawal only because the journal does not know it yet. */
-const settleWithdrawals = Effect.gen(function* () {
-  yield* retryPendingJournal();
-  if ((yield* countPendingJournal(["revocations", "deletions", "sharing"])) > 0) {
-    return yield* new Unavailable({
-      message: "Some withdrawals are not in the journal yet. Try again",
-    });
-  }
-});
+const settleWithdrawals = Effect.andThen(retryPendingJournal(), confirmWithdrawals());
 const prepareRebuild = Effect.andThen(settleWithdrawals, startRebuild);
 
 /** Names the phase, the rebuild, and where in the phase to go on. */
@@ -232,14 +226,23 @@ export const importRecord = Effect.fn("importRecord")(function* (
       return yield* journalDeletion(record.itemId);
     case "version":
       return yield* importVersion(actor, record);
-    case "sharing": {
-      const last = yield* findLastSharing(record.itemId);
-      if (last && last.revision >= record.revision) return;
-      yield* replaySharing(actor, record, "backup");
-      yield* journalSharing(record.itemId);
-      return;
-    }
+    case "sharing":
+      return yield* importSharing(actor, record);
   }
+});
+
+const importSharing = Effect.fn("importSharing")(function* (actor: Actor, record: SharingRecord) {
+  const { itemId } = record;
+  // Has to get its number first. Only then is it known whether the record is the later decision.
+  const withdrawal = yield* first<SharingDecision>(
+    `SELECT sharing_revision, visibility, public_id FROM items WHERE id = ?1 AND ${IS_WITHDRAWING}`,
+    itemId,
+  );
+  if (withdrawal) yield* journalSharing(itemId, withdrawal);
+  const last = yield* findLastSharing(itemId);
+  if (last && last.revision >= record.revision) return;
+  yield* replaySharing(actor, record, "backup");
+  yield* journalSharing(itemId);
 });
 
 const importVersion = Effect.fn("importVersion")(function* (actor: Actor, record: VersionRecord) {
@@ -409,30 +412,33 @@ const replayVersion = Effect.fn("replayVersion")(function* (
   };
 });
 
+/** The item was made private, and the journal does not know that yet. */
+const IS_WITHDRAWING = "(visibility = 'private' AND sharing_revision > sharing_journaled)";
+
 /**
  * Applies a sharing record if D1 does not have a later one. After a conflict, the record was made
  * for other content, so it may only close the item, and its key does not open this one. If D1 has
- * another key than the record, a withdrawal may have come between the two, which still holds. The
- * state that results is then a new decision, which stays pending until the journal has it.
+ * another key than the record, a withdrawal may have come between the two, which still holds. Nor
+ * does a record undo a withdrawal that is still pending.
  *
- * Nor does it undo a withdrawal that is still pending. That one goes behind the record, whatever
- * its number is now.
+ * In both cases, the state that results is a new decision. It goes behind the record, and stays
+ * pending until the journal has it.
  */
 function replaySharing(actor: Actor, record: SharingRecord, origin: Origin) {
+  const isNew = `(has_conflict = 1 OR ${IS_WITHDRAWING})`;
   const closes = `(?3 = 'private' OR (?3 = 'link' AND visibility = 'public')
                    OR public_id IS NOT ?4)`;
-  const unlessForOther = (value: string, current: string, closed: string) =>
-    `CASE WHEN has_conflict = 0 THEN ${value} WHEN ${closes} THEN ${closed} ELSE ${current} END`;
+  const orNew = (value: string, current: string, closed: string) =>
+    `CASE WHEN NOT ${isNew} THEN ${value} WHEN ${closes} THEN ${closed} ELSE ${current} END`;
   return replay(origin, [
     [
       `UPDATE items SET
-         visibility = ${unlessForOther("?3", "visibility", "'private'")},
-         public_id = ${unlessForOther("?4", "public_id", "NULL")},
-         sharing_revision = ?5 + has_conflict,
-         sharing_journaled = CASE WHEN ?6 AND has_conflict = 0 THEN ?5 ELSE ?5 + has_conflict - 1 END
+         visibility = ${orNew("?3", "visibility", "'private'")},
+         public_id = ${orNew("?4", "public_id", "NULL")},
+         sharing_revision = ?5 + ${isNew},
+         sharing_journaled = CASE WHEN ?6 AND NOT ${isNew} THEN ?5 ELSE ?5 + ${isNew} - 1 END
        WHERE id = ?1 AND workspace_id = ?2 AND deleted_at IS NULL AND sharing_revision < ?5
-         AND (?3 = 'private' OR latest_version > 0)
-         AND NOT (visibility = 'private' AND sharing_revision > sharing_journaled)`,
+         AND (?3 = 'private' OR latest_version > 0)`,
       record.itemId,
       actor.workspaceId,
       record.visibility,

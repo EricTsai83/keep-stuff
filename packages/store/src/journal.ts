@@ -3,6 +3,7 @@ import {
   DurableRecord,
   RECORD_SCHEMA_VERSION,
   type SharingRecord,
+  Unavailable,
   VersionConflict,
   type VersionRecord,
   type Visibility,
@@ -178,11 +179,14 @@ export const journalVersion = Effect.fn("journalVersion")(function* (
     publishedBy: row.published_by,
     files: files.map((file) => ({ ...toStoredFile(file), r2Key: file.r2_key })),
   });
+  // D1 may have gone back in time meanwhile, and have another version with this number by now.
   yield* run(
-    "UPDATE versions SET journaled_at = ?3 WHERE item_id = ?1 AND version = ?2",
+    `UPDATE versions SET journaled_at = ?3
+     WHERE item_id = ?1 AND version = ?2 AND fingerprint = ?4`,
     itemId,
     version,
     yield* now,
+    row.fingerprint,
   );
 });
 
@@ -214,16 +218,19 @@ export const journalSharing = Effect.fn("journalSharing")(function* (
   let revision = row.sharing_revision;
   if (isAhead) revision = isWithdrawal ? last.revision + 1 : Math.min(revision, last.revision - 1);
 
-  if (revision !== row.sharing_revision) {
-    const changes = yield* run(
-      `UPDATE items SET sharing_revision = ?2
+  /** Changes nothing once D1 holds another decision, whether that is a later or an earlier one. */
+  const update = (change: string, current: number) =>
+    run(
+      `UPDATE items SET ${change}
        WHERE id = ?1 AND sharing_revision = ?3 AND visibility = ?4 AND public_id IS ?5`,
       itemId,
       revision,
-      row.sharing_revision,
+      current,
       row.visibility,
       row.public_id,
     );
+  if (revision !== row.sharing_revision) {
+    const changes = yield* update("sharing_revision = ?2", row.sharing_revision);
     if (changes === 0) {
       return yield* new StoreFault({
         message: "The sharing changed while it was being written",
@@ -238,11 +245,7 @@ export const journalSharing = Effect.fn("journalSharing")(function* (
       return yield* new StoreFault({ message });
     }
   }
-  yield* run(
-    "UPDATE items SET sharing_journaled = MAX(sharing_journaled, ?2) WHERE id = ?1",
-    itemId,
-    revision,
-  );
+  yield* update("sharing_journaled = MAX(sharing_journaled, ?2)", revision);
   if (isAhead && !isWithdrawal) {
     return yield* new StoreFault({ message: "The database has to be rebuilt first" });
   }
@@ -376,12 +379,23 @@ export const retryPendingJournal = Effect.fn("retryPendingJournal")(function* ()
   return { failed };
 });
 
-export const countPendingJournal = Effect.fn("countPendingJournal")(function* (
-  kinds: (keyof typeof PENDING)[] = ["revocations", "deletions", "sharing", "versions"],
-) {
-  const counts = kinds.map((kind) => PENDING[kind]).map((sql) => `(SELECT COUNT(*) FROM (${sql}))`);
-  const row = yield* first<{ total: number }>(`SELECT ${counts.join(" + ")} AS total`);
-  return row?.total ?? 0;
+const countOf = (...queries: string[]) =>
+  queries.map((sql) => `(SELECT COUNT(*) FROM (${sql}))`).join(" + ");
+
+export const countPendingJournal = Effect.fn("countPendingJournal")(function* () {
+  const sql = `SELECT ${countOf(...Object.values(PENDING))} AS total`;
+  return (yield* first<{ total: number }>(sql))?.total ?? 0;
+});
+
+/** SQL that counts what must be in the journal before older records may count. */
+export const PENDING_WITHDRAWALS = countOf(PENDING.revocations, PENDING.deletions, PENDING.sharing);
+
+export const confirmWithdrawals = Effect.fn("confirmWithdrawals")(function* () {
+  const row = yield* first<{ total: number }>(`SELECT ${PENDING_WITHDRAWALS} AS total`);
+  if (!row?.total) return;
+  return yield* new Unavailable({
+    message: "Some withdrawals are not in the journal yet. Try again",
+  });
 });
 
 /** Finds the item of a record, unless it was deleted, which settles every other record. */

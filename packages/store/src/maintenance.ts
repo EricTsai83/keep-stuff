@@ -9,9 +9,11 @@ import { all, batch, first, run } from "./database.ts";
 import { purgeDeletedItems } from "./deletion.ts";
 import {
   applyRevocations,
+  confirmWithdrawals,
   countPendingJournal,
   countUnknownRecords,
   markLostRecords,
+  PENDING_WITHDRAWALS,
   retryPendingJournal,
 } from "./journal.ts";
 import { now } from "./state.ts";
@@ -137,14 +139,25 @@ export const startRebuild = Effect.gen(function* () {
   return rebuild;
 });
 
-/** A finished rebuild answers the last complaint. The next cleanup checks again. */
+/**
+ * A finished rebuild answers the last complaint. The next cleanup checks again. The owner can
+ * withdraw something until the very end, so the transaction itself makes sure that the journal has
+ * all of that.
+ */
 export const finishRebuild = Effect.fn("finishRebuild")(function* (rebuild: string) {
   yield* rebuildBatch(rebuild, [
     ["DELETE FROM system_state WHERE key = ?1", CLEANUP_PROBLEM],
-    setState(REBUILT_AT, yield* now),
+    // Without ELSE, the value is NULL, which fails NOT NULL and rolls back.
+    [
+      `INSERT INTO system_state (key, value)
+       VALUES (?1, CASE WHEN ${PENDING_WITHDRAWALS} = 0 THEN ?2 END)
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+      REBUILT_AT,
+      yield* now,
+    ],
     // Gives up its ID. The hourly job can still tell that there was a rebuild meanwhile.
     setState(REBUILD_RUN, crypto.randomUUID()),
-  ]);
+  ]).pipe(Effect.tapError(confirmWithdrawals));
 });
 
 export const clearCleanupProblem = writeState(CLEANUP_PROBLEM, null);

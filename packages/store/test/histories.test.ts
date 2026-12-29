@@ -105,12 +105,12 @@ async function backUp(): Promise<Backup> {
   return { versions, sharing: await getSharingRecord(store, actor, ITEM) };
 }
 
-async function importBackup({ versions, sharing }: Backup) {
+async function importBackup({ versions, sharing }: Backup, to = store) {
   for (const record of versions) {
     await upload(record.title);
     await importRecord(store, actor, record);
   }
-  if (sharing) await importRecord(store, actor, sharing);
+  if (sharing) await importRecord(to, actor, sharing);
 }
 
 async function run(seed: number, log: string[]) {
@@ -176,6 +176,8 @@ async function run(seed: number, log: string[]) {
     async importBackup() {
       if (backups.length === 0) return;
       await settle();
+      // Another backup may have come first, and have been interrupted.
+      if (random() < 0.3) await importBackup(pick(backups), storeWithoutJournal).catch(() => {});
       await importBackup(pick(backups));
       await rebuild();
     },
