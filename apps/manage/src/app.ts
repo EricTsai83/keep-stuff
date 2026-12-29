@@ -60,7 +60,7 @@ export function createApp({ accessKeys = remoteAccessKeys }: { accessKeys?: Acce
   return {
     fetch: (request: Request, env: Bindings, context: ExecutionContext): Promise<Response> => {
       const visit = { request, path: new URL(request.url).pathname, env, context };
-      // Runs to its end even if the caller hangs up, so a write is never left half done.
+      // Not tied to the request's signal, because a write must not stop when the caller hangs up.
       return Effect.runPromise(respond(visit, accessKeys));
     },
   };

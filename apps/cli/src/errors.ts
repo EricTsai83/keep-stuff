@@ -18,7 +18,8 @@ export class CliError extends Data.TaggedError("CliError")<{
   readonly cause?: unknown;
 }> {}
 
-export const invalidInput = (message: string) => new CliError({ code: "INVALID_INPUT", message });
+export const invalidInput = (message: string, cause?: unknown) =>
+  new CliError({ code: "INVALID_INPUT", message, cause });
 export const notConfigured = (message: string) => new CliError({ code: "NOT_CONFIGURED", message });
 export const internal = (message: string, cause?: unknown) =>
   new CliError({ code: "INTERNAL", message, cause });

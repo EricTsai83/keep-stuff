@@ -45,6 +45,8 @@ describe("checking a page", () => {
     [`<script src="https://cdn.example.com/x.js"></script>`, "error EXTERNAL_RESOURCE"],
     [`<link rel="stylesheet" href="//fonts.example.com/css">`, "error EXTERNAL_RESOURCE"],
     [`<script src="../index.html"></script>`, "error MISSING_FILE"],
+    [`<script src="../the.page.itself/index.html"></script>`, "error MISSING_FILE"],
+    [`<img srcset="data:image/png;base64,AA 1x, gone.png 2x">`, "error MISSING_FILE"],
     [`<style>@import url(https://x.example/a.css);</style>`, "error EXTERNAL_RESOURCE"],
     [`<p style="background:url(gone.png)">`, "error MISSING_FILE"],
     [`<template><img src="gone.png"></template>`, "error MISSING_FILE"],
@@ -60,6 +62,12 @@ describe("checking a page", () => {
     [`<form action="/submit"></form>`, "warning FORM_BLOCKED"],
   ])("reports %s", async (html, expected) => {
     expect(await codes({ "index.html": html })).toEqual([expected]);
+  });
+
+  it("reads an image list as browsers do, and elements with odd names", async () => {
+    const html = `<img srcset="index.html 1x, data:image/png;base64,A/A 2x,index.html, index.html">
+      <constructor>x</constructor>`;
+    expect(await codes({ "index.html": html })).toEqual([]);
   });
 
   it("does not mistake methods for browser dialogs", async () => {
@@ -86,6 +94,15 @@ describe("checking a page", () => {
       expect(issues[0]?.message).toContain("not a file or");
     }
     expect((await readPage(`${target}/`)).issues).toEqual([]);
+
+    // What was looked at is what is read, also where the way to it leads through a link.
+    const root = await folder({ "page.html": "<title>Seen</title>", "real/sub/x": "" });
+    await writeFile(join(root, "secret.html"), "<title>Behind</title>");
+    await symlink(join(root, "secret.html"), join(root, "real/page.html"));
+    await symlink(join(root, "real/sub"), join(root, "alias"));
+    for (const way of ["alias", "missing"]) {
+      expect((await readPage(`${root}/${way}/../page.html`)).metadata.title).toBe("Seen");
+    }
   });
 
   it("leaves private files out of the source with a warning", async () => {

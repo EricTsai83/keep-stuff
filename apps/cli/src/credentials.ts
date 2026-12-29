@@ -13,10 +13,15 @@ const SERVICE = "keepstuff";
 export const configDirectory = () =>
   join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "keepstuff");
 const configFile = () => join(configDirectory(), "config.json");
-const tokenFile = () => join(configDirectory(), "token");
-const hasKeychain = process.platform === "darwin";
+/** Where earlier versions of this CLI kept the token, next to the address. */
+const oldTokenFile = () => join(configDirectory(), "token");
+const hasKeychain = () => process.platform === "darwin";
 
-const Config = Schema.Struct({ url: Schema.optional(Schema.String) });
+/** Without a keychain, the token is here as well, so that one step replaces it with its address. */
+const Config = Schema.Struct({
+  url: Schema.optional(Schema.String),
+  token: Schema.optional(Schema.String),
+});
 
 /** The environment wins, so CI and one-off runs need no stored settings. */
 export const loadConnection = Effect.fn("loadConnection")(function* () {
@@ -29,20 +34,17 @@ export const loadConnection = Effect.fn("loadConnection")(function* () {
   return { url: yield* normalizeUrl(url), token };
 });
 
-/** The address goes last. If the token cannot be saved, the connection stays what it was. */
+/** If the token cannot be saved, the connection stays what it was. */
 export const saveConnection = Effect.fn("saveConnection")(function* ({ url, token }: Connection) {
   const fs = yield* FileSystem.FileSystem;
   const normalized = yield* normalizeUrl(url);
   yield* fs.makeDirectory(configDirectory(), { recursive: true, mode: 0o700 });
-  if (hasKeychain) {
+  if (hasKeychain()) {
     yield* saveToKeychain(normalized, token);
     return yield* writeJson(configFile(), { url: normalized });
   }
-  // There is one file for all addresses, so the new token must not meet the old address.
-  const partial = `${tokenFile()}.partial`;
-  yield* fs.writeFileString(partial, token, { mode: 0o600 });
-  yield* writeJson(configFile(), { url: normalized });
-  yield* fs.rename(partial, tokenFile());
+  yield* writeJson(configFile(), { url: normalized, token }, 0o600);
+  yield* fs.remove(oldTokenFile(), { force: true });
 });
 
 /** A request fails on any other one, with a message that repeats it. */
@@ -61,11 +63,14 @@ export const normalizeUrl = Effect.fn("normalizeUrl")(function* (value: string) 
 });
 
 const readToken = Effect.fn("readToken")(function* (url: string) {
-  if (!hasKeychain) {
-    const fs = yield* FileSystem.FileSystem;
-    return yield* orNull(fs.readFileString(tokenFile()));
-  }
   const account = yield* normalizeUrl(url);
+  if (!hasKeychain()) {
+    const fs = yield* FileSystem.FileSystem;
+    const config = yield* readJson(configFile(), Config);
+    // The address may be from the environment, and the token must not go anywhere else.
+    if (!config?.url || (yield* normalizeUrl(config.url)) !== account) return null;
+    return config.token ?? (yield* orNull(fs.readFileString(oldTokenFile())));
+  }
   const args = ["find-generic-password", "-s", SERVICE, "-a", account, "-w"];
   const result = yield* Effect.sync(() => spawnSync("security", args, { encoding: "utf8" }));
   return result.status === 0 ? result.stdout.trim() : null;

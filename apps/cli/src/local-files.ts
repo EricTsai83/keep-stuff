@@ -22,19 +22,23 @@ type FoundFiles = { files: FoundFile[]; issues: Issue[] };
 /** Files the operating system scatters around. Nobody means to publish them. */
 const SYSTEM_FILES = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
 
+/** Looking and reading have to mean the same file, also where the way to it leads through a link. */
+const absolute = (path: string) => (path === "" ? path : resolve(path));
+
 /** Reads a page: one HTML file, or a folder with an index.html. */
 export const readSite = (input: string) => Effect.flatMap(findSite(input), hashFiles);
 
 /** Lists what `readSite` would read, without opening the files. */
 export const findSite = Effect.fn("findSite")(function* (input: string) {
-  const stats = yield* inspect(input);
+  const absolutePath = absolute(input);
+  const stats = yield* inspect(absolutePath);
   if (stats?.type === "File") {
     if (!/\.html?$/i.test(input)) {
       const issues = [error("INVALID_INPUT", basename(input), "is not an HTML file")];
       return { files: [], issues } satisfies FoundFiles;
     }
     const size = Number(stats.size);
-    const file = { kind: "site" as const, path: ENTRY_FILE, absolutePath: input, size };
+    const file = { kind: "site" as const, path: ENTRY_FILE, absolutePath, size };
     return { files: [file], issues: sizeIssues([file]) } satisfies FoundFiles;
   }
   const result = yield* findFiles("site", input);
@@ -47,14 +51,10 @@ export const findSite = Effect.fn("findSite")(function* (input: string) {
 /** Reads editable source. Files that must not be uploaded are left out with a warning. */
 export const readSource = (input: string) => Effect.flatMap(findFiles("source", input), hashFiles);
 
-/**
- * Links are looked at themselves, not followed, which a slash at the end would do. Null if there is
- * nothing to look at.
- */
+/** Links are looked at themselves, not followed. Null if there is nothing to look at. */
 const inspect = Effect.fn("inspect")(function* (path: string) {
   const fs = yield* FileSystem.FileSystem;
-  if (path === "") return null;
-  return yield* fs.lstat(resolve(path)).pipe(Effect.catch(() => Effect.succeed(null)));
+  return yield* fs.lstat(path).pipe(Effect.catch(() => Effect.succeed(null)));
 });
 
 const findFiles = Effect.fn("findFiles")(function* (kind: FileKind, root: string) {
@@ -92,11 +92,12 @@ const findFiles = Effect.fn("findFiles")(function* (kind: FileKind, root: string
       }
     }
   });
-  if ((yield* inspect(root))?.type !== "Directory") {
+  const start = absolute(root);
+  if ((yield* inspect(start))?.type !== "Directory") {
     issues.push(error("INVALID_INPUT", root, "is not a file or folder"));
     return { files, issues };
   }
-  yield* visit(root, "");
+  yield* visit(start, "");
 
   const collision = findPathCollision(files.map((file) => file.path));
   if (collision)

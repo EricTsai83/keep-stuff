@@ -29,14 +29,19 @@ export const readJson = Effect.fn("readJson")(function* <
   const text = yield* orNull(fs.readFileString(path));
   if (text === null) return null;
   return yield* Schema.decodeEffect(Schema.fromJsonString(schema))(text).pipe(
-    Effect.mapError(() => invalidInput(`${path} is damaged`)),
+    Effect.mapError((error) => invalidInput(`${path} is damaged`, error)),
   );
 });
 
 /** Replaces the file in one step, so that nobody ever reads half of it. */
-export const writeJson = Effect.fn("writeJson")(function* (path: string, value: unknown) {
+export const writeJson = Effect.fn("writeJson")(function* (
+  path: string,
+  value: unknown,
+  mode?: number,
+) {
   const fs = yield* FileSystem.FileSystem;
   const partial = `${path}.partial`;
-  yield* fs.writeFileString(partial, `${JSON.stringify(value, null, 2)}\n`);
+  if (mode) yield* fs.remove(partial, { force: true }); // One that is there would keep its own.
+  yield* fs.writeFileString(partial, `${JSON.stringify(value, null, 2)}\n`, mode ? { mode } : {});
   yield* fs.rename(partial, path);
 }, Effect.uninterruptible);

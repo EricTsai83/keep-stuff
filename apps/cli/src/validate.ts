@@ -17,26 +17,31 @@ type Element = DefaultTreeAdapterTypes.Element;
 type Node = DefaultTreeAdapterTypes.Node;
 
 /** Attributes that make the browser load something. */
-const RESOURCE_ATTRIBUTES: Record<string, string[]> = {
-  audio: ["src"],
-  embed: ["src"],
-  iframe: ["src"],
-  image: ["href", "xlink:href"],
-  img: ["src", "srcset"],
-  input: ["src"],
-  link: ["href"],
-  object: ["data"],
-  script: ["src"],
-  source: ["src", "srcset"],
-  track: ["src"],
-  use: ["href", "xlink:href"],
-  video: ["src", "poster"],
-};
+const RESOURCE_ATTRIBUTES = new Map<string, string[]>(
+  Object.entries({
+    audio: ["src"],
+    embed: ["src"],
+    iframe: ["src"],
+    image: ["href", "xlink:href"],
+    img: ["src", "srcset"],
+    input: ["src"],
+    link: ["href"],
+    object: ["data"],
+    script: ["src"],
+    source: ["src", "srcset"],
+    track: ["src"],
+    use: ["href", "xlink:href"],
+    video: ["src", "poster"],
+  }),
+);
 /** Link types that only describe the page. */
 const DESCRIPTIVE_LINKS = /^(canonical|alternate|author|license|help|next|prev|search|me)$/i;
 
-/** Pages have a folder of their own on the site, and nothing outside of it belongs to them. */
-const ROOT = "/the.page.itself/";
+/**
+ * Pages have a folder of their own on the site, and nothing outside of it belongs to them. No page
+ * can know this name, so what leaves the folder does not get back in.
+ */
+const ROOT = `/${crypto.randomUUID()}/`;
 const BASE = `https://page.invalid${ROOT}`;
 
 /** What the page's isolation blocks at run time. Found by text search, so only warnings. */
@@ -127,7 +132,7 @@ class SiteChecker {
     );
     const { tagName } = element;
 
-    for (const name of RESOURCE_ATTRIBUTES[tagName] ?? []) {
+    for (const name of RESOURCE_ATTRIBUTES.get(tagName) ?? []) {
       const value = attributes.get(name);
       if (value === undefined) continue;
       if (tagName === "link" && DESCRIPTIVE_LINKS.test(attributes.get("rel") ?? "")) continue;
@@ -222,9 +227,18 @@ function resolve(from: string, reference: string): Target | null {
   }
 }
 
+/** A URL goes on until a space, so it may hold commas, as data: URLs do, but not end with one. */
 function splitSrcset(value: string): string[] {
-  if (value.trim().startsWith("data:")) return [];
-  return value.split(",").map((candidate) => candidate.trim().split(/\s+/)[0] ?? "");
+  const urls: string[] = [];
+  let rest = value;
+  while (true) {
+    rest = rest.replace(/^[\s,]+/, "");
+    const [url] = /^\S+/.exec(rest) ?? [];
+    if (!url) return urls;
+    urls.push(url.replace(/,+$/, ""));
+    rest = rest.slice(url.length);
+    if (!url.endsWith(",")) rest = rest.replace(/^[^,]*/, "");
+  }
 }
 
 function textOf(element: Element): string {
