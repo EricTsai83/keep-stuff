@@ -430,3 +430,18 @@ it("adds nothing when the item is shared again just after its withdrawal was rec
     _tag: "UNAVAILABLE",
   });
 });
+
+it("writes no share that R2 has lost next to versions that only the journal has", async () => {
+  await share("public");
+  const shared = await savedDecision();
+  await withdraw();
+  await share("public");
+  const goBack = await takeSnapshot();
+  await bucket.delete(recordKey(3));
+  await publish("a", 1, "nobody may see this");
+  await goBack();
+  await expect(importRecord(store, actor, shared)).rejects.toThrow("Rebuild first");
+  await wipeDatabase();
+  await rebuild();
+  expect(await visibilityOf("a")).toBe("private");
+});

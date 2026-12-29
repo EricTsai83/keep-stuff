@@ -1725,3 +1725,84 @@ it("moves nothing into a folder that another export has taken over", async () =>
   expect(await orEmpty(readdir(join(out, "items/a/versions")))).not.toContain("1");
   expect(await orEmpty(readdir(join(out, "items/a")))).not.toContain("sharing.json");
 });
+
+it("gives another link no access to a shared page that has something else as well", async () => {
+  const folder = await backupOf("a");
+  await addVersion(folder, "a", 2, "second");
+  await saveSharing(folder, sharingOf("a", 3, { publicId: "b".repeat(43), visibility: "link" }));
+  const pageWith = (...versions: VersionDetail[]) => ({
+    id: "a",
+    visibility: "link",
+    shareUrl: `https://pages.test/s/a?sk=${"a".repeat(43)}`,
+    latestVersion: 2,
+    versions: versions.map(listed),
+  });
+  const other = { ...(await versionOf("a", "other")), version: 2 };
+  const { asked, result } = await importInto(folder, { a: () => pageWith(other) });
+  expect(asked).toEqual([]);
+  expect(result.details.failed[0].message).toContain("Make it private first");
+  // The backup knows all of this one, so its decision was about that, too.
+  const same = { ...(await versionOf("a", "second")), version: 2 };
+  expect((await importInto(folder, { a: () => pageWith(same) })).asked).toEqual(["link 3"]);
+});
+
+it("shares a page only with those of the backup when a later attempt is stopped as well", async () => {
+  const folder = await backupOf("a");
+  await addVersion(folder, "a", 2, "second");
+  await addVersion(folder, "a", 3, "third");
+  await writeFile(join(folder, "items/a/versions/3/version.json"), "{");
+  await saveSharing(folder, sharingOf("a", 2, { ...aLink, visibility: "link" }));
+  const versions = [listed(await versionOf("a", "a"))];
+  const page = { id: "a", latestVersion: 1, versions };
+  const { asked } = await importInto(folder, { a: () => page });
+  expect(asked).toEqual(["v1", "v2", "link 2"]);
+});
+
+it("names an item that it made private also if the backup has no decision about it", async () => {
+  const folder = await backupOf("a");
+  const versions = join(folder, "items/a/versions");
+  await rename(join(versions, "1"), join(versions, "1.partial"));
+  await rm(join(folder, "items/a/draft"), { recursive: true });
+  const { asked, result } = await importInto(folder, {});
+  expect(asked).toEqual(["withdrawal", "v1"]);
+  expect(result).toMatchObject({ ok: true, unshared: ["a"] });
+});
+
+it("keeps files of a stopped download next to the whole draft that the server went back to", async () => {
+  const folder = await backupOf("a");
+  const item = join(folder, "items/a");
+  await mkdir(join(item, "draft.partial/site"), { recursive: true });
+  await writeFile(join(item, "draft.partial/site/index.html"), "the only copy");
+  const parts = { version: await versionOf("a", "a"), draft: await draftOf("a", 1, "a") };
+  await (await serveItem(parts, {}))(folder);
+  const kept = (await readdir(item)).filter((name) => name.startsWith("draft.replaced-"));
+  expect(kept).toHaveLength(1);
+  expect(await readFile(join(item, "draft/site/index.html"), "utf8")).toBe("a");
+});
+
+it("changes nothing of a folder that was taken over while it asked about an item", async () => {
+  const out = await backupOf("a");
+  const item = join(out, "items/a");
+  await addVersion(out, "a", 2, "second");
+  await leavePartialVersion(out, "a", 3, "third");
+  await saveSharing(out, sharingOf("a", 3, closed));
+  const listAll = async () => (await readdir(item, { recursive: true })).sort();
+  const before = await listAll();
+  const version = await versionOf("a", "a");
+  let asked = 0;
+  const { api } = await serveRoutes({
+    "GET /deletions": () => ({ deletions: [] }),
+    "GET /items": () => list("a"),
+    "GET /items/a": async () => {
+      asked++;
+      for (const name of await readdir(out)) {
+        if (asked === 2 && name.startsWith(".in-use-")) await rm(join(out, name));
+      }
+      return { id: "a", latestVersion: 1, versions: [listed(version)] };
+    },
+    "GET /items/a/sharing": () => ({ sharing: sharingOf("a", 1, closed) }),
+  });
+  await expect(exportCommand(api, { out, json: true })).rejects.toThrow();
+  expect(await listAll()).toEqual(before);
+  expect(JSON.parse(await readFile(join(item, "sharing.json"), "utf8")).revision).toBe(3);
+});

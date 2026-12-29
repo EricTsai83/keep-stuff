@@ -497,7 +497,7 @@ const unlessItem = (condition: string) => `
 
 const LISTED = {
   revocations: {
-    key: /^journal\/revocations\/([0-9a-f-]{36})()\.json$/,
+    key: /^journal\/revocations\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})()\.json$/,
     unknown: `EXISTS (SELECT 1 FROM api_tokens t
                       WHERE t.id = record.value ->> 0 AND t.revoked_at IS NULL)`,
   },
@@ -508,14 +508,14 @@ const LISTED = {
   sharing: {
     key: /^journal\/sharing\/([a-z0-9-]+)\/(\d+)\.json$/,
     // Nothing can be shared of an item without versions. If D1 has lost those, their own records
-    // say so. If the journal has lost them too, no rebuild can ever apply this one.
+    // say so. If the journal has lost them too, no rebuild can ever apply this one. Without a mark,
+    // the same number says nothing yet.
     unknown: `EXISTS (SELECT 1 FROM items i
                       WHERE i.id = record.value ->> 0 AND i.deleted_at IS NULL
                         AND i.latest_version > 0
                         AND (i.sharing_revision < record.value ->> 1
                              OR (i.sharing_revision = record.value ->> 1
-                                 AND (i.sharing_journaled = i.sharing_revision
-                                      OR record.value ->> 2 IS NOT NULL)
+                                 AND record.value ->> 2 IS NOT NULL
                                  AND ${MARK_OF_SHARING} IS NOT record.value ->> 2)))`,
   },
   versions: {
@@ -577,15 +577,18 @@ const giveMark = Effect.fn("giveMark")(function* (
     const text = yield* fromStorage(() => object.text());
     const record = Option.getOrNull(decodeRecord(text));
     const mark = record && journalKey(record) === key ? markOf(record) : null;
-    listed[2] = mark ?? UNREADABLE;
-    if (mark === null) return;
-    yield* inBucket((bucket) =>
+    if (mark === null) {
+      listed[2] = UNREADABLE;
+      return;
+    }
+    const written = yield* inBucket((bucket) =>
       bucket.put(key, text, {
         httpMetadata: object.httpMetadata,
         customMetadata: { mark },
         onlyIf: { etagMatches: object.etag },
       }),
     );
+    if (written) listed[2] = mark;
   });
   yield* tryJournal(name === "versions" ? "version" : "sharing", id, write);
 });

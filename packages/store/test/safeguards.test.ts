@@ -403,3 +403,23 @@ it("replaces no record that is about something else, although its content is the
   await db.prepare("UPDATE versions SET journaled_at = NULL WHERE item_id = 'a'").run();
   await expect(rebuild()).rejects.toThrow("journal/versions/a/00000001.json is not readable");
 });
+
+it("does not take records that still have no mark for those of a later state", async () => {
+  const names = Array.from({ length: 201 }, (_, i) => `old-${i}`);
+  await upload("the same page"); // Or each of them would store a copy of its own.
+  await Promise.all(names.map((name) => publish(name, 0, "the same page")));
+  await Promise.all(names.map(share));
+  await Promise.all(
+    names.map((name) => {
+      const key = `journal/sharing/${name}/00000001.json`;
+      return copyRecord(key, key);
+    }),
+  );
+  expect(await runHourlyMaintenance(store)).toMatchObject({ state: "waiting" });
+});
+
+it("stops at the name of a revocation that no token can have", async () => {
+  await publish("a", 0, "one");
+  await bucket.put(`journal/revocations/${"-".repeat(36)}.json`, "{}");
+  expect(await runDailyMaintenance(store)).toMatchObject({ problem: "DATABASE_BEHIND" });
+});
