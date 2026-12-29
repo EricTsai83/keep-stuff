@@ -44,6 +44,7 @@ describe("checking a page", () => {
     [`<script src="/assets/app.js"></script>`, "error ABSOLUTE_PATH"],
     [`<script src="https://cdn.example.com/x.js"></script>`, "error EXTERNAL_RESOURCE"],
     [`<link rel="stylesheet" href="//fonts.example.com/css">`, "error EXTERNAL_RESOURCE"],
+    [`<script src="../index.html"></script>`, "error MISSING_FILE"],
     [`<style>@import url(https://x.example/a.css);</style>`, "error EXTERNAL_RESOURCE"],
     [`<p style="background:url(gone.png)">`, "error MISSING_FILE"],
     [`<template><img src="gone.png"></template>`, "error MISSING_FILE"],
@@ -76,6 +77,15 @@ describe("checking a page", () => {
     const linked = await folder({ "index.html": "" });
     await symlink("/etc/hosts", join(linked, "hosts.txt"));
     expect((await readPage(linked)).issues).toMatchObject([{ code: "FORBIDDEN_FILE" }]);
+
+    const target = await folder({ "index.html": "" });
+    await symlink(target, join(linked, "link"));
+    for (const name of ["link", "link/", "link//", "link/."]) {
+      expect((await readPage(`${linked}/${name}`)).issues[0]?.message).toContain("not a file or");
+      const { issues } = await readPage(target, `${linked}/${name}`);
+      expect(issues[0]?.message).toContain("not a file or");
+    }
+    expect((await readPage(`${target}/`)).issues).toEqual([]);
   });
 
   it("leaves private files out of the source with a warning", async () => {

@@ -1,4 +1,4 @@
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   createItemId,
   type DraftDetail,
@@ -165,11 +165,12 @@ export const getCommand = Effect.fn("get")(function* (
   const api = yield* ApiClient;
   const fs = yield* FileSystem.FileSystem;
   const { out } = options;
+  const folder = resolve(out); // Looking and writing have to mean the same one.
   if (options.draft && options.version !== undefined) {
     return yield* invalidInput("Pass either --draft or --version");
   }
   yield* checkFolderName(out);
-  const present = yield* orNull(fs.readDirectory(out));
+  const present = yield* orNull(fs.readDirectory(folder));
   if (present && present.length > 0) {
     return yield* new CliError({ code: "OUTPUT_NOT_EMPTY", message: `${out} is not empty` });
   }
@@ -185,7 +186,7 @@ export const getCommand = Effect.fn("get")(function* (
     const message = `${id} was saved without source files`;
     return yield* new CliError({ code: "NOT_FOUND", message });
   }
-  yield* downloadFiles(content, files, () => out);
+  yield* downloadFiles(content, files, () => folder);
 
   const result = {
     ok: true,

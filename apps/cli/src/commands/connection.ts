@@ -2,7 +2,7 @@ import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
 import * as Effect from "effect/Effect";
 import { ApiClient } from "../api-client.ts";
-import { loadConnection, normalizeUrl, saveConnection } from "../credentials.ts";
+import { checkToken, loadConnection, normalizeUrl, saveConnection } from "../credentials.ts";
 import { type CliError, notConfigured } from "../errors.ts";
 import { openBrowser } from "../open-browser.ts";
 import { printResult, progress } from "../output.ts";
@@ -11,6 +11,7 @@ export const loginCommand = Effect.fn("login")(function* (options: { url: string
   const url = yield* normalizeUrl(options.url); // Before a token is sent anywhere.
   yield* progress(`Create a token at ${new URL("/settings", url)}`);
   const connection = { url, token: yield* readSecret("API token: ") };
+  yield* checkToken(connection.token);
   yield* Effect.flatMap(ApiClient, (api) => api.listItems({ limit: 1 })).pipe(
     Effect.provide(ApiClient.layerOf(connection)), // Proves the token works.
   );

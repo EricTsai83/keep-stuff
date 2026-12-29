@@ -30,15 +30,15 @@ beforeAll(async () => {
 });
 afterAll(() => server.close());
 
+const urlOf = (port = (server.address() as AddressInfo).port) => `http://localhost:${port}`;
 function start(...args: string[]) {
-  const { port } = server.address() as AddressInfo;
   const child = spawn(process.execPath, [join(root, "dist/keepstuff.js"), ...args], {
     cwd: folder,
     env: {
       ...process.env,
       HOME: folder,
       XDG_CONFIG_HOME: folder,
-      KEEPSTUFF_URL: `http://localhost:${port}`,
+      KEEPSTUFF_URL: urlOf(),
       KEEPSTUFF_TOKEN: "ks_test",
     },
   });
@@ -191,11 +191,22 @@ it.each(["SIGINT", "SIGTERM"] as const)("ends with the signal it was sent, %s", 
 });
 
 it("overwrites nothing when the name of the folder is empty, or its content cannot be seen", async () => {
-  for (const command of [["get", "a"], ["export"]]) {
-    const { code, out, requests } = await run(...command, "--out", "", "--json");
+  for (const command of [
+    ["get", "a", "--out"],
+    ["export", "--out"],
+    ["skill", "install", "--dir"],
+  ]) {
+    const { code, out, requests } = await run(...command, "", "--json");
     expect({ code, requests }).toEqual({ code: 1, requests: [] });
     expect(JSON.parse(out).error.code).toBe("INVALID_INPUT");
   }
+  // The folder that is written to is the one that was looked at.
+  const used = await mkdtemp(join(folder, "used-"));
+  await writeFile(join(used, "mine.txt"), "");
+  const detour = await run("get", "a", "--out", `${used}/missing/..`, "--json");
+  expect(JSON.parse(detour.out).error.code).toBe("OUTPUT_NOT_EMPTY");
+  const backup = await run("export", "--out", `${used}/missing/..`, "--json");
+  expect(JSON.parse(backup.out).error.message).toContain("is not a KeepStuff backup");
   const hidden = await mkdtemp(join(folder, "hidden-"));
   await chmod(hidden, 0o300);
   expect(await run("get", "a", "--out", hidden)).toMatchObject({ code: 1, requests: [] });
@@ -208,4 +219,12 @@ it("sends no token to an address without encryption", async () => {
   const [out, err] = await Promise.all([text(child.stdout), text(child.stderr), end]);
   expect(JSON.parse(out).error).toMatchObject({ code: "NOT_CONFIGURED" });
   expect(err).not.toContain("API token"); // It does not even ask for one.
+});
+
+it("does not repeat a token that no request can carry", async () => {
+  const { child, end } = start("login", "--url", urlOf(), "--json");
+  child.stdin.end("ks_secret\u0007more\n");
+  const [out, err] = await Promise.all([text(child.stdout), text(child.stderr), end]);
+  expect(JSON.parse(out).error).toMatchObject({ code: "NOT_CONFIGURED" });
+  expect(out + err).not.toContain("secret");
 });

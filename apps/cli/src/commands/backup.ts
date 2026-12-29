@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { inspect } from "node:util";
 import {
   DeletionEntry,
@@ -22,6 +22,7 @@ import type { PlatformError } from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import { ApiClient } from "../api-client.ts";
 import { uploadMissing } from "../content.ts";
+import { configDirectory } from "../credentials.ts";
 import { checkFolderName, orNull, readJson, writeJson } from "../disk.ts";
 import { CliError, type CliErrorCode, hasCode, internal, invalidInput } from "../errors.ts";
 import { isLock, lockFolder } from "../folder-lock.ts";
@@ -54,13 +55,18 @@ const Deletions = Schema.Array(DeletionEntry);
 type ExportOptions = { out: string; json: boolean; verify?: boolean };
 
 export const exportCommand = Effect.fn("export")(function* (options: ExportOptions) {
-  const untilTaken = yield* openBackup(options.out);
-  yield* Effect.raceFirst(exportTo(options), untilTaken);
+  yield* checkFolderName(options.out);
+  const folder = resolve(options.out); // Looking and writing have to mean the same one.
+  const { confirm, untilTaken } = yield* openBackup(folder);
+  yield* Effect.raceFirst(exportTo(folder, options, confirm), untilTaken);
 }, Effect.scoped);
 
-const exportTo = Effect.fn("exportTo")(function* (options: ExportOptions) {
+const exportTo = Effect.fn("exportTo")(function* (
+  out: string,
+  options: ExportOptions,
+  confirmLock: Effect.Effect<void, CliError>,
+) {
   const api = yield* ApiClient;
-  const { out } = options;
   const counts = { items: 0, newVersions: 0, removed: 0 };
   const replaced: string[] = [];
   const failed: FailedItem[] = [];
@@ -68,6 +74,7 @@ const exportTo = Effect.fn("exportTo")(function* (options: ExportOptions) {
     // A deletion is forever. One the server no longer knows was forgotten by its database.
     const known = (yield* readJson(join(out, DELETIONS), Deletions)) ?? [];
     const listed = yield* api.listDeletions();
+    yield* confirmLock;
     const byItem = new Map([...known, ...listed].map((entry) => [entry.record.itemId, entry]));
     const deletions = [...byItem.values()];
     yield* writeJson(join(out, DELETIONS), deletions);
@@ -90,6 +97,7 @@ const exportTo = Effect.fn("exportTo")(function* (options: ExportOptions) {
       failed,
       checkOpen,
       Effect.fnUntraced(function* (id) {
+        yield* confirmLock;
         const added = yield* copyItem(out, id, replaced, options.verify ?? false);
         if (added === null) return;
         counts.newVersions += added;
@@ -105,14 +113,19 @@ const exportTo = Effect.fn("exportTo")(function* (options: ExportOptions) {
     return yield* new CliError({
       code: "BACKUP_INCOMPLETE",
       message: `${failed.length} items could not be backed up. The other ${counts.items} are`,
-      details: { out, ...counts, replaced, failed },
+      details: { out: options.out, ...counts, replaced, failed },
     });
   }
+  yield* confirmLock;
   const completedAt = new Date(yield* Clock.currentTimeMillis).toISOString();
   yield* writeJson(join(out, MARKER), { schemaVersion: RECORD_SCHEMA_VERSION, completedAt });
   yield* api.recordBackup();
-  const text = `Backed up ${counts.items} items (${counts.newVersions} new versions) to ${out}`;
-  yield* printResult(options.json, { ok: true, out, completedAt, ...counts, replaced }, text);
+  const text = `Backed up ${counts.items} items (${counts.newVersions} new versions) to ${options.out}`;
+  yield* printResult(
+    options.json,
+    { ok: true, out: options.out, completedAt, ...counts, replaced },
+    text,
+  );
 });
 
 type FailedItem = { id: string; message: string };
@@ -176,16 +189,15 @@ const copyItem = Effect.fn("copyItem")(function* (
  */
 const openBackup = Effect.fn("openBackup")(function* (out: string) {
   const fs = yield* FileSystem.FileSystem;
-  yield* checkFolderName(out);
   const isEmpty = Effect.map(orNull(fs.readDirectory(out)), (names) => !names?.some(isEntry));
   if (!(yield* isEmpty)) yield* checkMarker(out);
   yield* fs.makeDirectory(out, { recursive: true });
-  const untilTaken = yield* lockFolder(out, "write");
+  const lock = yield* lockFolder(out, "write");
   if (yield* isEmpty) {
     const marker = { schemaVersion: RECORD_SCHEMA_VERSION, completedAt: null };
     yield* writeJson(join(out, MARKER), marker);
   }
-  return untilTaken;
+  return lock;
 });
 
 /** The first export of a folder may have been killed while it was marking it, or before that. */
@@ -210,7 +222,13 @@ const removeItem = Effect.fn("removeItem")(function* (out: string, itemId: strin
 
 const findItem = Effect.fn("findItem")(function* (id: string) {
   const api = yield* ApiClient;
-  return yield* api.getItem(id).pipe(
+  const item = api.getItem(id).pipe(
+    Effect.filterOrFail(
+      (found) => found.id === id,
+      () => internal("The server sent another item"),
+    ),
+  );
+  return yield* item.pipe(
     Effect.catch((error): Effect.Effect<ItemDetail | "deleted" | "unknown", CliError> => {
       if (error.code === "ITEM_DELETED") return Effect.succeed("deleted");
       if (error.code === "NOT_FOUND") return Effect.succeed("unknown");
@@ -240,6 +258,9 @@ const exportItem = Effect.fn("exportItem")(function* (
   // Asked first, because the server refuses it while it is being restored. What a database went
   // back to must not replace the copies here.
   const sharing = yield* api.getSharing(item.id);
+  if (sharing && sharing.itemId !== item.id) {
+    return yield* internal("The server sent the sharing of another item");
+  }
   // It may be about a version published just now, which this copy would then share without having.
   if (!hasSameVersions(yield* api.getItem(item.id), item)) return yield* changedMeanwhile();
 
@@ -501,7 +522,9 @@ const settleCopies = Effect.fn("settleCopies")(function* <A extends Content>(
   const [best = null, ...others] = kept.filter((one) => one.isWhole).sort(byAge);
   for (const { copy } of others) yield* remove(copy);
   const damaged = kept.filter((one) => !one.isWhole).sort(byAge);
-  const isUseful = (one: { isCurrent: boolean }) => !best || (!best.isCurrent && one.isCurrent);
+  // Until the current one is whole, a later one that is damaged may be all that is left of it.
+  const isUseful = (one: Age) =>
+    !best || (!best.isCurrent && (one.isCurrent || one.revision > best.revision));
   for (const { copy } of damaged.filter((one) => !isUseful(one))) yield* remove(copy);
   const [first, ...rest] = damaged.filter(isUseful);
   for (const { copy } of rest) yield* setAside(copy, target, name, replaced);
@@ -574,15 +597,34 @@ const writeFolder = Effect.fn("writeFolder")(function* <A extends Content>(
 
 /** Loads a backup into an installation that is in maintenance mode. Safe to run again. */
 export const importCommand = Effect.fn("import")(function* (
-  folder: string,
+  backup: string,
   options: { json: boolean },
 ) {
-  yield* checkFolderName(folder);
+  yield* checkFolderName(backup);
+  const folder = resolve(backup);
   yield* checkMarker(folder);
   // An export could mix what it writes with what is read here.
-  const untilTaken = yield* lockFolder(folder, "read");
-  yield* Effect.raceFirst(importFrom(folder, options), untilTaken);
+  const { untilTaken } = yield* lockFolder(folder, "read");
+  const untilJoined = yield* lockInstallation();
+  yield* Effect.raceFirst(importFrom(folder, options), Effect.raceFirst(untilTaken, untilJoined));
 }, Effect.scoped);
+
+/**
+ * Two imports into an installation must not mix. One could share an item after the other has made
+ * sure that nobody sees what it is about to add. Only this computer is checked. Without a place to
+ * write to, the owner has to take care, as with imports from several computers.
+ */
+const lockInstallation = Effect.fn("lockInstallation")(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const { url } = yield* ApiClient;
+  const folder = join(configDirectory(), "imports", encodeURIComponent(url));
+  const isThere = yield* fs.makeDirectory(folder, { recursive: true, mode: 0o700 }).pipe(
+    Effect.as(true),
+    Effect.orElseSucceed(() => false),
+  );
+  if (!isThere) return Effect.never;
+  return (yield* lockFolder(folder, "read")).untilTaken;
+});
 
 const importFrom = Effect.fn("importFrom")(function* (folder: string, options: { json: boolean }) {
   const api = yield* ApiClient;
@@ -663,6 +705,10 @@ const importItem = Effect.fn("importItem")(function* (
   const readSharing = readRecord(join(folder, "sharing.json"), SharingRecord, id, "sharing.json");
   // A damaged one is reported below, after everything else is restored.
   const agreed = yield* Effect.orElseSucceed(readSharing, () => null);
+  // First, in case that a version is damaged and stops this. A rebuild would find what came before
+  // it, and an older decision to share. One that is shared here may be about something else.
+  const isShared = current !== null && current.visibility !== "private";
+  if (agreed?.visibility === "private" && !isShared) yield* api.restoreRecord(agreed);
   const versions = yield* importVersions(folder, id, current, agreed, conflicts);
   const importSharing = Effect.gen(function* () {
     if (versions.hasConflict) return;
@@ -686,7 +732,7 @@ const importItem = Effect.fn("importItem")(function* (
   if (restored > 0) yield* importSharing;
   const hasDraft = yield* importDraft(folder, id, conflicts);
   if (restored === 0) yield* importSharing;
-  if (versions.latest === 0 && !hasDraft) {
+  if (versions.latest === 0 && !versions.hasConflict && !hasDraft) {
     return yield* invalidInput("The backup has neither a version nor a draft of it");
   }
   return restored;

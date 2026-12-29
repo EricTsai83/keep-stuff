@@ -183,9 +183,17 @@ const checkJson = (body: ArrayBuffer) =>
     catch: (error) => error as SyntaxError,
   });
 
+/** The errors behind it may repeat what was sent, with the token, or what came back. */
 function unreachable(url: string, error: HttpClientError | SyntaxError): CliError {
   const cause = error.cause instanceof Error ? (error.cause.cause ?? error.cause) : error;
-  const message = `Could not reach ${url}: ${cause}`;
+  const { code } = cause as { code?: unknown };
+  const reason =
+    error instanceof SyntaxError
+      ? "its answer is not complete"
+      : typeof code === "string"
+        ? code
+        : "the connection failed";
+  const message = `Could not reach ${url}: ${reason}`;
   return new CliError({ code: "UNAVAILABLE", message, cause: error });
 }
 
@@ -193,6 +201,7 @@ function unreachable(url: string, error: HttpClientError | SyntaxError): CliErro
 const decodeFailure = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
+      ok: Schema.Literal(false),
       error: Schema.Struct({
         code: Schema.String,
         message: Schema.String,

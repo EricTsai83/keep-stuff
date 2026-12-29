@@ -35,7 +35,9 @@ const RESOURCE_ATTRIBUTES: Record<string, string[]> = {
 /** Link types that only describe the page. */
 const DESCRIPTIVE_LINKS = /^(canonical|alternate|author|license|help|next|prev|search|me)$/i;
 
-const BASE = "https://page.invalid/";
+/** Pages have a folder of their own on the site, and nothing outside of it belongs to them. */
+const ROOT = "/the.page.itself/";
+const BASE = `https://page.invalid${ROOT}`;
 
 /** What the page's isolation blocks at run time. Found by text search, so only warnings. */
 const SCRIPT_WARNINGS: [RegExp, string, string][] = [
@@ -211,8 +213,9 @@ function resolve(from: string, reference: string): Target | null {
   }
   if (url.origin !== new URL(BASE).origin) return { type: "external" };
   if (value.startsWith("/")) return { type: "root" };
+  if (!url.pathname.startsWith(ROOT)) return { type: "file", path: url.pathname };
   try {
-    const path = decodeURIComponent(url.pathname.slice(1));
+    const path = decodeURIComponent(url.pathname.slice(ROOT.length));
     return { type: "file", path: path === "" || path.endsWith("/") ? path + ENTRY_FILE : path };
   } catch {
     return { type: "file", path: url.pathname };

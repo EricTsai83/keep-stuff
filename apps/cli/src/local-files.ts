@@ -1,4 +1,4 @@
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import {
   ENTRY_FILE,
   type FileKind,
@@ -47,10 +47,14 @@ export const findSite = Effect.fn("findSite")(function* (input: string) {
 /** Reads editable source. Files that must not be uploaded are left out with a warning. */
 export const readSource = (input: string) => Effect.flatMap(findFiles("source", input), hashFiles);
 
-/** Links are looked at themselves, not followed. Null if there is nothing to look at. */
+/**
+ * Links are looked at themselves, not followed, which a slash at the end would do. Null if there is
+ * nothing to look at.
+ */
 const inspect = Effect.fn("inspect")(function* (path: string) {
   const fs = yield* FileSystem.FileSystem;
-  return yield* fs.lstat(path).pipe(Effect.catch(() => Effect.succeed(null)));
+  if (path === "") return null;
+  return yield* fs.lstat(resolve(path)).pipe(Effect.catch(() => Effect.succeed(null)));
 });
 
 const findFiles = Effect.fn("findFiles")(function* (kind: FileKind, root: string) {

@@ -28,8 +28,8 @@ const SIGN_OF_LIFE_MS = 60 * 1000;
  * but they never both go on, and clearing away what a killed process has left cannot remove the
  * file of one that is running.
  *
- * What uses the folder has to run against the result, which shows that it is still at work, and
- * fails once the file is gone.
+ * What uses the folder has to run against `untilTaken`, which shows that it is still at work, and
+ * fails once the file is gone. `confirm` asks at once, for what must not happen after that.
  *
  * A backup can be on a disk that is read-only. Reading it goes on without a file then, which only
  * an export from a computer that can write there would miss.
@@ -77,9 +77,10 @@ export const lockFolder = Effect.fn("lockFolder")(function* (
     const message = `Another export or import has taken over ${folder}. Run this again`;
     return yield* new CliError({ code: "UNAVAILABLE", message });
   });
+  const untilTaken = showLife.pipe(Effect.delay(SIGN_OF_LIFE_MS), Effect.forever);
   return isLocked
-    ? showLife.pipe(Effect.delay(SIGN_OF_LIFE_MS), Effect.forever)
-    : (Effect.never as Effect.Effect<never, CliError>);
+    ? { confirm: showLife, untilTaken }
+    : { confirm: Effect.void, untilTaken: Effect.never };
 });
 
 /**

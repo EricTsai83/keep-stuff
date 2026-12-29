@@ -19,6 +19,7 @@ import type { DraftDetail, ItemDetail, VersionDetail, Visibility } from "@keepst
 import * as Effect from "effect/Effect";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ApiClient } from "../src/api-client.ts";
+import { uploadMissing } from "../src/content.ts";
 import {
   type Api,
   connect,
@@ -32,12 +33,14 @@ type Handler = (request: IncomingMessage, response: ServerResponse) => void;
 type Route = (attempt: number, body: string) => unknown;
 
 const cleanups: (() => void)[] = [];
-beforeEach(() => {
+beforeEach(async () => {
+  vi.stubEnv("XDG_CONFIG_HOME", await mkdtemp(join(tmpdir(), "keepstuff-config-")));
   vi.spyOn(process.stderr, "write").mockReturnValue(true);
   vi.spyOn(process.stdout, "write").mockReturnValue(true);
 });
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   for (const cleanup of cleanups.splice(0)) cleanup();
 });
 
@@ -598,9 +601,9 @@ it("does not share a version that a stopped export has left behind", async () =>
   });
   const of = (id: string) => restored.filter((name) => name.startsWith(id));
   // The journal may still share the page, so it hears of the withdrawal before the version comes.
-  const versions = ["version1", "withdrawal", "version2"];
-  expect(of("shared")).toEqual([...versions, "sharing"].map((name) => `shared ${name}`));
-  expect(of("closed")).toEqual([...versions, "sharing"].map((name) => `closed ${name}`));
+  const steps = ["version1", "withdrawal", "version2", "sharing"];
+  expect(of("shared")).toEqual(steps.map((name) => `shared ${name}`));
+  expect(of("closed")).toEqual(["sharing", ...steps].map((name) => `closed ${name}`));
   expect(of("kept")).toEqual(["kept version1"]);
 });
 
@@ -711,8 +714,10 @@ it("restores the copy that it can read, and a withdrawal of a page never publish
   });
   await importCommand(api, folder, { json: true });
   const ofSketch = calls.filter((call) => /sketch.draft|records/.test(call));
-  expect(ofSketch).toHaveLength(3);
-  expect(ofSketch.at(-1)).toBe("POST /restore/records");
+  // Once before everything, and once more when there is something that it can apply to.
+  const [records, draft] = ["POST /restore/records", "PUT /items/sketch/draft"];
+  expect(ofSketch.toSorted()).toEqual([records, records, records, draft]);
+  expect(ofSketch.at(-1)).toBe(records);
 });
 
 it("copies an item again when its latest version turns into another one with that number", async () => {
@@ -1493,4 +1498,128 @@ it("keeps what is behind a server that it cannot reach", async () => {
   const api = connect({ url: "http://localhost:1", token: "ks_test" });
   const error = await api.share("a", "public", 1).catch((error) => error);
   expect(error).toMatchObject({ code: "UNAVAILABLE", cause: { _tag: "HttpClientError" } });
+});
+
+it("records a withdrawal before anything can stop the versions that it is about", async () => {
+  const folder = await backupOf("a");
+  await addVersion(folder, "a", 2, "second");
+  await writeFile(join(folder, "items/a/versions/2/version.json"), "{");
+  await saveSharing(folder, sharingOf("a", 2, closed));
+  const { asked, result } = await importInto(folder, {});
+  expect(asked).toEqual(["private 2", "v1"]);
+  expect(result).toMatchObject({ code: "RESTORE_INCOMPLETE" });
+});
+
+it("lets only one import at a time add to an installation", async () => {
+  const [first, second] = [await backupOf("a"), await backupOf("a")];
+  let other: unknown;
+  const { api } = await serveRoutes({
+    "GET /items/a": async () => {
+      other ??= await importCommand(api, second, { json: true }).catch((error) => error);
+      return undefined;
+    },
+    "POST /blobs/missing": () => ({ missing: [] }),
+    "POST /restore/records": () => ({ ok: true }),
+    "PUT /items/a/draft": () => ({}),
+  });
+  await importCommand(api, first, { json: true });
+  expect(other).toMatchObject({ code: "UNAVAILABLE" });
+  await importCommand(api, second, { json: true });
+});
+
+it("keeps what is left of a newer draft when the server has yet another one", async () => {
+  const folder = await backupOf("a");
+  const copy = join(folder, "items/a/draft.previous");
+  await mkdir(join(copy, "site"), { recursive: true });
+  await writeFile(join(copy, "draft.json"), JSON.stringify(await draftOf("a", 2, "newer")));
+  await writeFile(join(copy, "site/rest.html"), "the only copy");
+  const parts = { version: await versionOf("a", "a"), draft: await draftOf("a", 3, "newest") };
+  await expect((await serveItem(parts, {}))(folder)).rejects.toMatchObject(incomplete);
+  expect(await readFile(join(copy, "site/rest.html"), "utf8")).toBe("the only copy");
+  await (await serveItem(parts, { draft: "newest" }))(folder);
+  expect(await readdir(join(folder, "items/a"))).not.toContain("draft.previous");
+});
+
+it("does not call a backup empty whose first version is another one", async () => {
+  const folder = await backupOf("a");
+  await rm(join(folder, "items/a/draft"), { recursive: true });
+  const { api } = await serveRoutes({
+    "POST /blobs/missing": () => ({ missing: [] }),
+    "POST /restore/records": () => new Answer(409, failure("VERSION_CONFLICT")),
+  });
+  await importCommand(api, folder, { json: true });
+  const output = vi.mocked(process.stdout.write).mock.calls.at(-1)?.[0];
+  expect(JSON.parse(String(output))).toMatchObject({ ok: true, conflicts: ["a v1"] });
+});
+
+it("does not finish an export whose folder was taken over", async () => {
+  const out = await newFolder();
+  const { api, calls } = await serveRoutes({
+    "GET /deletions": () => ({ deletions: [] }),
+    "GET /items": async () => {
+      for (const name of await readdir(out)) {
+        if (name.startsWith(".in-use-")) await rm(join(out, name));
+      }
+      return list();
+    },
+    "POST /backups": () => ({ ok: true }),
+  });
+  const exporting = exportCommand(api, { out, json: true });
+  await expect(exporting).rejects.toMatchObject({ code: "UNAVAILABLE" });
+  expect(calls).not.toContain("POST /backups");
+  const marker = JSON.parse(await readFile(join(out, "backup.json"), "utf8"));
+  expect(marker.completedAt).toBeNull();
+});
+
+it("uploads a file from another place with the same content if its own is lost", async () => {
+  const folder = await newFolder();
+  await writeFile(join(folder, "a.html"), "same");
+  await writeFile(join(folder, "b.html"), "changed");
+  const sha256 = await sha256Hex("same");
+  const uploaded: string[] = [];
+  const { api } = await serveRoutes({
+    "POST /blobs/missing": () => ({ missing: [sha256] }),
+    [`PUT /blobs/${sha256}`]: (_, body) => {
+      uploaded.push(body);
+      return new Answer(201, { ok: true });
+    },
+  });
+  const files = ["a.html", "b.html", "gone.html"].map((path) => ({
+    path,
+    sha256,
+    absolutePath: join(folder, path),
+  }));
+  await api.call(uploadMissing(files));
+  expect(uploaded).toEqual(["same"]);
+  await expect(api.call(uploadMissing(files.slice(1)))).rejects.toThrow();
+});
+
+it("saves no sharing that is about another item", async () => {
+  const parts = { version: await versionOf("a", "a"), sharing: sharingOf("b", 1) };
+  const out = await newFolder();
+  const runExport = await serveItem(parts, { "versions/1": "a" });
+  await expect(runExport(out)).rejects.toMatchObject(incomplete);
+  expect(await orEmpty(readdir(join(out, "items/a")))).not.toContain("sharing.json");
+});
+
+it("asks again after an outage that looks like an answer of KeepStuff", async () => {
+  let attempts = 0;
+  const api = await serve((_request, response) => {
+    attempts++;
+    response.writeHead(503, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ error: { code: "bad_gateway", message: "temporary" } }));
+  });
+  await expect(api.listItems({})).rejects.toMatchObject({ code: "UNAVAILABLE" });
+  expect(attempts).toBe(3);
+});
+
+it("repeats nothing of what it was sent or sends when a request fails", async () => {
+  const api = connect({ url: "http://localhost:1", token: "ks_test\nks_secret" });
+  const refused = await api.listItems({}).catch((error) => error);
+  expect(refused).toMatchObject({ code: "UNAVAILABLE" });
+  expect(refused.message).not.toContain("ks_");
+  const broken = await serve((_request, response) => response.end("ks_secret"));
+  const error = await broken.listItems({}).catch((error) => error);
+  expect(error).toMatchObject({ code: "UNAVAILABLE" });
+  expect(error.message).not.toContain("ks_");
 });

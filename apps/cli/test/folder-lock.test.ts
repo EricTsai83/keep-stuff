@@ -21,7 +21,7 @@ it("shows that it is still at work, however long that takes", async () => {
     return { path: join(folder, name), time: (await stat(join(folder, name))).mtimeMs };
   });
   const test = Effect.gen(function* () {
-    yield* Effect.forkScoped(yield* lockFolder(folder, "write"));
+    yield* Effect.forkScoped((yield* lockFolder(folder, "write")).untilTaken);
     const { path } = yield* age;
     yield* Effect.promise(() => utimes(path, longAgo, longAgo));
     yield* TestClock.adjust("30 hours");
@@ -40,7 +40,7 @@ it("shows that it is still at work, however long that takes", async () => {
 it("notices that its file was taken away while its computer slept", async () => {
   const folder = await mkdtemp(join(tmpdir(), "keepstuff-lock-"));
   const test = Effect.gen(function* () {
-    const working = yield* Effect.forkScoped(yield* lockFolder(folder, "write"));
+    const working = yield* Effect.forkScoped((yield* lockFolder(folder, "write")).untilTaken);
     yield* Effect.promise(async () => {
       for (const name of await readdir(folder)) await rm(join(folder, name));
     });

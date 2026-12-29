@@ -27,8 +27,11 @@ type KeySet = {
   readonly keys: Jwks.Jwks["Service"];
   readonly scope: Scope.Closeable;
   readonly fetchedAt: number;
+  /** Which fetch it is from, because an earlier one may be answered later. */
+  readonly fetch: number;
 };
 const keySets = new Map<string, KeySet>();
+let fetches = 0;
 
 /**
  * Cloudflare's public keys, shared between requests once they are here. Effect's own remote key
@@ -47,6 +50,7 @@ export const remoteAccessKeys: AccessKeys = (teamDomain) => ({
       if (found._tag === "Some") return found.value;
     }
 
+    const fetch = ++fetches;
     const fetchWith = Effect.fnUntraced(function* (scope: Scope.Closeable) {
       const keys = yield* Jwks.makeRemote({
         url: new URL("/cdn-cgi/access/certs", teamDomain).href,
@@ -54,15 +58,14 @@ export const remoteAccessKeys: AccessKeys = (teamDomain) => ({
         timeToLive: "1 day",
         cooldown: "1 day",
       }).pipe(Effect.provide(keyClient), Scope.provide(scope));
-      const remember = Effect.suspend(() => {
-        const replaced = keySets.get(teamDomain);
-        keySets.set(teamDomain, { keys, scope, fetchedAt: now });
-        return replaced ? Scope.close(replaced.scope, Exit.void) : Effect.void;
-      });
-      return yield* keys.resolve(selection).pipe(
-        Effect.tap(() => remember),
-        Effect.tapError((error) => (isKeyOutage(error) ? Effect.void : remember)),
-      );
+      const found = yield* Effect.result(keys.resolve(selection));
+      const latest = keySets.get(teamDomain);
+      if (latest && latest.fetch > fetch) return yield* latest.keys.resolve(selection);
+      if (found._tag === "Success" || !isKeyOutage(found.failure)) {
+        keySets.set(teamDomain, { keys, scope, fetchedAt: now, fetch });
+        if (latest) yield* Scope.close(latest.scope, Exit.void);
+      }
+      return yield* Effect.fromResult(found);
     });
     // The keys can only be used while their scope is open. That of a fetch that brought none ends
     // here, and so does the fetch if nobody waits for it any more.

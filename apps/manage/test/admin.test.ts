@@ -147,7 +147,37 @@ describe("signing in", () => {
     }
   });
 
-  it("stops fetching Cloudflare's keys for a request that has ended", async () => {
+  it("keeps the newer keys when an earlier fetch takes longer", async () => {
+    const team = "https://racing-team.cloudflareaccess.com";
+    const answers: ((keys: object) => void)[] = [];
+    const fetching = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      const keys = await new Promise<object>((resolve) => answers.push(resolve));
+      return Object.defineProperty(Response.json(keys), "url", { value: String(url) });
+    });
+    try {
+      const token = await accessToken({ issuer: team });
+      const signIn = async () => {
+        const headers = { "Cf-Access-Jwt-Assertion": token };
+        const request = new Request(`${ORIGIN}/admin/api/items`, { headers });
+        const bindings = { ...env, ACCESS_TEAM_DOMAIN: team };
+        return (await createApp().fetch(request, bindings, createExecutionContext())).status;
+      };
+      const [slow, fast] = [signIn(), signIn()];
+      await vi.waitFor(() => expect(answers).toHaveLength(2));
+      answers[1]?.(keySet);
+      expect(await fast).toBe(200);
+      const retired = keySet.keys.map((key: object) => ({ ...key, kid: "retired" }));
+      answers[0]?.({ keys: retired });
+      expect(await slow).toBe(200);
+      expect(await signIn()).toBe(200);
+      expect(fetching).toHaveBeenCalledTimes(2);
+    } finally {
+      fetching.mockRestore();
+    }
+  });
+
+  // Not the same as a reader who leaves: the Worker does not end the program of a request then.
+  it("stops fetching Cloudflare's keys when the program that needs them is interrupted", async () => {
     let signal: AbortSignal | null | undefined;
     const fetching = vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) => {
       signal = init?.signal;

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
-import { orNull, readJson } from "./disk.ts";
+import { orNull, readJson, writeJson } from "./disk.ts";
 import { notConfigured } from "./errors.ts";
 
 export type Connection = { readonly url: string; readonly token: string };
@@ -21,21 +21,33 @@ const Config = Schema.Struct({ url: Schema.optional(Schema.String) });
 /** The environment wins, so CI and one-off runs need no stored settings. */
 export const loadConnection = Effect.fn("loadConnection")(function* () {
   const url = process.env.KEEPSTUFF_URL ?? (yield* readJson(configFile(), Config))?.url;
-  const token = url && (process.env.KEEPSTUFF_TOKEN ?? (yield* readToken(url)));
+  const token = url && (process.env.KEEPSTUFF_TOKEN ?? (yield* readToken(url)))?.trim();
   if (!url || !token) {
     return yield* notConfigured('Run "keepstuff login", or set KEEPSTUFF_URL and KEEPSTUFF_TOKEN');
   }
+  yield* checkToken(token);
   return { url: yield* normalizeUrl(url), token };
 });
 
+/** The address goes last. If the token cannot be saved, the connection stays what it was. */
 export const saveConnection = Effect.fn("saveConnection")(function* ({ url, token }: Connection) {
   const fs = yield* FileSystem.FileSystem;
   const normalized = yield* normalizeUrl(url);
   yield* fs.makeDirectory(configDirectory(), { recursive: true, mode: 0o700 });
-  yield* fs.writeFileString(configFile(), `${JSON.stringify({ url: normalized }, null, 2)}\n`);
-  if (hasKeychain) yield* saveToKeychain(normalized, token);
-  else yield* fs.writeFileString(tokenFile(), token, { mode: 0o600 });
+  if (hasKeychain) {
+    yield* saveToKeychain(normalized, token);
+    return yield* writeJson(configFile(), { url: normalized });
+  }
+  // There is one file for all addresses, so the new token must not meet the old address.
+  const partial = `${tokenFile()}.partial`;
+  yield* fs.writeFileString(partial, token, { mode: 0o600 });
+  yield* writeJson(configFile(), { url: normalized });
+  yield* fs.rename(partial, tokenFile());
 });
+
+/** A request fails on any other one, with a message that repeats it. */
+export const checkToken = (token: string) =>
+  /^[\w-]+$/.test(token) ? Effect.void : Effect.fail(notConfigured("That is not an API token"));
 
 export const normalizeUrl = Effect.fn("normalizeUrl")(function* (value: string) {
   const url = yield* Effect.try({
@@ -61,7 +73,7 @@ const readToken = Effect.fn("readToken")(function* (url: string) {
 
 /** Sends the token through stdin, because command arguments are visible to other processes. */
 const saveToKeychain = Effect.fn("saveToKeychain")(function* (url: string, token: string) {
-  if (!/^[\w-]+$/.test(token)) return yield* notConfigured("That is not an API token");
+  yield* checkToken(token);
   const command = `add-generic-password -U -s ${SERVICE} -a "${url}" -w "${token}"\n`;
   const result = yield* Effect.sync(() =>
     spawnSync("security", ["-i"], { input: command, encoding: "utf8" }),

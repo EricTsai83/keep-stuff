@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
@@ -87,8 +87,11 @@ const installSkill = Effect.fn("installSkill")(function* (skillsFolder: string, 
   return { path: skillFolder(skillsFolder), before };
 });
 
+/** Earlier versions of this CLI also remembered an empty name, which is a different folder each time. */
 const readFolders = () =>
-  Effect.map(readJson(foldersFile(), Schema.Array(Schema.String)), (folders) => folders ?? []);
+  Effect.map(readJson(foldersFile(), Schema.Array(Schema.String)), (folders) =>
+    (folders ?? []).filter((folder) => isAbsolute(folder)),
+  );
 
 const saveFolders = Effect.fn("saveFolders")(function* (folders: readonly string[]) {
   const fs = yield* FileSystem.FileSystem;

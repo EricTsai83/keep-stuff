@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import * as Effect from "effect/Effect";
 import skill from "../../../../skills/keepstuff/SKILL.md";
+import { checkFolderName } from "../disk.ts";
 import { printResult, progress } from "../output.ts";
 import { hasOutdatedSkill, installSkills } from "../skill.ts";
 
@@ -15,7 +16,9 @@ export const installSkillCommand = Effect.fn("skill install")(function* (options
   dir?: string | undefined;
   json: boolean;
 }) {
-  const skills = yield* installSkills(skill, options.dir && resolve(options.dir));
+  const { dir } = options;
+  if (dir !== undefined) yield* checkFolderName(dir);
+  const skills = yield* installSkills(skill, dir && resolve(dir));
   const text = skills.map(({ path, before }) => `${MESSAGES[before]} ${path}`).join("\n");
   yield* printResult(options.json, { ok: true, skills }, text);
 });

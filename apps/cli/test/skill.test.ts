@@ -72,6 +72,14 @@ describe("the agent skill", () => {
     await expect(read(other)).rejects.toThrow("ENOENT");
   });
 
+  it("forgets a folder that it could not have remembered", async () => {
+    const config = join(home, ".config/keepstuff");
+    await mkdir(config, { recursive: true });
+    await writeFile(join(config, "skills.json"), JSON.stringify(["", "skills", other]));
+    await installSkills(OLD, other);
+    expect(JSON.parse(await readFile(join(config, "skills.json"), "utf8"))).toEqual([other]);
+  });
+
   it("never writes through a link", async () => {
     const source = await mkdtemp(join(tmpdir(), "keepstuff-source-"));
     await writeFile(join(source, "SKILL.md"), OLD);

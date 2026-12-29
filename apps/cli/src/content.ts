@@ -106,18 +106,28 @@ export const uploadMissing = Effect.fn("uploadMissing")(function* (
 ) {
   const api = yield* ApiClient;
   const fs = yield* FileSystem.FileSystem;
-  const byHash = new Map(files.map((file) => [file.sha256, file]));
+  const byHash = Map.groupBy(files, (file) => file.sha256);
   const missing = yield* api.findMissing([...byHash.keys()]);
   if (missing.length > 0) {
     yield* progress(`Uploading ${missing.length} of ${byHash.size} files`);
   }
+  const read = Effect.fnUntraced(function* ({
+    absolutePath,
+    path,
+    sha256,
+  }: (typeof files)[number]) {
+    const bytes = yield* fs.readFile(absolutePath);
+    if ((yield* sha256Hex(bytes)) === sha256) return bytes;
+    return yield* invalidInput(`${path} changed while it was being uploaded`);
+  });
   const upload = Effect.fnUntraced(function* (hash: string) {
-    const file = byHash.get(hash);
+    // In a damaged backup, only one of several files with the same content may be left.
+    const [file, ...others] = byHash.get(hash) ?? [];
     if (!file) return;
-    const bytes = yield* fs.readFile(file.absolutePath);
-    if ((yield* sha256Hex(bytes)) !== hash) {
-      return yield* invalidInput(`${file.path} changed while it was being uploaded`);
-    }
+    const bytes = yield* others.reduce(
+      (found, other) => Effect.catch(found, () => read(other)),
+      read(file),
+    );
     yield* api.upload(hash, bytes);
   });
   yield* Effect.forEach(missing, upload, { concurrency: PARALLEL_UPLOADS, discard: true });
