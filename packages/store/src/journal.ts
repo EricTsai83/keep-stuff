@@ -113,22 +113,26 @@ export const findVersionRecord = Effect.fn("findVersionRecord")(function* (recor
   return existing;
 });
 
-/** Finds a version that a rebuild would add to an item. */
+/**
+ * Finds a version that a rebuild would add to an item, now or after D1 was lost. Another one with a
+ * number that D1 has counts as well, and so does one that cannot be read.
+ */
 export const findUnknownVersion = Effect.fn("findUnknownVersion")(function* (itemId: string) {
   let cursor: string | undefined;
   do {
-    const page: R2Objects = yield* inBucket((bucket) =>
-      bucket.list({ prefix: `${JOURNAL.versions}${itemId}/`, cursor }),
-    );
-    const numbers = page.objects.map(({ key }) => numberOf(LISTED.versions.key.exec(key)?.[2]));
+    const page: Listing = yield* listRecords("versions", cursor, `${itemId}/`);
+    const bare = page.records.filter(([, , mark]) => mark === null);
+    yield* Effect.forEach(bare, (record) => giveMark("versions", record), GIVING_MARKS);
     const unknown = yield* first<{ version: number }>(
-      `SELECT value AS version FROM json_each(?2)
-       WHERE value NOT IN (SELECT version FROM versions WHERE item_id = ?1) LIMIT 1`,
+      `SELECT record.value ->> 1 AS version FROM json_each(?2) AS record
+       WHERE NOT EXISTS (SELECT 1 FROM versions
+         WHERE item_id = ?1 AND version = record.value ->> 1 AND fingerprint = record.value ->> 2)
+       LIMIT 1`,
       itemId,
-      JSON.stringify(numbers.filter((number) => number !== null)),
+      JSON.stringify(page.records),
     );
     if (unknown) return unknown.version;
-    cursor = page.truncated ? page.cursor : undefined;
+    cursor = page.cursor;
   } while (cursor);
   return null;
 });
@@ -417,6 +421,7 @@ export const applyRevocations = Effect.fn("applyRevocations")(function* (cursor?
 
 type RecordType = DurableRecord["type"] | "revocation";
 type ListedRecord = [id: string, number: number, mark: string | null];
+type Listing = { records: ListedRecord[]; unreadable: string[]; cursor: string | undefined };
 
 /** Runs a journal write that must not fail the operation it belongs to. */
 export const attemptJournal = <A, E, R>(
@@ -558,6 +563,7 @@ export const listUnknownFolders = Effect.gen(function* () {
 
 /** After an update from before there were marks, all records lack one. Each run gives it to a few. */
 const MARKS_PER_RUN = 100;
+const GIVING_MARKS = { concurrency: 10, discard: true } as const;
 /** Matches no decision and no version. */
 const UNREADABLE = "unreadable";
 
@@ -613,10 +619,7 @@ export const compareRecords = Effect.fn("compareRecords")(function* () {
       if (name === "versions" || name === "sharing") {
         const bare = page.records.filter(([, , mark]) => mark === null);
         const next = bare.splice(0, marksLeft);
-        yield* Effect.forEach(next, (record) => giveMark(name, record), {
-          concurrency: 10,
-          discard: true,
-        });
+        yield* Effect.forEach(next, (record) => giveMark(name, record), GIVING_MARKS);
         marksLeft -= next.length;
         const odd = next.filter(([, , mark]) => mark === UNREADABLE);
         damaged.push(...odd.map(([id, number]) => keyOfListed(name, id, number)));
@@ -695,9 +698,10 @@ export const markLostRecords = Effect.fn("markLostRecords")(function* (cleanup: 
 const listRecords = Effect.fn("listRecords")(function* (
   name: keyof typeof JOURNAL,
   cursor: string | undefined,
+  within = "",
 ) {
   const page = yield* inBucket((bucket) =>
-    bucket.list({ prefix: JOURNAL[name], cursor, include: ["customMetadata"] }),
+    bucket.list({ prefix: `${JOURNAL[name]}${within}`, cursor, include: ["customMetadata"] }),
   );
   const records: ListedRecord[] = [];
   const unreadable: string[] = [];
@@ -708,7 +712,12 @@ const listRecords = Effect.fn("listRecords")(function* (
     if (!isId || number === null) unreadable.push(key);
     else records.push([id, number, customMetadata?.mark ?? null]);
   }
-  return { records, unreadable, cursor: page.truncated ? page.cursor : undefined };
+  const listing: Listing = {
+    records,
+    unreadable,
+    cursor: page.truncated ? page.cursor : undefined,
+  };
+  return listing;
 });
 
 /** Drops an item's version and sharing records. Its deletion record stays forever. */

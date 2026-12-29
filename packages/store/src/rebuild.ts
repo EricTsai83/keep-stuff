@@ -270,7 +270,6 @@ export const importRecord = Effect.fn("importRecord")(function* (
 type ImportedInto = SharingDecision & {
   is_withdrawing: number;
   latest_version: number;
-  has_conflict: number;
   deleted_at: string | null;
 };
 
@@ -278,7 +277,7 @@ const importSharing = Effect.fn("importSharing")(function* (actor: Actor, record
   const { itemId } = record;
   const before = yield* first<ImportedInto>(
     `SELECT sharing_revision, visibility, public_id, ${IS_WITHDRAWING} AS is_withdrawing,
-            latest_version, has_conflict, deleted_at
+            latest_version, deleted_at
      FROM items WHERE id = ?1`,
     itemId,
   );
@@ -296,14 +295,10 @@ const importSharing = Effect.fn("importSharing")(function* (actor: Actor, record
   const later = yield* findLater(record, last, own);
   // Without an older record, there is nothing that a rebuild could bring back.
   if (!before) return last && later ? yield* journalForgotten(later) : undefined;
-  // The journal gets to know the record, or what D1 has and R2 has lost, if that is even later. An
-  // item with a conflict only ever loses readers by a record, but R2 may not know those either.
-  const isLost = before.sharing_revision > (last?.revision ?? 0);
-  const isRepair = isLost && (!later || before.sharing_revision > later.revision);
-  const shares = isRepair
-    ? before.visibility !== "private"
-    : later && later.visibility !== "private" && (isLost || !before.has_conflict);
-  if (shares) yield* confirmVersionsKnown(itemId);
+  // The journal gets to know the record, or what D1 has and R2 has lost, if that is even later.
+  const isRepair = before.sharing_revision > Math.max(last?.revision ?? 0, later?.revision ?? 0);
+  const next = isRepair ? before : later;
+  if (next && next.visibility !== "private") yield* confirmVersionsKnown(itemId);
   if (later) yield* replaySharing(actor, later, "backup", revision);
   // R2 may have lost what D1 counts on, or an earlier attempt of this import did not get to write
   // it. If the record did not replace that, it is written now.
@@ -323,7 +318,7 @@ const importSharing = Effect.fn("importSharing")(function* (actor: Actor, record
 const confirmVersionsKnown = Effect.fn("confirmVersionsKnown")(function* (itemId: string) {
   const version = yield* findUnknownVersion(itemId);
   if (version === null) return;
-  const message = `Only the journal has version ${version} of "${itemId}". Rebuild first, then import again`;
+  const message = `Only the journal has this version ${version} of "${itemId}". Rebuild first, then import again`;
   return yield* new InvalidInput({ message });
 });
 

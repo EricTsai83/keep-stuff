@@ -445,3 +445,14 @@ it("stops at the name of a revocation that no token can have", async () => {
   await bucket.put(`journal/revocations/${"-".repeat(36)}.json`, "{}");
   expect(await runDailyMaintenance(store)).toMatchObject({ problem: "DATABASE_BEHIND" });
 });
+
+it("does not replace the warning about D1 by one that says less", async () => {
+  await db.exec(
+    "INSERT INTO system_state (key, value) VALUES ('cleanup_problem', 'DATABASE_BEHIND')",
+  );
+  const lost = interruptedQuery("before", "INSERT INTO system_state", () =>
+    Promise.reject(new Error("Network connection lost.")),
+  );
+  await expect(runDailyMaintenance(lost)).rejects.toThrow();
+  expect((await getSystemStatus(store)).cleanupProblem).toBe("DATABASE_BEHIND");
+});

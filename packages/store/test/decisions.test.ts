@@ -473,3 +473,37 @@ it("writes no share that R2 has lost for an item with a conflict either", async 
   const later = importRecord(store, actor, { ...shared, revision: 5 });
   await expect(later).rejects.toThrow("Rebuild first");
 });
+
+it("shares no item with a conflict next to a version that the journal withdrew", async () => {
+  await share("public");
+  const shared = await savedDecision();
+  const goBack = await takeSnapshot();
+  await withdraw();
+  await publish("a", 1, "nobody may see this");
+  await goBack();
+  // As after an import whose version 2 was another one.
+  await db.exec("UPDATE items SET has_conflict = 1");
+  const later = importRecord(store, actor, { ...shared, revision: 3 });
+  await expect(later).rejects.toThrow("Rebuild first");
+  await rebuild();
+  expect(await visibilityOf("a")).toBe("private");
+});
+
+it.each(["with", "without"])(
+  "imports no share if the journal has another version with that number, %s a mark",
+  async (mark) => {
+    await share("public");
+    const shared = await savedDecision();
+    const old = await takeSnapshot();
+    const key = "journal/versions/a/00000001.json";
+    await wipeDatabase();
+    await bucket.delete([key, recordKey(1)]);
+    await publish("a", 0, "nobody may see this");
+    await old();
+    const other = (await (await bucket.get(key))?.text()) ?? "";
+    if (mark === "without") await bucket.put(key, other);
+    const later = importRecord(store, actor, { ...shared, revision: 2 });
+    await expect(later).rejects.toThrow("Rebuild first");
+    await importRecord(store, actor, { ...shared, ...{ visibility: "private", publicId: null } });
+  },
+);

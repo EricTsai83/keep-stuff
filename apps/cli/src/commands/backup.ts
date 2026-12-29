@@ -270,10 +270,11 @@ const exportItem = Effect.fn("exportItem")(function* (
   const savedSharing = yield* readSaved(sharingPath, SharingRecord, (record) =>
     Effect.succeed(record.itemId === item.id),
   );
-  if (savedSharing && !isSameDecision(savedSharing, sharing)) {
-    if (savedSharing !== DAMAGED && sharing && sharing.revision > savedSharing.revision) {
-      yield* Effect.andThen(confirmLock, fs.remove(sharingPath));
-    } else yield* setAside(sharingPath, sharingPath, `${item.id} sharing`, replaced);
+  // An earlier decision stays until the next one is saved. It is about what is there already.
+  const isEarlier =
+    savedSharing && savedSharing !== DAMAGED && sharing && sharing.revision > savedSharing.revision;
+  if (savedSharing && !isEarlier && !isSameDecision(savedSharing, sharing)) {
+    yield* setAside(sharingPath, sharingPath, `${item.id} sharing`, replaced);
   }
   const saveSharing = Effect.gen(function* () {
     yield* confirmLock;
@@ -757,8 +758,9 @@ const importItem = Effect.fn("importItem")(function* (
   const shareWhatIsThere = Effect.gen(function* () {
     // A withdrawal is there already.
     if (!agreed || agreed.visibility === "private" || isShared || versions.hasLeftover) return;
+    if (versions.restored === 0) return; // The server may not have looked at any of them.
     const item = yield* findItem(id);
-    if (typeof item === "string" || item.versions.length === 0) return;
+    if (typeof item === "string") return;
     if (yield* hasAllVersions(folder, item)) yield* api.restoreRecord(agreed);
   });
   yield* importVersions(folder, id, current, agreed, conflicts, versions).pipe(
@@ -768,10 +770,10 @@ const importItem = Effect.fn("importItem")(function* (
   const { restored } = versions;
   if (restored > 0) yield* importSharing;
   const hasDraft = yield* importDraft(folder, id, conflicts);
-  if (restored === 0) yield* importSharing;
   if (restored === 0 && !versions.hasConflict && !hasDraft) {
     return yield* invalidInput("The backup has neither a version nor a draft of it");
   }
+  if (restored === 0) yield* importSharing;
   return restored;
 });
 

@@ -413,7 +413,10 @@ it("never shows an item to more people because of records made for other content
   for (const record of backup) {
     await expectCode(importRecord(store, actor, record), "VERSION_CONFLICT");
   }
-  await importRecord(store, actor, sharingRecord("reborn", 90, "public"));
+  await expectCode(
+    importRecord(store, actor, sharingRecord("reborn", 90, "public")),
+    "INVALID_INPUT",
+  );
   expect(await visibilityOf("reborn")).toBe("private");
 });
 

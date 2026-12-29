@@ -68,7 +68,13 @@ const cleanUp = Effect.fn("cleanUp")(function* (time: number, cleanup: string) {
   const nothing = { isWaiting: false, purged: 0, removed: 0 };
   // Restoring D1 takes this back as well. A cleanup that is under way then notices, instead of
   // erasing the files of versions that D1 has just forgotten. So it comes before the comparison.
-  yield* Effect.tapError(startCleanup(cleanup), () => writeState(CLEANUP_PROBLEM, "FAILED"));
+  yield* Effect.tapError(startCleanup(cleanup), () =>
+    // An earlier warning says more. This cleanup has not found out anything.
+    run(
+      "INSERT INTO system_state (key, value) VALUES (?1, 'FAILED') ON CONFLICT (key) DO NOTHING",
+      CLEANUP_PROBLEM,
+    ),
+  );
   const { failed: unwritten } = yield* retryPendingJournal();
   const { state, kept } = yield* compareWithJournal(unwritten);
   if (state === "behind") return { problem: "DATABASE_BEHIND" as const, ...nothing };

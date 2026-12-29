@@ -1896,3 +1896,30 @@ it("keeps an unfinished draft also if the server went back further than the save
   const pages = kept.map((name) => readFile(join(item, name, "site/index.html"), "utf8"));
   expect((await Promise.all(pages)).sort()).toEqual(["a", "the only copy"]);
 });
+
+it("decides nothing about an item before anything of it is restored", async () => {
+  const lost = new Answer(422, { ok: false, error: { code: "INVALID_INPUT", message: "Lost" } });
+  const page = { id: "a", latestVersion: 1, versions: [listed(await versionOf("a", "a"))] };
+  const refused = await backupOf("a");
+  await saveSharing(refused, sharingOf("a", 2));
+  expect((await importInto(refused, { a: () => page }, { v1: lost })).asked).toEqual(["v1"]);
+
+  // What an export leaves that could not download anything.
+  const empty = await backupOf("a");
+  await saveSharing(empty, sharingOf("a", 2));
+  await rm(join(empty, "items/a/versions"), { recursive: true });
+  await rm(join(empty, "items/a/draft"), { recursive: true });
+  const { asked, result } = await importInto(empty, { a: () => page });
+  expect(asked).toEqual([]);
+  expect(result).toMatchObject({ code: "RESTORE_INCOMPLETE" });
+});
+
+it("keeps the decision about what is there until it has saved the next one", async () => {
+  const folder = await backupOf("a");
+  await saveSharing(folder, sharingOf("a", 1));
+  await writeFile(join(folder, "items/a/versions/2.partial"), "This is no folder");
+  const parts = { version: await versionOf("a", "a"), sharing: sharingOf("a", 2, aLink) };
+  await expect((await serveItem(parts, {}))(folder)).rejects.toMatchObject(incomplete);
+  const saved = await readFile(join(folder, "items/a/sharing.json"), "utf8");
+  expect(JSON.parse(saved)).toMatchObject({ visibility: "public" });
+});
