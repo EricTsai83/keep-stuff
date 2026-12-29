@@ -551,9 +551,9 @@ it.each(["there", "removed"] as const)(
   async (old) => {
     const folder = await backupOf("sketch", "torn");
     await leavePartialDraft(folder, "sketch", old);
-    // Without all of its files, it does not count more than the one that is there.
+    // With a file that is not what its record says, it does not count more than the one there.
     await leavePartialDraft(folder, "torn", "there");
-    await writeFile(join(folder, "items/torn/draft.partial/site/index.html"), "new");
+    await writeFile(join(folder, "items/torn/draft.partial/site/index.html"), "broken");
     await rename(
       join(folder, "items/torn/versions/1"),
       join(folder, "items/torn/versions/1.partial"),

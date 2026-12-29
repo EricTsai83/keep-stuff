@@ -9,7 +9,7 @@ import * as Effect from "effect/Effect";
 import { inBucket } from "./bucket.ts";
 import { all, batch, first } from "./database.ts";
 import { type FileRow, toStoredFile } from "./files.ts";
-import { recordOf, type SharingRow } from "./journal.ts";
+import { recordOf, type SharingRow, type VersionRow } from "./journal.ts";
 import { type Actor, getItemState, StoreFault } from "./state.ts";
 
 export type LibraryItem = {
@@ -141,33 +141,25 @@ export const getVersion = Effect.fn("getVersion")(function* (
   itemId: string,
   version: number,
 ) {
-  const [row, files] = yield* Effect.all(
+  // Read at once, for the same reason as in `journalVersion`.
+  const [versions, files] = yield* batch([
     [
-      first<{
-        title: string;
-        summary: string;
-        tags: string;
-        fingerprint: string;
-        published_at: string;
-        published_by: string;
-      }>(
-        `SELECT v.title, v.summary, v.tags, v.fingerprint, v.published_at, v.published_by
-         FROM versions v JOIN items i ON i.id = v.item_id
-         WHERE v.item_id = ?1 AND v.version = ?2 AND i.workspace_id = ?3 AND i.deleted_at IS NULL`,
-        itemId,
-        version,
-        actor.workspaceId,
-      ),
-      all<FileRow>(
-        `SELECT f.kind, f.path, f.sha256, b.size, f.media_type
-         FROM version_files f JOIN blobs b ON b.sha256 = f.sha256
-         WHERE f.item_id = ?1 AND f.version = ?2 ORDER BY f.kind, f.path`,
-        itemId,
-        version,
-      ),
+      `SELECT v.title, v.summary, v.tags, v.fingerprint, v.published_at, v.published_by
+       FROM versions v JOIN items i ON i.id = v.item_id
+       WHERE v.item_id = ?1 AND v.version = ?2 AND i.workspace_id = ?3 AND i.deleted_at IS NULL`,
+      itemId,
+      version,
+      actor.workspaceId,
     ],
-    { concurrency: "unbounded" },
-  );
+    [
+      `SELECT f.kind, f.path, f.sha256, b.size, f.media_type
+       FROM version_files f JOIN blobs b ON b.sha256 = f.sha256
+       WHERE f.item_id = ?1 AND f.version = ?2 ORDER BY f.kind, f.path`,
+      itemId,
+      version,
+    ],
+  ]);
+  const row = versions?.[0] as VersionRow | undefined;
   if (!row) return yield* new NotFound({ message: `"${itemId}" has no version ${version}` });
   const detail: VersionDetail = {
     itemId,
@@ -178,7 +170,7 @@ export const getVersion = Effect.fn("getVersion")(function* (
     fingerprint: row.fingerprint,
     publishedAt: row.published_at,
     publishedBy: row.published_by,
-    files: files.map(toStoredFile),
+    files: ((files ?? []) as FileRow[]).map(toStoredFile),
   };
   return detail;
 });

@@ -14,7 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { fromStorage, inBucket } from "./bucket.ts";
-import { all, first, run } from "./database.ts";
+import { all, batch, first, run } from "./database.ts";
 import { type FileRow, toStoredFile } from "./files.ts";
 import { now, StoreFault } from "./state.ts";
 import { confirmCleanup } from "./system-state.ts";
@@ -103,6 +103,14 @@ const writeVersionRecord = Effect.fn("writeVersionRecord")(function* (record: Ve
   }
 });
 
+export type VersionRow = {
+  title: string;
+  summary: string;
+  tags: string;
+  fingerprint: string;
+  published_at: string;
+  published_by: string;
+};
 export type SharingRow = {
   id: string;
   public_id: string | null;
@@ -139,31 +147,23 @@ export const journalVersion = Effect.fn("journalVersion")(function* (
   itemId: string,
   version: number,
 ) {
-  const [row, files] = yield* Effect.all(
+  // Read at once. If D1 goes back in time and uses the number again, the files are of another one.
+  const [versions, files] = yield* batch([
     [
-      first<{
-        title: string;
-        summary: string;
-        tags: string;
-        fingerprint: string;
-        published_at: string;
-        published_by: string;
-      }>(
-        `SELECT title, summary, tags, fingerprint, published_at, published_by
-         FROM versions WHERE item_id = ?1 AND version = ?2`,
-        itemId,
-        version,
-      ),
-      all<FileRow & { r2_key: string }>(
-        `SELECT f.kind, f.path, f.sha256, b.size, f.media_type, b.r2_key
-         FROM version_files f JOIN blobs b ON b.sha256 = f.sha256
-         WHERE f.item_id = ?1 AND f.version = ?2 ORDER BY f.kind, f.path`,
-        itemId,
-        version,
-      ),
+      `SELECT title, summary, tags, fingerprint, published_at, published_by
+       FROM versions WHERE item_id = ?1 AND version = ?2`,
+      itemId,
+      version,
     ],
-    { concurrency: "unbounded" },
-  );
+    [
+      `SELECT f.kind, f.path, f.sha256, b.size, f.media_type, b.r2_key
+       FROM version_files f JOIN blobs b ON b.sha256 = f.sha256
+       WHERE f.item_id = ?1 AND f.version = ?2 ORDER BY f.kind, f.path`,
+      itemId,
+      version,
+    ],
+  ]);
+  const row = versions?.[0] as VersionRow | undefined;
   if (!row) return;
 
   yield* writeVersionRecord({
@@ -177,7 +177,10 @@ export const journalVersion = Effect.fn("journalVersion")(function* (
     fingerprint: row.fingerprint,
     publishedAt: row.published_at,
     publishedBy: row.published_by,
-    files: files.map((file) => ({ ...toStoredFile(file), r2Key: file.r2_key })),
+    files: ((files ?? []) as (FileRow & { r2_key: string })[]).map((file) => ({
+      ...toStoredFile(file),
+      r2Key: file.r2_key,
+    })),
   });
   // D1 may have gone back in time meanwhile, and have another version with this number by now.
   yield* run(

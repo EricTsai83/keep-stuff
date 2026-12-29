@@ -424,7 +424,7 @@ const findCopy = Effect.fn("findCopy")(function* <A extends Content>(place: Plac
   const isBuilt = yield* fs.exists(join(partial, recordName));
   if (isBuilt) {
     const record = yield* readCopy(partial, place);
-    if (record && record !== DAMAGED && (yield* isComplete(partial, record.files, false))) {
+    if (record && record !== DAMAGED && (yield* isComplete(partial, record.files, true))) {
       return partial;
     }
   }

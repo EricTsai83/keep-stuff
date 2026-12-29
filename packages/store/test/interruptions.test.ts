@@ -487,6 +487,19 @@ it("does not take the record of a decision that D1 has forgotten for the current
   expect(await visibilityOf("a")).toBe("private");
 });
 
+it("does not mix a version with the files of another one that takes its number", async () => {
+  const offline = failingStore("put", startsWith("journal/versions/"));
+  await publish("a", 0, "one", offline);
+  const reuse = async () => {
+    await wipeDatabase();
+    await publish("a", 0, "another one", offline);
+  };
+  await runHourlyMaintenance(interruptedQuery("before", "f.version = ?2 ORDER BY", reuse));
+  await wipeDatabase();
+  expect((await rebuild()).conflicts).toEqual([]);
+  expect((await getVersion(store, actor, "a", 1)).files).toHaveLength(1);
+});
+
 it("does not take the record of a version that D1 has forgotten for the current one", async () => {
   const offline = failingStore("put", startsWith("journal/versions/"));
   const overtaken = interrupted("put", "after", startsWith("journal/versions/a/"), async () => {
