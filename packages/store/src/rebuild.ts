@@ -25,6 +25,8 @@ import {
   confirmWithdrawals,
   findLastSharing,
   findVersionRecord,
+  hasLaterVersion,
+  isRecordName,
   JOURNAL,
   journalDeletion,
   journalForgotten,
@@ -88,10 +90,12 @@ export const rebuildStep = Effect.fn("rebuildStep")(function* (
 /** Older records must not win over a withdrawal only because the journal does not know it yet. */
 const settleWithdrawals = Effect.andThen(retryPendingJournal(), confirmWithdrawals());
 const prepareRebuild = Effect.gen(function* () {
+  // First, so that an earlier rebuild does not count any more if this one cannot go on.
+  const rebuild = yield* startRebuild;
   const [folder] = yield* listUnknownFolders;
   if (folder) return yield* unreadableRecord(folder);
   yield* settleWithdrawals;
-  return yield* startRebuild;
+  return rebuild;
 });
 
 /** Names the phase, the rebuild, and where in the phase to go on. */
@@ -197,6 +201,7 @@ const readRecord = Effect.fn("readRecord")(function* (key: string) {
   const isReadable =
     record !== null &&
     journalKey(record) === key &&
+    isRecordName(key) &&
     (record.type !== "version" || (yield* isIntact(record)));
   if (!isReadable) return yield* unreadableRecord(key);
   return record;
@@ -265,6 +270,7 @@ export const importRecord = Effect.fn("importRecord")(function* (
 type ImportedInto = SharingDecision & {
   is_withdrawing: number;
   latest_version: number;
+  has_conflict: number;
   deleted_at: string | null;
 };
 
@@ -272,7 +278,7 @@ const importSharing = Effect.fn("importSharing")(function* (actor: Actor, record
   const { itemId } = record;
   const before = yield* first<ImportedInto>(
     `SELECT sharing_revision, visibility, public_id, ${IS_WITHDRAWING} AS is_withdrawing,
-            latest_version, deleted_at
+            latest_version, has_conflict, deleted_at
      FROM items WHERE id = ?1`,
     itemId,
   );
@@ -290,6 +296,10 @@ const importSharing = Effect.fn("importSharing")(function* (actor: Actor, record
   const later = yield* findLater(record, last, own);
   // Without an older record, there is nothing that a rebuild could bring back.
   if (!before) return last && later ? yield* journalForgotten(later) : undefined;
+  // An item with a conflict only ever loses readers.
+  if (later && !before.has_conflict && admits(later, before)) {
+    yield* confirmNoLaterVersion(itemId, before.latest_version);
+  }
   if (later) yield* replaySharing(actor, later, "backup", revision);
   // R2 may have lost what D1 counts on, or an earlier attempt of this import did not get to write
   // it. If the record did not replace that, it is written now.
@@ -299,7 +309,20 @@ const importSharing = Effect.fn("importSharing")(function* (actor: Actor, record
     itemId,
     last?.revision ?? 0,
   );
-  if (lost > 0) yield* journalSharing(itemId);
+  if (later || lost > 0) yield* journalSharing(itemId);
+});
+
+/**
+ * The backup says nothing about versions that only the journal has. If sharing comes before them, a
+ * rebuild would show them to everyone. After it, the CLI finds them and compares them itself.
+ */
+const confirmNoLaterVersion = Effect.fn("confirmNoLaterVersion")(function* (
+  itemId: string,
+  latest: number,
+) {
+  if (!(yield* hasLaterVersion(itemId, latest))) return;
+  const message = `The journal has versions of "${itemId}" after v${latest}. Rebuild first, then import again`;
+  return yield* new InvalidInput({ message });
 });
 
 /**
@@ -322,7 +345,12 @@ const findLater = Effect.fn("findLater")(function* (
   if (own?.sharing_revision === revision) {
     rivals.push({ visibility: own.visibility, publicId: own.public_id });
   }
-  if (rivals.every((rival) => isSame(rival, stored))) return null;
+  if (rivals.every((rival) => isSame(rival, stored))) {
+    // Nothing is new to the journal, but D1 may not have it yet. A withdrawal cannot come too soon.
+    return record.visibility === "private" && own && own.sharing_revision < revision
+      ? record
+      : null;
+  }
   const next: SharingRecord = {
     ...record,
     ...rivals.reduce(whomBothLetIn, stored),
@@ -330,6 +358,10 @@ const findLater = Effect.fn("findLater")(function* (
   };
   return next;
 });
+
+/** Tells whether a decision lets in anyone who cannot see the item now. */
+const admits = (next: SharingRecord, { visibility, public_id }: SharingDecision) =>
+  !isSame(whomBothLetIn(next, { visibility, publicId: public_id }), next);
 
 type Access = Pick<SharingRecord, "visibility" | "publicId">;
 const NOBODY: Access = { visibility: "private", publicId: null };

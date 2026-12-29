@@ -150,7 +150,7 @@ keepstuff export --out ~/Backups/keepstuff
 
 **A．還原資料庫**
 
-1. `pnpm release --maintenance`，讀者會看到 503，所有寫入停止。維護期間自動部署會拒絕執行，不會讓網站提早開放。D1 已遺失時這個指令會失敗，先做第 2 步。每日清理在 19:30 UTC（台灣時間 03:30）開始，最多執行 15 分鐘。在這段時間關閉網站時，等到 19:45 再還原，否則還原點若剛好在清理途中，清理會以為自己仍可繼續。
+1. `pnpm release --maintenance`，讀者會看到 503，所有寫入停止。維護期間自動部署會拒絕執行，不會讓網站提早開放。D1 已遺失時這個指令會失敗，先做第 2 步。每日清理在 19:30 UTC（台灣時間 03:30）開始，最多執行 15 分鐘，但實際開始的時間可能稍晚。在 19:30 到 20:00 之間關閉網站時，等到 20:15 再還原，否則還原點若剛好在清理途中，清理會以為自己仍可繼續。
 2. 在 `apps/manage` 執行 `pnpm wrangler d1 time-travel restore DB --env production --timestamp=<時間>`。若 D1 已遺失，改為建立新的 D1 並更新 `database_id`。
 3. **再執行一次 `pnpm release --maintenance`**，補上還原時間點之後的資料表變更。少了這一步，「設定」可能無法開啟。
 4. 開啟管理介面的「設定」，按「開始重建」。它會依序套用 token 撤銷、刪除、版本與分享紀錄，再檢查檔案。
@@ -209,7 +209,7 @@ keepstuff export --out ~/Backups/keepstuff
 
 1. 依第 2 到 4 節重新建立服務，最後改用 `pnpm release --maintenance`。
 2. 在管理介面建立一個 token，勾選「讀取」「保存草稿」「匯入備份」，並執行 `keepstuff login --url https://<管理網址>`。
-3. `keepstuff import ~/Backups/keepstuff`。中斷後可以重新執行。同一個網站一次只執行一個匯入，期間也不要從其他地方變更分享設定。以 `RESTORE_INCOMPLETE` 結束時，其他作品都已還原，依列出的原因修正後再執行一次。列在 `unshared` 的作品含有備份的分享設定可能沒有涵蓋的版本，內容已還原但沒有分享，開放後先預覽再決定是否重新分享。
+3. `keepstuff import ~/Backups/keepstuff`。中斷後可以重新執行。同一個網站一次只執行一個匯入，期間也不要從其他地方變更分享設定。以 `RESTORE_INCOMPLETE` 結束時，其他作品都已還原，依列出的原因修正後再執行一次。原因是 `Rebuild first` 時，`journal/` 裡還有備份沒有的較新版本，先按「開始重建」再匯入一次。列在 `unshared` 的作品含有備份的分享設定可能沒有涵蓋的版本，內容已還原但沒有分享，開放後先預覽再決定是否重新分享。
 4. 在「設定」按「開始重建」，確認「所有檔案都在」。
 5. 依「重新開放前的檢查」確認，撤銷這個 token，再執行 `pnpm release`。
 

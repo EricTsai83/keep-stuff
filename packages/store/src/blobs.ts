@@ -215,20 +215,26 @@ const findCopies = Effect.fn("findCopies")(function* (
   return copies;
 });
 
-/** Removes files no version or draft uses, then R2 objects D1 does not know about. */
-export const sweepBlobs = Effect.fn("sweepBlobs")(function* (at?: number, partOf?: string) {
+/**
+ * Removes files no version or draft uses, then R2 objects D1 does not know about. Without `erase`,
+ * only finds out which files are lost.
+ */
+export const sweepBlobs = Effect.fn("sweepBlobs")(function* (
+  at?: number,
+  partOf?: string,
+  erase = true,
+) {
   const cleanup = partOf ?? (yield* startCleanup);
   const cutoff = new Date((at ?? (yield* Clock.currentTimeMillis)) - GRACE_MS);
-  let removed = yield* deleteUnreferencedBlobs(cutoff, cleanup);
+  let removed = erase ? yield* deleteUnreferencedBlobs(cutoff, cleanup) : 0;
   let lost = 0;
   let after: string | null = "";
   while (after !== null) {
     const page: BlobPage = yield* compareBlobs(after, cutoff.toISOString(), (statements) =>
       cleanupBatch(cleanup, statements),
     );
-    const old: string[] = yield* withoutLastCopies(
-      page.orphans.filter((object) => object.uploaded < cutoff).map((object) => object.key),
-    );
+    const orphans = erase ? page.orphans.filter(({ uploaded }) => uploaded < cutoff) : [];
+    const old: string[] = yield* withoutLastCopies(orphans.map(({ key }) => key));
     if (old.length > 0) {
       yield* confirmCleanup(cleanup);
       yield* inBucket((bucket) => bucket.delete(old));

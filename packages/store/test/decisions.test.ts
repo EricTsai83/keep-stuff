@@ -348,3 +348,35 @@ it("keeps the link when a backup has a narrower decision with the number of D1",
   expect({ publicId, visibility }).toEqual({ publicId: first.publicId, visibility: "link" });
   expect(await visibilityOf("a")).toBe("link");
 });
+
+it("imports no share next to versions that only the journal has", async () => {
+  await share("public");
+  const shared = await savedDecision();
+  await publish("a", 1, "nobody may see this");
+  const first = await (await bucket.get("journal/versions/a/00000001.json"))?.json<DurableRecord>();
+  await bucket.delete(recordKey(1));
+  await wipeDatabase();
+  await upload("one");
+  await importRecord(store, actor, first as DurableRecord);
+  await expect(importRecord(store, actor, shared)).rejects.toMatchObject({
+    _tag: "INVALID_INPUT",
+    message: expect.stringContaining("Rebuild first"),
+  });
+  await rebuild();
+  expect((await getItem(store, actor, "a")).item).toMatchObject({
+    visibility: "private",
+    latestVersion: 2,
+  });
+});
+
+it("applies a withdrawal of a backup to D1 also when the journal has it already", async () => {
+  await share("public");
+  const shared = await takeSnapshot();
+  await withdraw();
+  const record = await savedDecision();
+  await shared();
+  await importRecord(store, actor, record);
+  expect(await visibilityOf("a")).toBe("private");
+  expect(await countPendingJournal(store)).toBe(0);
+  expect(await countUnknownRecords(store)).toBe(0);
+});

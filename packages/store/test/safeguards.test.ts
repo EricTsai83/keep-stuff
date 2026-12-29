@@ -2,7 +2,9 @@ import { expect, it } from "vitest";
 import {
   actor,
   count,
+  failingStore,
   interrupted,
+  interruptedQuery,
   publish,
   rebuild,
   store,
@@ -14,6 +16,7 @@ import {
 import {
   deleteItem,
   getItem,
+  getSystemStatus,
   getVersion,
   importRecord,
   purgeDeletedItems,
@@ -272,4 +275,79 @@ it("lets no rebuild that was replaced say that a file is lost", async () => {
   const step = rebuildStep(overtaken, actor, cursor);
   await expect(step).rejects.toMatchObject({ _tag: "VERSION_CONFLICT" });
   expect(await count("blobs", "missing_since IS NOT NULL")).toBe(0);
+});
+
+it("replays no version whose number has too many digits, however genuine its record is", async () => {
+  await publish("a", 0, "one");
+  const stored = await bucket.get("journal/versions/a/00000001.json");
+  const record = { ...(await stored?.json<object>()), version: 100_000_000 };
+  await bucket.put("journal/versions/a/100000000.json", JSON.stringify(record));
+  await expect(rebuild()).rejects.toThrow("100000000.json is not readable");
+  await expect(getVersion(store, actor, "a", 100_000_000)).rejects.toThrow();
+});
+
+it("erases nothing while D1 waits to write another decision than the one the journal has", async () => {
+  await publish("a", 0, "one");
+  await share("a");
+  const shared = await takeSnapshot();
+  await withdraw("a");
+  await shared();
+  // As D1 was while that share was still to be written.
+  await db.prepare("UPDATE items SET visibility = 'link', sharing_revision = 2").run();
+  await upload("unused");
+  const offline = failingStore("get", (key) => key.startsWith("journal/sharing/"));
+  expect(await runDailyMaintenance(offline, inDays(2))).toMatchObject({
+    problem: "DATABASE_BEHIND",
+    removed: 0,
+  });
+});
+
+it("still finds lost files of other items while it keeps those of a deleted one", async () => {
+  await publish("a", 0, "one");
+  const onlyFirst = await takeSnapshot();
+  await publish("a", 1, "old");
+  await onlyFirst();
+  await publish("a", 1, "new");
+  await publish("b", 0, "b");
+  await deleteItem(store, actor, "a", { expectedVersion: 2, expectedDraftRevision: 0 });
+  const [file] = (await getVersion(store, actor, "b", 1)).files;
+  const { objects } = await bucket.list({ prefix: `blobs/${file?.sha256}/` });
+  await bucket.delete(objects.map(({ key }) => key));
+  const before = await filesLeft();
+  expect(await runDailyMaintenance(store, inDays(2))).toMatchObject({ problem: null, removed: 0 });
+  expect(await filesLeft()).toBe(before);
+  expect((await getSystemStatus(store)).missingFiles).toBe(1);
+});
+
+it("does not erase next to a sharing record under a name that no item has", async () => {
+  await publish("a", 0, "one");
+  await share("a");
+  await withdraw("a");
+  await copyRecord("journal/sharing/a/00000002.json", "journal/sharing/a.bak/00000002.json");
+  expect(await runDailyMaintenance(store, inDays(2))).toMatchObject({ problem: "DATABASE_BEHIND" });
+});
+
+it("keeps the site closed when a rebuild could not even start", async () => {
+  await publish("a", 0, "one");
+  await rebuild();
+  const rebuiltAt = () =>
+    db.prepare("SELECT value FROM system_state WHERE key = 'rebuilt_at'").first("value");
+  expect(await rebuiltAt()).not.toBeNull();
+  await bucket.put("journal/unknown/a.json", "{}");
+  await expect(rebuild()).rejects.toThrow("journal/unknown/ is not readable");
+  expect(await rebuiltAt()).toBeNull();
+});
+
+it("leaves the word of a later cleanup alone", async () => {
+  await publish("a", 0, "one");
+  const state = "INSERT OR REPLACE INTO system_state VALUES (?1, ?2)";
+  const another = async () => {
+    await db.prepare(state).bind("cleanup_run", "a-later-one").run();
+    await db.prepare(state).bind("cleanup_problem", "DATABASE_BEHIND").run();
+  };
+  await runDailyMaintenance(
+    interruptedQuery("before", "DELETE FROM blobs", another),
+    inDays(2),
+  ).catch(() => {});
+  expect((await getSystemStatus(store)).cleanupProblem).toBe("DATABASE_BEHIND");
 });

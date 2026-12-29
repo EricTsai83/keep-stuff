@@ -108,6 +108,15 @@ export const findVersionRecord = Effect.fn("findVersionRecord")(function* (recor
   return existing;
 });
 
+export const hasLaterVersion = (itemId: string, version: number) => {
+  const prefix = `${JOURNAL.versions}${itemId}/`;
+  const startAfter = `${prefix}${sequence(version)}.json`;
+  return Effect.map(
+    inBucket((bucket) => bucket.list({ prefix, startAfter, limit: 1 })),
+    ({ objects }) => objects.length > 0,
+  );
+};
+
 const writeVersionRecord = Effect.fn("writeVersionRecord")(function* (record: VersionRecord) {
   const existing = yield* findVersionRecord(record);
   const unchanged = existing ? { etagMatches: existing.etag } : IF_ABSENT;
@@ -477,11 +486,11 @@ const LISTED = {
                       WHERE t.id = record.value ->> 0 AND t.revoked_at IS NULL)`,
   },
   deletions: {
-    key: /^journal\/deletions\/([^/]+)()\.json$/,
+    key: /^journal\/deletions\/([a-z0-9-]+)()\.json$/,
     unknown: unlessItem("false"),
   },
   sharing: {
-    key: /^journal\/sharing\/([^/]+)\/(\d+)\.json$/,
+    key: /^journal\/sharing\/([a-z0-9-]+)\/(\d+)\.json$/,
     // Nothing can be shared of an item without versions. If D1 has lost those, their own records
     // say so. If the journal has lost them too, no rebuild can ever apply this one.
     unknown: `EXISTS (SELECT 1 FROM items i
@@ -489,12 +498,13 @@ const LISTED = {
                         AND i.latest_version > 0
                         AND (i.sharing_revision < record.value ->> 1
                              OR (i.sharing_revision = record.value ->> 1
-                                 AND i.sharing_journaled = i.sharing_revision
+                                 AND (i.sharing_journaled = i.sharing_revision
+                                      OR record.value ->> 2 IS NOT NULL)
                                  AND ${MARK_OF_SHARING} IS NOT record.value ->> 2)))`,
   },
   versions: {
     // Longer numbers would be sorted, and replayed, before the ones that they follow.
-    key: /^journal\/versions\/([^/]+)\/(\d{8})\.json$/,
+    key: /^journal\/versions\/([a-z0-9-]+)\/(\d{8})\.json$/,
     // A record D1 has not confirmed may describe another version with the same number.
     unknown: unlessItem(`EXISTS (
       SELECT 1 FROM versions v WHERE v.item_id = i.id
@@ -511,16 +521,23 @@ const KEPT_VERSION = `EXISTS (
         AND (v.fingerprint = record.value ->> 2
              OR (record.value ->> 2 IS NULL AND v.journaled_at IS NOT NULL))))`;
 const LISTED_NAMES = ["revocations", "deletions", "sharing", "versions"] as const;
+export const isRecordName = (key: string) =>
+  LISTED_NAMES.some((name) => LISTED[name].key.test(key));
 
 /** Finds whatever is next to the journal's own folders. */
 export const listUnknownFolders = Effect.gen(function* () {
-  const { delimitedPrefixes, objects } = yield* inBucket((bucket) =>
-    bucket.list({ prefix: "journal/", delimiter: "/" }),
-  );
   const known = new Set<string>(Object.values(JOURNAL));
-  return [...delimitedPrefixes, ...objects.map(({ key }) => key)].filter(
-    (name) => !known.has(name),
-  );
+  const unknown: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page: R2Objects = yield* inBucket((bucket) =>
+      bucket.list({ prefix: "journal/", delimiter: "/", cursor }),
+    );
+    const names = [...page.delimitedPrefixes, ...page.objects.map(({ key }) => key)];
+    unknown.push(...names.filter((name) => !known.has(name)));
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  return unknown;
 });
 
 /**

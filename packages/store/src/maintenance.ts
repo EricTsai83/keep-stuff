@@ -19,6 +19,7 @@ import {
 import { now } from "./state.ts";
 import {
   CLEANUP_RUN,
+  isLatestCleanup,
   REBUILD_RUN,
   readState,
   rebuildBatch,
@@ -63,11 +64,8 @@ export const runHourlyMaintenance = Effect.fn("runHourlyMaintenance")(function* 
  * Erases what is no longer needed. This is the only work that destroys files, so it first makes
  * sure that D1 can be trusted to know which files are needed.
  */
-const cleanUp = Effect.fn("cleanUp")(function* (time: number) {
+const cleanUp = Effect.fn("cleanUp")(function* (time: number, cleanup: string) {
   const nothing = { purged: 0, removed: 0 };
-  // Restoring D1 takes this back as well. A cleanup that is under way then notices, instead of
-  // erasing the files of versions that D1 has just forgotten. So it comes before the comparison.
-  const cleanup = yield* startCleanup;
   const { failed: unwritten } = yield* retryPendingJournal();
   const { state, kept } = yield* compareWithJournal(unwritten);
   if (state === "behind") return { problem: "DATABASE_BEHIND" as const, ...nothing };
@@ -75,16 +73,34 @@ const cleanUp = Effect.fn("cleanUp")(function* (time: number) {
 
   const { purged, failed } = yield* purgeDeletedItems(time, cleanup);
   // Only the journal knows which files these versions need. Purging their items settles it.
-  const { removed } = kept > 0 ? nothing : yield* sweepBlobs(time, cleanup);
+  const { removed } = yield* sweepBlobs(time, cleanup, kept === 0);
   const lostRecords = yield* markLostRecords(cleanup);
   if (lostRecords > 0) yield* Console.error({ event: "journal_records_lost", lostRecords });
   return { problem: failed === 0 ? null : ("FAILED" as const), purged, removed };
 });
 
-/** Also leaves word of how it went, for the management UI. */
+/** Also leaves word of how it went, for the management UI, unless that is out of date. */
 export const runDailyMaintenance = Effect.fn("runDailyMaintenance")(function* (at?: number) {
-  return yield* Effect.onExit(cleanUp(at ?? (yield* Clock.currentTimeMillis)), (exit) =>
-    writeState(CLEANUP_PROBLEM, Exit.isSuccess(exit) ? exit.value.problem : "FAILED"),
+  const time = at ?? (yield* Clock.currentTimeMillis);
+  // Restoring D1 takes this back as well. A cleanup that is under way then notices, instead of
+  // erasing the files of versions that D1 has just forgotten. So it comes before the comparison.
+  const cleanup = yield* startCleanup;
+  return yield* Effect.onExit(cleanUp(time, cleanup), (exit) =>
+    batch([
+      [
+        `DELETE FROM system_state WHERE key = ?1 AND ${isLatestCleanup("?2")}`,
+        CLEANUP_PROBLEM,
+        cleanup,
+      ],
+      [
+        `INSERT INTO system_state (key, value)
+         SELECT ?1, ?3 WHERE ?3 IS NOT NULL AND ${isLatestCleanup("?2")}
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+        CLEANUP_PROBLEM,
+        cleanup,
+        Exit.isSuccess(exit) ? exit.value.problem : "FAILED",
+      ],
+    ]),
   );
 });
 

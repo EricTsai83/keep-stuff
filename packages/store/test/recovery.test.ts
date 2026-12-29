@@ -100,10 +100,12 @@ it.each<[string, () => Promise<unknown>]>([
   ["a version", () => rewind("a", 1)],
   [
     "a withdrawal",
-    () =>
-      db
-        .prepare("UPDATE items SET sharing_revision = 1, visibility = 'link', public_id = 'k'")
-        .run(),
+    async () => {
+      const first = await bucket.get("journal/sharing/a/00000001.json");
+      const { publicId } = (await first?.json<{ publicId: string }>()) ?? {};
+      const columns = "sharing_revision = 1, sharing_journaled = 1, visibility = 'link'";
+      await db.prepare(`UPDATE items SET ${columns}, public_id = ?1`).bind(publicId).run();
+    },
   ],
   ["a deletion", () => db.prepare("UPDATE items SET deleted_at = NULL").run()],
 ])("notices that a rewound database lost %s", async (name, forget) => {
