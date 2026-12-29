@@ -689,7 +689,7 @@ const importItem = Effect.fn("importItem")(function* (
   unshared: string[],
 ) {
   const api = yield* ApiClient;
-  // Only once there is content to restore. A draft alone also needs the maintenance check.
+  // Even an upload can repair an existing version. Confirm privacy before sending any file.
   // A conflict or a damaged later file must not hide the withdrawal from the result.
   let withdrawn = false;
   const withdraw = Effect.gen(function* () {
@@ -706,9 +706,10 @@ const importItem = Effect.fn("importItem")(function* (
     if (copy === null) continue;
     const name = `v${number}/version.json`;
     const record = yield* readRecord(join(copy, place.recordName), VersionRecord, id, name);
-    if (record?.version !== number) return yield* invalidInput(`${name} is damaged`);
-    yield* uploadMissing(localFiles(copy, record.files));
+    if (record?.version !== number || !(yield* isGenuine(record)))
+      return yield* invalidInput(`${name} is damaged`);
     yield* withdraw;
+    yield* uploadMissing(localFiles(copy, record.files));
     const added = yield* unlessConflict(
       "VERSION_CONFLICT",
       `${id} v${number}`,
@@ -726,8 +727,8 @@ const importItem = Effect.fn("importItem")(function* (
     const draft = yield* readRecord(join(copy, place.recordName), DraftDetail, id, name);
     if (!draft) return yield* invalidInput(`${name} is missing`);
     if (!(yield* isGenuine(draft))) return yield* invalidInput(`${name} is damaged`);
-    yield* uploadMissing(localFiles(copy, draft.files));
     yield* withdraw;
+    yield* uploadMissing(localFiles(copy, draft.files));
     yield* unlessConflict("DRAFT_CONFLICT", `${id} draft`, conflicts, saveDraft(id, draft));
   }
   if (!withdrawn) return yield* invalidInput("The backup has neither a version nor a draft of it");

@@ -1772,6 +1772,7 @@ it.each(["draft", "version"])("restores no %s when withdrawal fails", async (kin
     details: { items: 0 },
   });
   expect(calls).toContain("POST /restore/withdrawals");
+  expect(calls).not.toContain("POST /blobs/missing");
   expect(calls).not.toContain("PUT /items/a/draft");
   expect(calls).not.toContain("POST /restore/records");
 });
