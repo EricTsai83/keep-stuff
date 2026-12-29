@@ -3,11 +3,9 @@ import { Writable } from "node:stream";
 import * as Effect from "effect/Effect";
 import { ApiClient } from "../api-client.ts";
 import { loadConnection, saveConnection } from "../credentials.ts";
-import { CliError } from "../errors.ts";
+import { type CliError, notConfigured } from "../errors.ts";
 import { openBrowser } from "../open-browser.ts";
 import { printResult, progress } from "../output.ts";
-
-const notConfigured = (message: string) => new CliError({ code: "NOT_CONFIGURED", message });
 
 export const loginCommand = Effect.fn("login")(function* (options: { url: string; json: boolean }) {
   const settings = yield* Effect.try({

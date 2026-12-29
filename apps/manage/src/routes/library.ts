@@ -25,6 +25,9 @@ export const answer = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       : Effect.die(error),
   );
 
+/** The answer to what has no result of its own. */
+export const done = { ok: true } as const;
+
 type ItemRequest = { readonly params: { readonly id: string } };
 type VersionRequest = { readonly params: { readonly id: string; readonly version: number } };
 

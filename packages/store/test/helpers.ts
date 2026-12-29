@@ -161,13 +161,13 @@ export function failingStore(
   };
 }
 
-/** A store where something else happens around the first query that contains some SQL. */
+/** A store where something else happens around the queries that match, one event for each. */
 export function interruptedQuery(
   when: "before" | "after",
-  sql: string,
-  event: () => Promise<unknown>,
+  sql: string | RegExp,
+  ...events: (() => Promise<unknown>)[]
 ): Store {
-  let hasHappened = false;
+  const isMeant = (text: string) => (typeof sql === "string" ? text.includes(sql) : sql.test(text));
   const pausing = (statement: D1PreparedStatement): D1PreparedStatement =>
     new Proxy(statement, {
       get(target, property) {
@@ -175,11 +175,10 @@ export function interruptedQuery(
         if (typeof value !== "function") return value;
         if (property === "bind") return (...input: unknown[]) => pausing(target.bind(...input));
         return async (...input: unknown[]) => {
-          const isNow = !hasHappened;
-          hasHappened = true;
-          if (isNow && when === "before") await event();
+          const event = events.shift();
+          if (when === "before") await event?.();
           const result = await value.apply(target, input);
-          if (isNow && when === "after") await event();
+          if (when === "after") await event?.();
           return result;
         };
       },
@@ -191,7 +190,7 @@ export function interruptedQuery(
         if (typeof value !== "function") return value;
         if (property !== "prepare") return value.bind(target);
         return (text: string) =>
-          text.includes(sql) ? pausing(target.prepare(text)) : target.prepare(text);
+          isMeant(text) ? pausing(target.prepare(text)) : target.prepare(text);
       },
     }),
     bucket: store.bucket,

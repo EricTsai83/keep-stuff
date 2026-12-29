@@ -510,6 +510,23 @@ it("does not take the record of a version that D1 has forgotten for the current 
   expect(await countPendingJournal(store)).toBe(1);
 });
 
+it("finishes a rebuild whose last obstacle was removed while it asked for it", async () => {
+  await publish("a", 0, "one");
+  await setSharing(store, actor, "a", { visibility: "public", expectedVersion: 1 });
+  const cursor = await rebuildUntil("files");
+  const offline = failingStore("put", startsWith("journal/sharing/"));
+  const overtaken = interruptedQuery(
+    "after",
+    /AS total|^SELECT value FROM system_state/,
+    async () => {}, // The step belongs to the latest rebuild.
+    () => setSharing(offline, actor, "a", { visibility: "private" }), // Nothing was pending.
+    () => runHourlyMaintenance(store), // It still is the latest one, after it could not finish.
+  );
+  expect((await rebuildStep(overtaken, actor, cursor)).nextCursor).toBeNull();
+  await rebuild();
+  expect(await visibilityOf("a")).toBe("private");
+});
+
 it("does not finish a rebuild over a withdrawal that comes in at the last moment", async () => {
   await publish("a", 0, "one");
   await setSharing(store, actor, "a", { visibility: "public", expectedVersion: 1 });

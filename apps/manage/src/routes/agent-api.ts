@@ -17,9 +17,7 @@ import * as Layer from "effect/Layer";
 import { CurrentActor, WorkerEnv } from "../context.ts";
 import { guard } from "../guard.ts";
 import { Presenter } from "../present.ts";
-import { answer, changeSharing, download, readHandlers } from "./library.ts";
-
-const done = { ok: true } as const;
+import { answer, changeSharing, done, download, readHandlers } from "./library.ts";
 
 /** The API for the CLI and agents. */
 const library = HttpApiBuilder.group(AgentApi, "library", (handlers) =>

@@ -910,6 +910,14 @@ it("restores a backup that it cannot write to", async () => {
   });
   await importCommand(api, folder, { json: true });
   expect(calls).toContain("PUT /items/kept/draft");
+
+  // Without a lock of its own, it still respects the one of an export on another computer.
+  await chmod(folder, 0o700);
+  const lock = ".in-use-1-elsewhere-00000000-0000-4000-8000-000000000000";
+  await writeFile(join(folder, lock), "");
+  await chmod(folder, 0o500);
+  const refused = importCommand(api, folder, { json: true });
+  await expect(refused).rejects.toMatchObject({ code: "UNAVAILABLE" });
 });
 
 it("goes on after an export that was killed, but not next to one on another computer", async () => {

@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 import { orNull, readJson } from "./disk.ts";
-import { CliError } from "./errors.ts";
+import { notConfigured } from "./errors.ts";
 
 export type Connection = { readonly url: string; readonly token: string };
 
@@ -17,8 +17,6 @@ const tokenFile = () => join(configDirectory(), "token");
 const hasKeychain = process.platform === "darwin";
 
 const Config = Schema.Struct({ url: Schema.optional(Schema.String) });
-
-const notConfigured = (message: string) => new CliError({ code: "NOT_CONFIGURED", message });
 
 /** The environment wins, so CI and one-off runs need no stored settings. */
 export const loadConnection = Effect.fn("loadConnection")(function* () {

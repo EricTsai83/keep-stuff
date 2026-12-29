@@ -17,6 +17,7 @@ export class CliError extends Data.TaggedError("CliError")<{
 }> {}
 
 export const invalidInput = (message: string) => new CliError({ code: "INVALID_INPUT", message });
+export const notConfigured = (message: string) => new CliError({ code: "NOT_CONFIGURED", message });
 export const internal = (message: string) => new CliError({ code: "INTERNAL", message });
 
 export const hasCode = (error: unknown, code: CliErrorCode): error is CliError =>

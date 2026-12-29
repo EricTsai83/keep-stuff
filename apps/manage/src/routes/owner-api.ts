@@ -26,9 +26,7 @@ import * as Layer from "effect/Layer";
 import { CurrentActor, inMaintenance, WorkerEnv } from "../context.ts";
 import { guard } from "../guard.ts";
 import { Presenter } from "../present.ts";
-import { answer, changeSharing, readHandlers } from "./library.ts";
-
-const done = { ok: true } as const;
+import { answer, changeSharing, done, readHandlers } from "./library.ts";
 
 /** The API of the management UI. The owner is already signed in at this point. */
 const management = HttpApiBuilder.group(OwnerApi, "management", (handlers) =>

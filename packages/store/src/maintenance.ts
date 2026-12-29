@@ -157,7 +157,11 @@ export const finishRebuild = Effect.fn("finishRebuild")(function* (rebuild: stri
     ],
     // Gives up its ID. The hourly job can still tell that there was a rebuild meanwhile.
     setState(REBUILD_RUN, crypto.randomUUID()),
-  ]).pipe(Effect.tapError(confirmWithdrawals));
+  ]).pipe(
+    Effect.tapError(confirmWithdrawals),
+    // What was pending may have been recorded since, and then nothing is in the way any more.
+    Effect.retry({ times: 1, while: (error) => error._tag === "SqlError" }),
+  );
 });
 
 export const clearCleanupProblem = writeState(CLEANUP_PROBLEM, null);
