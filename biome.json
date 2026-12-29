@@ -6,7 +6,14 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/worker-configuration.d.ts", "!**/fixtures", "!**/*.md", "!assets"]
+    "includes": [
+      "**",
+      "!**/worker-configuration.d.ts",
+      "!**/fixtures",
+      "!**/*.md",
+      "!assets",
+      "!design"
+    ]
   },
   "formatter": {
     "indentStyle": "space",
