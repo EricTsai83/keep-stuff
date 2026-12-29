@@ -93,9 +93,13 @@ export function requireRebuild(state: "closed" | { problem: string }): void {
   process.exit(1);
 }
 
-/** Every closing of the site needs its own rebuild, and all of its steps. */
-export function forgetRebuild(): void {
-  queryDatabase("DELETE FROM system_state WHERE key IN ('rebuilt_at', 'rebuild_run')");
+/**
+ * Every closing of the site needs its own rebuild, and all of its steps. A cleanup that is running
+ * stops, also when D1 was restored to a time at which it had begun already.
+ */
+export function forgetRuns(): void {
+  const keys = "'rebuilt_at', 'rebuild_run', 'cleanup_run'";
+  queryDatabase(`DELETE FROM system_state WHERE key IN (${keys})`);
 }
 
 /** Stops before anything is deployed with the example values of the repository. */

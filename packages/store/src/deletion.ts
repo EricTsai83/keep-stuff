@@ -111,4 +111,5 @@ const purgeItem = Effect.fn("purgeItem")(function* (itemId: string, cleanup: str
       yield* now,
     ],
   ]);
+  yield* confirmCleanup(cleanup); // Otherwise, nothing of that has happened.
 });

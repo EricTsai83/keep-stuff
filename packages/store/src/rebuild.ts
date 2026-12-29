@@ -2,7 +2,6 @@ import {
   type DeletionRecord,
   type DurableRecord,
   fingerprint,
-  Internal,
   InvalidInput,
   REBUILD_PHASES,
   type RebuildPhase,
@@ -30,9 +29,11 @@ import {
   journalKey,
   journalSharing,
   journalVersion,
+  listSharing,
   parseRecord,
   retryPendingJournal,
   type SharingDecision,
+  unreadableRecord,
 } from "./journal.ts";
 import { finishRebuild, startRebuild } from "./maintenance.ts";
 import { type Actor, now } from "./state.ts";
@@ -106,13 +107,14 @@ const runPhase = Effect.fn("runPhase")(function* (
 ) {
   switch (phase) {
     case "revocations": {
-      const { processed, cursor } = yield* applyRevocations(position);
+      const { processed, unreadable, cursor } = yield* applyRevocations(position);
+      if (unreadable[0]) return yield* unreadableRecord(unreadable[0]);
       return { ...NOTHING_FOUND, processed, nextPosition: cursor };
     }
     case "sharing":
       return yield* replaySharingPage(actor, rebuild, position);
     case "files":
-      return yield* checkFiles(position ?? "");
+      return yield* checkFiles(rebuild, position ?? "");
     default:
       return yield* replayJournalPage(actor, rebuild, JOURNAL[phase], position);
   }
@@ -155,11 +157,15 @@ const replaySharingPage = Effect.fn("replaySharingPage")(function* (
   const page = yield* inBucket((bucket) =>
     bucket.list({ prefix: JOURNAL.sharing, delimiter: "/", cursor, limit: RECORDS_PER_STEP }),
   );
+  if (page.objects[0]) return yield* unreadableRecord(page.objects[0].key);
   yield* Effect.forEach(
     page.delimitedPrefixes,
     Effect.fnUntraced(function* (prefix) {
-      const last = yield* findLastSharing(prefix.split("/")[2] ?? "");
-      if (!last) return;
+      const { last, unreadable } = yield* listSharing(prefix.split("/")[2] ?? "");
+      if (unreadable[0]) return yield* unreadableRecord(unreadable[0]);
+      if (!last) {
+        return yield* new Unavailable({ message: `The records under ${prefix} were just removed` });
+      }
       const record = yield* readRecord(last.key);
       if (record.type === "sharing") yield* replaySharing(actor, record, { rebuild });
     }),
@@ -172,7 +178,6 @@ const replaySharingPage = Effect.fn("replaySharingPage")(function* (
   };
 });
 
-/** Stops the rebuild: skipping a damaged record could bring back what it withdrew. */
 const readRecord = Effect.fn("readRecord")(function* (key: string) {
   const object = yield* inBucket((bucket) => bucket.get(key));
   if (!object) {
@@ -183,9 +188,7 @@ const readRecord = Effect.fn("readRecord")(function* (key: string) {
     record !== null &&
     journalKey(record) === key &&
     (record.type !== "version" || (yield* isIntact(record)));
-  if (!isReadable) {
-    return yield* new Internal({ message: `Journal record ${key} is not readable` });
-  }
+  if (!isReadable) return yield* unreadableRecord(key);
   return record;
 });
 
@@ -196,9 +199,9 @@ const isIntact = Effect.fnUntraced(function* (record: VersionRecord) {
   return areStored && (yield* fingerprint(record)) === record.fingerprint;
 });
 
-const checkFiles = Effect.fn("checkFiles")(function* (after: string) {
+const checkFiles = Effect.fn("checkFiles")(function* (rebuild: string, after: string) {
   // Uploads never remove a copy again, so one that has just arrived can be used as well.
-  const { lost, next, checked } = yield* compareBlobs(after, yield* now);
+  const { lost, next, checked } = yield* compareBlobs(after, yield* now, rebuild);
   const rows = yield* all<{ sha256: string }>(
     `SELECT DISTINCT sha256 FROM (${DAMAGED_ITEMS})
      WHERE sha256 IN (SELECT value FROM json_each(?1))`,
@@ -233,15 +236,17 @@ export const importRecord = Effect.fn("importRecord")(function* (
 
 const importSharing = Effect.fn("importSharing")(function* (actor: Actor, record: SharingRecord) {
   const { itemId } = record;
-  // Has to get its number first. Only then is it known whether the record is the later decision.
-  const withdrawal = yield* first<SharingDecision>(
-    `SELECT sharing_revision, visibility, public_id FROM items WHERE id = ?1 AND ${IS_WITHDRAWING}`,
+  const before = yield* first<SharingDecision & { is_withdrawing: number }>(
+    `SELECT sharing_revision, visibility, public_id, ${IS_WITHDRAWING} AS is_withdrawing
+     FROM items WHERE id = ?1`,
     itemId,
   );
-  if (withdrawal) yield* journalSharing(itemId, withdrawal);
+  let revision = before?.sharing_revision ?? 0;
+  // Has to get its number first. Only then is it known whether the record is the later decision.
+  if (before?.is_withdrawing) revision = (yield* journalSharing(itemId, before)) ?? revision;
   const last = yield* findLastSharing(itemId);
   if (last && last.revision >= record.revision) return;
-  yield* replaySharing(actor, record, "backup");
+  yield* replaySharing(actor, record, "backup", revision);
   yield* journalSharing(itemId);
 });
 
@@ -319,6 +324,9 @@ const HAS_VERSION = `EXISTS (SELECT 1 FROM versions
  * Adds a version unless its number is taken. The transaction itself decides that, so the files of
  * two versions cannot mix. An item with a conflict gets nothing more: later versions belong to the
  * same other history, and one of them would become the page that readers see.
+ *
+ * A rebuild also brings back the versions of a deleted item. Its files are kept for a while, and the
+ * cleanup would take them for unused.
  */
 const replayVersion = Effect.fn("replayVersion")(function* (
   actor: Actor,
@@ -346,7 +354,8 @@ const replayVersion = Effect.fn("replayVersion")(function* (
       `INSERT INTO versions (item_id, version, workspace_id, title, summary, tags, fingerprint,
                              published_by, published_at, journaled_at)
        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
-       FROM items WHERE id = ?1 AND deleted_at IS NULL AND has_conflict = 0
+       FROM items WHERE id = ?1 AND has_conflict = 0
+         AND (deleted_at IS NULL OR (?11 AND purged_at IS NULL))
        ON CONFLICT (item_id, version) DO NOTHING`,
       itemId,
       version,
@@ -358,6 +367,7 @@ const replayVersion = Effect.fn("replayVersion")(function* (
       record.publishedBy,
       record.publishedAt,
       origin === "backup" ? null : restoredAt,
+      origin === "backup" ? 0 : 1,
     ],
     [
       `UPDATE items SET has_conflict = 1
@@ -419,13 +429,20 @@ const IS_WITHDRAWING = "(visibility = 'private' AND sharing_revision > sharing_j
  * Applies a sharing record if D1 does not have a later one. After a conflict, the record was made
  * for other content, so it may only close the item, and its key does not open this one. If D1 has
  * another key than the record, a withdrawal may have come between the two, which still holds. Nor
- * does a record undo a withdrawal that is still pending.
+ * does a record undo a withdrawal that is still pending, or that was made since an import has read
+ * the revision `before` it.
  *
  * In both cases, the state that results is a new decision. It goes behind the record, and stays
  * pending until the journal has it.
  */
-function replaySharing(actor: Actor, record: SharingRecord, origin: Origin) {
-  const isNew = `(has_conflict = 1 OR ${IS_WITHDRAWING})`;
+function replaySharing(
+  actor: Actor,
+  record: SharingRecord,
+  origin: Origin,
+  before: number | null = null,
+) {
+  const isNew = `(has_conflict = 1 OR ${IS_WITHDRAWING}
+                  OR (?7 IS NOT NULL AND visibility = 'private' AND sharing_revision <> ?7))`;
   const closes = `(?3 = 'private' OR (?3 = 'link' AND visibility = 'public')
                    OR public_id IS NOT ?4)`;
   const orNew = (value: string, current: string, closed: string) =>
@@ -446,6 +463,7 @@ function replaySharing(actor: Actor, record: SharingRecord, origin: Origin) {
       record.visibility === "private" ? null : record.publicId,
       record.revision,
       origin === "backup" ? 0 : 1,
+      before,
     ],
   ]);
 }

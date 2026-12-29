@@ -1,6 +1,7 @@
 import {
   type DeletionRecord,
   DurableRecord,
+  Internal,
   RECORD_SCHEMA_VERSION,
   type SharingRecord,
   Unavailable,
@@ -269,20 +270,31 @@ const isWritten = Effect.fn("isWritten")(function* (last: LastSharing, row: Shar
   );
 });
 
-/** Finds the last decision the journal has about an item. Keys are listed in order. */
-export const findLastSharing = Effect.fn("findLastSharing")(function* (itemId: string) {
+/** Finds the last decision the journal has about an item, and keys that are no name of a record. */
+export const listSharing = Effect.fn("listSharing")(function* (itemId: string) {
   let last: LastSharing | null = null;
+  const unreadable: string[] = [];
   let cursor: string | undefined;
   do {
     const page: R2Objects = yield* inBucket((bucket) =>
       bucket.list({ prefix: `${JOURNAL.sharing}${itemId}/`, cursor }),
     );
-    const key = page.objects.at(-1)?.key;
-    if (key) last = { key, revision: Number(LISTED.sharing.key.exec(key)?.[2]) };
+    for (const { key } of page.objects) {
+      // Not by the order of the keys, which is another one from nine digits on.
+      const revision = Number(LISTED.sharing.key.exec(key)?.[2]);
+      if (Number.isNaN(revision)) unreadable.push(key);
+      else if (!last || revision > last.revision) last = { key, revision };
+    }
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
-  return last;
+  return { last: last as LastSharing | null, unreadable };
 });
+export const findLastSharing = (itemId: string) =>
+  Effect.map(listSharing(itemId), ({ last }) => last);
+
+/** Stops a rebuild: skipping a damaged record could bring back what it withdrew. */
+export const unreadableRecord = (key: string) =>
+  new Internal({ message: `Journal record ${key} is not readable` });
 
 export const journalDeletion = Effect.fn("journalDeletion")(function* (itemId: string) {
   const row = yield* first<DeletionRow>(
@@ -297,7 +309,10 @@ export const journalDeletion = Effect.fn("journalDeletion")(function* (itemId: s
 
 const revocationKey = (tokenId: string) => `${JOURNAL.revocations}${tokenId}.json`;
 
-/** Restoring D1 to an earlier time would let a revoked token in again. R2 remembers it. */
+/**
+ * Restoring D1 to an earlier time would let a revoked token in again. R2 remembers it. The name of
+ * the record is all that counts, so it also works if the rest is damaged.
+ */
 export const journalRevocation = Effect.fn("journalRevocation")(function* (tokenId: string) {
   yield* put(revocationKey(tokenId), { schemaVersion: RECORD_SCHEMA_VERSION, tokenId });
   yield* run(
@@ -323,7 +338,7 @@ export const applyRevocations = Effect.fn("applyRevocations")(function* (cursor?
     JSON.stringify(page.records.map(([id]) => id)),
     yield* now,
   );
-  return { processed: page.records.length, cursor: page.cursor };
+  return { processed: page.records.length, unreadable: page.unreadable, cursor: page.cursor };
 });
 
 type RecordType = DurableRecord["type"] | "revocation";
@@ -437,8 +452,29 @@ const LISTED = {
 const LISTED_NAMES = ["revocations", "deletions", "sharing", "versions"] as const;
 
 /**
+ * Versions are told apart by a mark that the listing shows. Records from before there was one are
+ * written again with it. That fails if D1 has another version than the record, and leaves the
+ * version unconfirmed, so that it counts as unknown.
+ */
+const confirmUnmarked = Effect.fn("confirmUnmarked")(function* (records: ListedRecord[]) {
+  const unmarked = yield* batch<{ id: string; version: number }>([
+    [
+      `UPDATE versions SET journaled_at = NULL
+       WHERE (item_id, version) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?1))
+         AND item_id IN (SELECT id FROM items WHERE deleted_at IS NULL)
+       RETURNING item_id AS id, version`,
+      JSON.stringify(records.filter(([, , mark]) => mark === null)),
+    ],
+  ]);
+  for (const { id, version } of unmarked[0] ?? []) {
+    yield* tryJournal("version", id, journalVersion(id, version));
+  }
+});
+
+/**
  * Counts journal records that D1 does not know. Any at all means D1 was lost or rewound and not
- * rebuilt yet. Files that look unused may then belong to versions D1 has forgotten.
+ * rebuilt yet. Files that look unused may then belong to versions D1 has forgotten. Keys that are
+ * no name of a record count as well, because nobody knows what they are about.
  */
 export const countUnknownRecords = Effect.fn("countUnknownRecords")(function* () {
   let total = 0;
@@ -446,6 +482,8 @@ export const countUnknownRecords = Effect.fn("countUnknownRecords")(function* ()
     let cursor: string | undefined;
     do {
       const page = yield* listRecords(name, cursor);
+      total += page.unreadable.length;
+      if (name === "versions") yield* confirmUnmarked(page.records);
       // D1 is asked after R2 was listed, so an operation finishing in between is known to both.
       const row = yield* first<{ total: number }>(
         `SELECT COUNT(*) AS total FROM json_each(?1) AS record WHERE ${LISTED[name].unknown}`,
@@ -510,11 +548,14 @@ const listRecords = Effect.fn("listRecords")(function* (
   const page = yield* inBucket((bucket) =>
     bucket.list({ prefix: JOURNAL[name], cursor, include: ["customMetadata"] }),
   );
-  const records = page.objects.flatMap(({ key, customMetadata }): ListedRecord[] => {
+  const records: ListedRecord[] = [];
+  const unreadable: string[] = [];
+  for (const { key, customMetadata } of page.objects) {
     const [, id, number] = LISTED[name].key.exec(key) ?? [];
-    return id === undefined ? [] : [[id, Number(number), customMetadata?.mark ?? null]];
-  });
-  return { records, cursor: page.truncated ? page.cursor : undefined };
+    if (id === undefined) unreadable.push(key);
+    else records.push([id, Number(number), customMetadata?.mark ?? null]);
+  }
+  return { records, unreadable, cursor: page.truncated ? page.cursor : undefined };
 });
 
 /** Drops an item's version and sharing records. Its deletion record stays forever. */

@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import { inBucket } from "./bucket.ts";
 import { all, batch, first, type Statement } from "./database.ts";
 import { now, StoreFault } from "./state.ts";
-import { confirmCleanup, isLatestCleanup, startCleanup } from "./system-state.ts";
+import { confirmCleanup, isLatestCleanup, rebuildBatch, startCleanup } from "./system-state.ts";
 
 export const BLOB_PREFIX = "blobs/";
 
@@ -101,11 +101,13 @@ export type BlobPage = {
 
 /**
  * Compares a page of stored files with D1 and records which files are lost. Both sides are read
- * in key order, so one listing and one query cover the same range.
+ * in key order, so one listing and one query cover the same range. As part of a rebuild, it records
+ * nothing once that is over, because the listing may be older than what the next one has found.
  */
 export const compareBlobs = Effect.fn("compareBlobs")(function* (
   after: string,
   createdBefore: string,
+  rebuild?: string,
 ) {
   const page = yield* inBucket((bucket) =>
     bucket.list({ prefix: BLOB_PREFIX, limit: PAGE, ...(after && { startAfter: after }) }),
@@ -144,7 +146,9 @@ export const compareBlobs = Effect.fn("compareBlobs")(function* (
     const moved = JSON.stringify(
       absent.map((row) => [row.sha256, copies.get(row.sha256), row.r2_key]).filter(([, to]) => to),
     );
-    yield* batch([
+    const record = (statements: readonly Statement[]) =>
+      rebuild === undefined ? batch(statements) : rebuildBatch(rebuild, statements);
+    yield* record([
       mark(newlyLost, yield* now),
       mark(found, null),
       // An upload may have repaired the file since, and then it stays where that one put it.
