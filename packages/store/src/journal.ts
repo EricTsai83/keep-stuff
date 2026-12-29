@@ -35,6 +35,11 @@ export const JOURNAL = {
 const RETRY_BATCH = 100;
 /** Zero-padded so that listing keys returns revisions in order. */
 const sequence = (value: number) => String(value).padStart(8, "0");
+/** Null for every other way to write it, which may hide that there are two records of a number. */
+const numberOf = (text = "") => {
+  const value = Number(text);
+  return value > 0 && Number.isSafeInteger(value) && sequence(value) === text ? value : null;
+};
 
 export function journalKey(record: DurableRecord): string {
   switch (record.type) {
@@ -257,21 +262,29 @@ export const journalSharing = Effect.fn("journalSharing")(function* (
 });
 
 /**
- * Writes the current sharing if that is still to be done, and fails unless it is the last decision
- * in the journal then. One that nothing marks as pending may also have been dropped.
+ * Writes a decision if that is still to be done, and fails unless it is the last one in the journal
+ * then. If nothing marks it as pending, it may also have been dropped, or be over.
  */
-export const confirmSharing = Effect.fn("confirmSharing")(function* (itemId: string) {
-  if ((yield* journalSharing(itemId)) !== null) return;
+export const confirmSharing = Effect.fn("confirmSharing")(function* (
+  itemId: string,
+  decision: SharingDecision,
+) {
+  if ((yield* journalSharing(itemId, decision)) !== null) return;
   const row = yield* first<SharingRow>(
     "SELECT id, public_id, visibility, sharing_revision FROM items WHERE id = ?1",
     itemId,
   );
   const last = yield* findLastSharing(itemId);
-  if (row && last && (yield* isRecordOf(last, row))) return;
+  // Its number may be another one by now.
+  if (row && last && isSameAccess(row, decision) && (yield* isRecordOf(last, row))) return;
   return yield* new StoreFault({ message: "The journal does not have this decision" });
 });
 
-type LastSharing = { key: string; revision: number };
+/** Tells whether the same people can see an item, in the same way. */
+export const isSameAccess = (a: SharingDecision, b: SharingDecision) =>
+  a.visibility === b.visibility && a.public_id === b.public_id;
+
+export type LastSharing = { key: string; revision: number };
 
 /** Tells whether the journal has nothing that D1 lacks: at most this very decision. */
 const isWritten = (last: LastSharing, row: SharingRow) =>
@@ -307,8 +320,8 @@ export const listSharing = Effect.fn("listSharing")(function* (itemId: string) {
     );
     for (const { key } of page.objects) {
       // Not by the order of the keys, which is another one from nine digits on.
-      const revision = Number(LISTED.sharing.key.exec(key)?.[2]);
-      if (Number.isNaN(revision)) unreadable.push(key);
+      const revision = numberOf(LISTED.sharing.key.exec(key)?.[2]);
+      if (revision === null) unreadable.push(key);
       else if (!last || revision > last.revision) last = { key, revision };
     }
     cursor = page.truncated ? page.cursor : undefined;
@@ -577,9 +590,10 @@ const listRecords = Effect.fn("listRecords")(function* (
   const records: ListedRecord[] = [];
   const unreadable: string[] = [];
   for (const { key, customMetadata } of page.objects) {
-    const [, id, number] = LISTED[name].key.exec(key) ?? [];
-    if (id === undefined) unreadable.push(key);
-    else records.push([id, Number(number), customMetadata?.mark ?? null]);
+    const [, id, text] = LISTED[name].key.exec(key) ?? [];
+    const number = text === "" ? 0 : numberOf(text);
+    if (id === undefined || number === null) unreadable.push(key);
+    else records.push([id, number, customMetadata?.mark ?? null]);
   }
   return { records, unreadable, cursor: page.truncated ? page.cursor : undefined };
 });

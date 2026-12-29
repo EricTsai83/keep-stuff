@@ -11,6 +11,7 @@ import { run } from "./database.ts";
 import {
   attemptJournal,
   confirmSharing,
+  isSameAccess,
   journalSharing,
   type SharingDecision,
   tryJournal,
@@ -52,18 +53,19 @@ export const setSharing = Effect.fn("setSharing")(function* (
         details: { currentVersion: item.latest_version },
       });
     }
-    if (isLaterDecision(item, before)) {
-      // Not UNAVAILABLE, which asks for the same request again. That would undo the decision.
-      return yield* new VersionConflict({
-        message: "The sharing was changed in the meantime. Check it first",
-        details: { currentVersion: item.latest_version },
-      });
-    }
+    if (isLaterDecision(item, before)) return yield* overtaken(item);
     const message = "The last change of the sharing is still being recorded. Try again";
     return yield* new Unavailable({ message });
   }
 
-  const journaled = yield* tryJournal("sharing", itemId, confirmSharing(itemId));
+  const journaled = yield* tryJournal("sharing", itemId, confirmSharing(itemId, item));
+  // Whoever shares has to know that it did not last. A withdrawal has nothing to fear from that.
+  if (visibility !== "private") {
+    const current = yield* getItemState(actor, itemId);
+    if (item.visibility !== visibility || !isSameAccess(item, current)) {
+      return yield* overtaken(current);
+    }
+  }
   return {
     visibility: item.visibility,
     shareKey: item.public_id,
@@ -75,9 +77,13 @@ export const setSharing = Effect.fn("setSharing")(function* (
 const isPending = (item: ItemState) => item.sharing_revision > item.sharing_journaled;
 /** The number alone can also stay or go down, when the journal turns out to be ahead of D1. */
 const isLaterDecision = (item: ItemState, before: ItemState) =>
-  item.sharing_revision > before.sharing_revision ||
-  item.visibility !== before.visibility ||
-  item.public_id !== before.public_id;
+  item.sharing_revision > before.sharing_revision || !isSameAccess(item, before);
+/** Not UNAVAILABLE, which asks for the same request again. That would undo the later decision. */
+const overtaken = (item: ItemState) =>
+  new VersionConflict({
+    message: "The sharing was changed in the meantime. Check it first",
+    details: { currentVersion: item.latest_version },
+  });
 
 /**
  * A withdrawal always counts, also of what is private already. After D1 was restored, the journal

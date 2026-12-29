@@ -13,6 +13,7 @@ import {
 } from "./helpers.ts";
 import {
   countPendingJournal,
+  countUnknownRecords,
   findSharedItem,
   getItem,
   getSharingRecord,
@@ -41,6 +42,11 @@ const share = (visibility: "link" | "public", expectedVersion = 1, to = store) =
   setSharing(to, actor, "a", { visibility, expectedVersion });
 const withdraw = (itemId = "a", to = store) =>
   setSharing(to, actor, itemId, { visibility: "private" });
+async function savedDecision() {
+  const record = await getSharingRecord(store, actor, "a");
+  if (!record) throw new Error("There is no record");
+  return record;
+}
 const recordKey = (revision: number) => `journal/sharing/a/0000000${revision}.json`;
 const offline = failingStore("list", (key) => key.startsWith("journal/sharing/"));
 
@@ -84,8 +90,7 @@ it.each(["link", "private"] as const)(
 it("records a withdrawal again that R2 has lost, when a backup brings the same one", async () => {
   await share("public");
   await withdraw();
-  const record = await getSharingRecord(store, actor, "a");
-  if (!record) throw new Error("There is no record");
+  const record = await savedDecision();
   await bucket.delete(recordKey(2));
   await importRecord(store, actor, record);
   await wipeDatabase();
@@ -93,11 +98,100 @@ it("records a withdrawal again that R2 has lost, when a backup brings the same o
   expect(await visibilityOf("a")).toBe("private");
 });
 
+it("records a withdrawal again that R2 has lost, when a backup brings an older decision", async () => {
+  await share("public");
+  const older = await savedDecision();
+  await withdraw();
+  await bucket.delete(recordKey(2));
+  await importRecord(store, actor, older);
+  await wipeDatabase();
+  await rebuild();
+  expect(await visibilityOf("a")).toBe("private");
+});
+
+/** The second decision of two installations that have the first one in common. */
+const decisions = {
+  public: () => share("public"),
+  private: () => withdraw(),
+};
+it.each([
+  ["both have", "private", "public"],
+  ["D1 waits to write", "private", "public"],
+  ["only R2 has", "private", "public"],
+  ["both have", "public", "private"],
+  ["only R2 has", "public", "private"],
+] as const)(
+  "shows an item to nobody when %s another decision than the backup's with its number (%s, %s)",
+  async (where, imported, own) => {
+    await share("link");
+    const first = await takeSnapshot();
+    await decisions[imported]();
+    const record = await savedDecision();
+    await bucket.delete(recordKey(2));
+    await first();
+    if (where === "D1 waits to write") await share("public", 1, offline);
+    else await decisions[own]();
+    if (where === "only R2 has") await first();
+    await importRecord(store, actor, record);
+    await importRecord(store, actor, record); // Again, as after an interruption.
+    await wipeDatabase();
+    await rebuild();
+    expect(await visibilityOf("a")).toBe("private");
+  },
+);
+
+it("goes by the narrower of two decisions with the same number and link", async () => {
+  await share("link");
+  const narrow = await savedDecision();
+  await share("public");
+  await share("link");
+  await share("public"); // The fourth one.
+  await importRecord(store, actor, { ...narrow, revision: 4 });
+  await rebuild();
+  expect(await savedDecision()).toEqual({ ...narrow, revision: 5 });
+  // What was decided since is later than both.
+  await share("public");
+  await importRecord(store, actor, { ...narrow, revision: 5 });
+  expect(await visibilityOf("a")).toBe("public");
+});
+
+it.each(["1", "000000002", "00000000", "9007199254740993"])(
+  "stops at a sharing record that is called %s",
+  async (name) => {
+    await share("public");
+    const text = JSON.stringify({ ...(await savedDecision()), visibility: "private" });
+    await bucket.put(`journal/sharing/a/${name}.json`, text);
+    await expect(rebuild()).rejects.toThrow("is not readable");
+    expect(await countUnknownRecords(store)).toBe(1);
+  },
+);
+
+it("imports no number that leaves no room for the next one", async () => {
+  await share("public");
+  const revision = Number.MAX_SAFE_INTEGER;
+  const huge = importRecord(store, actor, { ...(await savedDecision()), revision });
+  await expect(huge).rejects.toMatchObject({ _tag: "INVALID_INPUT" });
+});
+
+it("does not confirm a share that a withdrawal has overtaken", async () => {
+  // The first read of the item, its change, the second read, and the writing.
+  for (const [when, sql, skipped] of [
+    ["after", "UPDATE items", 0],
+    ["after", "FROM items", 1],
+  ] as const) {
+    const nothing = async () => {};
+    const events = [...Array.from({ length: skipped }, () => nothing), () => withdraw()];
+    const overtaken = interruptedQuery(when, sql, ...events);
+    const late = share("public", 1, overtaken);
+    await expect(late).rejects.toMatchObject({ _tag: "VERSION_CONFLICT" });
+    expect(await visibilityOf("a")).toBe("private");
+  }
+});
+
 it("records a withdrawal from a backup before D1 knows the item", async () => {
   await share("public");
   await withdraw();
-  const record = await getSharingRecord(store, actor, "a");
-  if (!record) throw new Error("There is no record");
+  const record = await savedDecision();
   await bucket.delete(recordKey(2));
   await wipeDatabase();
   await importRecord(store, actor, record);

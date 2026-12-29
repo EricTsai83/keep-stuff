@@ -30,6 +30,7 @@ import {
   journalKey,
   journalSharing,
   journalVersion,
+  type LastSharing,
   listSharing,
   parseRecord,
   retryPendingJournal,
@@ -216,6 +217,11 @@ const checkFiles = Effect.fn("checkFiles")(function* (rebuild: string, after: st
   };
 });
 
+/** Nothing gets there by itself, and the numbers after it can still be told apart. */
+const HIGHEST_NUMBER = 1e12;
+const latestOf = (record: DeletionRecord | VersionRecord) =>
+  record.type === "deletion" ? record.latestVersion : record.version;
+
 /**
  * Adds a record from a backup, and writes it to this installation's own journal. What the journal
  * already knows is later than the backup, and a rebuild brings that back.
@@ -224,6 +230,12 @@ export const importRecord = Effect.fn("importRecord")(function* (
   actor: Actor,
   record: DurableRecord,
 ) {
+  const number = record.type === "sharing" ? record.revision : latestOf(record);
+  if (number > HIGHEST_NUMBER) {
+    return yield* new InvalidInput({
+      message: `The ${record.type} of "${record.itemId}" is damaged`,
+    });
+  }
   switch (record.type) {
     case "deletion":
       yield* replayDeletion(actor, record, "backup");
@@ -259,18 +271,40 @@ const importSharing = Effect.fn("importSharing")(function* (actor: Actor, record
   // Has to get its number first. Only then is it known whether the record is the later decision.
   if (before?.is_withdrawing) revision = (yield* journalSharing(itemId, before)) ?? revision;
   const last = yield* findLastSharing(itemId);
-  if (last && last.revision >= record.revision) return;
+  const later = yield* findLater(record, last, revision);
   // Without an older record, there is nothing that a rebuild could bring back.
-  if (!before) return last ? yield* journalForgotten(record) : undefined;
-  yield* replaySharing(actor, record, "backup", revision);
+  if (!before) return last && later ? yield* journalForgotten(later) : undefined;
+  if (later) yield* replaySharing(actor, later, "backup", revision);
   // R2 may have lost what D1 counts on. If the record did not replace that, it is written again.
-  yield* run(
+  const lost = yield* run(
     `UPDATE items SET sharing_journaled = 0
      WHERE id = ?1 AND deleted_at IS NULL AND sharing_journaled > ?2`,
     itemId,
     last?.revision ?? 0,
   );
-  yield* journalSharing(itemId);
+  if (later || lost > 0) yield* journalSharing(itemId);
+});
+
+/**
+ * Returns what an import has to apply: the record, if the journal has nothing as late. Two decisions
+ * with the same number come from two histories, and nobody knows which one is later. So if the one
+ * in the journal lets in more people, only those whom both let in remain, as a new decision.
+ */
+const findLater = Effect.fn("findLater")(function* (
+  record: SharingRecord,
+  last: LastSharing | null,
+  revision: number,
+) {
+  if (!last || last.revision < record.revision) return record;
+  if (last.revision > record.revision || revision > record.revision) return null;
+  const stored = yield* readRecord(last.key);
+  if (stored.type !== "sharing" || stored.visibility === "private") return null;
+  if (stored.visibility === record.visibility && stored.publicId === record.publicId) return null;
+  const next: SharingRecord = { ...record, revision: last.revision + 1 };
+  if (record.visibility === "private" || stored.publicId !== record.publicId) {
+    return { ...next, visibility: "private" as const, publicId: null };
+  }
+  return stored.visibility === "link" ? null : next;
 });
 
 const importVersion = Effect.fn("importVersion")(function* (actor: Actor, record: VersionRecord) {
@@ -483,7 +517,7 @@ function replaySharing(
          sharing_journaled = CASE WHEN ?6 AND NOT ${isNew} THEN ?5 ELSE ?5 + ${isNew} - 1 END
        WHERE id = ?1 AND workspace_id = ?2 AND deleted_at IS NULL
          AND (sharing_revision < ?5
-              OR (sharing_revision = ?5 AND sharing_journaled = ?5
+              OR (sharing_revision = ?5 AND (sharing_journaled = ?5 OR NOT ?6)
                   AND (visibility <> ?3 OR (?3 <> 'private' AND public_id IS NOT ?4))))
          AND (?3 = 'private' OR latest_version > 0)`,
       record.itemId,

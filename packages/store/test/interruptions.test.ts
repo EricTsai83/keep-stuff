@@ -481,7 +481,8 @@ it("does not take the record of a decision that D1 has forgotten for the current
   const rewind = await takeSnapshot();
   await setSharing(store, actor, "a", { visibility: "private" });
   const overtaken = interrupted("put", "after", startsWith("journal/sharing/a/"), rewind);
-  await setSharing(overtaken, actor, "a", { visibility: "public", expectedVersion: 1 });
+  const late = setSharing(overtaken, actor, "a", { visibility: "public", expectedVersion: 1 });
+  await expectCode(late, "VERSION_CONFLICT");
   await setSharing(store, actor, "a", { visibility: "private" });
   await rebuild();
   expect(await visibilityOf("a")).toBe("private");
