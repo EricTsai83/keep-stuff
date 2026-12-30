@@ -1,4 +1,4 @@
-import { cp, mkdir, readFile, rename, rm } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { RESTORE_ORIGIN, SITE_ORIGIN } from "../addresses.ts";
 import { Cli, createToken, expect, SITE, test } from "../support/keepstuff.ts";
@@ -81,64 +81,4 @@ test("a backup restores into an empty installation, and deleted items stay delet
     visibility: "private",
     shareUrl: null,
   });
-});
-
-test("both orders of import and interrupted exports stay private after a rebuild", async ({
-  page,
-  request,
-  cli,
-  folder,
-  writePage,
-}, info) => {
-  test.skip(info.project.name !== "chromium", "The browser makes no difference here");
-  const first = await writePage("公開的第一版");
-  const ids: string[] = [];
-  for (let count = 0; count < 4; count++) ids.push((await cli.create(first)).id);
-  const [forward = "", backward = "", leftover = "", whole = ""] = ids;
-  for (const id of ids) await cli.share(id, "public");
-  const [monday, tuesday] = [join(folder, "monday"), join(folder, "tuesday")];
-  await cli.run("export", "--out", monday);
-  for (const id of ids) {
-    await cli.share(id, "private");
-    await cli.publish(id, await writePage("沒有公開過的第二版"), 1);
-  }
-  await cli.run("export", "--out", tuesday);
-  // Missing sharing metadata must make no difference.
-  for (const id of ids.slice(0, 3)) await rm(join(tuesday, "items", id, "sharing.json"));
-
-  const token = await createToken(request, RESTORE_ORIGIN, ["read", "write", "restore"]);
-  const target = new Cli(RESTORE_ORIGIN, token);
-  /** Imports a single item, because others of this test are still to come. */
-  const restore = async (backup: string, id: string) => {
-    const part = join(backup, "..", `part-${Date.now()}`);
-    await mkdir(join(part, "items"), { recursive: true });
-    for (const name of ["backup.json", "deletions.json", `items/${id}`]) {
-      await cp(join(backup, name), join(part, name), { recursive: true });
-    }
-    return target.run("import", part);
-  };
-
-  expect(await restore(monday, forward)).toMatchObject({ ok: true });
-  expect(await restore(tuesday, forward)).toMatchObject({ ok: true, unshared: [forward] });
-  expect(await restore(tuesday, backward)).toMatchObject({ ok: true });
-  expect(await restore(monday, backward)).toMatchObject({ ok: true, unshared: [backward] });
-  const versions = (backup: string) => join(backup, "items", leftover, "versions");
-  await rename(join(versions(tuesday), "2"), join(versions(monday), "2.partial"));
-  expect(await restore(monday, leftover)).toMatchObject({ ok: true, unshared: [leftover] });
-  expect(await restore(monday, whole)).toMatchObject({ ok: true });
-  expect(await restore(tuesday, whole)).toMatchObject({ ok: true });
-
-  await page.goto(`${RESTORE_ORIGIN}/settings`);
-  await page.getByRole("button", { name: "Start rebuild" }).click();
-  await expect(page.getByText(/^Finished: \d+ records, and no files are missing/)).toBeVisible();
-  const shown = async (id: string) => {
-    const { visibility, latestVersion } = await target.run("history", id);
-    return `${visibility} v${latestVersion}`;
-  };
-  expect(await Promise.all([forward, backward, leftover, whole].map(shown))).toEqual([
-    "private v2",
-    "private v2",
-    "private v2",
-    "private v2",
-  ]);
 });

@@ -29,9 +29,15 @@ test("an open page offers a new version, and the reader decides when to switch",
     "0",
   );
   expect(saved).toMatchObject({ ok: true, revision: 1 });
-  const checked = page.waitForResponse(/versions\.json/);
-  await nextCheck(page);
-  await checked;
+  // The second check starts only once the page has dealt with the first one.
+  let checks = 0;
+  page.on("request", (request) => {
+    if (request.url().includes("versions.json")) checks++;
+  });
+  await expect(async () => {
+    await nextCheck(page);
+    expect(checks).toBeGreaterThan(1);
+  }).toPass();
   await expect(update(page)).toBeHidden();
 
   await cli.publish(id, await writePage("第二版"), 1);

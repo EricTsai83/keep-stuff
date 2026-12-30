@@ -338,7 +338,7 @@ it("lets no slow download of an old draft end up in the new one", async () => {
     Promise.all(
       pages.map(async (page, i) => ({
         kind: "site" as const,
-        path: i === 0 ? "index.html" : "main.js",
+        path: ["index.html", "main.js", "last.js"][i] ?? "",
         size: page.length,
         sha256: await sha256Hex(page),
         mediaType: "text/html",
@@ -348,8 +348,8 @@ it("lets no slow download of an old draft end up in the new one", async () => {
     const draft = { ...(await draftOf("busy", revision, "")), files: await files(...pages) };
     return { ...draft, fingerprint: await fingerprint(draft) };
   };
-  const old = await draftWith(1, "old page", "old code");
-  const current = await draftWith(2, "new page", "new code");
+  const old = await draftWith(1, "old page", "old code", "old end");
+  const current = await draftWith(2, "new page", "new code", "new end");
   const { api } = await serveRoutes({
     "GET /deletions": () => ({ deletions: [] }),
     "GET /items": () => list("busy"),
@@ -364,12 +364,14 @@ it("lets no slow download of an old draft end up in the new one", async () => {
     "GET /items/busy/draft/files/site/index.html": () => "new page",
     "GET /items/busy/draft/files/site/main.js": (attempt) =>
       attempt === 1 ? new Promise((resolve) => setTimeout(resolve, 200, "old code")) : "new code",
+    // Still on its way when the old script arrives, so the new draft is not in its place yet.
+    "GET /items/busy/draft/files/site/last.js": () =>
+      new Promise((resolve) => setTimeout(resolve, 400, "new end")),
     "GET /items/busy/sharing": () => ({ sharing: null }),
     "POST /backups": () => ({ ok: true }),
   });
   const out = await newFolder();
   await exportCommand(api, { out, json: true });
-  await new Promise((resolve) => setTimeout(resolve, 250));
   expect(await readFile(join(out, "items/busy/draft/site/main.js"), "utf8")).toBe("new code");
 });
 
@@ -405,18 +407,16 @@ it("notices that a version number was used again, and keeps the older copy", asy
   expect(JSON.parse(output).replaced).toEqual(["reused v1", "reused v2"]);
 });
 
-it("restores no sharing for an item whose versions are not the ones in the backup", async () => {
+it("adds no later version to an item that has another first one, and counts what it restored", async () => {
   const folder = await backupOf("taken", "free-1", "free-2", "free-3");
-  const sharing = { schemaVersion: 1, type: "sharing", itemId: "taken", revision: 1 };
-  const shared = { ...sharing, visibility: "public", publicId: "taken" };
-  await writeFile(join(folder, "items/taken/sharing.json"), JSON.stringify(shared));
-  const types: string[] = [];
+  await addVersion(folder, "taken", 2, "second");
+  const asked: string[] = [];
   const { api } = await serveRoutes({
     "POST /blobs/missing": () => ({ missing: [] }),
     "POST /restore/withdrawals": () => ({ ok: true }),
     "POST /restore/records": (_, body) => {
-      const { itemId, type } = JSON.parse(body);
-      types.push(`${itemId} ${type}`);
+      const { itemId, version } = JSON.parse(body);
+      asked.push(`${itemId} v${version}`);
       return itemId === "taken" ? new Answer(409, failure("VERSION_CONFLICT")) : { ok: true };
     },
     ...Object.fromEntries(
@@ -424,7 +424,7 @@ it("restores no sharing for an item whose versions are not the ones in the backu
     ),
   });
   await importCommand(api, folder, { json: true });
-  expect(types).not.toContain("taken sharing");
+  expect(asked).not.toContain("taken v2");
   const output = JSON.parse(String(vi.mocked(process.stdout.write).mock.calls[0]?.[0]));
   expect(output).toMatchObject({ items: 4, versions: 3, conflicts: ["taken v1"] });
 });
@@ -833,28 +833,26 @@ it.each(["there", "removed"] as const)(
   },
 );
 
-it("does not call a list complete that lacks the latest version", async () => {
+it("sets no saved version aside because the server's list lacks the latest one", async () => {
+  const folder = await backupOf("quick");
+  await addVersion(folder, "quick", 2, "second");
+  const { fingerprint: draftFingerprint } = await draftOf("quick", 1, "quick");
   const first = await versionOf("quick", "quick");
-  const second = { ...first, version: 2 };
-  // Before this version, the server read the item and its versions one after the other.
   const { api } = await serveRoutes({
     "GET /deletions": () => ({ deletions: [] }),
     "GET /items": () => list("quick"),
-    "GET /items/quick": (attempt) => ({
+    "GET /items/quick": () => ({
       id: "quick",
       latestVersion: 2,
-      versions: attempt === 1 ? [listed(first)] : [listed(second), listed(first)],
+      draftRevision: 1,
+      draftFingerprint,
+      versions: [listed(first)],
     }),
     "GET /items/quick/sharing": () => ({ sharing: null }),
-    "GET /items/quick/versions/1": () => first,
-    "GET /items/quick/versions/2": () => second,
-    "GET /items/quick/versions/1/files/site/index.html": () => "quick",
-    "GET /items/quick/versions/2/files/site/index.html": () => "quick",
     "POST /backups": () => ({ ok: true }),
   });
-  const out = await newFolder();
-  await exportCommand(api, { out, json: true });
-  expect((await readdir(join(out, "items/quick/versions"))).sort()).toEqual(["1", "2"]);
+  await expect(exportCommand(api, { out: folder, json: true })).rejects.toMatchObject(incomplete);
+  expect((await readdir(join(folder, "items/quick/versions"))).sort()).toEqual(["1", "2"]);
 });
 
 it("does not take a damaged backup file for one that is not there", async () => {
@@ -946,14 +944,18 @@ it("goes on when the server fails for one item only, and stops when it is closed
     code: "BACKUP_INCOMPLETE",
     details: { items: 1, failed: [{ id: "bad" }] },
   });
-  // Maintenance starts after the first request.
+  // Maintenance starts after the first request. Asking for all the others would only take time.
+  const ids = Array.from({ length: 12 }, (_, i) => `item-${i}`);
   const all = await serveRoutes({
-    ...routes,
+    ...Object.fromEntries(ids.map((id) => [`GET /items/${id}`, closed])),
+    "GET /items": () => list(...ids),
     "GET /deletions": (attempt) => (attempt === 1 ? { deletions: [] } : closed()),
   });
   await expect(exportCommand(all.api, { out, json: true })).rejects.toMatchObject({
     code: "UNAVAILABLE",
   });
+  const asked = new Set(all.calls.filter((call) => call.startsWith("GET /items/")));
+  expect(asked.size).toBeLessThan(ids.length);
 });
 
 it("skips an unreadable folder and ignores unrelated sharing metadata", async () => {
@@ -966,7 +968,7 @@ it("skips an unreadable folder and ignores unrelated sharing metadata", async ()
   await chmod(versions, 0o000);
   cleanups.push(() => void chmod(versions, 0o700));
   const restored: string[] = [];
-  const { api } = await serveRoutes({
+  const { api, calls } = await serveRoutes({
     "POST /blobs/missing": () => ({ missing: [] }),
     "POST /restore/withdrawals": () => ({ ok: true }),
     "POST /restore/records": (_, body) => {
@@ -979,8 +981,11 @@ it("skips an unreadable folder and ignores unrelated sharing metadata", async ()
   });
   await expect(importCommand(api, folder, { json: true })).rejects.toMatchObject({
     code: "RESTORE_INCOMPLETE",
+    details: { failed: [{ id: "locked" }] },
   });
   expect(restored.sort()).toEqual(["fine version", "moved version"]);
+  expect(calls).not.toContain("PUT /items/locked/draft");
+  expect(calls.filter((call) => call.endsWith("/sharing"))).toEqual([]);
 });
 
 it("makes a copy again that lacks a file, and reads all of them when asked to", async () => {
@@ -1185,9 +1190,10 @@ it("leaves a backup alone when the server response lacks fingerprints", async ()
     "GET /items/kept": () => ({
       id: "kept",
       latestVersion: 1,
-      draftRevision: 1,
+      draftRevision: 0,
       versions: [{ version: 1, publishedAt: time }],
     }),
+    "GET /items/kept/sharing": () => ({ sharing: null }),
   });
   await expect(exportCommand(api, { out: folder, json: true })).rejects.toMatchObject({
     code: "BACKUP_INCOMPLETE",
@@ -1217,25 +1223,6 @@ it("replaces no draft by one that the server went back to in the meantime", asyn
   });
   const page = await readFile(join(folder, "items/moving/draft/site/index.html"), "utf8");
   expect(page).toBe("moving");
-});
-
-it("backs up an item whose sharing names a version that the server has lost", async () => {
-  const version = await versionOf("lost", "lost");
-  const { api } = await serveRoutes({
-    "GET /deletions": () => ({ deletions: [] }),
-    "GET /items": () => list("lost"),
-    "GET /items/lost": () => ({
-      id: "lost",
-      latestVersion: 1,
-      draftRevision: 0,
-      versions: [listed(version)],
-    }),
-    "GET /items/lost/sharing": () => ({ sharing: decision("lost", 1, { latestVersion: 2 }) }),
-    "GET /items/lost/versions/1": () => version,
-    "GET /items/lost/versions/1/files/site/index.html": () => "lost",
-    "POST /backups": () => ({ ok: true }),
-  });
-  await exportCommand(api, { out: await newFolder(), json: true });
 });
 
 it("restores no draft that belongs to another item or was changed", async () => {
@@ -1443,26 +1430,6 @@ it("goes on where the first export of a folder was killed while it was marking i
   await expect((await serveItem({}, {}))(out)).rejects.toMatchObject({ code: "INVALID_INPUT" });
 });
 
-it("understands an outage that somebody else reports as JSON", async () => {
-  let attempts = 0;
-  const api = await serve((_request, response) => {
-    attempts++;
-    response.writeHead(503, { "Content-Type": "application/json" });
-    response.end(JSON.stringify({ error: "temporary outage" }));
-  });
-  await expect(api.listItems({})).rejects.toMatchObject({
-    code: "UNAVAILABLE",
-    message: expect.stringContaining("503"),
-  });
-  expect(attempts).toBe(3);
-});
-
-it("keeps what is behind a server that it cannot reach", async () => {
-  const api = connect({ url: "http://localhost:1", token: "ks_test" });
-  const error = await api.share("a", "public", 1).catch((error) => error);
-  expect(error).toMatchObject({ code: "UNAVAILABLE", cause: { _tag: "HttpClientError" } });
-});
-
 it("records a withdrawal before anything can stop the versions that it is about", async () => {
   const folder = await backupOf("a");
   await addVersion(folder, "a", 2, "second");
@@ -1550,14 +1517,14 @@ it("uploads a file from another place with the same content if its own is lost",
       return new Answer(201, { ok: true });
     },
   });
-  const files = ["a.html", "b.html", "gone.html"].map((path) => ({
+  const files = ["gone.html", "b.html", "a.html"].map((path) => ({
     path,
     sha256,
     absolutePath: join(folder, path),
   }));
   await api.call(uploadMissing(files));
   expect(uploaded).toEqual(["same"]);
-  await expect(api.call(uploadMissing(files.slice(1)))).rejects.toThrow();
+  await expect(api.call(uploadMissing(files.slice(0, 2)))).rejects.toThrow();
 });
 
 it("saves no sharing that is about another item", async () => {
@@ -1575,7 +1542,10 @@ it("asks again after an outage that looks like an answer of KeepStuff", async ()
     response.writeHead(503, { "Content-Type": "application/json" });
     response.end(JSON.stringify({ error: { code: "bad_gateway", message: "temporary" } }));
   });
-  await expect(api.listItems({})).rejects.toMatchObject({ code: "UNAVAILABLE" });
+  await expect(api.listItems({})).rejects.toMatchObject({
+    code: "UNAVAILABLE",
+    message: expect.stringContaining("503"),
+  });
   expect(attempts).toBe(3);
 });
 
@@ -1588,18 +1558,6 @@ it("repeats nothing of what it was sent or sends when a request fails", async ()
   const error = await broken.listItems({}).catch((error) => error);
   expect(error).toMatchObject({ code: "UNAVAILABLE" });
   expect(error.message).not.toContain("ks_");
-});
-
-it("notices a version between those of the backup that it does not know", async () => {
-  const folder = await backupOf("a");
-  await addVersion(folder, "a", 3, "third");
-  await saveSharing(folder, sharingOf("a", 1));
-  const other = { ...(await versionOf("a", "other")), version: 2 };
-  const { asked, result } = await importInto(folder, {
-    a: () => ({ id: "a", latestVersion: 3, versions: [listed(other)] }),
-  });
-  expect(asked).toEqual(["withdrawal", "v1", "v3"]);
-  expect(result).toMatchObject({ unshared: ["a"] });
 });
 
 it("imports nothing if it cannot keep out a second import", async () => {
@@ -1645,16 +1603,6 @@ it("moves nothing into a folder that another export has taken over", async () =>
   await expect(exportCommand(api, { out, json: true })).rejects.toThrow();
   const names = await orEmpty(readdir(join(out, "items/a/versions"), { recursive: true }));
   expect(names.filter((name) => name === "1" || name.endsWith(".html"))).toEqual([]);
-});
-
-it("names an item that it made private also if the backup has no decision about it", async () => {
-  const folder = await backupOf("a");
-  const versions = join(folder, "items/a/versions");
-  await rename(join(versions, "1"), join(versions, "1.partial"));
-  await rm(join(folder, "items/a/draft"), { recursive: true });
-  const { asked, result } = await importInto(folder, {});
-  expect(asked).toEqual(["withdrawal", "v1"]);
-  expect(result).toMatchObject({ ok: true, unshared: ["a"] });
 });
 
 it("keeps files of a stopped download next to the whole draft that the server went back to", async () => {

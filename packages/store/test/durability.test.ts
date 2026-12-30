@@ -175,6 +175,7 @@ it("reports files that are missing from R2", async () => {
 
 it("purges deleted content after the retention period and keeps the ID reserved", async () => {
   await publish("purged", 0, "purge me");
+  await setSharing(store, actor, "purged", { visibility: "public", expectedVersion: 1 });
   const [file] = (await getVersion(store, actor, "purged", 1)).files;
   await deleteItem(store, actor, "purged", { expectedVersion: 1, expectedDraftRevision: 0 });
   await purgeDeletedItems(store);
@@ -185,8 +186,8 @@ it("purges deleted content after the retention period and keeps the ID reserved"
   await sweepBlobs(store, later);
   expect(await count("versions", "item_id = 'purged'")).toBe(0);
   expect(await findMissingBlobs(store, [file?.sha256 ?? ""])).toHaveLength(1);
-  expect((await bucket.list({ prefix: "journal/versions/purged/" })).objects).toEqual([]);
-  expect(await bucket.head("journal/deletions/purged.json")).not.toBeNull();
+  const { objects } = await bucket.list({ prefix: "journal/" });
+  expect(objects.map(({ key }) => key)).toEqual(["journal/deletions/purged.json"]);
   await expectCode(publish("purged", 0, "again"), "ITEM_DELETED");
 });
 
@@ -203,11 +204,17 @@ it("imports exported records without trusting their storage keys", async () => {
 });
 
 it("reports totals and the last backup", async () => {
-  await publish("counted", 0, "counted");
-  expect((await getSystemStatus(store)).lastBackupAt).toBeNull();
+  await publish("counted", 0, "one");
+  await publish("counted", 1, "three");
+  await publish("gone", 0, "seventh");
+  await deleteItem(store, actor, "gone", { expectedVersion: 1, expectedDraftRevision: 0 });
+  // Deleted content takes up space until it is purged.
+  expect(await getSystemStatus(store)).toMatchObject({
+    items: 1,
+    versions: 3,
+    storedBytes: 15,
+    lastBackupAt: null,
+  });
   await recordBackup(store);
-  const status = await getSystemStatus(store);
-  expect(status.lastBackupAt).toMatch(/Z$/);
-  expect(status.items).toBeGreaterThan(0);
-  expect(status.storedBytes).toBeGreaterThan(0);
+  expect((await getSystemStatus(store)).lastBackupAt).toMatch(/Z$/);
 });

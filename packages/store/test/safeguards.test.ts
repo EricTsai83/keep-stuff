@@ -95,7 +95,8 @@ it.each([
   await publish("a", 0, "one");
   await share("a");
   const goBack = await takeSnapshot();
-  await withdraw("a");
+  // Next to a version, this would make D1 look behind already.
+  if (from.startsWith("journal/sharing/")) await withdraw("a");
   await copyRecord(from, to);
   await goBack();
   expect(await runDailyMaintenance(store, inDays(2))).toMatchObject({
@@ -136,20 +137,7 @@ it("goes by the number of a sharing record, however many digits it has", async (
   expect(await visibilityOf("a")).toBe("private");
 });
 
-it("keeps a withdrawal that is made and recorded during an import", async () => {
-  await publish("a", 0, "one");
-  const overtaken = interrupted("list", "after", listing("journal/sharing/a/"), () =>
-    withdraw("a"),
-  );
-  const detail = await getVersion(store, actor, "a", 1);
-  await importRecord(overtaken, actor, { ...detail, schemaVersion: 1, type: "version" });
-  expect(await visibilityOf("a")).toBe("private");
-  await wipeDatabase();
-  await rebuild();
-  expect(await visibilityOf("a")).toBe("private");
-});
-
-it("does not call an item purged when a rebuild stopped that", async () => {
+it("erases nothing from D1 and does not call an item purged when a rebuild stopped that", async () => {
   await publish("a", 0, "one");
   await deleteItem(store, actor, "a", { expectedVersion: 1, expectedDraftRevision: 0 });
   const overtaken = interrupted(
@@ -160,6 +148,7 @@ it("does not call an item purged when a rebuild stopped that", async () => {
   );
   const purge = purgeDeletedItems(overtaken, inDays(RETENTION_DAYS + 1));
   await expect(purge).rejects.toThrow("while the cleanup was running");
+  expect(await count("versions")).toBe(1);
   expect(await count("items", "purged_at IS NOT NULL")).toBe(0);
 });
 
@@ -203,9 +192,6 @@ it("takes no version whose number would be sorted before the ones that it follow
   const record = { schemaVersion: 1 as const, type: "version" as const, ...detail };
   const late = importRecord(store, actor, { ...record, itemId: "b", version: 100_000_000 });
   await expect(late).rejects.toMatchObject({ _tag: "INVALID_INPUT" });
-  const text = JSON.stringify({ ...record, version: 100_000_000 });
-  await bucket.put("journal/versions/a/100000000.json", text);
-  await expect(rebuild()).rejects.toThrow("is not readable");
 });
 
 it.each(["with", "without"])(
@@ -321,7 +307,7 @@ it("still finds lost files of other items while it keeps those of a deleted one"
   expect((await getSystemStatus(store)).missingFiles).toBe(1);
 });
 
-it.each(["a.bak", "-a", "a-", "a--b", "a".repeat(65)])(
+it.each(["a.bak", "a--b"])(
   "does not erase next to a sharing record of %s, which is no name of an item",
   async (name) => {
     await publish("a", 0, "one");

@@ -135,9 +135,11 @@ describe("checking a page", () => {
     await expect(buildContent(untitled, {}, null)).rejects.toThrow("--title");
   });
 
-  it("stops at a folder that is far too big, without reading its files", async () => {
+  it("reports a folder that is far too big without reading its files", async () => {
     const files = Object.fromEntries(Array.from({ length: 600 }, (_, i) => [`f${i}.txt`, "x"]));
-    const page = await readPage(await folder({ "index.html": "", ...files }));
+    const root = await folder({ "index.html": "", ...files });
+    await chmod(join(root, "f0.txt"), 0); // Reading it would fail.
+    const page = await readPage(root);
     expect(page.files).toEqual([]);
     expect(page.issues.map((issue) => issue.code)).toContain("TOO_MANY_FILES");
   });

@@ -30,7 +30,7 @@ await attempt("cookie", () => {
   document.cookie = "probe=1";
 });
 await attempt("external", () => fetch("https://blog.example/collect"));
-await attempt("outside-folder", () => fetch("/index.json"));
+await attempt("outside-folder", () => fetch("/index.json", { mode: "no-cors" }));
 await attempt("parent", () => {
   if (parent === self) throw new Error("Not framed");
   return parent.document.title;

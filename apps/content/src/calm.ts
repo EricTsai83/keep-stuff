@@ -20,8 +20,13 @@ export type Calm = "calm" | "still";
  * page. If nothing does, something else has interrupted a drawing. The first finger speaks for all,
  * but it may be out there.
  *
- * Not covered: frames inside the page, and unless it is a picture, a page that goes to the name of a
- * field in itself or in another one of its files. Nothing can get in between there.
+ * All frames share one history with the page around them. Where a page goes by itself must not become
+ * a step in there, or "back" would only undo that. So as long as nobody uses it, it replaces the step
+ * it is on.
+ *
+ * Not covered: frames inside the page, a page that sets its own `location` once it has loaded, and
+ * unless it is a picture, one that goes to the name of a field in itself or in another one of its
+ * files. Nothing can get in between there.
  */
 const script = (mode: Calm) =>
   `<script>{
@@ -62,10 +67,16 @@ for(const one of[HTMLInputElement,HTMLTextAreaElement,HTMLSelectElement,HTMLButt
 HTMLFieldSetElement,HTMLOutputElement,HTMLObjectElement,window.ElementInternals])if(one)guard(one,["select","reportValidity"]);
 for(const name of["focus","find"]){const was=window[name];
 if(was)window[name]=(...all)=>may()&&was.apply(window,all)}
+History.prototype.pushState=(was=>function(...all){
+return(may()?was:History.prototype.replaceState).apply(this,all)})(History.prototype.pushState);
+addEventListener("click",event=>{if(may()||event.defaultPrevented)return;
+const link=event.composedPath().find(one=>one instanceof HTMLAnchorElement||one instanceof HTMLAreaElement);
+if(!link?.href||link.download||!["","_self"].includes(link.target))return;
+event.preventDefault();location.replace(link.href)});
 document.currentScript.remove()}</script>`.replaceAll("\n", "");
 
 /** Another one when the script or its place changes. */
-export const CALM_TAG = "calm-6";
+export const CALM_TAG = "calm-7";
 
 const BETWEEN = String.raw`(?:[\t\n\f\r ]|<\?[^>]*>|<!--(?:-?>|[\s\S]*?--!?>))*`;
 const tag = (name: string) => String.raw`(?:<${name}(?:[\s/](?:"[^"]*"|'[^']*'|[^"'>])*)?>)?`;

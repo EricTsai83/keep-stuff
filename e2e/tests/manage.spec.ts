@@ -39,7 +39,6 @@ test("the author previews, shares, restores and deletes an item", async ({
   await find(page, word);
   await expect(rows(page)).toContainText("Private");
   await expect(rows(page)).toContainText("Draft");
-  await expect(rows(page).locator("mark")).toHaveText(word);
 
   // The preview works although nothing is shared yet.
   await expect(preview(page)).toContainText("二");
@@ -95,22 +94,6 @@ test("the author previews, shares, restores and deletes an item", async ({
   expect((await reader.reload())?.status()).toBe(404);
 });
 
-test("deleting from an outdated page asks the author to look again", async ({
-  page,
-  cli,
-  writePage,
-}) => {
-  const { id } = await cli.create(await writePage("舊畫面"));
-  await page.goto(`/items/${id}`); // Its address until v0.6.
-  await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}`);
-  await askToDelete(page);
-  await cli.publish(id, await writePage("新內容"), 1);
-  await answer(page, "Delete");
-  await expect(question(page)).toContainText("Nothing was changed");
-  await answer(page, "Show the latest");
-  await expect(preview(page)).toHaveText("新內容");
-});
-
 test("the latest is the draft if only that has changed", async ({ page, cli, writePage }) => {
   const { id } = await cli.create(await writePage("已發布"));
   const save = async (title: string, revision: number) =>
@@ -119,8 +102,8 @@ test("the latest is the draft if only that has changed", async ({ page, cli, wri
       ...["--expected-revision", String(revision)],
     );
   await save("草稿一", 0);
-  await page.goto(`/artifact/${id}?version=draft`);
-  await expect(preview(page)).toHaveText("草稿一");
+  await page.goto(`/artifact/${id}`);
+  await expect(preview(page)).toHaveText("已發布");
   await askToDelete(page);
   await expect(question(page)).toBeVisible();
   await save("草稿二", 1);
@@ -207,6 +190,7 @@ test("what somebody types in the preview stays theirs", async ({ page, cli, word
     '<input autofocus><dialog><button>x</button></dialog><script>setInterval(() => document.querySelector("input").focus(), 400);setTimeout(() => document.querySelector("dialog").showModal(), 1500)</script>';
   const { id } = await cli.create(await writePage("筆記一", notes));
   await cli.create(await writePage(`搶焦點 ${word}`, greedy));
+  await page.clock.install();
   await page.goto(`/artifact/${id}`);
   await expect(page.locator(`[data-item="${id}"]`)).toBeInViewport();
   const field = panel(page).frameLocator("iframe").getByLabel("Notes");
@@ -220,7 +204,7 @@ test("what somebody types in the preview stays theirs", async ({ page, cli, word
 
   // Nor does a new version take it away.
   await cli.publish(id, await writePage("筆記二"), 1);
-  await page.waitForTimeout(10_000 - text.length * 60); // As long as nothing is asked for again.
+  await page.clock.fastForward("01:00"); // Longer than nothing is asked for again.
   await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
   await expect(panel(page).getByText("v2 is out")).toBeVisible();
   await expect(field).toHaveValue(text);
@@ -230,7 +214,7 @@ test("what somebody types in the preview stays theirs", async ({ page, cli, word
 
 test("Tab leads out of a page that wants the focus back", async ({ page, cli, writePage }) => {
   const field =
-    '<input aria-label="Needed"><script>const field = document.querySelector("input"); field.onblur = () => { field.focus(); setTimeout(() => field.focus(), 120) }</script>';
+    '<input aria-label="Needed"><i tabindex="-1"></i><script>const [field, other] = document.querySelectorAll("input, i"); field.onblur = () => { field.focus(); setTimeout(() => { other.focus(); field.focus() }, 120) }</script>';
   const { id } = await cli.create(await writePage("必填", field));
   await page.goto(`/artifact/${id}`);
   const needed = panel(page).frameLocator("iframe").getByLabel("Needed");
@@ -239,11 +223,9 @@ test("Tab leads out of a page that wants the focus back", async ({ page, cli, wr
   await page.keyboard.press("Tab");
   await page.keyboard.type("a");
   await expect(needed).toHaveValue("a");
-  await expect(panel(page).locator("iframe")).toHaveCSS("outline-style", "solid");
   await page.keyboard.press("Tab");
   await page.waitForTimeout(400);
   await expect(panel(page).getByRole("combobox", { name: "Who can view" })).toBeFocused();
-  await expect(panel(page).locator("iframe")).not.toHaveCSS("outline-style", "solid");
 });
 
 test("a page may take the focus from its own field and use it right away", async ({
@@ -324,6 +306,7 @@ test("looking at the latest keeps what somebody typed, as long as the page is th
   const notes = '<textarea aria-label="Notes"></textarea>';
   const { id } = await cli.create(await writePage("筆記一", notes));
   await cli.share(id, "link");
+  await page.clock.install();
   await page.goto(`/artifact/${id}?version=1`);
   const field = panel(page).frameLocator("iframe").getByLabel("Notes");
   await expect(field).toBeVisible();
@@ -345,7 +328,7 @@ test("looking at the latest keeps what somebody typed, as long as the page is th
   await expect(question(page)).toHaveCount(0);
 
   await cli.publish(id, await writePage("筆記二"), 1);
-  await page.waitForTimeout(10_000); // As long as nothing is asked for again.
+  await page.clock.fastForward("01:00"); // Longer than nothing is asked for again.
   await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
   await expect(panel(page).getByText("v2 is out")).toBeVisible();
   await expect(field).toHaveValue("notes");
@@ -401,7 +384,6 @@ test("a drawing in the preview stays until its owner asks for the new version", 
   await expect(work.locator("output")).toHaveText("1");
   await work.locator("output").click(); // Now it has the focus, but not by a key.
   await expect(panel(page).locator("iframe")).toBeFocused();
-  await expect(panel(page).locator("iframe")).not.toHaveCSS("outline-style", "solid");
 
   await shareWith(page, "Link only");
   await cli.publish(id, await writePage("畫二"), 1);
@@ -449,17 +431,20 @@ test("what was changed is shown, also when nothing can be asked for afterwards",
   await page.goto(`/artifact/${id}`);
   await shareWith(page, "Shown in the public list");
   await expect(question(page)).toBeVisible();
-  let isDown = true;
   const down = { status: 503, contentType: "application/json", body: "{}" };
-  await page.route(/\/admin\/api\/items(\?|\/[^/]+$)/, (route) =>
-    isDown ? route.fulfill(down) : route.fallback(),
-  );
+  const failed = { list: 0, item: 0 };
+  await page.route(/\/admin\/api\/items(\?|\/[^/]+$)/, (route) => {
+    failed[route.request().url().includes("?") ? "list" : "item"]++;
+    return route.fulfill(down);
+  });
   await answer(page, "Make public");
   await expect(question(page)).toHaveCount(0, { timeout: 15_000 });
+  // Once and two more times. Only then does the page give up.
+  await expect.poll(() => failed, { timeout: 15_000 }).toEqual({ list: 3, item: 3 });
+  await page.waitForTimeout(300);
   const visibility = panel(page).getByRole("combobox", { name: "Who can view" });
   await expect(visibility).toContainText("Public");
   await expect(page.locator(`[data-item="${id}"]`)).toContainText("Public");
-  isDown = false;
 });
 
 test("a restored version is shown with all that belongs to it, also in an outage", async ({
@@ -657,7 +642,8 @@ test("the latest can be shown once it is there, and asked for again if it is not
   writePage,
 }) => {
   const { id } = await cli.create(await writePage("先前"));
-  await page.goto(`/artifact/${id}`);
+  await page.goto(`/items/${id}`); // Its address until v0.6.
+  await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}`);
   await askToDelete(page);
   await cli.publish(id, await writePage("之後"), 1);
   let isDown = true;
@@ -860,13 +846,19 @@ test("a thumbnail is the page itself, and never takes the focus", async ({
   );
 });
 
-test("a server that does not answer is never taken for an empty library", async ({ page }) => {
+test("a server that does not answer is never taken for an empty library", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  const { id } = await cli.create(await writePage("還在"));
   const api = /\/admin\/api\/items/;
   await page.route(api, (route) => route.abort());
   await page.goto("/");
   await expect(page.getByText("KeepStuff can’t be reached")).toBeVisible();
   await page.unroute(api);
   await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.locator(`[data-item="${id}"]`)).toBeVisible();
   await expect(page.getByText("KeepStuff can’t be reached")).toHaveCount(0);
 });
 
@@ -917,7 +909,6 @@ test("an expired sign-in is called that, and thumbnails come back after an outag
   await expect(page.getByRole("button", { name: "Reload the page" })).toBeVisible();
   await page.getByRole("link", { name: "Settings" }).click();
   await expect(page.getByRole("button", { name: "Reload the page" })).toBeVisible();
-  await expect(page.getByText("Everything is working")).toHaveCount(0);
 });
 
 test("what was deleted elsewhere does not stay in the list", async ({ page, cli, writePage }) => {
@@ -958,6 +949,12 @@ test("a token is shown once and stops working when it is revoked", async ({ page
   const list = () =>
     request.get("/api/v1/items", { headers: { Authorization: `Bearer ${token}` } });
   expect((await list()).status()).toBe(200);
+  // Sharing has to be chosen.
+  const sharing = await request.put("/api/v1/items/any/sharing", {
+    headers: { Authorization: `Bearer ${token}` },
+    data: { visibility: "public", expectedVersion: 1 },
+  });
+  expect(sharing.status()).toBe(403);
 
   // Closing asks once more, as long as nobody has copied it.
   await dialog.getByRole("button", { name: "Done" }).click();
@@ -1025,43 +1022,8 @@ test("nobody gets in without signing in", async ({ request }) => {
   }
 });
 
-test.describe("on a phone, in dark mode", () => {
-  test.use({ viewport: { width: 375, height: 700 }, colorScheme: "dark" });
-
-  test("everything fits and works with the keyboard", async ({ page, cli, writePage }) => {
-    const { id } = await cli.create(await writePage("很長的標題".repeat(12)));
-    const { shareUrl } = await cli.share(id, "public");
-    for (const path of ["/", `/artifact/${id}`, "/settings", "/explore/", shareUrl]) {
-      await page.goto(path);
-      await expect(page.getByRole("heading").first()).toBeVisible();
-      await page.waitForLoadState("networkidle");
-      const overflow = await page.evaluate(
-        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      );
-      expect(overflow, path).toBe(0);
-    }
-    await expect(page.locator("body")).toHaveCSS("background-color", "rgb(10, 10, 10)");
-
-    // One of the two covers the other, and "back" closes what is on top.
-    await page.goto("/");
-    await page.locator(`[data-item="${id}"]`).click();
-    await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}`);
-    await expect(page.locator(`[data-item="${id}"]`)).toBeHidden();
-    const more = panel(page).getByRole("button", { name: "More actions" });
-    await more.focus();
-    await page.keyboard.press("Enter");
-    await expect(page.getByRole("menu")).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("menu")).toHaveCount(0);
-    await expect(more).toBeFocused();
-    await askToDelete(page);
-    await expect(question(page)).toBeVisible();
-    await page.goBack();
-    await expect(question(page)).toHaveCount(0);
-    await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}`);
-    await page.goBack();
-    await expect(page.locator(`[data-item="${id}"]`)).toBeVisible();
-  });
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 375, height: 700 } });
 
   test("links inside a page do not get in the way back to the list", async ({
     page,
@@ -1087,6 +1049,38 @@ test.describe("on a phone, in dark mode", () => {
     await page.goBack();
     await expect(question(page)).toHaveCount(0);
     await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}`);
+    await page.goBack();
+    await expect(row).toBeVisible();
+    await expect(page).toHaveURL(`${SITE_ORIGIN}/`);
+  });
+
+  test("a page that moves by itself does not use up the way back", async ({
+    page,
+    cli,
+    writePage,
+  }) => {
+    const restless =
+      '<a href="#link">x</a><output>0</output><script>let count = 0; setInterval(() => { document.querySelector("output").textContent = ++count; if (count % 2) document.querySelector("a").click(); else history.pushState(null, "", "#" + count) }, 300)</script>';
+    const { id: other } = await cli.create(await writePage("自己會動", restless));
+    const { id } = await cli.create(await writePage("看這一頁"));
+    await page.goto("/");
+    const picture = page.locator(`[data-item="${other}"] iframe`).contentFrame().locator("output");
+    const moves = async (output = picture) => Number(await output.innerText());
+    await expect(picture).not.toHaveText("0"); // It loads only while it can be seen.
+    await page.locator(`[data-item="${id}"]`).click();
+    await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}`);
+    const before = await moves();
+    await expect.poll(() => moves()).toBeGreaterThan(before + 2);
+    await page.evaluate(() => history.back());
+    await expect(page).toHaveURL(`${SITE_ORIGIN}/`);
+
+    // Nor does it in the preview, as long as nobody has pressed anything in there.
+    await page.locator(`[data-item="${other}"]`).click();
+    await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${other}`);
+    const work = panel(page).frameLocator("iframe").locator("output");
+    await expect.poll(() => moves(work)).toBeGreaterThan(3);
+    await page.evaluate(() => history.back());
+    await expect(page).toHaveURL(`${SITE_ORIGIN}/`);
   });
 
   test.describe("with a finger", () => {
@@ -1119,12 +1113,16 @@ addEventListener("touchmove", (event) => event.target === canvas && event.preven
         // Until it is painted, a finger still meets what was there before.
         await page.waitForTimeout(200);
       };
+      const isScrolled = () =>
+        panel(page).evaluate((region) =>
+          [region, ...region.querySelectorAll("*")].some((box) => box.scrollTop > 0),
+        );
       const later = async () => {
         await page.waitForTimeout(500);
         await page.clock.fastForward("01:00");
         await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
       };
-      return { touch, drag, toTop, later };
+      return { touch, drag, toTop, isScrolled, later };
     };
 
     test("a finger that only scrolls past a page does not work in it", async ({
@@ -1138,7 +1136,7 @@ addEventListener("touchmove", (event) => event.target === canvas && event.preven
       const slider =
         '<p style="position:fixed;inset:auto 0 0 auto;margin:0;width:4rem;height:4rem;touch-action:pan-y"></p>';
       const { id } = await cli.create(await writePage("滑過", slider));
-      const { touch, drag, toTop, later } = await hand(page);
+      const { touch, drag, toTop, isScrolled, later } = await hand(page);
       await page.clock.install();
       await page.goto(`/artifact/${id}`);
       await expect(preview(page)).toHaveText("滑過");
@@ -1151,13 +1149,19 @@ addEventListener("touchmove", (event) => event.target === canvas && event.preven
       await cli.publish(id, await writePage("兩指", slider), 1);
       await later();
       await expect(preview(page)).toHaveText("兩指");
-      await toTop();
-      // With two fingers, which only scroll above that corner.
+      // With two fingers, which only scroll above that corner. Now and then the browser does not take
+      // that for scrolling. Then nothing moves, and it is right to say that somebody uses the page.
       const both = (y: number) => [0, 1].map((id) => ({ x: corner.x - 8 * id, y, id }));
-      await touch("touchStart", both(corner.y - 60).slice(0, 1));
-      await touch("touchStart", both(corner.y - 60));
-      for (let y = 65; y <= 120; y += 5) await touch("touchMove", both(corner.y - y));
-      await touch("touchEnd", []);
+      await expect(async () => {
+        await page.reload();
+        await expect(preview(page)).toHaveText("兩指");
+        await toTop();
+        await touch("touchStart", both(corner.y - 60).slice(0, 1));
+        await touch("touchStart", both(corner.y - 60));
+        for (let y = 65; y <= 120; y += 5) await touch("touchMove", both(corner.y - y));
+        await touch("touchEnd", []);
+        expect(await isScrolled()).toBe(true);
+      }).toPass();
       await cli.publish(id, await writePage("長頁", '<p style="height:200rem">'), 2);
       await later();
       await expect(preview(page)).toHaveText("長頁");

@@ -182,7 +182,13 @@ it("withdraws every version at once on deletion", async () => {
     "VERSION_CONFLICT",
   );
   expect(await readableParts("doomed")).toBe(4);
-  await deleteItem(store, actor, "doomed", { expectedVersion: 2, expectedDraftRevision: 0 });
+  const c = await content("a new draft");
+  await saveDraft(store, actor, "doomed", { expectedRevision: 0, baseVersion: 2, content: c });
+  await expectCode(
+    deleteItem(store, actor, "doomed", { expectedVersion: 2, expectedDraftRevision: 0 }),
+    "VERSION_CONFLICT",
+  );
+  await deleteItem(store, actor, "doomed", { expectedVersion: 2, expectedDraftRevision: 1 });
   expect(await readableParts("doomed")).toBe(0);
   const preview = {
     itemId: "doomed",
