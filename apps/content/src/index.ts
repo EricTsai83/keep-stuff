@@ -133,7 +133,9 @@ const handleContent = Effect.fnUntraced(function* (
       const manifest = yield* findSharedManifest({ name: route.name, key: null }, route.version);
       if (!manifest) return null;
       const document = manifestDocument(origins, manifest);
-      return yield* jsonResponse(request, document, { visibility: manifest.visibility });
+      const response = yield* jsonResponse(request, document, { visibility: manifest.visibility });
+      if (calm) response.headers.set("X-Robots-Tag", "noindex");
+      return response;
     }
     case "file": {
       const address = { name: route.name, key: null };

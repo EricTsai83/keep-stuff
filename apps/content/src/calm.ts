@@ -17,10 +17,11 @@ export type Calm = "calm" | "still";
  */
 const script = (mode: Calm) =>
   `<script>{
-const root=document.documentElement;root.inert=${mode === "still"};
+const root=document.documentElement;${mode === "still" ? "root.inert=true;" : ""}
 let pressed=-1e3;
-for(const type of["pointerdown","mousedown","pointerup","mouseup","touchend","click","keydown"])
+for(const type of["pointerdown","mousedown","pointerup","mouseup","touchend","click"])
 addEventListener(type,event=>{if(event.isTrusted)pressed=performance.now()},true);
+addEventListener("blur",()=>pressed=-1e3);
 const may=()=>document.hasFocus()||performance.now()-pressed<300;
 const guard=(on,names,part)=>{for(const name of names){const was=on.prototype[name];
 if(was)on.prototype[name]=function(...all){
@@ -46,11 +47,11 @@ export const CALM_TAG = "calm-2";
 const BETWEEN = String.raw`(?:[\t\n\f\r ]|<\?[^>]*>|<!--(?:-?>|[\s\S]*?--!?>))*`;
 const tag = (name: string) => String.raw`(?:<${name}(?:[\s/](?:"[^"]*"|'[^']*'|[^"'>])*)?>)?`;
 /**
- * What may come before the first thing in a page's head. A script in front of any of that would
+ * What may come before the first element in a page's head. A script in front of any of that would
  * change the page: how it is laid out, or the attributes that its own `<head>` has.
  */
 const START = new RegExp(
-  `^(?:\xEF\xBB\xBF)?${BETWEEN}(?:<!doctype[^>]*>)?${BETWEEN}${tag("html")}${BETWEEN}${tag("head")}`,
+  `^(?:\xEF\xBB\xBF)?${BETWEEN}(?:<!doctype[^>]*>)?${BETWEEN}${tag("html")}${BETWEEN}${tag("head")}${BETWEEN}`,
   "i",
 );
 /** More of the same that has no end yet, or that is too odd to tell. */

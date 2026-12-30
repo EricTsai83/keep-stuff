@@ -97,7 +97,7 @@ describe("fixed versions", () => {
       "index.html": whole,
       "bare.html": "<header>x</header>",
       "bom.html": `\uFEFF<!-- a --> ${whole}`,
-      "head.html": `<!--${"a".repeat(5000)}--><!doctype html>\n<html lang="en"><!-- b --><head data-a="x > y"><title>x</title>`,
+      "head.html": `<!--${"a".repeat(5000)}--><!doctype html>\n<html lang="en"><!-- b --><head data-a="x > y"><!-- c --><title>x</title>`,
     };
     // Nothing goes into a page whose start says too little. It would look different.
     const left = {
@@ -106,8 +106,10 @@ describe("fixed versions", () => {
     };
     await publish("calm", 0, { ...files, ...left, "a.css": "x" });
     const own = `/a/${await share("calm", "link")}/v/1/`;
-    const read = async (path: string) =>
-      new TextDecoder("utf-8", { ignoreBOM: true }).decode(await (await get(path)).arrayBuffer());
+    const read = async (path: string, use = "iframe") =>
+      new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+        await (await get(path, { headers: { "Sec-Fetch-Dest": use } })).arrayBuffer(),
+      );
     const script = /<script>.*?<\/script>/;
     for (const [path, content] of Object.entries(files)) {
       const page = await read(`/calm${own}${path}`);
@@ -118,9 +120,12 @@ describe("fixed versions", () => {
       expect(await read(`/still${own}${path}`), path).toBe(content);
     }
     expect(await read(own)).toBe(whole);
+    expect(await read(`/calm${own}`, "empty")).toBe(whole); // Fetched by the page itself.
     expect(await read(`/calm${own}a.css`)).toBe("x");
     const etags = await Promise.all(
-      ["", "/calm", "/still"].map(async (way) => (await get(way + own)).headers.get("ETag")),
+      ["", "/calm", "/still"].map(async (way) =>
+        (await get(way + own, { headers: { Accept: "text/html" } })).headers.get("ETag"),
+      ),
     );
     expect(new Set(etags).size).toBe(3);
     // What the page leads to, and what it may load, is there too.
@@ -128,6 +133,8 @@ describe("fixed versions", () => {
     expect(folder.headers.get("Location")).toBe(`/calm${own}`);
     const policy = (await get(`/calm${own}`)).headers.get("Content-Security-Policy");
     expect(policy).toContain(`img-src ${ORIGIN}/calm${own} `);
+    const manifest = await get(`/calm${own}manifest.json`);
+    expect(manifest.headers.get("X-Robots-Tag")).toBe("noindex");
   });
 
   it("resolves folders and encoded names", async () => {

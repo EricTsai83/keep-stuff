@@ -208,6 +208,22 @@ test("what somebody types in the preview stays theirs", async ({ page, cli, word
   await expect(preview(page)).toHaveText("筆記二");
 });
 
+test("Tab leads out of a page that wants the focus back", async ({ page, cli, writePage }) => {
+  const field =
+    '<input aria-label="Needed"><script>const field = document.querySelector("input"); field.onblur = () => setTimeout(() => field.focus(), 120)</script>';
+  const { id } = await cli.create(await writePage("必填", field));
+  await page.goto(`/artifact/${id}`);
+  const needed = panel(page).frameLocator("iframe").getByLabel("Needed");
+  await expect(needed).toBeVisible();
+  await panel(page).getByRole("button", { name: "More actions" }).focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("a");
+  await expect(needed).toHaveValue("a");
+  await page.keyboard.press("Tab");
+  await page.waitForTimeout(400);
+  await expect(panel(page).getByRole("combobox", { name: "Who can view" })).toBeFocused();
+});
+
 test("a page in the preview gets the keyboard when it is pressed, and shows what is restored", async ({
   page,
   cli,
@@ -261,6 +277,67 @@ test("a question that comes too late does not take away what somebody typed", as
   await row("v2").getByRole("button").first().click();
   await expect(preview(page)).toHaveText("筆記二");
   await expect(row("v2").getByRole("button").first()).toHaveAttribute("aria-pressed", "true");
+});
+
+test("looking at the latest keeps what somebody typed, as long as the page is the same", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  const notes = '<textarea aria-label="Notes"></textarea>';
+  const { id } = await cli.create(await writePage("筆記一", notes));
+  await page.goto(`/artifact/${id}`);
+  const field = panel(page).frameLocator("iframe").getByLabel("Notes");
+  await expect(field).toBeVisible();
+  await panel(page).getByRole("button", { name: "More actions" }).focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("notes");
+  await shareWith(page, "Link only");
+  await cli.share(id, "public");
+  await cli.share(id, "private");
+  await answer(page, "Share by link");
+  await expect(question(page)).toContainText("Nothing was changed");
+  await expect(question(page)).not.toContainText("starts over");
+  await answer(page, "Show the latest");
+  await expect(question(page)).toHaveCount(0);
+
+  await cli.publish(id, await writePage("筆記二"), 1);
+  await page.waitForTimeout(10_000); // As long as nothing is asked for again.
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await expect(panel(page).getByText("v2 is out")).toBeVisible();
+  await expect(field).toHaveValue("notes");
+});
+
+test("an answer from before never says that a shared page is private", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  const { id } = await cli.create(await writePage("公開中"));
+  await page.goto(`/artifact/${id}`);
+  const visibility = panel(page).getByRole("combobox", { name: "Who can view" });
+  await expect(visibility).toContainText("Private");
+  const [list, item] = [/\/admin\/api\/items\?/, new RegExp(`/admin/api/items/${id}$`)];
+  const answers = new Map<RegExp, string>();
+  for (const path of [list, item]) {
+    const address = path === list ? "/admin/api/items?sort=id&limit=100" : `/admin/api/items/${id}`;
+    answers.set(path, await (await page.request.get(address)).text());
+  }
+  await cli.share(id, "public");
+  const row = page.locator(`[data-item="${id}"]`);
+  // One of the two was read before that, and the other one after.
+  for (const path of [list, item]) {
+    let count = 0;
+    await page.route(path, (route) =>
+      ++count === 1
+        ? route.fulfill({ contentType: "application/json", body: answers.get(path) })
+        : route.fallback(),
+    );
+    await page.goto(`/artifact/${id}`);
+    await expect(visibility).toContainText("Public");
+    await expect(row).toContainText("Public");
+    expect(count).toBeGreaterThan(1);
+  }
 });
 
 test("sharing waits until it can say which older versions would be open", async ({

@@ -76,8 +76,19 @@ export function forget(id: string) {
   return refresh();
 }
 
+const isShareNewer = (one: ItemSummary, other: ItemSummary) =>
+  (one.sharingRevision ?? 0) > (other.sharingRevision ?? 0);
+/** Whether `one` says something that `other` does not know yet. */
+export const isNewer = (one: ItemSummary, other: ItemSummary) =>
+  one.updatedAt > other.updatedAt || isShareNewer(one, other);
+
 /** The list and the item are fetched on their own, so either can be the newer one. */
 export function newest(summary: ItemSummary | undefined, detail: ItemDetail | undefined) {
   if (!summary || !detail) return detail ?? summary;
-  return summary.updatedAt > detail.updatedAt ? summary : detail;
+  const latest = summary.updatedAt > detail.updatedAt ? summary : detail;
+  // Sharing does not count as an update of the page. It has a number of its own.
+  const { visibility, sharingRevision, shareUrl } = isShareNewer(summary, detail)
+    ? summary
+    : detail;
+  return { ...latest, visibility, sharingRevision, shareUrl };
 }

@@ -25,7 +25,7 @@ export type Question = {
   act: () => Promise<unknown>;
   done?: () => void;
   /** Fetches what someone else changed in the meantime. What is being worked on has to stay. */
-  refresh?: () => void;
+  refresh?: () => unknown;
   /** Once the question is gone and the focus is free to go elsewhere. */
   after?: () => void;
   /** Where to go when the button that asked is gone. */
@@ -92,9 +92,10 @@ export function Confirm({ question, close, latestNote }: ConfirmProps) {
           document.querySelector<HTMLElement>("[data-heading]")?.focus();
       }, 200);
     } catch (failure) {
+      // First, so that nobody decides about what is out of date, and the question can say what it
+      // would cost to go on.
+      if (isConflict(failure)) await question?.refresh?.();
       setError(failure as Error);
-      // At once, so that even after "Cancel" nobody decides about what is out of date.
-      if (isConflict(failure)) question?.refresh?.();
     } finally {
       setBusy(false);
     }

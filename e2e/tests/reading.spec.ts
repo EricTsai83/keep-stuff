@@ -155,6 +155,7 @@ test("a page is laid out the same next to others as on its own", async ({ page, 
       '<!doctype html>\n<html lang="en">\n<head data-mode="example"><title>x</title></head><body class="b"><h1>一</h1></body></html>',
     "late.html": `<!--${"a".repeat(1050)}--><!doctype html><title>x</title><p>一`,
     "bare.html": "<h1>一</h1>",
+    "inert.html": "<!doctype html><html inert><head><!-- 一 --><title>x</title></head><p>一",
     "old.html": '<?xml version="1.0"?><!doctype html><html><head/><p>一',
   };
   for (const [name, text] of Object.entries(pages)) await writeFile(join(folder, name), text);
@@ -168,16 +169,22 @@ test("a page is laid out the same next to others as on its own", async ({ page, 
   const look = async (path: string) => {
     await page.goto(origin + path);
     return page.evaluate(() => {
-      document.documentElement.inert = false;
       const { compatMode, characterSet, documentElement } = document;
       return [compatMode, characterSet, documentElement.outerHTML];
     });
   };
+  const still = ([mode, encoding, markup = ""]: (string | undefined)[]) => [
+    mode,
+    encoding,
+    markup.replace(/^<html([^>]*?)(?: inert="")?>/, '<html$1 inert="">'),
+  ];
   for (const name of [...Object.keys(pages), "wide.html"]) {
     const own = await look(pathname + name);
     expect(own[2], name).toContain("一");
     expect(await look(`/calm${pathname}${name}`), name).toEqual(own);
-    expect(await look(`/still${pathname}${name}`), name).toEqual(own);
+    expect(await look(`/still${pathname}${name}`), name).toEqual(
+      name === "wide.html" ? own : still(own), // That one is left alone.
+    );
   }
 });
 

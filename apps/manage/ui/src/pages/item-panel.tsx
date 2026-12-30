@@ -168,8 +168,11 @@ export function ItemPanel({ item, versions, failure, retry, back, remove }: Prop
   const target = targetOf(item, shown);
   const now = { shown, target, at, title };
   const [used, setUsed] = useState<typeof now | null>(null);
+  /** Only when another page takes its place. Until then somebody may still be working in it. */
+  const leaveFor = (next: PreviewTarget) =>
+    setUsed((used) => (used && isSame(used.target, next) ? used : null));
   // biome-ignore lint/correctness/useExhaustiveDependencies: another one was asked for.
-  useEffect(() => setUsed(null), [picked]);
+  useEffect(() => leaveFor(target), [picked]);
   const isBehind = !!used && (gone || !isSame(used.target, target));
   const lost = gone && !isBehind;
   const seen = isBehind ? used : now;
@@ -180,7 +183,7 @@ export function ItemPanel({ item, versions, failure, retry, back, remove }: Prop
   const showLatest = () => {
     flushSync(() => {
       setPicked(null);
-      setUsed(null);
+      leaveFor(newest);
     });
     land();
   };

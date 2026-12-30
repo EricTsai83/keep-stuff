@@ -37,7 +37,7 @@ import {
   touched,
   VISIBILITY,
 } from "../library.ts";
-import { forget, newest, useItem, useItems, useMaintenance } from "../queries.ts";
+import { forget, isNewer, newest, useItem, useItems, useMaintenance } from "../queries.ts";
 import { closeItem, go, useRoute } from "../route.ts";
 import { FirstSteps } from "./first-steps.tsx";
 import { ItemPanel } from "./item-panel.tsx";
@@ -85,6 +85,20 @@ function focusItem(item: HTMLElement) {
 let left: string | null = null;
 /** The page was opened from the list, not with the button. */
 let fromRow = false;
+
+/** Asks again for what is older than `known`, but only once, as it may stay that way. */
+function useCatchUp(
+  known: ItemSummary | false,
+  { isFetching, refetch }: { isFetching: boolean; refetch: () => unknown },
+) {
+  const state = known && `${known.id} ${known.updatedAt} ${known.sharingRevision}`;
+  const asked = useRef<typeof state>(false);
+  useEffect(() => {
+    if (!state || isFetching || asked.current === state) return;
+    asked.current = state;
+    refetch();
+  }, [state, isFetching, refetch]);
+}
 
 export function Library() {
   const { item: id, detail, version } = useRoute();
@@ -146,16 +160,17 @@ export function Library() {
   const summary = all.find((item) => item.id === openId);
   const detailed = useItem(openId);
   const selected = isGone(detailed.error) ? undefined : newest(summary, detailed.data);
-  // The list may know a version that the history doesn't have yet. Sharing then has to wait: the
-  // question says what else would be open to others.
+  // The list may know a version that the history doesn't have yet, or that its links have changed.
+  // Sharing then has to wait: the question says what else would be open to others.
   const isBehind =
-    !!selected && !!detailed.data && detailed.data.latestVersion !== selected.latestVersion;
+    !!selected &&
+    !!detailed.data &&
+    (detailed.data.latestVersion !== selected.latestVersion ||
+      detailed.data.sharingRevision !== selected.sharingRevision);
   const versions = isBehind ? undefined : detailed.data?.versions;
-  const { refetch: catchUp } = detailed;
-  const newer = isBehind ? selected.updatedAt : null;
-  useEffect(() => {
-    if (newer) catchUp();
-  }, [newer, catchUp]);
+  useCatchUp(isBehind && selected, detailed);
+  // The other way round, the row would go on saying who could see the item before.
+  useCatchUp(!!summary && !!selected && isNewer(selected, summary) && selected, items);
   const listed = found.some((item) => item.id === openId);
   /** Which item was seen in the list as it is now. */
   const seenHere = useRef<string | null>(null);

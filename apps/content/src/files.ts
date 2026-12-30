@@ -19,11 +19,14 @@ export const serveFile = Effect.fnUntraced(function* (
   file: PublicFile,
   { baseUrl, frameAncestors, cacheControl, noindex, calm }: ServeOptions,
 ) {
-  const mode = calm && file.mediaType.startsWith("text/html") ? calm : null;
+  const isPage = file.mediaType.startsWith("text/html");
+  // Not what a page fetches to put it together itself.
+  const mode = isPage && isShownAsPage(request) ? calm : null;
   const etag = mode ? `"${file.sha256}-${CALM_TAG}-${mode}"` : `"${file.sha256}"`;
   const headers = workHeaders(file.mediaType, { baseUrl, frameAncestors });
   headers.set("ETag", etag);
   headers.set("Cache-Control", cacheControl);
+  if (calm && isPage) headers.set("Vary", "Sec-Fetch-Dest, Accept");
   if (!mode) headers.set("Accept-Ranges", "bytes");
   if (noindex) headers.set("X-Robots-Tag", "noindex");
 
@@ -52,6 +55,13 @@ export const serveFile = Effect.fnUntraced(function* (
   headers.set("Content-Length", String(range ? range.length : file.size));
   return new Response(body, { status: range ? 206 : 200, headers });
 });
+
+/** Older browsers do not say what a file is for, but ask for HTML by name when they show it. */
+function isShownAsPage({ headers }: Request): boolean {
+  const use = headers.get("Sec-Fetch-Dest");
+  if (use === null) return headers.get("Accept")?.includes("text/html") ?? false;
+  return ["document", "iframe", "frame", "embed", "object"].includes(use);
+}
 
 export function matchesEtag(ifNoneMatch: string | null, etag: string): boolean {
   if (!ifNoneMatch) return false;
