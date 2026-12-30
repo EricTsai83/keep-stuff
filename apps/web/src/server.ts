@@ -45,6 +45,11 @@ async function answer(request: Request, env: Env): Promise<Response> {
   if (API.some((folder) => isUnder(path, folder))) return ask(env.API, request);
   if (PUBLIC_PAGES.some((folder) => isUnder(path, folder))) return ask(env.CONTENT, request);
 
+  // The website only shows pages. Every change goes to the API.
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
+  }
+
   // Start writes scripts into the page, and the policy only lets those with this word run.
   const nonce = crypto.randomUUID();
   const page = await handler.fetch(request, { context: { nonce } });

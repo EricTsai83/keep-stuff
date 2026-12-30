@@ -102,7 +102,13 @@ pnpm release        # 更新資料庫並部署三個 Worker
 
 仍有範例值沒改時，兩個指令都會停下並列出位置。沿用了 `ks.ericts.com` 的設定則不會被發現，請自行核對。
 
-**從兩個 Worker 的版本升級時**，`ks` 的主機名稱要從 `keepstuff-manage` 移到新的 `keepstuff-web`。第一次請在本機執行 `pnpm release`：部署網站時 Wrangler 會說明主機名稱屬於另一個 Worker，並詢問是否移過去，請選是。API 部署後到移交完成前的幾秒，網站會回 404，CLI 不受影響。之後的部署不再詢問。
+**從兩個 Worker 的版本升級時**，`ks` 的主機名稱要從 `keepstuff-manage` 移到新的 `keepstuff-web`。請先暫停第 9 節的自動部署，在本機執行 `pnpm release`：部署網站時 Wrangler 會說明主機名稱屬於另一個 Worker，並詢問是否移過去，請選是。API 部署後到移交完成前的幾秒，網站會回 404，CLI 不受影響。完成後再恢復自動部署，之後不會再詢問。
+
+**只有網站部署失敗時**，在排除原因後執行以下指令。它只建置並部署網站，不動資料庫，也不改變維護模式。`pnpm release` 在這時可能會停下，因為它從網站判斷目前是否開放：
+
+```sh
+pnpm --filter @keepstuff/web release
+```
 
 **部署後檢查：**
 

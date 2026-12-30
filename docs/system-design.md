@@ -98,7 +98,7 @@ CLI、API Worker 與內容 Worker 都以 [Effect](https://effect.website) 撰寫
 | `ks.ericts.com`            | KeepStuff 自己的頁面：管理介面、API、共同連結外框、公開清單   |
 | `ksusercontent.ericts.com` | 作者做的 HTML：固定版、作者預覽。讀者通常只在 iframe 裡載入它 |
 
-**作者做的檔案在 `ks.ericts.com` 上一律是 404，用 `http://` 開啟也一樣。** 內容 Worker 只認得這兩個完整的來源，其他位址都是 404。`http://` 一律轉到 `https://`，`ks` 另外回傳 HSTS。 共同連結外框和管理介面同源，因此外框只能執行 KeepStuff 自己的程式，見 9.2 節。作品的隔離來自沙箱與獨立主機名稱，日後開放其他人發布時，再把作品移到分開註冊的網域。三個 Worker 都關閉 [`workers.dev`](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/) 與[預覽網址](https://developers.cloudflare.com/workers/versions-and-deployments/version-urls/)，避免有人繞過正式網域的登入與設定。
+**作者做的檔案在 `ks.ericts.com` 上一律是 404，用 `http://` 開啟也一樣。** 內容 Worker 只認得這兩個完整的來源，其他位址都是 404。`http://` 的頁面與 API 一律轉到 `https://`，`ks` 另外回傳 HSTS。`/_keepstuff/` 的樣式與程式由 Cloudflare 直接送出，不經過 Worker，因此不轉址。共同連結外框和管理介面同源，因此外框只能執行 KeepStuff 自己的程式，見 9.2 節。作品的隔離來自沙箱與獨立主機名稱，日後開放其他人發布時，再把作品移到分開註冊的網域。三個 Worker 都關閉 [`workers.dev`](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/) 與[預覽網址](https://developers.cloudflare.com/workers/versions-and-deployments/version-urls/)，避免有人繞過正式網域的登入與設定。
 
 SQL 集中在單一資料存取模組。第一版不另外建立多供應商抽象層。
 
@@ -526,6 +526,7 @@ base-uri 'none'; form-action 'none'; frame-ancestors https:
 - **Token。** `/api/v1/*` 使用隨機 token，D1 只存雜湊。每個 Agent 或裝置使用不同 token，可單獨撤銷。CLI 將 token 存在作業系統的憑證庫，CI 則使用秘密設定。
 - **跨站請求。** 管理端的寫入要求檢查 `Origin` 並要求自訂標頭，不開放 CORS。
 - **禁止嵌入。** 管理介面設定 `frame-ancestors 'none'`，作品預覽只透過 `ksusercontent.ericts.com` 的沙箱 iframe。
+- **介面的程式是公開的。** 管理介面的 JavaScript 和樣式放在開放的 `/_keepstuff/assets/`，由 Cloudflare 直接送出並長期快取。裡面只有開源的程式，不能放任何秘密或資料。資料只來自要求登入的 API。
 - **紀錄。** 每個寫入要求記錄操作、作品 ID、token 名稱、結果與耗時，不記錄內容、token、作者的 Email 或讀者身分。
 
 ### 9.5 輸入限制

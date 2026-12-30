@@ -53,6 +53,30 @@ it("shows the owner's pages only to whom the API Worker lets in", async () => {
   expect(policy).toContain("frame-src https://pages.example");
 });
 
+it("changes nothing itself", async () => {
+  for (const method of ["POST", "PUT", "DELETE"]) {
+    expect((await get("/settings", "owner", method)).status, method).toBe(405);
+  }
+});
+
+it("sends its files as safely as its pages", async () => {
+  const page = await (await get("/", "owner")).text();
+  const script = /src="(\/_keepstuff\/assets\/[^"]+)"/.exec(page)?.[1];
+  const hashed = "public, max-age=31536000, immutable";
+  for (const [path, cached] of [
+    [script, hashed],
+    ["/_keepstuff/theme.js", "public, max-age=0, must-revalidate"],
+  ]) {
+    // Files are sent before the Worker is asked, so this goes the way a browser does.
+    const { status, headers } = await server.fetch(String(path));
+    expect(status).toBe(200);
+    expect(headers.get("Cache-Control")).toBe(cached);
+    expect(headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(headers.get("Referrer-Policy")).toBe("no-referrer");
+    expect(headers.get("Strict-Transport-Security")).toMatch(/max-age/);
+  }
+});
+
 it("runs only the scripts that it has written into the page itself", async () => {
   const [one, other] = await Promise.all([policyOf("/"), policyOf("/")]);
   const nonceOf = (policy: string) => /'nonce-([^']+)'/.exec(policy)?.[1];
