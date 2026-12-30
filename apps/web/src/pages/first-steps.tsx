@@ -17,7 +17,7 @@ export function FirstSteps() {
       </p>
       <ol className="mt-8 flex flex-col gap-7">
         <Step number={1} title="Create an access token" done={hasToken}>
-          <ButtonLink variant={hasToken ? "outline" : "default"} to={{ page: "settings" }}>
+          <ButtonLink variant={hasToken ? "outline" : "default"} to="/settings">
             Open Settings
           </ButtonLink>
         </Step>

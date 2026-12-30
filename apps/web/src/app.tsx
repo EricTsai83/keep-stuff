@@ -1,22 +1,16 @@
 import { CSPProvider } from "@base-ui/react/csp-provider";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { FileX } from "lucide-react";
+import { Outlet, useMatch, useMatches, useRouter } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
-import { ButtonLink } from "./components/button-link.tsx";
+import { closePopupsFirst } from "./back.ts";
 import { useClearFocus } from "./components/clear.ts";
 import { CopyByHand } from "./components/copy.tsx";
-import { Message } from "./components/message.tsx";
 import { usePageKeys } from "./components/page-keys.ts";
 import { landWhereLeft } from "./components/place.ts";
 import { NARROW } from "./components/screen.ts";
-import { Shell } from "./components/shell.tsx";
 import { Toaster } from "./components/ui/sonner.tsx";
 import { TooltipProvider } from "./components/ui/tooltip.tsx";
-import { Library } from "./pages/library.tsx";
-import { Reader } from "./pages/reader.tsx";
-import { Settings } from "./pages/settings.tsx";
 import { queryClient } from "./queries.ts";
-import { useRoute } from "./route.ts";
 import { startTheme } from "./theme.ts";
 
 startTheme();
@@ -30,14 +24,22 @@ try {
 }
 
 export function App() {
-  const { page, item, version, detail } = useRoute();
-
+  const { history } = useRouter();
+  useEffect(() => closePopupsFirst(history), [history]);
   useClearFocus();
   usePageKeys();
 
   // Whatever had the focus may be gone with the page it was on. A page that remembers its place has
   // taken the focus by now.
-  const shown = page === "read" ? `${page} ${item} ${version}` : page;
+  const shown = useMatches({
+    select: (matches) => {
+      const last = matches.at(-1);
+      // The list and an item in it are one page.
+      const isLibrary = matches.some(({ routeId }) => routeId === "/_owner/_library");
+      return isLibrary ? "library" : `${last?.pathname} ${JSON.stringify(last?.search)}`;
+    },
+  });
+  const detail = !!useMatch({ from: "/_owner/_library/artifact/$id", shouldThrow: false });
   const before = useRef(shown);
   useEffect(() => {
     if (before.current === shown) return;
@@ -57,31 +59,11 @@ export function App() {
     <CSPProvider disableStyleElements>
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
-          {page === "library" && <Library />}
-          {page === "settings" && <Settings />}
-          {page === "read" && item && <Reader key={item} id={item} />}
-          {page === "unknown" && <Unknown />}
+          <Outlet />
           <CopyByHand />
           <Toaster position="bottom-left" />
         </TooltipProvider>
       </QueryClientProvider>
     </CSPProvider>
-  );
-}
-
-function Unknown() {
-  useEffect(() => {
-    document.title = "Page not found · KeepStuff";
-  }, []);
-  return (
-    <Shell>
-      <main className="grid min-h-0 flex-1 place-items-center overflow-auto pb-24">
-        <Message icon={<FileX />} title="Page not found" text="There is nothing at this address.">
-          <ButtonLink variant="outline" to={{ page: "library" }}>
-            Open the library
-          </ButtonLink>
-        </Message>
-      </main>
-    </Shell>
   );
 }

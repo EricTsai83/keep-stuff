@@ -6,7 +6,16 @@ import type {
   Visibility,
 } from "@keepstuff/core";
 import { Globe, Link2, Lock, type LucideIcon } from "lucide-react";
-import type { Shown } from "./route.ts";
+
+/** A version of an item, by its number, or its draft. */
+export type Shown = number | "draft";
+
+/** Which one an address asks for. Without a version it is the latest. */
+export const shownIn = ({ version }: Record<string, unknown>): { version?: Shown } =>
+  version === "draft" || (Number.isSafeInteger(version) && Number(version) > 0)
+    ? { version: version as Shown }
+    : {};
+export const searchFor = (version: Shown | null) => (version === null ? {} : { version });
 
 export const VISIBILITY: Record<Visibility, { name: string; icon: LucideIcon; note: string }> = {
   private: { name: "Private", icon: Lock, note: "Only you, after signing in." },

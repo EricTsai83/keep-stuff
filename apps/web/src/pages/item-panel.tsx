@@ -6,13 +6,14 @@ import {
   type Visibility,
   WORK_SANDBOX,
 } from "@keepstuff/core";
+import { useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Code, Ellipsis, FileX, Fingerprint, Trash2, Wrench } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { isUnauthorized } from "../api.ts";
-import { ButtonLink } from "../components/button-link.tsx";
+import { PageLink } from "../components/button-link.tsx";
 import { Confirm, type Question } from "../components/confirm.tsx";
 import { CopyButton, copy } from "../components/copy.tsx";
 import { useFocused } from "../components/focused.ts";
@@ -50,12 +51,13 @@ import {
   moment,
   nameOf,
   newsOf,
+  type Shown,
+  searchFor,
   targetOf,
   titleOf,
   VISIBILITY,
 } from "../library.ts";
 import { refresh, useMaintenance } from "../queries.ts";
-import { go, type Shown, useRoute } from "../route.ts";
 import { History } from "./item-history.tsx";
 import {
   deleteQuestion,
@@ -66,6 +68,8 @@ import {
 
 type Props = {
   item: ItemSummary;
+  /** Which one the address asks for. Without it, new versions are shown as they come. */
+  picked: Shown | null;
   versions: readonly VersionSummary[] | undefined;
   /** All of them are there. If not, `failure` may say why. */
   isComplete: boolean;
@@ -93,6 +97,7 @@ function embedCode(url: string, title: string): string {
 
 export function ItemPanel({
   item,
+  picked,
   versions,
   isComplete,
   failure,
@@ -102,11 +107,9 @@ export function ItemPanel({
   onTitle,
   onUse,
 }: Props) {
-  // Follows new versions until the owner picks one.
-  const { version } = useRoute();
+  const navigate = useNavigate();
   const draft = draftAt(item);
   const { latestVersion, visibility } = item;
-  const picked = version;
   const latest = latestOf(item);
   const shown = picked ?? latest;
   const known =
@@ -115,7 +118,12 @@ export function ItemPanel({
   /** Asked for by its address, but never there or not any more. */
   const gone = !known && (shown === "draft" || isComplete);
   const setPicked = (next: Shown | null) =>
-    go({ item: item.id, version: next === latest ? null : next, detail: true }, "replace");
+    navigate({
+      to: "/artifact/$id",
+      params: { id: item.id },
+      search: searchFor(next === latest ? null : next),
+      replace: true,
+    });
   const bar = useRef<HTMLElement>(null);
   /** For the buttons in the bar, which are replaced by others when they are used. */
   const pickInBar = (next: Shown | null) => {
@@ -181,7 +189,7 @@ export function ItemPanel({
   // The address may ask for a version, which should then be in view from the start.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when the item appears.
   useEffect(() => {
-    if (version !== null && !restored.current) reveal();
+    if (picked !== null && !restored.current) reveal();
   }, []);
   /** From the history, which may be far below the preview. The focus goes along then. */
   const pickInHistory = (next: Shown | null) => {
@@ -368,13 +376,9 @@ export function ItemPanel({
             {frozen || gone ? (
               <Button disabled>{open}</Button>
             ) : (
-              // Shared pages open at the address that readers use, ready to be passed on.
-              <ButtonLink
-                mark
-                to={(!fixed && item.shareUrl) || { page: "read", item: item.id, version: picked }}
-              >
+              <PageLink item={item} version={picked} data-open>
                 {open}
-              </ButtonLink>
+              </PageLink>
             )}
             {link && !gone && (
               <CopyButton

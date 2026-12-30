@@ -1,4 +1,5 @@
 import type { ItemSummary } from "@keepstuff/core";
+import { useMatch, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ChevronDown, ChevronLeft, FileX, LayoutGrid, List, SearchX } from "lucide-react";
 import {
@@ -10,6 +11,7 @@ import {
   useState,
 } from "react";
 import { isGone } from "../api.ts";
+import { stepBackTo } from "../back.ts";
 import { Hint } from "../components/hint.tsx";
 import { Failure, Message } from "../components/message.tsx";
 import { Thumbnail } from "../components/page-frame.tsx";
@@ -33,6 +35,7 @@ import {
   draftIsNewer,
   matches,
   moment,
+  searchFor,
   titleOf,
   touched,
   VISIBILITY,
@@ -46,7 +49,7 @@ import {
   useMaintenance,
   useRow,
 } from "../queries.ts";
-import { closeItem, go, useRoute } from "../route.ts";
+import { select, useSelected } from "../selection.ts";
 import { FirstSteps } from "./first-steps.tsx";
 import { ItemPanel } from "./item-panel.tsx";
 
@@ -95,7 +98,21 @@ let left: string | null = null;
 let fromRow = false;
 
 export function Library() {
-  const { item: id, detail, version } = useRoute();
+  const navigate = useNavigate();
+  const address = useMatch({ from: "/_owner/_library/artifact/$id", shouldThrow: false });
+  /** The address names the item. On a narrow screen it then covers the list. */
+  const detail = !!address;
+  const version = address?.search.version ?? null;
+  const last = useSelected();
+  const id = address?.params.id ?? last;
+  const open = (item: string, how: { replace: boolean }) =>
+    navigate({ to: "/artifact/$id", params: { id: item }, ...how });
+  /** Shows it next to the list. On a narrow screen it would cover the list. */
+  const show = (item: string) => (NARROW.matches ? select(item) : open(item, { replace: true }));
+  /** Without leaving a second copy of the list behind. */
+  const close = () => {
+    if (!stepBackTo("/")) navigate({ to: "/", replace: true });
+  };
   const items = useItems();
   const all = items.data ?? [];
   const closed = useMaintenance();
@@ -177,7 +194,7 @@ export function Library() {
     if (listed) seenHere.current = openId;
   });
   const pin = () => {
-    if (openId && !detail && !NARROW.matches) go({ item: openId, detail: true }, "replace");
+    if (openId && !detail && !NARROW.matches) open(openId, { replace: true });
   };
   const pinned = useRef(pin);
   useEffect(() => {
@@ -275,7 +292,12 @@ export function Library() {
     const asked = item.id === openId ? version : null;
     // Shared pages open at the address that readers use, ready to be passed on.
     if (item.shareUrl && asked === null) location.assign(item.shareUrl);
-    else go({ page: "read", item: item.id, version: asked });
+    else
+      navigate({
+        to: "/artifact/$id/read",
+        params: { id: item.id },
+        search: searchFor(asked),
+      });
   };
 
   const move = (event: KeyboardEvent) => {
@@ -301,8 +323,7 @@ export function Library() {
     const to = rows[next] ?? (short ? rows.at(-1) : null);
     if (!to) return;
     focusItem(to);
-    // On a narrow screen the item would cover the list.
-    go({ item: to.dataset.item ?? null, detail: !NARROW.matches }, "replace");
+    show(to.dataset.item ?? "");
   };
 
   // Deleted elsewhere, so the button that had the focus is gone.
@@ -377,7 +398,7 @@ export function Library() {
                 const first = list.current?.querySelector<HTMLElement>("[data-item]");
                 if (!first) return;
                 focusItem(first);
-                go({ item: first.dataset.item ?? null, detail: !NARROW.matches }, "replace");
+                show(first.dataset.item ?? "");
               }}
               className="w-0 flex-1 max-[18rem]:basis-full @3xl:max-w-72"
             />
@@ -520,7 +541,7 @@ export function Library() {
                       tabIndex={item.id === openId || (!listed && i === 0) ? 0 : -1}
                       onClick={() => {
                         // On a narrow screen the item covers the list, so "back" has to return here.
-                        go({ item: item.id, detail: true }, NARROW.matches ? "push" : "replace");
+                        open(item.id, { replace: !NARROW.matches });
                       }}
                       onDoubleClick={() => read(item)}
                       onKeyDown={(event) => {
@@ -612,6 +633,7 @@ export function Library() {
             <ItemPanel
               key={selected.id}
               item={selected}
+              picked={version}
               versions={versions}
               isComplete={isComplete}
               failure={detailed.error}
@@ -621,13 +643,14 @@ export function Library() {
               remove={() => {
                 const at = found.findIndex((item) => item.id === selected.id);
                 const next = found[at + 1] ?? found[at - 1];
-                closeItem(next?.id ?? null);
+                select(next?.id ?? null);
+                close();
                 forget(selected.id);
                 focusSelected();
               }}
               back={
                 <div className="min-w-10 flex-1 two:hidden">
-                  <Button variant="ghost" className="-ml-2 max-w-full" onClick={() => closeItem()}>
+                  <Button variant="ghost" className="-ml-2 max-w-full" onClick={close}>
                     {/* Where there is no room for the word, it goes to a second line, which is cut off. */}
                     <span className="flex h-5 min-w-4 flex-wrap items-center gap-x-1.5 overflow-hidden leading-5">
                       <ChevronLeft />
@@ -650,7 +673,7 @@ export function Library() {
                   <Failure error={detailed.error} retry={() => detailed.refetch()} />
                 )
               )}
-              <Button variant="outline" className="two:hidden" onClick={() => closeItem()}>
+              <Button variant="outline" className="two:hidden" onClick={close}>
                 <ChevronLeft />
                 Library
               </Button>

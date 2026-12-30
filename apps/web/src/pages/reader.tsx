@@ -1,9 +1,10 @@
 import type { ItemSummary, VersionSummary } from "@keepstuff/core";
+import { useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { FileX, Wrench } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { isGone } from "../api.ts";
-import { ButtonLink } from "../components/button-link.tsx";
+import { ButtonAnchor, ButtonLink, PageLink } from "../components/button-link.tsx";
 import { CopyButton } from "../components/copy.tsx";
 import { Logo, ThemeButton } from "../components/header.tsx";
 import { useSignedOut } from "../components/health.tsx";
@@ -21,19 +22,19 @@ import {
   latestOf,
   moment,
   newsOf,
+  type Shown,
+  searchFor,
   targetOf,
   titleOf,
 } from "../library.ts";
 import { together, useCatchUp, useItem, useListed, useMaintenance } from "../queries.ts";
-import { go, type Shown, useRoute } from "../route.ts";
 
 /**
  * A page at its full size, for what only the owner can open: private pages, drafts and older
  * versions. It looks like the page that readers get from a share link. See share-page.ts in the
  * content Worker.
  */
-export function Reader({ id }: { id: string }) {
-  const { version } = useRoute();
+export function Reader({ id, version }: { id: string; version: Shown | null }) {
   const detailed = useItem(id);
   const { data, error, refetch } = detailed;
   const { item, versions = [], itemBehind } = together(useListed(id), data);
@@ -66,7 +67,7 @@ export function Reader({ id }: { id: string }) {
       </Alone>
     );
   }
-  if (isOpen) return <Opened key={asked} item={item} versions={versions} />;
+  if (isOpen) return <Opened key={asked} item={item} versions={versions} version={version} />;
   if (!data && !error) {
     return (
       <div role="status" aria-label="Loading" className="fixed inset-0 bg-background">
@@ -94,11 +95,7 @@ function Alone({ children }: { children: ReactNode }) {
     <div data-scroll className="fixed inset-0 flex flex-col overflow-auto bg-background">
       <header className="flex h-16 shrink-0 items-center gap-2 px-5 two:px-8">
         <Logo />
-        <ButtonLink
-          variant="ghost"
-          to={{ page: "library" }}
-          className="ml-auto text-muted-foreground"
-        >
+        <ButtonLink variant="ghost" to="/" className="ml-auto text-muted-foreground">
           Library
         </ButtonLink>
         <ThemeButton />
@@ -110,7 +107,11 @@ function Alone({ children }: { children: ReactNode }) {
   );
 }
 
-type OpenedProps = { item: ItemSummary; versions: readonly VersionSummary[] };
+type OpenedProps = {
+  item: ItemSummary;
+  versions: readonly VersionSummary[];
+  version: Shown | null;
+};
 
 /** Everything the page says about itself, as long as it is the same page. */
 const facts = (item: ItemSummary, versions: readonly VersionSummary[], shown: Shown) => ({
@@ -124,8 +125,8 @@ const facts = (item: ItemSummary, versions: readonly VersionSummary[], shown: Sh
         (shown === item.latestVersion ? item.publishedAt : null)),
 });
 
-function Opened({ item, versions }: OpenedProps) {
-  const { version } = useRoute();
+function Opened({ item, versions, version }: OpenedProps) {
+  const navigate = useNavigate();
   const signedOut = useSignedOut();
   const latest = latestOf(item);
   // What is published or saved meanwhile must not take away what somebody is working with.
@@ -155,9 +156,10 @@ function Opened({ item, versions }: OpenedProps) {
     ? {
         text: "Your sign-in has expired.",
         button: (
-          <ButtonLink variant="outline" size="sm" to="/" apart>
+          // In another tab, so that this one keeps what is in it.
+          <ButtonAnchor variant="outline" size="sm" href="/" target="_blank" rel="noopener">
             Sign in again
-          </ButtonLink>
+          </ButtonAnchor>
         ),
       }
     : next
@@ -169,7 +171,7 @@ function Opened({ item, versions }: OpenedProps) {
               onClick={() => {
                 // The draft was asked for by its address, and there is none any more.
                 if (version === "draft" && next !== "draft")
-                  go({ page: "read", item: item.id, version: null }, "replace");
+                  navigate({ to: "/artifact/$id/read", params: { id: item.id }, replace: true });
                 else setHeld(facts(item, versions, next));
               }}
             >
@@ -229,18 +231,19 @@ function Opened({ item, versions }: OpenedProps) {
                 )}
               </p>
               {version !== null && version !== "draft" && (
-                <ButtonLink
+                <PageLink
+                  item={item}
+                  version={null}
                   variant="ghost"
                   size="sm"
                   // Its room is kept, as a newer one may come out.
                   className={cn("shrink-0", !isOld && "invisible")}
-                  to={item.shareUrl ?? { page: "read", item: item.id, version: null }}
                 >
                   <span>
                     See v{latest}
                     <span className="max-two:sr-only">, the latest</span>
                   </span>
-                </ButtonLink>
+                </PageLink>
               )}
             </div>
           </Swap>
@@ -255,7 +258,9 @@ function Opened({ item, versions }: OpenedProps) {
           )}
           <ButtonLink
             variant="ghost"
-            to={{ page: "library", item: item.id, detail: true, version }}
+            to="/artifact/$id"
+            params={{ id: item.id }}
+            search={searchFor(version)}
             className="text-muted-foreground"
           >
             Manage

@@ -1,8 +1,8 @@
 import type { SystemStatus } from "@keepstuff/core";
+import { Link } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useSyncExternalStore } from "react";
 import { isSignedOut, onSignIn } from "../api.ts";
 import { queryClient, useItems, useSystem } from "../queries.ts";
-import { linkTo, useRoute } from "../route.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
 const BACKUP_WARNING_MS = 2 * DAY;
@@ -135,22 +135,20 @@ export function useProblems(): Problem[] {
 const LINK = "underline underline-offset-3";
 
 function SettingsLink() {
-  useRoute();
   return (
-    <a {...linkTo({ page: "settings" })} className={LINK}>
+    <Link to="/settings" className={LINK}>
       Settings
-    </a>
+    </Link>
   );
 }
 
 /** A link to an item, by its title if that is known. */
 export function ItemLink({ id }: { id: string }) {
-  useRoute();
   const title = useItems().data?.find((item) => item.id === id)?.title;
   return (
-    <a {...linkTo({ page: "library", item: id, detail: true })} className={LINK}>
+    <Link to="/artifact/$id" params={{ id }} className={LINK}>
       {title ?? id}
-    </a>
+    </Link>
   );
 }
 

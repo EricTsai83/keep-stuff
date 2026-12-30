@@ -1,9 +1,9 @@
+import { useMatch } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ChevronDown, Moon, Sun, TriangleAlert } from "lucide-react";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { type Route, useRoute } from "../route.ts";
 import { setTheme, useTheme } from "../theme.ts";
-import { ButtonLink } from "./button-link.tsx";
+import { ButtonAnchor, ButtonLink } from "./button-link.tsx";
 import { useProblems } from "./health.tsx";
 import { Hint } from "./hint.tsx";
 import { Button } from "./ui/button.tsx";
@@ -52,24 +52,14 @@ export function ThemeButton() {
 }
 
 export function Header() {
-  const { page } = useRoute();
+  const inLibrary = !!useMatch({ from: "/_owner/_library", shouldThrow: false });
   const attention = useProblems().some(({ everywhere }) => !everywhere);
-  const link = (name: string, to: Partial<Route> | string) => (
-    <ButtonLink
-      variant="ghost"
-      size="sm"
-      to={to}
-      current={typeof to !== "string" && page === to.page}
-      className="text-muted-foreground hover:bg-hover aria-[current]:bg-accent aria-[current]:text-foreground max-two:px-2"
-    >
-      {name}
-      {name === "Settings" && attention && (
-        <span className="size-1.5 rounded-full bg-warning">
-          <span className="sr-only">needs attention</span>
-        </span>
-      )}
-    </ButtonLink>
-  );
+  const look = {
+    variant: "ghost",
+    size: "sm",
+    className:
+      "text-muted-foreground hover:bg-hover aria-[current]:bg-accent aria-[current]:text-foreground max-two:px-2",
+  } as const;
   return (
     <header
       data-part="header"
@@ -79,9 +69,26 @@ export function Header() {
         <Logo short />
       </span>
       <nav aria-label="Main" className="flex min-w-0 flex-1 flex-wrap gap-0.5">
-        {link("Library", { page: "library" })}
-        {link("Public list", "/explore/")}
-        {link("Settings", { page: "settings" })}
+        {/* The router would take every address for a part of this one. */}
+        <ButtonLink
+          {...look}
+          to="/"
+          activeOptions={{ exact: true }}
+          aria-current={inLibrary ? "page" : undefined}
+        >
+          Library
+        </ButtonLink>
+        <ButtonAnchor {...look} href="/explore/">
+          Public list
+        </ButtonAnchor>
+        <ButtonLink {...look} to="/settings">
+          Settings
+          {attention && (
+            <span className="size-1.5 rounded-full bg-warning">
+              <span className="sr-only">needs attention</span>
+            </span>
+          )}
+        </ButtonLink>
       </nav>
       <ThemeButton />
     </header>
