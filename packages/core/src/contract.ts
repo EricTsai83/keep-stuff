@@ -257,6 +257,14 @@ const itemSummary = {
   draftFingerprint: NullableString,
   /** The draft differs from the latest version. */
   hasUnpublishedChanges: Schema.Boolean,
+  /** What the draft would change it to. Only there if something is published already. */
+  draft: Schema.optional(
+    Schema.Struct({
+      title: Schema.String,
+      summary: Schema.String,
+      tags: Schema.Array(Schema.String),
+    }),
+  ),
   updatedAt: Schema.String,
   shareUrl: NullableString,
   manageUrl: Schema.String,

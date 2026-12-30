@@ -15,7 +15,9 @@ async function find(page: Page, word: string) {
 }
 async function shareWith(page: Page, name: string) {
   await panel(page).getByRole("combobox", { name: "Who can view" }).click();
-  await page.getByRole("option", { name }).click();
+  const option = page.getByRole("option", { name });
+  await expect(option).toBeEnabled();
+  await option.click();
 }
 async function askToDelete(page: Page) {
   await panel(page).getByRole("button", { name: "More actions" }).click();
@@ -121,6 +123,111 @@ test("a page opens on its own while nobody else may see it", async ({ page, cli,
   await expect(preview(page)).toHaveText("還沒分享");
 });
 
+test("what is published or saved meanwhile does not take a page away", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  const input = '<input aria-label="Notes">';
+  const { id } = await cli.create(await writePage("第一版", input));
+  const work = page.frameLocator("iframe");
+  const save = async (title: string, revision: number) =>
+    cli.run(
+      ...["save", await writePage(title, input), "--id", id, "--title", title],
+      ...["--expected-revision", String(revision)],
+    );
+  /** Long enough for a new address, and for asking what is new. */
+  const later = async () => {
+    await page.waitForTimeout(1100); // An address made in the same second is the same one.
+    await page.clock.fastForward("56:00");
+    await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  };
+  await page.clock.install();
+  await page.goto(`/artifact/${id}/read`);
+  await work.getByLabel("Notes").fill("half done");
+  await later();
+  await expect(page.getByText("open for a while")).toBeVisible();
+  await cli.run(
+    ...["publish", await writePage("第二版"), "--id", id, "--title", "第二版"],
+    ...["--expected-version", "1"],
+  );
+  await later();
+  await expect(page.getByText("v2 is out")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("第一版");
+  await expect(work.getByLabel("Notes")).toHaveValue("half done");
+  await page.getByRole("button", { name: "Update" }).click();
+  await expect(work.getByRole("heading")).toHaveText("第二版");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("第二版");
+
+  await save("草稿二", 0);
+  await page.goto(`/artifact/${id}/read?version=draft`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("草稿二");
+  await work.getByLabel("Notes").fill("half done");
+  await save("草稿三", 1);
+  await later();
+  await expect(page.getByText("The draft was saved again")).toBeVisible();
+  await expect(work.getByLabel("Notes")).toHaveValue("half done");
+  await page.getByRole("button", { name: "Update" }).click();
+  await expect(work.getByRole("heading")).toHaveText("草稿三");
+});
+
+test("sharing waits until it can say which older versions would be open", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  const { id } = await cli.create(await writePage("舊版"));
+  const detail = new RegExp(`/admin/api/items/${id}$`);
+  await page.goto(`/artifact/${id}`);
+  const before = await (await page.request.get(`/admin/api/items/${id}`)).text();
+  await cli.publish(id, await writePage("新版"), 1);
+  // The history arrives late, and the list already knows the new version.
+  let count = 0;
+  await page.route(detail, async (route) => {
+    if (++count === 1) return route.fulfill({ contentType: "application/json", body: before });
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    return route.continue();
+  });
+  await page.reload();
+  await shareWith(page, "Link only");
+  await expect(question(page)).toContainText("Readers see v2");
+  await expect(question(page)).toContainText("this older version");
+});
+
+test("words that only the draft has find the item", async ({ page, cli, word, writePage }) => {
+  const { id } = await cli.create(await writePage("已發布"));
+  await cli.run(
+    ...["save", await writePage("草稿"), "--id", id, "--title", `改名 ${word}`],
+    ...["--expected-revision", "0"],
+  );
+  await page.goto("/");
+  await find(page, word);
+  await expect(rows(page)).toContainText("已發布");
+  await expect(rows(page)).toContainText(`In the draft: 改名 ${word}`);
+});
+
+test("a page that takes the focus later does not interrupt typing", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  const greedy =
+    '<input><script>for (const ms of [650, 1600, 2500]) setTimeout(() => document.querySelector("input").focus(), ms)</script>';
+  const { id } = await cli.create(await writePage("搶焦點", greedy));
+  await page.goto("/");
+  const search = page.getByRole("searchbox", { name: "Search your library" });
+  await expect(page.locator(`[data-item="${id}"]`)).toBeVisible();
+  await page.locator(`[data-item="${id}"]`).click();
+  // Tab was the last key before the field had the focus.
+  await page.keyboard.press("Shift+Tab");
+  await search.focus();
+  await expect(preview(page)).toHaveText("搶焦點");
+  const text = "some words that nobody should lose";
+  await search.pressSequentially(text, { delay: 90 });
+  await expect(search).toHaveValue(text);
+  await expect(search).toBeFocused();
+});
+
 test("a thumbnail is the page itself, and never takes the focus", async ({
   page,
   cli,
@@ -135,7 +242,7 @@ test("a thumbnail is the page itself, and never takes the focus", async ({
   await expect(preview(page)).toBeVisible();
   await page.waitForTimeout(500);
   await expect(search).toBeFocused();
-  await page.keyboard.type(word);
+  await page.keyboard.type(word, { delay: 50 });
   await expect(rows(page)).toHaveCount(2);
 
   await page.getByRole("button", { name: "Thumbnails" }).click();
@@ -243,5 +350,31 @@ test.describe("on a phone, in dark mode", () => {
     await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}`);
     await page.goBack();
     await expect(page.locator(`[data-item="${id}"]`)).toBeVisible();
+  });
+
+  test("links inside a page do not get in the way back to the list", async ({
+    page,
+    cli,
+    writePage,
+  }) => {
+    const links = '<a href="#end">Down</a><p id="end">End</p>';
+    const { id } = await cli.create(await writePage("目錄", links));
+    const row = page.locator(`[data-item="${id}"]`);
+    await page.goto("/");
+    for (let round = 0; round < 2; round++) {
+      await row.click();
+      await panel(page).frameLocator("iframe").getByRole("link", { name: "Down" }).click();
+      await page.waitForTimeout(200);
+      await panel(page).getByRole("button", { name: "Library" }).click();
+      await expect(row).toBeVisible();
+      await expect(page).toHaveURL(`${SITE_ORIGIN}/`);
+    }
+    // And the next step back still closes what is on top.
+    await row.click();
+    await askToDelete(page);
+    await expect(question(page)).toBeVisible();
+    await page.goBack();
+    await expect(question(page)).toHaveCount(0);
+    await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}`);
   });
 });

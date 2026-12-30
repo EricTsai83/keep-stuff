@@ -48,12 +48,15 @@ export const targetOf = (item: Item, shown: Shown): PreviewTarget =>
 export const isShared = (item: Pick<ItemSummary, "visibility">) => item.visibility !== "private";
 export const nameOf = (shown: Shown) => (shown === "draft" ? "Draft" : `v${shown}`);
 
-/** Every version keeps the title it was published with. */
+/** Every version keeps the title it was published with, and a draft may have another one. */
 export const titleOf = (
   item: ItemSummary,
   versions: readonly VersionSummary[] | undefined,
   shown: Shown | null,
-) => versions?.find(({ version }) => version === shown)?.title ?? item.title;
+) =>
+  (shown === "draft"
+    ? item.draft?.title
+    : versions?.find(({ version }) => version === shown)?.title) ?? item.title;
 
 /** The words of a search that are in a text. */
 export const within = (text: string, query: string) =>
@@ -64,9 +67,10 @@ export const within = (text: string, query: string) =>
 
 /** Every word has to appear somewhere, in any order, as in the search of the API. */
 export function matches(item: ItemSummary, query: string): boolean {
-  const { id, title, summary, tags, visibility } = item;
+  const { id, title, summary, tags, visibility, draft } = item;
   const state = [VISIBILITY[visibility].name, draftAt(item) ? "draft" : ""];
-  const text = [title, summary, ...tags, id, ...state].join(" ").toLowerCase();
+  const drafted = draft ? [draft.title, draft.summary, ...draft.tags] : [];
+  const text = [title, summary, ...tags, id, ...state, ...drafted].join(" ").toLowerCase();
   return query
     .toLowerCase()
     .split(/\s+/)

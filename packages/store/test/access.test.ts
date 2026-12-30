@@ -224,4 +224,10 @@ it("gives no two working tokens names that look the same", async () => {
   await create("Codex on Mac mini");
   await revokeToken(store, actor, summary.id);
   await create("Codex on MacBook");
+
+  const names = ["Pi", "pi", "PI ", "p\u200bi"];
+  const results = await Promise.allSettled([...names, "Other"].map(create));
+  expect(results.filter(({ status }) => status === "fulfilled")).toHaveLength(2);
+  const left = (await listTokens(store, actor)).map(({ name }) => name.toLowerCase());
+  expect(left.filter((name) => name.startsWith("p"))).toHaveLength(1);
 });

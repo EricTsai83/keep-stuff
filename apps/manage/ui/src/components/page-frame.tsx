@@ -1,12 +1,12 @@
-import { type ItemSummary, WORK_SANDBOX } from "@keepstuff/core";
+import { type ItemSummary, type PreviewTarget, WORK_SANDBOX } from "@keepstuff/core";
 import { cn } from "cn";
 import { FileText } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { focusLater, neverFocus } from "../../../../content/public/_keepstuff/focus.js";
 import { addThumbnail, HEIGHT, WIDTH } from "../../../../content/public/_keepstuff/thumbnails.js";
 import { latestOf, targetOf } from "../library.ts";
 import { useMaintenance, usePreview } from "../queries.ts";
-import type { Shown } from "../route.ts";
+import { Button } from "./ui/button.tsx";
 
 /** The page of an item as a small picture, or a plain sheet while there is none. */
 export function Thumbnail({ item, className }: { item: ItemSummary; className?: string }) {
@@ -31,7 +31,7 @@ export function Thumbnail({ item, className }: { item: ItemSummary; className?: 
   }, []);
   const closed = useMaintenance();
   const preview = usePreview(item.id, targetOf(item, latestOf(item)), { on: on && !closed });
-  const { data, isError } = preview;
+  const { url, isError } = preview;
   useEffect(() => {
     if (isError || closed) turn.current?.loaded();
   }, [isError, closed]);
@@ -44,11 +44,11 @@ export function Thumbnail({ item, className }: { item: ItemSummary; className?: 
       aria-hidden
       className={cn("relative block overflow-hidden bg-background", className)}
     >
-      {on && data && !closed && (
+      {on && url && !closed && (
         <iframe
           ref={neverFocus}
-          key={data.url}
-          src={data.url}
+          key={url}
+          src={url}
           title="Thumbnail"
           tabIndex={-1}
           sandbox="allow-scripts"
@@ -71,8 +71,8 @@ export function Thumbnail({ item, className }: { item: ItemSummary; className?: 
 }
 
 type PageProps = {
-  item: ItemSummary;
-  shown: Shown;
+  id: string;
+  target: PreviewTarget;
   title: string;
   className?: string;
   /** Shown next to other things, whose focus it may not take while it loads. */
@@ -82,25 +82,83 @@ type PageProps = {
   failed: (retry: () => void) => ReactNode;
 };
 
-/** A version or draft at its full size, in which everything works. */
-export function Page({ item, shown, title, className, calm, wait, failed }: PageProps) {
-  const { data, error, refetch } = usePreview(item.id, targetOf(item, shown), { on: true });
+/**
+ * A version or draft at its full size, in which everything works. Its address expires, but loading
+ * it again would throw away what somebody did in there. So the page stays until they say so.
+ */
+export function Page({ id, target, title, className, calm, wait, failed }: PageProps) {
+  const { url, error, refetch } = usePreview(id, target, { on: true });
+  const name = `${id} ${target.type} ${target.number}`;
+  const [held, setHeld] = useState({ name: "", url: "" });
   const [ready, setReady] = useState("");
-  if (!data) return error ? failed(refetch) : wait;
+  const frame = useRef<HTMLIFrameElement>(null);
+  /** Somebody was in there. */
+  const used = useRef("");
+  useEffect(() => {
+    const look = () =>
+      // A moment later, as a page that took the focus by itself has to give it back.
+      setTimeout(() => {
+        const element = frame.current;
+        if (element && document.activeElement === element)
+          used.current = element.getAttribute("src") ?? "";
+      }, 50);
+    addEventListener("blur", look);
+    return () => removeEventListener("blur", look);
+  }, []);
+  const attach = useCallback(
+    (element: HTMLIFrameElement) => {
+      frame.current = element;
+      const release = calm ? focusLater(element) : null;
+      return () => {
+        frame.current = null;
+        release?.();
+      };
+    },
+    [calm],
+  );
+  const isOther = held.name !== name;
+  const isLate = !isOther && !!url && url !== held.url;
+  const renew = () => url && setHeld({ name, url });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when there is another address.
+  useEffect(() => {
+    if (isOther || (calm && isLate && used.current !== held.url)) renew();
+  }, [name, url]);
+
+  if (isOther) return !url && error ? failed(refetch) : wait;
   return (
     <>
-      {ready !== data.url && wait}
+      {isLate && (
+        <Bar text="This page has been open for a while, so its links may not work any more.">
+          <Button size="sm" onClick={renew}>
+            Load it again
+          </Button>
+        </Bar>
+      )}
+      {ready !== held.url && wait}
       <iframe
-        ref={calm ? focusLater : undefined}
-        key={data.url}
-        src={data.url}
+        ref={attach}
+        key={held.url}
+        src={held.url}
         title={title}
         sandbox={WORK_SANDBOX}
         referrerPolicy="no-referrer"
-        onLoad={() => setReady(data.url)}
+        onLoad={() => setReady(held.url)}
         // Not `hidden`, as some pages measure themselves while they load.
-        className={cn(className, ready !== data.url && "pointer-events-none absolute opacity-0")}
+        className={cn(className, ready !== held.url && "pointer-events-none absolute opacity-0")}
       />
     </>
+  );
+}
+
+/** Something about the page below, and what can be done about it. */
+export function Bar({ text, children }: { text: string; children: ReactNode }) {
+  return (
+    <div
+      role="status"
+      className="flex shrink-0 flex-wrap items-center gap-x-3 border-b bg-accent px-4 py-1.5"
+    >
+      <p className="flex-1 basis-36">{text}</p>
+      <span className="ml-auto">{children}</span>
+    </div>
   );
 }

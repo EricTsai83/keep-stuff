@@ -25,6 +25,7 @@ export type LibraryItem = {
   draftUpdatedAt: string | null;
   draftFingerprint: string | null;
   hasUnpublishedChanges: boolean;
+  draft?: { title: string; summary: string; tags: string[] };
   updatedAt: string;
 };
 
@@ -49,6 +50,9 @@ type ItemRow = {
   draft_updated_at: string | null;
   draft_fingerprint: string | null;
   has_unpublished_changes: number;
+  draft_title: string | null;
+  draft_summary: string | null;
+  draft_tags: string | null;
   updated_at: string;
 };
 
@@ -58,6 +62,7 @@ const ITEMS = `
          COALESCE(v.title, d.title) AS title, COALESCE(v.summary, d.summary) AS summary,
          COALESCE(v.tags, d.tags) AS tags, v.published_at, d.updated_at AS draft_updated_at,
          d.fingerprint AS draft_fingerprint,
+         d.title AS draft_title, d.summary AS draft_summary, d.tags AS draft_tags,
          d.item_id IS NOT NULL AND d.fingerprint IS NOT v.fingerprint
            AND (v.published_at IS NULL OR d.updated_at > v.published_at) AS has_unpublished_changes
   FROM items i
@@ -78,6 +83,14 @@ const toItem = (row: ItemRow): LibraryItem => ({
   draftUpdatedAt: row.draft_updated_at,
   draftFingerprint: row.draft_fingerprint,
   hasUnpublishedChanges: row.has_unpublished_changes === 1,
+  ...(row.has_unpublished_changes === 1 &&
+    row.latest_version > 0 && {
+      draft: {
+        title: row.draft_title ?? "",
+        summary: row.draft_summary ?? "",
+        tags: JSON.parse(row.draft_tags ?? "[]"),
+      },
+    }),
   updatedAt: row.updated_at,
 });
 

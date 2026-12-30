@@ -1,7 +1,8 @@
 /**
  * A thumbnail is the page itself, made small. That needs no pictures to be made and kept, and is
  * never out of date. But every one of them runs its own scripts, so only a few load at the same
- * moment, and those that are out of sight make room for others.
+ * moment, those that are out of sight make room for others, and a very large screen that shows
+ * more than the limit keeps an empty sheet for the rest.
  *
  * The public list and the management UI use the same rules.
  *
@@ -18,7 +19,10 @@ export const HEIGHT = 800;
 
 const NARROW = matchMedia("(width < 43.75rem)");
 const AT_ONCE = 3;
+/** With those that are out of sight, which are there again at once on the way back. */
 const most = () => (NARROW.matches ? 10 : 24);
+/** With all of them in sight. */
+const limit = () => (NARROW.matches ? 16 : 40);
 /** A page that never finishes loading must not hold up the others. */
 const PATIENCE_MS = 8000;
 
@@ -31,13 +35,18 @@ const count = (/** @type {Thumbnail["state"]} */ state) =>
   [...all].filter((one) => one.state === state).length;
 
 function plan() {
+  makeRoom();
   for (const one of all) {
-    if (count("loading") >= AT_ONCE) break;
+    if (count("loading") >= AT_ONCE || count("loading") + count("ready") >= limit()) break;
     if (!one.visible || one.state !== "waiting") continue;
     one.state = "loading";
     one.show(true);
     setTimeout(() => finish(one), PATIENCE_MS);
   }
+  makeRoom();
+}
+
+function makeRoom() {
   for (const one of all) {
     if (count("loading") + count("ready") <= most()) break;
     if (one.visible || one.state === "waiting") continue;

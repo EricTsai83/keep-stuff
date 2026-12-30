@@ -144,6 +144,14 @@ it("saves drafts with their own conflict check, then publishes the reviewed one"
   const published = await publishVersion(store, actor, "draft", input);
   expect(await publishVersion(store, actor, "draft", input)).toEqual(published);
   expect((await getItem(store, actor, "draft")).item.hasUnpublishedChanges).toBe(false);
+
+  // What a newer draft says comes along, as a search finds the item by it.
+  expect((await getItem(store, actor, "draft")).item.draft).toBeUndefined();
+  await save(2, "d3");
+  expect((await getItem(store, actor, "draft")).item).toMatchObject({
+    title: "d2",
+    draft: { title: "d3", tags: ["tag"] },
+  });
 });
 
 it("lets one of several concurrent saves win", async () => {

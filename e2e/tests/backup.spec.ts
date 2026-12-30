@@ -61,6 +61,11 @@ test("a backup restores into an empty installation, and deleted items stay delet
   // Replaying the journal on top of the restored database changes nothing.
   await page.goto(`${RESTORE_ORIGIN}/settings`);
   await page.getByRole("button", { name: "Start rebuild" }).click();
+  // It goes on while another page is open.
+  const pages = page.getByRole("navigation");
+  await pages.getByRole("link", { name: "Library" }).click();
+  await expect(page.getByRole("searchbox")).toBeVisible();
+  await pages.getByRole("link", { name: "Settings" }).click();
   await expect(page.getByText(/^Finished: \d+ records, and no files are missing/)).toBeVisible();
   expect(await target.run("history", id)).toMatchObject({
     latestVersion: 2,

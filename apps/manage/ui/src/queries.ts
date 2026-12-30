@@ -45,14 +45,17 @@ export const useMaintenance = () => useSystem().data?.maintenance ?? false;
 const PREVIEW_MS = (PREVIEW_LIFETIME_SECONDS - 5 * 60) * 1000;
 
 /** The address of a version or draft that only works for a while, and needs no sign-in. */
-export const usePreview = (id: string, target: PreviewTarget, options: { on: boolean }) =>
-  useQuery({
+export function usePreview(id: string, target: PreviewTarget, options: { on: boolean }) {
+  const { data, isStale, isFetching, ...rest } = useQuery({
     queryKey: ["preview", id, target.type, target.number],
     queryFn: () => api.createPreview(id, target),
     enabled: options.on,
     staleTime: PREVIEW_MS,
     refetchInterval: PREVIEW_MS,
   });
+  // One from long ago may not work any more, so it is not worth a try while another is on its way.
+  return { ...rest, url: isStale && isFetching ? undefined : data?.url };
+}
 
 /**
  * After a change, and when someone else changed something. Previews stay: a version never changes,

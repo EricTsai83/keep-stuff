@@ -18,30 +18,40 @@ import { type Actor, now } from "./state.ts";
 const LAST_USED_PRECISION_MS = 60 * 60 * 1000;
 
 /**
- * The token itself is returned once and only its hash is stored. Two requests at the same moment
- * could still use one name, which only makes them harder to tell apart.
+ * The token itself is returned once and only its hash is stored. SQL cannot tell which names look
+ * alike, so the token is only added while the others are still those that were compared.
  */
 export const createToken = Effect.fn("createToken")(function* (
   actor: Actor,
   { name, scopes }: CreateTokenInput,
 ) {
   const key = tokenNameKey(name);
-  if ((yield* listTokens(actor)).some((other) => tokenNameKey(other.name) === key)) {
-    return yield* new InvalidInput({ message: "Another token has this name" });
-  }
   const token = createApiToken();
   const createdAt = yield* now;
   const summary = { id: crypto.randomUUID(), name, scopes, createdAt, lastUsedAt: null };
-  yield* run(
-    `INSERT INTO api_tokens (id, workspace_id, name, token_hash, scopes, created_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6)`,
-    summary.id,
-    actor.workspaceId,
-    name,
-    yield* sha256Hex(token),
-    JSON.stringify(scopes),
-    createdAt,
-  );
+  const hash = yield* sha256Hex(token);
+  let added = 0;
+  while (added === 0) {
+    const others = yield* listTokens(actor);
+    if (others.some((other) => tokenNameKey(other.name) === key)) {
+      return yield* new InvalidInput({ message: "Another token has this name" });
+    }
+    added = yield* run(
+      `INSERT INTO api_tokens (id, workspace_id, name, token_hash, scopes, created_at)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6
+       WHERE NOT EXISTS (
+         SELECT 1 FROM api_tokens
+         WHERE workspace_id = ?2 AND revoked_at IS NULL
+           AND id NOT IN (SELECT value FROM json_each(?7)))`,
+      summary.id,
+      actor.workspaceId,
+      name,
+      hash,
+      JSON.stringify(scopes),
+      createdAt,
+      JSON.stringify(others.map(({ id }) => id)),
+    );
+  }
   return { token, summary } satisfies CreatedToken;
 });
 

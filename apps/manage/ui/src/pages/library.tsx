@@ -146,6 +146,16 @@ export function Library() {
   const summary = all.find((item) => item.id === openId);
   const detailed = useItem(openId);
   const selected = isGone(detailed.error) ? undefined : newest(summary, detailed.data);
+  // The list may know a version that the history doesn't have yet. Sharing then has to wait: the
+  // question says what else would be open to others.
+  const isBehind =
+    !!selected && !!detailed.data && detailed.data.latestVersion !== selected.latestVersion;
+  const versions = isBehind ? undefined : detailed.data?.versions;
+  const { refetch: catchUp } = detailed;
+  const newer = isBehind ? selected.updatedAt : null;
+  useEffect(() => {
+    if (newer) catchUp();
+  }, [newer, catchUp]);
   const listed = found.some((item) => item.id === openId);
   /** Which item was seen in the list as it is now. */
   const seenHere = useRef<string | null>(null);
@@ -285,8 +295,7 @@ export function Library() {
     go({ item: to.dataset.item ?? null, detail: !NARROW.matches }, "replace");
   };
 
-  const title =
-    selected && detail ? titleOf(selected, detailed.data?.versions, version) : "Library";
+  const title = selected && detail ? titleOf(selected, versions, version) : "Library";
   useEffect(() => {
     document.title = `${title} · KeepStuff`;
   }, [title]);
@@ -575,7 +584,7 @@ export function Library() {
             <ItemPanel
               key={selected.id}
               item={selected}
-              versions={detailed.data?.versions}
+              versions={versions}
               failure={detailed.error}
               retry={() => detailed.refetch()}
               remove={() => {

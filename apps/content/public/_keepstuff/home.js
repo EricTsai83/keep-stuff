@@ -30,13 +30,16 @@ function listen() {
     const query = search.value.trim();
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     let shown = 0;
+    /** @type {HTMLElement[]} */
+    const marked = [];
     for (const { element, parts, text } of items) {
       const isFound = words.every((word) => text.includes(word));
       element.hidden = !isFound;
       if (!isFound) continue;
       shown++;
-      for (const { part, text } of parts) mark(part, text, words);
+      for (const { part, text } of parts) if (mark(part, text, words)) marked.push(part);
     }
+    showWhole(marked);
     byId("count").textContent = `${shown} ${shown === 1 ? "page" : "pages"}`;
     byId("none").hidden = shown > 0;
     byId("wanted").textContent = query;
@@ -62,13 +65,15 @@ function listen() {
 }
 
 /**
- * Shows why something was found, also where the text would be cut off before that.
+ * Shows why something was found, and says whether there is something to see.
  * @param {HTMLElement} part
  * @param {string} text
  * @param {string[]} words
  */
 function mark(part, text, words) {
-  part.classList.remove("whole");
+  const before = part.querySelector("mark") !== null;
+  if (!before && words.length === 0) return false;
+  part.closest("[data-clip]")?.classList.remove("whole");
   // Longer ones first, or a shorter one inside would be marked instead.
   const pattern = [...words]
     .sort((a, b) => b.length - a.length)
@@ -83,14 +88,26 @@ function mark(part, text, words) {
       return found;
     }),
   );
-  const box = /** @type {HTMLElement} */ (part.closest("[data-clip]"));
-  box.classList.remove("whole");
-  const { right, bottom } = box.getBoundingClientRect();
-  const isCut = [...part.querySelectorAll("mark")].some((found) => {
-    const own = found.getBoundingClientRect();
-    return own.right > right + 1 || own.bottom > bottom + 2;
+  return pieces.length > 1;
+}
+
+/**
+ * Shows all of a text that would be cut off before what was found. Measures everything before it
+ * changes anything, or the browser would lay out the whole list again for every text.
+ * @param {HTMLElement[]} parts
+ */
+function showWhole(parts) {
+  const cut = parts.flatMap((part) => {
+    const box = part.closest("[data-clip]");
+    if (!box) return [];
+    const { right, bottom } = box.getBoundingClientRect();
+    const isCut = [...part.querySelectorAll("mark")].some((found) => {
+      const own = found.getBoundingClientRect();
+      return own.right > right + 1 || own.bottom > bottom + 2;
+    });
+    return isCut ? [box] : [];
   });
-  box.classList.toggle("whole", isCut);
+  for (const box of cut) box.classList.add("whole");
 }
 
 /** @param {HTMLElement} box */

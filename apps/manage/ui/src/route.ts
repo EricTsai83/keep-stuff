@@ -64,6 +64,19 @@ const hasPopup = () =>
   [
     ...document.querySelectorAll("[role=menu],[role=listbox],[role=dialog],[role=alertdialog]"),
   ].some((element) => element.closest("[data-open]"));
+/**
+ * The page in a preview has a history of its own, which the browser mixes with this one: one step
+ * back may only move inside that page. The Navigation API counts the steps of this page alone.
+ */
+const steps = "navigation" in window ? window.navigation : null;
+/** This entry, for a way back that does not count steps. */
+let key = steps?.currentEntry?.key;
+const arrive = (at: number) => {
+  index = at;
+  key = steps?.currentEntry?.key;
+};
+/** How long a browser without it may take for one step, before it is clear that nothing comes. */
+const PATIENCE_MS = 500;
 let returning = false;
 /** Asked for by the page itself. */
 let closing = false;
@@ -81,13 +94,14 @@ addEventListener("popstate", () => {
   // answered stays, and so does a token nobody has copied.
   if (hasPopup() && !closing) {
     returning = true;
-    history.go(index - to);
+    if (steps && key) steps.traverseTo(key);
+    else history.go(index - to);
     const press = new KeyboardEvent("keydown", { key: "Escape", bubbles: true });
     (document.activeElement ?? document.body).dispatchEvent(press);
     return;
   }
   closing = false;
-  index = to;
+  arrive(to);
   const next = parse();
   // Back in the list, the item that was open stays selected.
   const closed = route.page === "library" && route.detail && next.page === "library";
@@ -118,20 +132,28 @@ export function go(next: Partial<Route>, how: "push" | "replace" = "push") {
   route = after(next);
   const { item } = route;
   if (how === "push") {
-    index++;
-    history.pushState({ fromList, index, item }, "", address(route));
+    history.pushState({ fromList, index: index + 1, item }, "", address(route));
+    arrive(index + 1);
   } else history.replaceState({ ...entry(), item }, "", address(route));
   tell();
 }
 
 /** Closes an item on a narrow screen, without leaving a second copy of the list behind. */
 export function closeItem(next?: string | null) {
-  if (entry().fromList && route.detail) {
-    instead = next;
-    closing = true;
-    history.back();
-  } else {
+  const close = () =>
     go({ ...(next !== undefined && { item: next }), detail: false, version: null }, "replace");
+  if (!entry().fromList || !route.detail) return close();
+  instead = next;
+  closing = true;
+  if (steps) steps.back();
+  else {
+    history.back();
+    setTimeout(() => {
+      if (!closing) return;
+      closing = false;
+      instead = undefined;
+      close();
+    }, PATIENCE_MS);
   }
 }
 

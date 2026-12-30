@@ -1,6 +1,6 @@
 import type { RebuildPhase, RebuildStep } from "@keepstuff/core";
-import { useMutation } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
+import { toast } from "sonner";
 import { ApiError, api, isConflict } from "../../api.ts";
 import { Busy } from "../../components/busy.tsx";
 import { ItemLink } from "../../components/health.tsx";
@@ -35,24 +35,42 @@ async function replay(onStep: (progress: Progress) => void): Promise<Result> {
   return result;
 }
 
-export function Rebuild() {
-  const [progress, setProgress] = useState<Progress>({ phase: "revocations", processed: 0 });
-  const { mutate, data, error, isPending, isIdle } = useMutation({
-    mutationFn: () => {
-      setProgress({ phase: "revocations", processed: 0 });
-      return replay(setProgress);
-    },
-    onSettled: () => queryClient.invalidateQueries(),
-  });
-  // It runs in this page, step by step, so closing the page would leave it half done.
-  useEffect(() => {
-    if (!isPending) return;
-    const stay = (event: BeforeUnloadEvent) => event.preventDefault();
-    addEventListener("beforeunload", stay);
-    return () => removeEventListener("beforeunload", stay);
-  }, [isPending]);
+type Run = { progress?: Progress; data?: Result; error?: Error };
 
-  const { phase, processed } = progress;
+// It runs in this tab, step by step, also while another page of the library is open. So it belongs
+// to the tab, and closing that would leave it half done.
+let current: Run = {};
+const listeners = new Set<() => void>();
+function change(next: Run) {
+  current = next;
+  for (const listener of listeners) listener();
+}
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+const stay = (event: BeforeUnloadEvent) => event.preventDefault();
+
+async function start() {
+  if (current.progress) return;
+  change({ progress: { phase: "revocations", processed: 0 } });
+  addEventListener("beforeunload", stay);
+  try {
+    change({ data: await replay((progress) => change({ progress })) });
+    if (listeners.size === 0) toast.success("The rebuild has finished. See Settings.");
+  } catch (error) {
+    change({ error: error as Error });
+    if (listeners.size === 0) toast.error("The rebuild stopped. See Settings.");
+  } finally {
+    removeEventListener("beforeunload", stay);
+    queryClient.invalidateQueries();
+  }
+}
+
+export function Rebuild() {
+  const { progress, data, error } = useSyncExternalStore(subscribe, () => current);
+  const isPending = !!progress;
+  const isIdle = !progress && !data && !error;
   return (
     <Section
       title="Rebuild from the backup records"
@@ -61,7 +79,7 @@ export function Rebuild() {
         <Button
           variant={data ? "outline" : "default"}
           aria-disabled={isPending || undefined}
-          onClick={() => !isPending && mutate()}
+          onClick={start}
         >
           <Busy busy={isPending} meanwhile="Rebuilding…">
             {isIdle ? "Start rebuild" : "Rebuild again"}
@@ -73,10 +91,10 @@ export function Rebuild() {
         {error && <Stopped error={error} />}
         <div role="status" className="flex flex-col gap-2.5 text-muted-foreground">
           {isIdle && <p>Not run since you opened this page.</p>}
-          {isPending && (
+          {progress && (
             <p>
-              {PHASES[phase]}… Step {ORDER.indexOf(phase) + 1} of {ORDER.length}, {processed}{" "}
-              records so far.
+              {PHASES[progress.phase]}… Step {ORDER.indexOf(progress.phase) + 1} of {ORDER.length},{" "}
+              {progress.processed} records so far.
             </p>
           )}
           {data && <Finished {...data} />}

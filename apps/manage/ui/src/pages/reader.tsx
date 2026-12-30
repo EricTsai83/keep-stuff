@@ -6,12 +6,21 @@ import { ButtonLink } from "../components/button-link.tsx";
 import { CopyButton } from "../components/copy.tsx";
 import { Logo, ThemeButton } from "../components/header.tsx";
 import { Failure, Message } from "../components/message.tsx";
-import { Page } from "../components/page-frame.tsx";
+import { Bar, Page } from "../components/page-frame.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Skeleton } from "../components/ui/skeleton.tsx";
-import { draftAt, exact, inline, isShared, latestOf, moment, titleOf } from "../library.ts";
+import {
+  draftAt,
+  exact,
+  inline,
+  isShared,
+  latestOf,
+  moment,
+  targetOf,
+  titleOf,
+} from "../library.ts";
 import { useItem, useMaintenance } from "../queries.ts";
-import { useRoute } from "../route.ts";
+import { go, type Shown, useRoute } from "../route.ts";
 
 /**
  * A page at its full size, for what only the owner can open: private pages, drafts and older
@@ -27,10 +36,14 @@ export function Reader({ id }: { id: string }) {
     (version === "draft"
       ? draftAt(data)
       : version === null || data.versions.some((one) => one.version === version));
-  const title = known ? titleOf(data, data.versions, version) : "Page not available";
+  // Once it is open it stays, also when the draft it shows is published or thrown away meanwhile.
+  const [opened, setOpened] = useState<string | null>(null);
+  const asked = String(version);
+  const isOpen = !!data && (!!known || opened === asked);
   useEffect(() => {
-    if (data || error) document.title = `${title} · KeepStuff`;
-  }, [data, error, title]);
+    if (isOpen) setOpened(asked);
+    else if (data || error) document.title = "Page not available · KeepStuff";
+  }, [isOpen, asked, data, error]);
 
   if (closed) {
     return (
@@ -43,7 +56,7 @@ export function Reader({ id }: { id: string }) {
       </Alone>
     );
   }
-  if (data && known) return <Opened item={data} versions={data.versions} title={title} />;
+  if (isOpen) return <Opened key={asked} item={data} versions={data.versions} />;
   if (!data && !error) {
     return (
       <div role="status" aria-label="Loading" className="fixed inset-0 bg-background">
@@ -87,19 +100,43 @@ function Alone({ children }: { children: ReactNode }) {
   );
 }
 
-type OpenedProps = { item: ItemSummary; versions: readonly VersionSummary[]; title: string };
+type OpenedProps = { item: ItemSummary; versions: readonly VersionSummary[] };
 
-function Opened({ item, versions, title }: OpenedProps) {
+/** Everything the page says about itself, as long as it is the same page. */
+const facts = (item: ItemSummary, versions: readonly VersionSummary[], shown: Shown) => ({
+  shown,
+  target: targetOf(item, shown),
+  title: titleOf(item, versions, shown),
+  at:
+    shown === "draft"
+      ? draftAt(item)
+      : (versions.find((one) => one.version === shown)?.publishedAt ?? null),
+});
+
+function Opened({ item, versions }: OpenedProps) {
   const { version } = useRoute();
-  // A version that is published meanwhile must not take away what somebody is working with.
-  const [held, setHeld] = useState(latestOf(item));
   const latest = latestOf(item);
-  const shown = version ?? held;
-  const showing = versions.find((one) => one.version === shown);
-  const at = shown === "draft" ? draftAt(item) : showing?.publishedAt;
+  // What is published or saved meanwhile must not take away what somebody is working with.
+  const [held, setHeld] = useState(() => facts(item, versions, version ?? latest));
+  const { shown, target, title, at } = held;
+  useEffect(() => {
+    document.title = `${title} · KeepStuff`;
+  }, [title]);
   const alone = shown === "draft" || !isShared(item);
-  const link = version === null ? item.shareUrl : showing?.versionUrl;
+  const link =
+    version === null ? item.shareUrl : versions.find((one) => one.version === version)?.versionUrl;
   const isOld = version !== null && version !== "draft" && version !== latest;
+  /** What is there now instead of what is shown. */
+  const next: Shown | null =
+    shown === "draft"
+      ? draftAt(item)
+        ? item.draftRevision === target.number
+          ? null
+          : "draft"
+        : latest
+      : version === null && shown !== latest
+        ? latest
+        : null;
   return (
     <div className="fixed inset-0 flex flex-col bg-background">
       <header className="flex min-h-12 shrink-0 items-center gap-3 border-b px-4 py-2 max-[30rem]:flex-wrap max-[30rem]:gap-y-1">
@@ -168,17 +205,27 @@ function Opened({ item, versions, title }: OpenedProps) {
           </ButtonLink>
         </Bar>
       )}
-      {version === null && held !== latest && (
-        <Bar text={`v${latest} is out. Updating starts the page over.`}>
-          <Button size="sm" onClick={() => setHeld(latest)}>
+      {next && (
+        <Bar
+          text={`${next === "draft" ? "The draft was saved again" : `v${next} is out`}. Updating starts the page over.`}
+        >
+          <Button
+            size="sm"
+            onClick={() => {
+              // The draft was asked for by its address, and there is none any more.
+              if (version === "draft" && next !== "draft")
+                go({ page: "read", item: item.id, version: null }, "replace");
+              else setHeld(facts(item, versions, next));
+            }}
+          >
             Update
           </Button>
         </Bar>
       )}
       <main className="relative flex min-h-0 flex-1 flex-col">
         <Page
-          item={item}
-          shown={shown}
+          id={item.id}
+          target={target}
           title={title}
           className="min-h-0 w-full flex-1"
           wait={<Skeleton className="absolute inset-0 rounded-none" />}
@@ -195,18 +242,6 @@ function Opened({ item, versions, title }: OpenedProps) {
           )}
         />
       </main>
-    </div>
-  );
-}
-
-function Bar({ text, children }: { text: string; children: ReactNode }) {
-  return (
-    <div
-      role="status"
-      className="flex shrink-0 flex-wrap items-center gap-x-3 border-b bg-accent px-4 py-1.5"
-    >
-      <p className="flex-1 basis-36">{text}</p>
-      <span className="ml-auto">{children}</span>
     </div>
   );
 }

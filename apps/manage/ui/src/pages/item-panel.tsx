@@ -43,6 +43,7 @@ import {
   latestOf,
   moment,
   nameOf,
+  targetOf,
   titleOf,
   VISIBILITY,
 } from "../library.ts";
@@ -330,8 +331,8 @@ export function ItemPanel({ item, versions, failure, retry, back, remove }: Prop
             <div data-part="preview" className="relative">
               <Page
                 calm
-                item={item}
-                shown={shown}
+                id={item.id}
+                target={targetOf(item, shown)}
                 title={`Preview of ${title}`}
                 className="block aspect-[8/5] w-full bg-background"
                 wait={<Skeleton className="aspect-[8/5] w-full rounded-none" />}

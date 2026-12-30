@@ -143,11 +143,15 @@ export function Reason({ item, query }: { item: ItemSummary; query: string }) {
   const rest = (text: string) => within(text, query).filter((word) => !explained.has(word));
   const summary = rest(item.summary);
   for (const word of summary) explained.add(word);
-  const others = [...item.tags, item.id].filter((text) => {
+  const isNew = (text: string) => {
     const found = rest(text);
     for (const word of found) explained.add(word);
     return found.length > 0;
-  });
+  };
+  const others = [...item.tags, item.id].filter(isNew);
+  // What only the draft says is not in the title above, so it needs to be told where it is from.
+  const { draft } = item;
+  const drafted = draft ? [draft.title, draft.summary, ...draft.tags].filter(isNew) : [];
   const lines = [
     { text: item.title, words: cut },
     { text: item.summary, words: summary },
@@ -162,7 +166,7 @@ export function Reason({ item, query }: { item: ItemSummary; query: string }) {
   return (
     <span
       ref={self}
-      hidden={last < 0 && !more}
+      hidden={last < 0 && !more && drafted.length === 0}
       className="flex min-w-0 flex-col text-[0.8125rem] text-muted-foreground"
     >
       {lines.map((line, i) => (
@@ -172,6 +176,12 @@ export function Reason({ item, query }: { item: ItemSummary; query: string }) {
         </span>
       ))}
       {last < 0 && more && <span className="flex min-w-0">{more}</span>}
+      {drafted.map((text) => (
+        <span key={text} className="flex min-w-0">
+          <span className="shrink-0 whitespace-pre">In the draft: </span>
+          <Excerpt text={text} words={within(text, query)} query={query} />
+        </span>
+      ))}
     </span>
   );
 }

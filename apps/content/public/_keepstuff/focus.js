@@ -8,13 +8,17 @@
 const guarded = new Map();
 /** @type {HTMLElement | null} */
 let last = null;
-let pressed = "";
+/** Tab was pressed, and has not led to anything on this page. So it led into a frame. */
+let isLeaving = false;
+let typedAt = Number.NEGATIVE_INFINITY;
 
 const listen = { capture: true };
 addEventListener(
   "focusin",
   ({ target }) => {
-    if (target instanceof HTMLElement && !(target instanceof HTMLIFrameElement)) last = target;
+    if (!(target instanceof HTMLElement) || target instanceof HTMLIFrameElement) return;
+    last = target;
+    isLeaving = false;
   },
   listen,
 );
@@ -22,25 +26,47 @@ addEventListener(
   "pointerdown",
   () => {
     last = null; // Until something else has it.
-    pressed = "";
+    isLeaving = false;
   },
   listen,
 );
 addEventListener(
   "keydown",
-  ({ key }) => {
-    pressed = key;
+  ({ key, target }) => {
+    isLeaving = key === "Tab";
+    if (target instanceof HTMLInputElement) typedAt = performance.now();
   },
   listen,
 );
-addEventListener("blur", () =>
-  setTimeout(() => {
-    const frame = document.activeElement;
-    if (!(frame instanceof HTMLIFrameElement) || !guarded.get(frame)?.()) return;
-    if (last?.isConnected) last.focus({ preventScroll: true });
-    else frame.blur();
-  }),
-);
+const CHECK_MS = 10;
+const CHECKS = 15;
+let timer = 0;
+
+/** Something else took the focus. It may take a moment until the browser says what that is. */
+function watch(left = CHECKS) {
+  timer = setTimeout(
+    () => {
+      if (isTaken()) {
+        if (last?.isConnected) last.focus({ preventScroll: true });
+        else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      }
+      if (left > 0) watch(left - 1);
+    },
+    left === CHECKS ? 0 : CHECK_MS,
+  );
+}
+addEventListener("blur", () => {
+  clearTimeout(timer);
+  watch();
+});
+
+function isTaken() {
+  const now = document.activeElement;
+  if (now instanceof HTMLIFrameElement) return !!guarded.get(now)?.();
+  // Firefox gives it to nobody after a page took it in a frame that cannot have it. If it had gone
+  // to another window, this one would not have it any more.
+  return now === document.body && !!last?.isConnected && !isLeaving && document.hasFocus();
+}
 
 /** @param {HTMLIFrameElement} frame */
 function guard(frame, isGuarded = () => true) {
@@ -57,10 +83,12 @@ function guard(frame, isGuarded = () => true) {
 export const neverFocus = (frame) => guard(frame);
 
 const PATIENCE_MS = 1000;
+/** Somebody who stops for a moment is still typing. */
+const TYPING_MS = 5000;
 
 /**
  * For a page that people work with: it may have the focus once it is there, or when they go there
- * themselves.
+ * themselves. While somebody is typing, a page that takes it later has to give it back as well.
  * @param {HTMLIFrameElement} frame
  */
 export function focusLater(frame) {
@@ -68,8 +96,9 @@ export function focusLater(frame) {
   frame.addEventListener("load", () => {
     until = performance.now() + PATIENCE_MS;
   });
-  return guard(
-    frame,
-    () => performance.now() < until && pressed !== "Tab" && !frame.matches(":hover"),
-  );
+  return guard(frame, () => {
+    const now = performance.now();
+    const isTyping = last instanceof HTMLInputElement && now - typedAt < TYPING_MS;
+    return (now < until || isTyping) && !isLeaving && !frame.matches(":hover");
+  });
 }
