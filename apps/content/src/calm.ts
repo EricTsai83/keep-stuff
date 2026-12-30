@@ -30,10 +30,10 @@ let pressed=-1e3,own=false;
 const tell=what=>top!==window&&top.postMessage("keepstuff:"+what,"*");
 for(const type of["pointerdown","mousedown","pointerup","mouseup","touchend","click"])
 addEventListener(type,event=>{if(!event.isTrusted)return;pressed=performance.now();
-if(type==="pointerdown"){own=false;tell("pressed")}},true);
+if(type==="pointerdown"&&event.isPrimary){own=false;tell("pressed")}},true);
 for(const type of["touchstart","touchmove"])
 addEventListener(type,event=>{own||=event.defaultPrevented},{passive:true});
-addEventListener("pointercancel",event=>{if(event.isTrusted&&!own&&event.composedPath().every(one=>
+addEventListener("pointercancel",event=>{if(event.isTrusted&&event.isPrimary&&!own&&event.composedPath().every(one=>
 !(one instanceof Element)||/^(auto|manipulation)$/.test(getComputedStyle(one).touchAction)))tell("passed")},true);
 const isFirefox="mozInnerScreenX"in window;let leaving=false,byPage=false;
 addEventListener("blur",event=>{if(event.target===window)pressed=-1e3;
@@ -63,7 +63,7 @@ if(was)window[name]=(...all)=>may()&&was.apply(window,all)}
 document.currentScript.remove()}</script>`.replaceAll("\n", "");
 
 /** Another one when the script or its place changes. */
-export const CALM_TAG = "calm-3";
+export const CALM_TAG = "calm-4";
 
 const BETWEEN = String.raw`(?:[\t\n\f\r ]|<\?[^>]*>|<!--(?:-?>|[\s\S]*?--!?>))*`;
 const tag = (name: string) => String.raw`(?:<${name}(?:[\s/](?:"[^"]*"|'[^']*'|[^"'>])*)?>)?`;

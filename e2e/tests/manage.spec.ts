@@ -1117,8 +1117,14 @@ test.describe("on a phone, in dark mode", () => {
       await expect(preview(page)).toHaveText("滑過");
       const box = await panel(page).locator("iframe").boundingBox();
       if (!box) throw new Error("There is no preview.");
-      // As slow as it gets.
-      await drag({ x: box.x + box.width - 10, y: box.y + box.height - 10 }, 1, 60);
+      // As slow as it gets, and with two fingers.
+      const corner = { x: box.x + box.width - 10, y: box.y + box.height - 10, id: 0 };
+      await drag(corner, 1, 60);
+      await touch("touchEnd", []);
+      const both = (y: number) => [0, 1].map((id) => ({ x: corner.x - 8 * id, y, id }));
+      await touch("touchStart", both(corner.y - 60).slice(0, 1));
+      await touch("touchStart", both(corner.y - 60));
+      for (let y = 60; y > 0; y -= 5) await touch("touchMove", both(corner.y - y));
       await touch("touchEnd", []);
       await cli.publish(id, await writePage("畫上", drawing), 1);
       await later();

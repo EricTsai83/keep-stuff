@@ -48,6 +48,8 @@ type ConfirmProps = {
 export function Confirm({ question, close, showLatest, latestNote }: ConfirmProps) {
   // Keeps the words in place while the dialog fades out.
   const [last, setLast] = useState(question);
+  const [note, setNote] = useState(latestNote);
+  if (question && note !== latestNote) setNote(latestNote);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   /** What someone else changed. Until it is there, nobody can go to it or say what that costs. */
@@ -150,7 +152,7 @@ export function Confirm({ question, close, showLatest, latestNote }: ConfirmProp
           </AlertDialogTitle>
           <AlertDialogDescription render={<div />} className="flex flex-col gap-2.5 text-pretty">
             {conflict ? <p role="alert">{conflict.message}</p> : last?.body}
-            {conflict && latest === "ready" && latestNote && <p>{latestNote}</p>}
+            {conflict && latest === "ready" && note && <p>{note}</p>}
           </AlertDialogDescription>
         </Scroller>
         {error && (!conflict || latest === "failed") && (
