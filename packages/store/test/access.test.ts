@@ -8,6 +8,7 @@ import {
   findSharedFile,
   findSharedItem,
   findSharedManifest,
+  isDraftReplaced,
   listDeletions,
   listPublicItems,
   listSharedVersions,
@@ -168,8 +169,10 @@ it("previews only the draft revision the token names", async () => {
   await save(0, "one");
   const claims = { itemId: "peek", expiresAt: 0, target: { type: "draft" as const, number: 1 } };
   expect(await findPreviewFile(db, claims, "index.html")).not.toBeNull();
+  expect(await isDraftReplaced(db, claims)).toBe(false);
   await save(1, "two");
   expect(await findPreviewFile(db, claims, "index.html")).toBeNull();
+  expect(await isDraftReplaced(db, claims)).toBe(true);
 });
 
 it("withdraws every version at once on deletion", async () => {

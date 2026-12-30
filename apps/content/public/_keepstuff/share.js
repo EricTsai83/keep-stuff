@@ -26,7 +26,6 @@ const byHand = /** @type {HTMLDialogElement} */ (document.getElementById("by-han
 copyButton.hidden = false;
 copyButton.addEventListener("click", copyLink);
 byId("close").addEventListener("click", () => byHand.close());
-if (location.hash) showWork(byId("fixed").getAttribute("href") ?? "");
 updateButton.addEventListener("click", showNewest);
 document.addEventListener("visibilitychange", () => {
   clearTimeout(timer);

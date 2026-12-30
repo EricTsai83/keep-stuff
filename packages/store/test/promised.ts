@@ -62,6 +62,7 @@ export const setSharing = promised(store.setSharing);
 export const sweepBlobs = promised((at?: number) => store.sweepBlobs(at));
 
 export const findPreviewFile = promisedRead(store.findPreviewFile);
+export const isDraftReplaced = promisedRead(store.isDraftReplaced);
 export const findSharedFile = promisedRead(store.findSharedFile);
 export const findSharedItem = promisedRead(store.findSharedItem);
 export const findSharedManifest = promisedRead(store.findSharedManifest);

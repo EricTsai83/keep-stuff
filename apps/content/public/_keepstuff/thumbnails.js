@@ -148,8 +148,8 @@ export function addThumbnail(element, show) {
 }
 
 /**
- * Nobody outside can tell a page from an answer that there is none right now, so that answer says
- * so itself. See later.js.
+ * Nobody outside can tell a page from an answer that there is none right now, or that a draft was
+ * replaced, so that answer says so itself. See later.js.
  * @param {HTMLIFrameElement} frame
  * @param {() => void} act
  */

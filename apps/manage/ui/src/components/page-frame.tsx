@@ -182,6 +182,21 @@ export function Page({
     addEventListener("message", press, { signal });
     return () => listening.abort();
   }, []);
+  // It may have been replaced since its address was made, and there is a newer one to offer instead.
+  const attach = useCallback((element: HTMLIFrameElement) => {
+    frame.current = element;
+    let isAsking = false;
+    const stop = onTrouble(element, async () => {
+      if (isAsking) return;
+      isAsking = true;
+      await refresh();
+      isAsking = false;
+    });
+    return () => {
+      stop();
+      frame.current = null;
+    };
+  }, []);
   const isOther = held.name !== name;
   // Also while the next address is on its way, so that what offers it does not come and go.
   const isLate = !isOther && !!last && last !== held.url && seen === held.url;
@@ -257,7 +272,7 @@ export function Page({
     <>
       {ready !== held.url && wait}
       <iframe
-        ref={frame}
+        ref={attach}
         key={held.url}
         src={calm ? calmly(held.url) : held.url}
         title={title}

@@ -13,6 +13,7 @@ import {
   findSharedFile,
   findSharedItem,
   findSharedManifest,
+  isDraftReplaced,
   listPublicItems,
   listSharedVersions,
   type PublicFile,
@@ -153,7 +154,7 @@ const handleContent = Effect.fnUntraced(function* (
       const claims = yield* verifyPreviewToken(route.token, env.PREVIEW_SIGNING_KEY, now);
       if (!claims) return expired(origins);
       const file = yield* findPreviewFile(claims, route.path);
-      if (!file) return null;
+      if (!file) return (yield* isDraftReplaced(claims)) ? replaced(origins) : null;
       return yield* serve(file, {
         baseUrl: origins.content + prefix + previewPath(route.token),
         frameAncestors: origins.site,
@@ -163,6 +164,9 @@ const handleContent = Effect.fnUntraced(function* (
     }
   }
 });
+
+/** Tells whoever shows the page in a frame. */
+const askAgain = html`<script src="/_keepstuff/later.js"></script>`;
 
 const redirect = (location: string) =>
   new Response(null, {
@@ -186,6 +190,19 @@ const expired = (origins: Origins) =>
     text: "Open the page again from your library.",
   });
 
+/** The management UI then offers the new one. See `Page` there. */
+const replaced = (origins: Origins) =>
+  messagePage(
+    origins,
+    404,
+    {
+      icon: "gone",
+      title: "This draft has been replaced",
+      text: "Press Update to see the latest.",
+    },
+    askAgain,
+  );
+
 const unavailable = (origins: Origins) =>
   later(origins, {
     icon: "wrench",
@@ -194,8 +211,7 @@ const unavailable = (origins: Origins) =>
   });
 
 function later(origins: Origins, message: Parameters<typeof messagePage>[2]): Response {
-  const head = html`<script src="/_keepstuff/later.js"></script>`;
-  const response = messagePage(origins, 503, message, head);
+  const response = messagePage(origins, 503, message, askAgain);
   response.headers.set("Retry-After", "30");
   return response;
 }

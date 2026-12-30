@@ -501,6 +501,41 @@ test("Reload keeps the page until there is an address for it", async ({ page, cl
   await expect(whole(page).contentFrame().getByRole("heading")).toHaveText("草稿 1");
 });
 
+for (const place of ["", "/read"])
+  test(`a draft that is replaced before it loads says so and offers the new one, ${place || "the panel"}`, async ({
+    page,
+    cli,
+    writePage,
+  }) => {
+    const { id } = await cli.create(await writePage("一"));
+    const save = async (revision: number) => {
+      const names = ["--id", id, "--expected-revision", `${revision}`];
+      const file = await writePage(`草稿 ${revision}`);
+      expect(await cli.run("save", file, ...names)).toMatchObject({ ok: true });
+    };
+    await save(0);
+    await page.clock.install();
+    await page.goto(`/artifact/${id}${place}?version=draft`);
+    const frame = whole(page).contentFrame();
+    await expect(frame.getByRole("heading")).toHaveText("草稿 0");
+    await expect(whole(page)).toHaveCSS("opacity", "1");
+    await later(page);
+
+    // Between the answer with its address and the page itself.
+    let isSaved = false;
+    await page.route(`${CONTENT_ORIGIN}/**/p/**`, async (route) => {
+      if (!isSaved) await save(1);
+      isSaved = true;
+      await route.continue();
+    });
+    await page.getByRole("button", { name: "Reload" }).click();
+    await expect(frame.getByRole("heading")).toHaveText("This draft has been replaced");
+    await expect(page.getByText("New draft saved")).toBeVisible();
+    await update(page).click();
+    await expect(frame.getByRole("heading")).toHaveText("草稿 1");
+    await expect(update(page)).toHaveCount(0);
+  });
+
 test("Reload is not about a page that was opened since", async ({ page, cli, writePage }) => {
   const { id } = await cli.create(await writePage("一", '<input aria-label="Notes">'));
   await cli.publish(id, await writePage("二"), 1);

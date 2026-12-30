@@ -56,6 +56,39 @@ test("an open page offers a new version, and the reader decides when to switch",
   await expect(page.getByRole("heading")).toHaveText("第一版");
 });
 
+test("the part that the address names is there from the start, and nothing typed gets lost", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  const body = `<input aria-label="Notes"><p id="start"></p><p style="height:3000px"></p>
+<h2 id="price">Price</h2><p style="height:3000px"></p>
+<script>document.querySelector("#start").textContent = location.hash</script>`;
+  const { id } = await cli.create(await writePage("段落", body));
+  const { shareUrl } = await cli.share(id, "link");
+  // As on a slow connection.
+  let arrive = () => {};
+  const slow = new Promise<void>((resolve) => {
+    arrive = resolve;
+  });
+  await page.route("**/_keepstuff/share.js", async (route) => {
+    await slow;
+    await route.continue();
+  });
+  await page.goto("/explore/");
+  const steps = await page.evaluate(() => history.length);
+  await page.goto(`${shareUrl}#price`, { waitUntil: "commit" });
+  const frame = page.frameLocator("#work");
+  // Some pages look at it only once.
+  await expect(frame.locator("#start")).toHaveText("#price");
+  await expect(frame.locator("#price")).toBeInViewport();
+  await frame.getByLabel("Notes").fill("half done");
+  arrive();
+  await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
+  await expect(frame.getByLabel("Notes")).toHaveValue("half done");
+  expect(await page.evaluate(() => history.length)).toBe(steps + 1);
+});
+
 test("a page in a background tab does not check for updates", async ({ page, cli, writePage }) => {
   const { id } = await cli.create(await writePage("背景分頁"));
   const { shareUrl } = await cli.share(id, "link");
