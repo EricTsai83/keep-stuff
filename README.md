@@ -40,7 +40,7 @@ apps/cli/dist/keepstuff.js publish ./page.html
 
 The page is private at first. Open the address that the command prints to look at it and share it.
 
-To run the CLI as `keepstuff`, as in the rest of this page, link `apps/cli/dist/keepstuff.js` into a folder on your `PATH` under that name.
+To run the CLI as `keepstuff`, as in the rest of this page, run `pnpm cli:install`. It installs what you have checked out.
 
 `login` replaces the KeepStuff that the CLI was connected to. To go back, run it again with the other address.
 
@@ -54,7 +54,7 @@ The agent looks it up, downloads it, edits it and publishes a new version. The s
 
 ## Run your own
 
-See [Deployment, backup and restore](docs/operations.md) (in Chinese) for the services you need, the setup, and how to back up and restore.
+See [Deployment, backup and restore](docs/operations.md) (in Chinese) for the services you need, the setup, and how to back up and restore. The CLI is on npm: `npm install --global keepstuff`.
 
 The `env.production` settings in `apps/content/wrangler.jsonc` and `apps/manage/wrangler.jsonc` belong to the author's site. Replace the host names, database ID and Cloudflare Access values with your own before you deploy. `pnpm release` does not notice if you forget.
 
