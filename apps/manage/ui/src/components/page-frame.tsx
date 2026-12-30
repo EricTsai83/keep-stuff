@@ -94,6 +94,8 @@ export function Thumbnail({ item, className }: { item: ItemSummary; className?: 
   );
 }
 
+const RENEW_LIMIT_MS = 10_000;
+
 /** Also a page in a page. */
 function isInside(source: MessageEventSource | null, frame: HTMLIFrameElement) {
   let page = source as Window | null;
@@ -183,22 +185,35 @@ export function Page({
   const isOther = held.name !== name;
   // Also while the next address is on its way, so that what offers it does not come and go.
   const isLate = !isOther && !!last && last !== held.url && seen === held.url;
-  const asking = useRef(false);
+  const asking = useRef<AbortController>(null);
   const renew = async () => {
     if (asking.current) return;
-    asking.current = true;
+    const now = new AbortController();
+    asking.current = now;
+    // Whoever asked may go on working, so it must not happen much later.
+    const timer = setTimeout(() => now.abort(), RENEW_LIMIT_MS);
     try {
-      const url = await renewPreview(id, target);
-      // Another one may have been picked meanwhile.
-      setHeld((held) => (held.name === name ? { name, url } : held));
+      const url = await renewPreview(id, target, now.signal);
+      if (asking.current === now) setHeld({ name, url });
     } catch {
+      if (asking.current !== now) return;
       toast.error("The page couldn’t be loaded. Try again.");
       // There may be something newer to offer instead.
       refresh();
     } finally {
-      asking.current = false;
+      clearTimeout(timer);
+      if (asking.current === now) asking.current = null;
     }
   };
+  // It was about the page that was there then, also if the same one is opened again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when there is another page.
+  useEffect(
+    () => () => {
+      asking.current?.abort();
+      asking.current = null;
+    },
+    [held],
+  );
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when there is another address.
   useEffect(() => onLate?.(isLate ? renew : null), [isLate, last]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when there is another address.

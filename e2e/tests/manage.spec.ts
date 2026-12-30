@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Page, Request } from "@playwright/test";
 import { CONTENT_ORIGIN, expect, SITE_ORIGIN, test } from "../support/keepstuff.ts";
 
 const TIME = /(Today|Yesterday), \d{2}:\d{2}/;
@@ -454,9 +454,16 @@ test("the history stays while a new version is on its way", async ({ page, cli, 
   await later(page);
   await expect(versions).toHaveCount(6);
   await expect(page.getByRole("menu")).toBeVisible();
+
+  // What was shown for an old one stays, so that no empty room is left behind.
+  await page.goto(`/artifact/${id}?version=1`);
+  await expect(versions).toHaveCount(8);
+  await panel(page).getByRole("button", { name: "Back to v8" }).click();
+  await expect(preview(page)).toHaveText("第 8 版");
+  await expect(versions).toHaveCount(8);
 });
 
-test("Reload never gives up a page for nothing", async ({ page, cli, writePage }) => {
+test("Reload keeps the page until there is an address for it", async ({ page, cli, writePage }) => {
   test.slow(); // One answer never comes, which takes ten seconds to notice.
   const { id } = await cli.create(await writePage("一"));
   const save = async (revision: number) => {
@@ -497,6 +504,45 @@ test("Reload never gives up a page for nothing", async ({ page, cli, writePage }
   await expect(whole(page).contentFrame().getByRole("heading")).toHaveText("草稿 1");
 });
 
+test("Reload is not about a page that was opened since", async ({ page, cli, writePage }) => {
+  const { id } = await cli.create(await writePage("一", '<input aria-label="Notes">'));
+  await cli.publish(id, await writePage("二"), 1);
+  await page.clock.install();
+  await page.goto(`/artifact/${id}?version=1`);
+  await expect(whole(page)).toHaveCSS("opacity", "1");
+  await later(page);
+  const reload = page.getByRole("button", { name: "Reload" });
+  await expect(reload).toBeVisible();
+
+  let answer = () => {};
+  const slow = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const isIt = (request: Request) =>
+    PREVIEWS.test(request.url()) && request.postDataJSON()?.number === 1;
+  await page.route(PREVIEWS, async (route) => {
+    if (isIt(route.request())) await slow;
+    await route.continue().catch(() => {});
+  });
+  // Given up, or answered after all.
+  const over = Promise.race([
+    page.waitForEvent("requestfailed", isIt),
+    page.waitForEvent("requestfinished", isIt),
+  ]);
+  await reload.click();
+  await panel(page).getByRole("button", { name: /^v2/ }).click();
+  await expect(preview(page)).toHaveText("二");
+  await panel(page).getByRole("button", { name: /^v1/ }).click();
+  const notes = whole(page).contentFrame().getByLabel("Notes");
+  await notes.fill("half done");
+  await page.waitForTimeout(1100); // As in `later`: only then is it another address.
+  answer();
+  await over;
+  await page.waitForTimeout(1000);
+  await expect(notes).toHaveValue("half done");
+  await expect(page.getByText("couldn’t be loaded")).toHaveCount(0);
+});
+
 test("a reader on a low screen stays where they are", async ({ page, cli, writePage }) => {
   const { id } = await cli.create(await writePage("一"));
   const { shareUrl } = await cli.share(id, "link");
@@ -532,6 +578,8 @@ test("an old draft is not asked for again and again", async ({ page, cli, writeP
   await expect(page.getByText("New draft saved")).toBeVisible();
   await expect.poll(() => refusals).toBe(1);
   await page.clock.runFor("03:00");
+  // Nor when somebody comes back to the tab.
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
   await page.waitForTimeout(500);
   expect(refusals).toBe(1);
 });

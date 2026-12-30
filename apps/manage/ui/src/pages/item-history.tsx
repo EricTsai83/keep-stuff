@@ -32,7 +32,7 @@ type HistoryProps = {
 };
 
 export function History({ item, versions, shown, pick, restore }: HistoryProps) {
-  /** The oldest one that is there. It does not go away again when there is a newer one. */
+  /** The oldest one that is there. It does not go away again. */
   const [oldest, setOldest] = useState(() =>
     opened === item.id || versions.length <= FEW + 1 ? 0 : (versions[FEW - 1]?.version ?? 0),
   );
@@ -41,8 +41,8 @@ export function History({ item, versions, shown, pick, restore }: HistoryProps) 
   const list = useRef<HTMLOListElement>(null);
   const closed = useMaintenance();
   const draft = draftAt(item);
-  const isOlder = typeof shown === "number" && shown < oldest;
-  const rows = isOlder ? versions : versions.filter(({ version }) => version >= oldest);
+  if (typeof shown === "number" && shown < oldest) setOldest(0);
+  const rows = versions.filter(({ version }) => version >= oldest);
   return (
     <>
       <ol ref={list} className="-mx-2 flex flex-col">

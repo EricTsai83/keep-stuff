@@ -13,6 +13,9 @@ import { ApiError, api } from "./api.ts";
 
 /** Only that is worth another try. Every other answer would be the same. */
 const isOutage = (error: unknown) => !(error instanceof ApiError && error.code !== "UNAVAILABLE");
+/** What was asked for is not there any more, and will not come back. */
+const isOver = (error: unknown) =>
+  error instanceof ApiError && ["NOT_FOUND", "ITEM_DELETED", "DRAFT_CONFLICT"].includes(error.code);
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -56,7 +59,6 @@ export const useMaintenance = () => useSystem().data?.maintenance ?? false;
 const PREVIEW_MS = (PREVIEW_LIFETIME_SECONDS - 5 * 60) * 1000;
 /** In an outage, as the page on screen is about to be cut off. */
 const PREVIEW_AGAIN_MS = 60_000;
-const RENEW_LIMIT_MS = 10_000;
 
 const previewKey = (id: string, { type, number }: PreviewTarget) => ["preview", id, type, number];
 
@@ -67,7 +69,9 @@ export function usePreview(id: string, target: PreviewTarget, options: { on: boo
     queryFn: () => api.createPreview(id, target),
     enabled: options.on,
     staleTime: PREVIEW_MS,
+    refetchOnWindowFocus: ({ state }) => !isOver(state.error),
     refetchInterval: ({ state }) => {
+      if (isOver(state.error)) return false;
       if (state.error) return state.data && isOutage(state.error) ? PREVIEW_AGAIN_MS : PREVIEW_MS;
       // Counted from the last one, which `renewPreview` may have got in between.
       const age = state.data ? Date.now() - state.dataUpdatedAt : 0;
@@ -82,11 +86,11 @@ export function usePreview(id: string, target: PreviewTarget, options: { on: boo
 
 /**
  * An address that works right now, or an error: there may be no connection, and a draft may have been
- * replaced meanwhile. Answers soon in any case, as somebody waits for it and may go on working.
+ * replaced meanwhile.
  */
-export async function renewPreview(id: string, target: PreviewTarget) {
-  const signal = AbortSignal.timeout(RENEW_LIMIT_MS);
+export async function renewPreview(id: string, target: PreviewTarget, signal: AbortSignal) {
   const preview = await api.createPreview(id, target, signal);
+  signal.throwIfAborted();
   const queryKey = previewKey(id, target);
   await queryClient.cancelQueries({ queryKey });
   queryClient.setQueryData(queryKey, preview);
