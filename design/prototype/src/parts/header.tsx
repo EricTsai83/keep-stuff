@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button"
 import { useHealth } from "./health"
 import { Hint } from "./hint"
 import { ButtonLink } from "./button-link"
+import { cn } from "cn"
 import logoDark from "../art/logo-dark.svg"
 import logoLight from "../art/logo-light.svg"
 import type { Work } from "../data"
@@ -199,7 +200,11 @@ const onResize = (listener: () => void) => {
 }
 
 /** One problem never hides another. */
-export function SystemNotice() {
+export function SystemNotice({
+  along,
+}: {
+  /** Scrolls with the page in a small window. */ along?: boolean
+}) {
   const { has } = useHealth()
   const small = useSyncExternalStore(
     (listener) => {
@@ -238,7 +243,11 @@ export function SystemNotice() {
   if (shown.length === 0) return null
   return (several && small) || tall ? (
     <details
-      className="group max-h-[45%] shrink-0 overflow-auto bg-warning-surface"
+      className={cn(
+        // Links in there have to stay clear of the line at the top.
+        "group max-h-[45%] shrink-0 scroll-pt-14 overflow-auto bg-warning-surface",
+        along && "small:max-h-none small:overflow-visible small:*:static",
+      )}
       // The page that a link in here leads to needs the room.
       onClick={(event) => {
         if (!(event.target as HTMLElement).closest("a")) return
@@ -250,7 +259,7 @@ export function SystemNotice() {
       }}
     >
       <summary className="sticky top-0 flex min-h-10 bg-warning-surface cursor-pointer list-none items-center gap-2.5 border-b px-4 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset two:px-5">
-        <TriangleAlert className="size-4 text-warning" />
+        <TriangleAlert className="size-4 shrink-0 text-warning" />
         <span className="group-open:hidden">
           {shown[0].title.replace(/\.$/, "")}
           {several && `, and ${shown.length - 1} more`}
@@ -258,7 +267,7 @@ export function SystemNotice() {
         <span className="hidden group-open:inline">
           {several ? `${shown.length} notices` : shown[0].title}
         </span>
-        <ChevronDown className="ml-auto size-4 text-muted-foreground group-open:rotate-180" />
+        <ChevronDown className="ml-auto size-4 shrink-0 text-muted-foreground group-open:rotate-180" />
       </summary>
       {all}
     </details>

@@ -920,6 +920,8 @@ const checks = {
         .filter({ hasText: size[0] > 700 ? /^Link only/ : /^Public/ })
         .click()
       await page.getByRole("alertdialog").getByRole("button").last().click()
+      // The question gives the focus back when it is gone, which nobody is quick enough to precede.
+      await page.waitForFunction(() => document.activeElement.role === "combobox")
       await button("Copy link").last().press("Enter")
       await page.waitForTimeout(600)
       assert.equal(await page.evaluate(() => document.activeElement.role), "combobox")
@@ -1516,7 +1518,7 @@ const checks = {
       await page.getByLabel("Name").fill("Laptop")
       await page.waitForTimeout(200)
       const seen = await page.evaluate(() => {
-        const box = document.querySelector("form > div")
+        const box = document.querySelector("form .overflow-y-auto")
         const { top, bottom } = box.getBoundingClientRect()
         const listed = document.getElementById("token-can")?.innerText ?? ""
         return [...document.querySelectorAll("[role=checkbox][aria-checked=true]")].every((e) => {
@@ -1758,6 +1760,136 @@ const checks = {
     assert.match(await pasted(), /\/v5$/)
   },
 
+  async "a visit to another page leaves both lists where they were"() {
+    for (const [options, box, size] of [
+      ["view=grid", "[data-part=side] > div:last-child", [390, 844]],
+      ["view=list", "[data-part=side] > div:last-child", [390, 600]],
+      ["page=public", "[class*=fixed]", [390, 844]],
+      ["page=public", "[class*=fixed]", [1024, 600]],
+    ]) {
+      const { page } = await open(`theme=light&${options}`, size)
+      const top = () =>
+        page
+          .locator(box)
+          .first()
+          .evaluate((e) => e.scrollTop)
+      await page
+        .locator(box)
+        .first()
+        .evaluate((e) => e.scrollTo(0, 230))
+      await page.waitForTimeout(100)
+      const before = await top()
+      assert.ok(before > 80, `${options} ${before}`)
+      // Its button may be out of view, and pressing it there would scroll as well.
+      await page.evaluate(
+        (other) => {
+          const next = new URLSearchParams(location.hash.slice(1))
+          next.set("page", other)
+          location.hash = next.toString()
+        },
+        options.includes("public") ? "library" : "settings",
+      )
+      await page.locator(options.includes("public") ? "[data-part=side]" : "dl").waitFor()
+      await page.goBack()
+      await page.locator(box).first().waitFor()
+      await page.waitForTimeout(150)
+      assert.equal(await top(), before, options)
+      assert.notEqual(await page.evaluate(() => document.activeElement.tagName), "BODY")
+    }
+  },
+
+  async "the keyboard scrolls the page that is read"() {
+    const { page, button } = await open(
+      "theme=light&page=read&item=t6p1vd5jke&state=update",
+      [844, 390],
+    )
+    const top = () => page.locator("main").evaluate((e) => e.scrollTop)
+    const until = (fits) =>
+      page.waitForFunction(fits, null, { timeout: 2000 }).then(
+        () => true,
+        () => false,
+      )
+    await page.locator("main[tabindex='0']").waitFor()
+    // From anywhere, and with Tab too.
+    await page.keyboard.press("End")
+    assert.ok(await until(() => document.querySelector("main").scrollTop > 100), "End")
+    await page.keyboard.press("Home")
+    assert.ok(await until(() => document.querySelector("main").scrollTop === 0), "Home")
+    for (let i = 0; i < 8; i++) {
+      await page.keyboard.press("Tab")
+      if (await page.evaluate(() => document.activeElement.tagName === "MAIN")) break
+    }
+    const line = await page.evaluate(() => {
+      const { outlineStyle, outlineWidth } = getComputedStyle(document.activeElement)
+      return `${document.activeElement.tagName} ${outlineStyle} ${outlineWidth}`
+    })
+    assert.equal(line, "MAIN solid 2px")
+    await page.keyboard.press("End")
+    assert.ok(await until(() => document.querySelector("main").scrollTop > 100), "End in it")
+    // A new version starts over, as the notice says.
+    await button("Update").click()
+    await page.getByRole("link", { name: /^Open v10/ }).waitFor()
+    assert.equal(await top(), 0)
+  },
+
+  async "a question can be read and answered in a tight window"() {
+    await Promise.all(
+      [
+        [[422, 195], 16],
+        [[568, 320], 32],
+        [[320, 568], 32],
+      ].flatMap(([size, text]) =>
+        ["share", "delete"].map(async (what) => {
+          const where = `${size} ${text} ${what}`
+          const { page, button, dialog } = await open(
+            "theme=light&state=fail&detail&item=k7b5yw9cfh",
+            size,
+            text,
+          )
+          const inside = (part) =>
+            part.evaluate(async (e) => {
+              await new Promise((done) => setTimeout(done, 200))
+              const own = e.getBoundingClientRect()
+              const box = e.closest("[role=alertdialog]").getBoundingClientRect()
+              return own.top >= box.top - 1 && own.bottom <= box.bottom + 1
+            })
+          if (what === "share") {
+            await page.getByRole("combobox").click()
+            await page.getByRole("option", { name: /^Public/ }).click()
+          } else {
+            await button("More actions").click()
+            await page.getByRole("menuitem", { name: "Delete…" }).click()
+          }
+          await dialog().waitFor()
+          assert.ok(await inside(dialog().locator("h2").first()), `${where} title`)
+          const go = dialog().getByRole("button", { name: /^(Make public|Delete)$/ })
+          const cancel = dialog().getByRole("button", { name: "Cancel" })
+          await go.focus()
+          assert.ok(await inside(go), `${where} button`)
+          await page.keyboard.press("Enter")
+          await dialog().getByRole("alert").waitFor()
+          await cancel.focus()
+          assert.ok(await inside(cancel), `${where} cancel`)
+          await page.keyboard.press("Enter")
+          await dialog().waitFor({ state: "detached" })
+        }),
+      ),
+    )
+  },
+
+  async "no field lies under the button that closes the token dialog"() {
+    const { page, button } = await open("theme=light&page=settings", [512, 384])
+    await button("New token").click()
+    await page.locator("#token-name").fill("A name that goes on and on ".repeat(3))
+    await page.keyboard.press("Tab")
+    await page.waitForTimeout(200)
+    const close = await button("Close").boundingBox()
+    const scroller = await page
+      .locator("#token-name")
+      .evaluate((e) => e.closest(".overflow-y-auto").getBoundingClientRect().top)
+    assert.ok(scroller >= close.y + close.height - 8, `${scroller} ${close.y + close.height}`)
+  },
+
   async "links in a sentence have a clear line for the keyboard"() {
     for (const [options, name] of [
       ["page=read&item=c9f3hm8rza", /^Open v5/],
@@ -1971,12 +2103,9 @@ const checks = {
   },
 
   async "the keyboard reaches all of a question"() {
-    const { page, button, dialog, menu } = await open(
-      "theme=dark&detail&item=t6p1vd5jke",
-      [384, 360],
-    )
-    await button("More actions").click()
-    await menu("Delete…")
+    const { page, dialog } = await open("theme=dark&detail&item=k7b5yw9cfh", [384, 390])
+    await page.getByRole("combobox").click()
+    await page.getByRole("option", { name: /^Public/ }).click()
     await dialog().waitFor()
     await page.waitForTimeout(200)
     await page.keyboard.press("Tab")
@@ -1986,6 +2115,23 @@ const checks = {
     await page.keyboard.press("End")
     await page.waitForTimeout(300)
     assert.ok(await text.evaluate((e) => e.scrollHeight - e.scrollTop - e.clientHeight <= 1))
+    // With even less room all of it scrolls, from the start and from the buttons.
+    const tight = await open("theme=dark&detail&item=t6p1vd5jke", [384, 300])
+    await tight.button("More actions").click()
+    await tight.menu("Delete…")
+    await tight.dialog().waitFor()
+    await tight.page.waitForTimeout(200)
+    const top = async () => {
+      await tight.page.waitForTimeout(300)
+      return tight.dialog().evaluate((e) => e.scrollTop)
+    }
+    assert.equal(await top(), 0)
+    await tight.page.keyboard.press("PageDown")
+    assert.ok((await top()) > 40)
+    await tight.page.keyboard.press("Tab")
+    assert.equal(await tight.focused(), "Cancel")
+    await tight.page.keyboard.press("Home")
+    assert.equal(await top(), 0)
   },
 
   async "a draft on a small phone leaves room for the buttons"() {
@@ -2115,8 +2261,12 @@ const checks = {
       await button("Thumbnails").click()
       await button("List").click()
       assert.equal(await page.getByRole("searchbox").inputValue(), "css")
-      await page.goto(`${url}#theme=light&item=k7b5yw9cfh&detail`)
+      await page.goto(`${url}#theme=light&item=t6p1vd5jke&detail`)
       await page.reload()
+      await page.getByRole("combobox").click()
+      await page.getByRole("option", { name: /^Private/ }).click()
+      await button("Stop sharing").click()
+      await dialog().waitFor({ state: "detached" })
       await page.getByRole("combobox").click()
       await page.getByRole("option", { name: /^Public/ }).click()
       const names = dialog().locator("li [title]")

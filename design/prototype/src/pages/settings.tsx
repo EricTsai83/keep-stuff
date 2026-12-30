@@ -58,7 +58,7 @@ export function Settings({ works, tokens, setTokens }: Props) {
   if (scenario("offline"))
     return (
       <Shell>
-        <main className="grid min-h-0 flex-1 place-items-center overflow-auto pb-24">
+        <main className="grid min-h-0 flex-1 place-items-center overflow-auto pb-24 small:flex-none small:overflow-visible">
           <h1 className="sr-only">Settings</h1>
           <Unreachable />
         </main>
@@ -66,7 +66,10 @@ export function Settings({ works, tokens, setTokens }: Props) {
     )
   return (
     <Shell>
-      <main data-part="page" className="min-h-0 flex-1 overflow-auto">
+      <main
+        data-part="page"
+        className="min-h-0 flex-1 overflow-auto small:flex-none small:overflow-visible"
+      >
         <div className="mx-auto flex max-w-3xl flex-col gap-10 px-5 pt-8 pb-20 two:pt-10 two:px-8">
           <h1 className="title-page">Settings</h1>
           <Tokens tokens={tokens} setTokens={setTokens} />
@@ -150,6 +153,12 @@ function Tokens({ tokens, setTokens }: TokensProps) {
                     <Line small className="w-32" />
                   </span>
                 )}
+                {/* And on the smallest ones, yet another. */}
+                {i !== 1 && (
+                  <span className="min-[22rem]:hidden">
+                    <Line small className="w-24" />
+                  </span>
+                )}
               </span>
             </div>
           ))}
@@ -171,7 +180,11 @@ function Tokens({ tokens, setTokens }: TokensProps) {
                   {token.scopes.map((scope) => SCOPES[scope].name).join(", ")}
                   <span className="fact leading-none!">
                     {" · "}
-                    {token.used && <>Last used {inline(token.used)}</>}
+                    {token.used && (
+                      <span className="min-[18rem]:whitespace-nowrap">
+                        Last used {inline(token.used)}
+                      </span>
+                    )}
                   </span>
                   {!token.used && "Not used yet"}
                 </p>
@@ -378,11 +391,14 @@ function NewToken({ open, close, names, add }: NewTokenProps) {
         ) : (
           <form onSubmit={submit} noValidate className="flex min-h-0 flex-col gap-4 tight:shrink-0">
             {/* The buttons and what went wrong stay in view while this scrolls. */}
+            {/* Above what scrolls, so that no field comes to lie under "Close". */}
+            <DialogHeader className="shrink-0 pr-8">
+              <DialogTitle>New access token</DialogTitle>
+              <DialogDescription className="[@media(height<30rem)]:hidden">
+                For one agent or device.
+              </DialogDescription>
+            </DialogHeader>
             <Scroller whole onLong={setLong} className="flex flex-col gap-5 *:shrink-0">
-              <DialogHeader>
-                <DialogTitle>New access token</DialogTitle>
-                <DialogDescription>For one agent or device.</DialogDescription>
-              </DialogHeader>
               <FieldGroup className={cn("transition-opacity", busy && "opacity-60")}>
                 <Field data-invalid={!!problem.name || undefined}>
                   <FieldLabel htmlFor="token-name">Name</FieldLabel>

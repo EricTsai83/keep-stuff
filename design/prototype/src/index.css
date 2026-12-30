@@ -7,7 +7,13 @@
 @custom-variant dark (&:is([data-theme=dark] *));
 /* Hardly any room, as with text twice as large on a phone: what else stays in place scrolls along. */
 @custom-variant tight {
-  @media (width < 18rem) or (height < 22rem) {
+  @media (width < 18rem) or (height < 24rem) {
+    @slot;
+  }
+}
+/* The same with one column, where the menu bar and the notices scroll along as well. */
+@custom-variant small {
+  @media (width < 18rem) or ((width < 43.75rem) and (height < 24rem)) {
     @slot;
   }
 }

@@ -5,7 +5,7 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 import { available, titleOf, tokens as sampleTokens, works as samples, type Work } from "./data"
 import { useClearFocus } from "./parts/clear"
 import { CopyByHand } from "./parts/copy"
-import { land } from "./parts/place"
+import { landWhereLeft } from "./parts/place"
 import { NARROW } from "./parts/screen"
 import { Works } from "./parts/header"
 import { Library } from "./pages/library"
@@ -73,7 +73,7 @@ export default function App() {
         document.querySelector<HTMLElement>("main")
       if (!place) return
       place.tabIndex = -1
-      land(place)
+      landWhereLeft(place)
     }
     // Only when another page is shown.
     // eslint-disable-next-line react-hooks/exhaustive-deps

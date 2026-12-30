@@ -1,16 +1,30 @@
 import { useLayoutEffect, useRef, type RefObject } from "react"
 
+/** What an element scrolls in. */
+export function scrollerOf(element: HTMLElement) {
+  let box = element.parentElement
+  while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement
+  return box
+}
+
 /** Gives something the focus, and only moves the page if it could not be seen otherwise. */
 export function land(element: HTMLElement | null | undefined, focus = true) {
   if (!element) return
   if (focus) element.focus({ preventScroll: true })
-  let box = element.parentElement
-  while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement
+  const box = scrollerOf(element)
   if (!box) return
   const { top, bottom } = box.getBoundingClientRect()
   const own = element.getBoundingClientRect()
   const middle = (own.top + own.bottom) / 2
   if (middle < top || middle > bottom) element.scrollIntoView({ block: "nearest" })
+}
+
+/** The same, for a page that is where it was left: that is what somebody comes back to. */
+export function landWhereLeft(element: HTMLElement) {
+  let box = element.parentElement
+  while (box && box.scrollTop === 0) box = box.parentElement
+  if (box) element.focus({ preventScroll: true })
+  else land(element)
 }
 
 const places = new Map<string, { of: string; top: number }>()

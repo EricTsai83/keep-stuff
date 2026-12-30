@@ -8,7 +8,15 @@ import {
   WifiOff,
 } from "lucide-react"
 import { cn } from "cn"
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from "react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -33,7 +41,7 @@ import { day, draftIsNewer, matches, moment, touched, VISIBILITY, type Work } fr
 import { Hint } from "../parts/hint"
 import { Header, SystemNotice } from "../parts/header"
 import { Marked, Picture, Reason, SearchField, State } from "../parts/work"
-import { land, usePlace } from "../parts/place"
+import { land, scrollerOf, usePlace } from "../parts/place"
 import { NARROW } from "../parts/screen"
 import { closeItem, go, scenario, useRoute } from "../route"
 import { FirstSteps } from "./first-steps"
@@ -54,7 +62,7 @@ const ORDERS: Record<string, (a: Work, b: Work) => number> = {
 /** From its top, where an item is higher than all the room there is. */
 function focusItem(item: HTMLElement) {
   item.focus()
-  if (item.offsetHeight > item.closest("[data-part=side]")!.clientHeight)
+  if (item.offsetHeight > (scrollerOf(item)?.clientHeight ?? innerHeight))
     item.scrollIntoView({ block: "start" })
 }
 
@@ -95,7 +103,12 @@ export function Library({ works, change, look, setLook, hasToken }: Props) {
     return () => removeEventListener("keydown", focus)
   }, [])
 
+  // One of the three scrolls, depending on how much room there is.
   usePlace(list, "list")
+  const side = useRef<HTMLElement>(null)
+  usePlace(side, "side")
+  const shell = useRef<HTMLDivElement>(null)
+  usePlace(shell, "shell")
   const text = query.trim()
   const found = works
     .filter((work) => FILTERS[filter](work) && matches(work, text))
@@ -145,7 +158,10 @@ export function Library({ works, change, look, setLook, hasToken }: Props) {
   useEffect(() => {
     const row = fromRow
     fromRow = false
-    if (left) {
+    if (left && left !== "read" && NARROW.matches && !detail) {
+      // Nothing is marked there, so the list stays as it was.
+      list.current?.querySelector<HTMLElement>("[aria-current]")?.focus({ preventScroll: true })
+    } else if (left) {
       // Another item may be meant now, or the list has another order.
       land(list.current?.querySelector<HTMLElement>("[aria-current]"), false)
       if (document.activeElement === document.body)
@@ -236,7 +252,7 @@ export function Library({ works, change, look, setLook, hasToken }: Props) {
   if (works.length === 0)
     return (
       <Shell>
-        <main className="min-h-0 flex-1 overflow-auto">
+        <main className="min-h-0 flex-1 overflow-auto small:flex-none small:overflow-visible">
           <FirstSteps hasToken={hasToken} />
         </main>
       </Shell>
@@ -245,7 +261,7 @@ export function Library({ works, change, look, setLook, hasToken }: Props) {
   if (scenario("offline"))
     return (
       <Shell>
-        <main className="grid min-h-0 flex-1 place-items-center overflow-auto pb-24">
+        <main className="grid min-h-0 flex-1 place-items-center overflow-auto pb-24 small:flex-none small:overflow-visible">
           <Unreachable />
         </main>
       </Shell>
@@ -253,10 +269,11 @@ export function Library({ works, change, look, setLook, hasToken }: Props) {
 
   const loading = scenario("loading")
   return (
-    <Shell hideHeader={detail}>
+    <Shell hideHeader={detail} self={shell}>
       <main
         className={cn(
           "grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)]",
+          !detail && "small:flex-none small:grid-rows-[auto]",
           view === "list"
             ? "two:grid-cols-[clamp(18rem,34%,27rem)_minmax(0,1fr)]"
             : "two:grid-cols-[minmax(0,1fr)_clamp(20rem,30%,25rem)]",
@@ -264,11 +281,12 @@ export function Library({ works, change, look, setLook, hasToken }: Props) {
       >
         <h1 className="sr-only">Library</h1>
         <section
+          ref={side}
           aria-label="Items"
           data-part="side"
           className={cn(
             // With text twice as large, the tools would leave no room for the list if they stayed.
-            "@container flex min-h-0 flex-col bg-side tight:overflow-auto",
+            "@container flex min-h-0 flex-col bg-side tight:overflow-auto small:overflow-visible",
             detail && "max-two:hidden",
           )}
         >
@@ -547,13 +565,26 @@ export function Library({ works, change, look, setLook, hasToken }: Props) {
   )
 }
 
-export function Shell({ children, hideHeader }: { children: ReactNode; hideHeader?: boolean }) {
+type ShellProps = {
+  children: ReactNode
+  /** Something covers the page on a narrow screen, and scrolls on its own. */
+  hideHeader?: boolean
+  self?: RefObject<HTMLDivElement | null>
+}
+
+export function Shell({ children, hideHeader, self }: ShellProps) {
   return (
-    <div className="fixed inset-0 flex flex-col bg-side">
+    <div
+      ref={self}
+      className={cn(
+        "fixed inset-0 flex flex-col bg-side",
+        !hideHeader && "small:overflow-auto small:*:shrink-0",
+      )}
+    >
       <div className={hideHeader ? "contents max-two:hidden" : "contents"}>
         <Header />
       </div>
-      <SystemNotice />
+      <SystemNotice along={!hideHeader} />
       {children}
     </div>
   )

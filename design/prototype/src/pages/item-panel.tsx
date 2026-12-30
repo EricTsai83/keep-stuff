@@ -209,6 +209,8 @@ export function ItemPanel({ work, back, change, remove }: Props) {
             done: () => {
               // Sharing it by link again makes a new link.
               change({ visibility: next, key: (work.key ?? 0) + 1, linked: false })
+              // There is no link any more that could stay with this version.
+              if (picked === latest) setPicked(null)
               toast.success(`Private now: “${work.title}”`)
             },
           }
@@ -263,13 +265,18 @@ export function ItemPanel({ work, back, change, remove }: Props) {
                           className="flex gap-3 py-0.5 max-[26rem]:flex-wrap max-[26rem]:gap-x-2 max-[26rem]:gap-y-0"
                         >
                           <span className="fact w-6 shrink-0 text-foreground">v{v.number}</span>
-                          <span
-                            className="min-w-0 flex-1 truncate max-[26rem]:order-first max-[26rem]:basis-full max-[26rem]:whitespace-normal"
-                            title={v.title}
-                          >
-                            {v.title}
+                          {/* As in the history: only a title that is another one. */}
+                          {v.title !== work.title && (
+                            <span
+                              className="min-w-0 flex-1 truncate max-[26rem]:order-first max-[26rem]:basis-full max-[26rem]:pt-1 max-[26rem]:whitespace-normal"
+                              title={v.title}
+                            >
+                              {v.title}
+                            </span>
+                          )}
+                          <span className="fact ml-auto shrink-0 max-[18rem]:shrink">
+                            {moment(v.at)}
                           </span>
-                          <span className="fact shrink-0 max-[26rem]:shrink">{moment(v.at)}</span>
                         </li>
                       ))}
                     </ul>

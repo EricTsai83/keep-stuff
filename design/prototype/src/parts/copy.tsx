@@ -160,9 +160,9 @@ export function CopyButton({ text, label, icon, main, className, onCopied }: Pro
 
 export function Command({ children, onCopied }: { children: string; onCopied?: () => void }) {
   return (
-    <div className="flex min-w-0 items-center gap-1 rounded-lg border bg-side py-1 pr-1 pl-3">
+    <div className="flex min-w-0 items-center gap-1 rounded-lg border bg-side py-1 pr-1 pl-3 max-[14rem]:flex-col max-[14rem]:items-end max-[14rem]:gap-0 max-[14rem]:pl-2">
       {/* Breaks between the words, and inside one only if it is wider than the line. */}
-      <code className="min-w-0 flex-1 py-1 font-mono text-[0.8125rem] leading-5">
+      <code className="min-w-0 flex-1 max-[14rem]:w-full py-1 font-mono text-[0.8125rem] leading-5">
         {children.split(" ").map((word, i) => (
           <Fragment key={i}>
             {i > 0 && " "}

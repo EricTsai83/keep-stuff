@@ -36,10 +36,53 @@ export function Reader({ work, change }: Props) {
     if (work && waiting) change(publishedElsewhere(work))
   }, [work, waiting, change])
   const newest = work?.version ?? 0
+  // Reached with Tab where it scrolls, as nothing inside can take the focus.
+  const [long, setLong] = useState(false)
+  const top = useRef<HTMLDivElement>(null)
+  const scroller = () =>
+    main.current && main.current.scrollHeight > main.current.clientHeight + 1
+      ? main.current
+      : top.current
+  useEffect(() => {
+    const look = () => {
+      const box = scroller()
+      setLong(!!box && box.scrollHeight > box.clientHeight + 1)
+    }
+    const watch = new ResizeObserver(look)
+    for (const part of [main.current, ...(main.current?.children ?? [])])
+      if (part) watch.observe(part)
+    look()
+    return () => watch.disconnect()
+  })
+  // The page is all there is to scroll, wherever the focus is.
+  useEffect(() => {
+    const scroll = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return
+      const box = scroller()
+      if (!box || box.contains(event.target as Node)) return
+      if (document.querySelector("[role=dialog]")) return
+      const page = box.clientHeight * 0.9
+      const by = { PageDown: page, PageUp: -page, End: box.scrollHeight, Home: -box.scrollHeight }
+      const step = by[event.key as keyof typeof by]
+      if (!step) return
+      event.preventDefault()
+      box.scrollBy({ top: step })
+    }
+    addEventListener("keydown", scroll)
+    return () => removeEventListener("keydown", scroll)
+  }, [])
   const update = () => setHeld(null)
 
   const shown = version ?? held ?? work?.version ?? "draft"
   const old = work?.history.find((v) => v.number === shown)
+  // Another version starts from its top.
+  const before = useRef(shown)
+  useEffect(() => {
+    if (before.current === shown) return
+    before.current = shown
+    main.current?.scrollTo(0, 0)
+    top.current?.scrollTo(0, 0)
+  }, [shown])
   const known = shown === "draft" ? work?.draft : old
   if (scenario("maintenance")) return <Closed />
   if (scenario("offline"))
@@ -93,17 +136,17 @@ export function Reader({ work, change }: Props) {
       ? { text: shareUrl(work), label: held === null ? "Copy link" : "Copy latest link" }
       : { text: versionUrl(work, shown), label: `Copy v${shown} link` }
   return (
-    <div className="fixed inset-0 flex flex-col bg-background tight:overflow-auto">
+    <div ref={top} className="fixed inset-0 flex flex-col bg-background tight:overflow-auto">
       <header className="flex min-h-12 shrink-0 items-center gap-3 border-b px-4 py-2 max-[30rem]:flex-wrap max-[30rem]:gap-y-1">
         <span className="block w-6 overflow-hidden">
           <Logo />
         </span>
-        <div className="flex min-w-0 flex-1 gap-x-3 max-[30rem]:order-1 max-[30rem]:basis-full max-two:flex-col two:items-baseline">
+        <div className="flex min-w-0 flex-1 gap-x-3 max-[30rem]:order-1 max-[30rem]:basis-full max-two:flex-col max-two:pt-1.5 two:items-baseline">
           <h1 className="font-medium break-words max-two:line-clamp-2 two:truncate" title={title}>
             {title}
           </h1>
           {/* Where that is too long, "Only you" goes to a line of its own. */}
-          <p className="text-[0.8125rem] text-muted-foreground max-two:pt-1 max-two:pb-2 max-[18rem]:shrink min-[18rem]:*:whitespace-nowrap two:shrink-0 two:whitespace-nowrap">
+          <p className="text-[0.8125rem] text-muted-foreground max-two:pt-2 max-two:pb-1.5 max-[18rem]:shrink min-[18rem]:*:whitespace-nowrap two:shrink-0 two:whitespace-nowrap">
             <span className="fact">
               {number !== null && version === null && !alone ? (
                 // The way to what is on the screen now, whatever is published later.
@@ -111,7 +154,7 @@ export function Reader({ work, change }: Props) {
                   {...linkTo({ page: "read", item: work.id, version: number })}
                   title={`Link to v${number} only`}
                   // The room for a finger is beside and below it, as the title is above.
-                  className="group relative outline-none after:absolute after:-inset-x-1 after:-top-1.5 after:-bottom-[1.125rem] two:after:-inset-y-2"
+                  className="group relative outline-none after:absolute after:-inset-x-1 after:-top-1 after:-bottom-5 two:after:-inset-y-2 two:pointer-coarse:after:-inset-y-3"
                 >
                   <span className="sr-only">Open </span>
                   <span className="text-foreground rounded-[2px] underline decoration-foreground/30 underline-offset-3 outline-offset-2 outline-ring group-hover:decoration-current group-focus-visible:outline-2">
@@ -167,7 +210,7 @@ export function Reader({ work, change }: Props) {
             className="ml-auto"
             onClick={() => {
               update()
-              main.current?.focus()
+              main.current?.focus({ preventScroll: true })
             }}
           >
             Update
@@ -190,8 +233,9 @@ export function Reader({ work, change }: Props) {
       )}
       <main
         ref={main}
-        tabIndex={-1}
-        className="min-h-0 flex-1 overflow-auto bg-side outline-none tight:min-h-full tight:flex-none tight:overflow-visible"
+        tabIndex={long ? 0 : -1}
+        aria-label={title}
+        className="min-h-0 flex-1 overflow-auto bg-side outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid tight:min-h-full tight:flex-none tight:overflow-visible"
       >
         {scenario("loading") ? (
           <div role="status" aria-label="Loading" className="mx-auto max-w-[1200px]">

@@ -14,6 +14,7 @@ import { Conflict, send } from "../data"
 import { Busy } from "./busy"
 import { opener } from "./opener"
 import { Scroller } from "./scroller"
+import { TIGHT } from "./screen"
 
 export type Question = {
   title: string
@@ -42,6 +43,13 @@ export function Confirm({ question, close }: { question: Question | null; close:
     setLast(question)
     setError(null)
   }
+  // In view together with the button that was pressed, which is below it.
+  const failed = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (!failed.current) return
+    failed.current.scrollIntoView({ block: "nearest" })
+    document.activeElement?.scrollIntoView({ block: "nearest" })
+  }, [error])
   const then = useRef<(() => void) | undefined>(undefined)
   // An earlier message must not cover the buttons.
   useEffect(() => {
@@ -96,12 +104,22 @@ export function Confirm({ question, close }: { question: Question | null; close:
       }}
     >
       <AlertDialogContent
-        // Not the list of versions, which would scroll the question away.
-        initialFocus={() => document.querySelector<HTMLElement>("[data-slot=alert-dialog-cancel]")}
+        className="tight:overflow-y-auto"
+        // Not the list of versions, which would scroll the question away. In a tight window "Cancel"
+        // would do so too, so it starts with the question there.
+        initialFocus={() =>
+          document.querySelector<HTMLElement>(
+            `[data-slot=alert-dialog-${TIGHT.matches ? "title" : "cancel"}]`,
+          )
+        }
         finalFocus={() => !moves.current && (from.current?.isConnected ? from.current : true)}
       >
-        <Scroller label="Question" className="flex flex-col gap-1.5 text-left *:min-w-0 *:shrink-0">
-          <AlertDialogTitle>
+        <Scroller
+          whole
+          label="Question"
+          className="flex flex-col gap-1.5 text-left *:min-w-0 *:shrink-0"
+        >
+          <AlertDialogTitle tabIndex={-1} className="outline-none">
             {error instanceof Conflict ? "Nothing was changed" : last?.title}
           </AlertDialogTitle>
           <AlertDialogDescription render={<div />} className="flex flex-col gap-2.5 text-pretty">
@@ -109,7 +127,7 @@ export function Confirm({ question, close }: { question: Question | null; close:
           </AlertDialogDescription>
         </Scroller>
         {error && !(error instanceof Conflict) && (
-          <p role="alert" className="text-destructive">
+          <p ref={failed} role="alert" className="shrink-0 text-destructive">
             {error.message}
           </p>
         )}

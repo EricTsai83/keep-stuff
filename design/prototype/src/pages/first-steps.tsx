@@ -46,9 +46,11 @@ function Step({ number, title, done, children }: StepProps) {
           number
         )}
       </span>
-      <div className="flex flex-col items-start gap-3 *:max-w-full">
+      <div className="flex flex-col items-start gap-3 *:max-w-full max-[14rem]:*:max-w-none">
         <h2 className="leading-7 font-medium">{title}</h2>
-        <div className="w-full">{children}</div>
+        <div className="w-full max-[14rem]:-ml-10 max-[14rem]:w-[calc(100%+2.5rem)]">
+          {children}
+        </div>
       </div>
     </li>
   )
