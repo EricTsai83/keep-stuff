@@ -7,7 +7,7 @@ import {
   type RestoreResult,
   type ShareResult,
 } from "@keepstuff/core";
-import { onlineManager, QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
+import { QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { ApiError, api } from "./api.ts";
 
@@ -56,28 +56,41 @@ export const useMaintenance = () => useSystem().data?.maintenance ?? false;
 const PREVIEW_MS = (PREVIEW_LIFETIME_SECONDS - 5 * 60) * 1000;
 /** In an outage, as the page on screen is about to be cut off. */
 const PREVIEW_AGAIN_MS = 60_000;
+const RENEW_LIMIT_MS = 10_000;
+
+const previewKey = (id: string, { type, number }: PreviewTarget) => ["preview", id, type, number];
 
 /** The address of a version or draft that only works for a while, and needs no sign-in. */
 export function usePreview(id: string, target: PreviewTarget, options: { on: boolean }) {
   const { data, isStale, ...rest } = useQuery({
-    queryKey: ["preview", id, target.type, target.number],
+    queryKey: previewKey(id, target),
     queryFn: () => api.createPreview(id, target),
     enabled: options.on,
     staleTime: PREVIEW_MS,
-    refetchInterval: ({ state }) =>
-      state.data && state.error && isOutage(state.error) ? PREVIEW_AGAIN_MS : PREVIEW_MS,
+    refetchInterval: ({ state }) => {
+      if (state.error) return state.data && isOutage(state.error) ? PREVIEW_AGAIN_MS : PREVIEW_MS;
+      // Counted from the last one, which `renewPreview` may have got in between.
+      const age = state.data ? Date.now() - state.dataUpdatedAt : 0;
+      return Math.max(PREVIEW_MS - age, 1000);
+    },
   });
   // One from long ago may not work any more, so it is not worth a try while another is on its way,
   // or if there is none.
   const isDoubtful = isStale && (rest.fetchStatus !== "idle" || rest.isError);
-  /** One that works for sure, which may have to be asked for. Without a connection there is none. */
-  const fresh = async () => {
-    if (data && Date.now() - rest.dataUpdatedAt < PREVIEW_MS) return data.url;
-    if (!onlineManager.isOnline()) return undefined;
-    const next = await rest.refetch({ cancelRefetch: false });
-    return next.isSuccess ? next.data.url : undefined;
-  };
-  return { ...rest, last: data?.url, url: isDoubtful ? undefined : data?.url, fresh };
+  return { ...rest, last: data?.url, url: isDoubtful ? undefined : data?.url };
+}
+
+/**
+ * An address that works right now, or an error: there may be no connection, and a draft may have been
+ * replaced meanwhile. Answers soon in any case, as somebody waits for it and may go on working.
+ */
+export async function renewPreview(id: string, target: PreviewTarget) {
+  const signal = AbortSignal.timeout(RENEW_LIMIT_MS);
+  const preview = await api.createPreview(id, target, signal);
+  const queryKey = previewKey(id, target);
+  await queryClient.cancelQueries({ queryKey });
+  queryClient.setQueryData(queryKey, preview);
+  return preview.url;
 }
 
 /** Asks again. An answer that is still on its way may be from before the change, so it is not used. */

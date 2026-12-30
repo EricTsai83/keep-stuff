@@ -97,11 +97,13 @@ const onResize = (listener: () => void) => {
 
 /** One problem never hides another. */
 export function SystemNotice({
+  at,
   along,
 }: {
+  at: "top" | "bottom";
   /** Scrolls with the page in a small window. */ along?: boolean;
 }) {
-  const shown = useProblems().filter(({ everywhere }) => everywhere);
+  const shown = useProblems().filter(({ everywhere }) => everywhere === at);
   const small = useSyncExternalStore(
     (listener) => {
       SMALL.addEventListener("change", listener);
@@ -125,7 +127,10 @@ export function SystemNotice({
     <div
       key={name}
       role="status"
-      className="flex shrink-0 gap-2.5 border-b bg-warning-surface px-4 py-2.5 two:px-5"
+      className={cn(
+        "flex shrink-0 gap-2.5 bg-warning-surface px-4 py-2.5 two:px-5",
+        at === "top" ? "border-b" : "border-t",
+      )}
     >
       <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
       <p>
@@ -143,7 +148,8 @@ export function SystemNotice({
       className={cn(
         // Links in there have to stay clear of the line at the top.
         "group max-h-[45%] shrink-0 scroll-pt-14 overflow-auto bg-warning-surface",
-        along && "small:max-h-none small:overflow-visible small:*:static",
+        at === "bottom" && "sticky bottom-0 z-20 border-t",
+        at === "top" && along && "small:max-h-none small:overflow-visible small:*:static",
       )}
       // The page that a link in here leads to needs the room.
       onClick={(event) => {
@@ -169,7 +175,7 @@ export function SystemNotice({
       {all}
     </details>
   ) : (
-    <div ref={box} className="shrink-0">
+    <div ref={box} className={cn("shrink-0", at === "bottom" && "sticky bottom-0 z-20")}>
       {all}
     </div>
   );

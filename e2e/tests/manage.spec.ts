@@ -409,6 +409,8 @@ test("the history stays while a new version is on its way", async ({ page, cli, 
   await cli.share(id, "link");
   for (let version = 1; version < 6; version++)
     await cli.publish(id, await writePage(`第 ${version + 1} 版`), version);
+  // Its row goes at once, and the version that takes its place comes later.
+  await cli.run("save", await writePage("第 7 版"), "--id", id, "--expected-revision", "0");
   await page.clock.install();
   await page.setViewportSize({ width: 390, height: 700 });
   await page.goto(`/artifact/${id}`);
@@ -430,7 +432,7 @@ test("the history stays while a new version is on its way", async ({ page, cli, 
     await slow;
     await route.continue();
   });
-  await cli.publish(id, await writePage("第 7 版"), 6);
+  await cli.run("publish", "--draft", "--id", id, "--expected-version", "6");
   await later(page);
   await expect(page.getByText("v7 is out")).toBeAttached();
   await expect(versions).toHaveCount(6);
@@ -442,6 +444,73 @@ test("the history stays while a new version is on its way", async ({ page, cli, 
   expect(await whole(page).boundingBox()).toEqual(box);
   await page.keyboard.press("Escape");
   await expect(panel(page).getByRole("button", { name: "Actions for v2" })).toBeFocused();
+
+  // Also when it only shows the latest ones.
+  await page.unroute(`**/items/${id}`);
+  await page.reload();
+  await expect(versions).toHaveCount(5);
+  await panel(page).getByRole("button", { name: "Actions for v3" }).click();
+  await cli.publish(id, await writePage("第 8 版"), 7);
+  await later(page);
+  await expect(versions).toHaveCount(6);
+  await expect(page.getByRole("menu")).toBeVisible();
+});
+
+test("Reload never gives up a page for nothing", async ({ page, cli, writePage }) => {
+  test.slow(); // One answer never comes, which takes ten seconds to notice.
+  const { id } = await cli.create(await writePage("一"));
+  const save = async (revision: number) => {
+    const file = await writePage(`草稿 ${revision}`, '<input aria-label="Notes">');
+    const names = ["--id", id, "--expected-revision", `${revision}`];
+    expect(await cli.run("save", file, ...names)).toMatchObject({ ok: true });
+  };
+  await save(0);
+  await page.clock.install();
+  await page.goto(`/artifact/${id}/read?version=draft`);
+  await expect(whole(page)).toHaveCSS("opacity", "1");
+  const notes = whole(page).contentFrame().getByLabel("Notes");
+  await notes.fill("half done");
+  await later(page);
+  const reload = page.getByRole("button", { name: "Reload" });
+  const failure = page.getByText("The page couldn’t be loaded. Try again.");
+
+  await page.context().setOffline(true);
+  await reload.click();
+  await expect(failure).toBeVisible();
+  await expect(notes).toHaveValue("half done");
+  await page.context().setOffline(false);
+  await expect(failure).toHaveCount(0, { timeout: 10_000 });
+
+  // Nor does it come back to it much later.
+  await page.route(PREVIEWS, () => {});
+  await reload.click();
+  await expect(failure).toBeVisible({ timeout: 15_000 });
+  await page.unroute(PREVIEWS);
+  await expect(notes).toHaveValue("half done");
+
+  // There is a newer one, which the page does not know of yet.
+  await save(1);
+  await reload.click();
+  await expect(page.getByText("New draft saved")).toBeVisible();
+  await expect(notes).toHaveValue("half done");
+  await update(page).click();
+  await expect(whole(page).contentFrame().getByRole("heading")).toHaveText("草稿 1");
+});
+
+test("a reader on a low screen stays where they are", async ({ page, cli, writePage }) => {
+  const { id } = await cli.create(await writePage("一"));
+  const { shareUrl } = await cli.share(id, "link");
+  await page.clock.install();
+  await page.setViewportSize({ width: 660, height: 320 });
+  await page.goto(shareUrl);
+  await expect(page.locator("#fixed")).toBeVisible();
+  await page.locator("#fixed").focus();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const box = await whole(page).boundingBox();
+  await cli.publish(id, await writePage("二"), 1);
+  await later(page);
+  await expect(update(page)).toBeFocused();
+  expect(await whole(page).boundingBox()).toEqual(box);
 });
 
 test("an old draft is not asked for again and again", async ({ page, cli, writePage }) => {
@@ -495,6 +564,15 @@ test("the focus goes from one notice to the next, and neither moves anything", a
   await page.route(/\/admin\/api\//, (route) => route.fulfill({ status: 401, body: "Sign in" }));
   await later(page);
   await expect(page.getByRole("link", { name: "Sign in again" })).toBeFocused();
+
+  await page.unroute(/\/admin\/api\//);
+  await page.goto(`/artifact/${id}`);
+  await expect(whole(page)).toHaveCSS("opacity", "1");
+  const box = await whole(page).boundingBox();
+  await page.route(/\/admin\/api\//, (route) => route.fulfill({ status: 401, body: "Sign in" }));
+  await later(page);
+  await expect(page.getByRole("button", { name: "Reload the page" })).toBeInViewport();
+  expect(await whole(page).boundingBox()).toEqual(box);
 });
 
 for (const place of ["", "/read"])

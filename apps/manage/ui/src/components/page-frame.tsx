@@ -12,7 +12,7 @@ import {
 } from "../../../../content/public/_keepstuff/thumbnails.js";
 import { isUnauthorized } from "../api.ts";
 import { latestOf, targetOf } from "../library.ts";
-import { useMaintenance, usePreview } from "../queries.ts";
+import { refresh, renewPreview, useMaintenance, usePreview } from "../queries.ts";
 
 /** The page of an item as a small picture, or a plain sheet while there is none. */
 export function Thumbnail({ item, className }: { item: ItemSummary; className?: string }) {
@@ -136,7 +136,7 @@ export function Page({
   wait,
   failed,
 }: PageProps) {
-  const { url, last, fresh, error, refetch } = usePreview(id, target, { on: true });
+  const { url, last, error, refetch } = usePreview(id, target, { on: true });
   const name = `${id} ${target.type} ${target.number}`;
   const [held, setHeld] = useState({ name: "", url: "" });
   const [ready, setReady] = useState("");
@@ -183,19 +183,34 @@ export function Page({
   const isOther = held.name !== name;
   // Also while the next address is on its way, so that what offers it does not come and go.
   const isLate = !isOther && !!last && last !== held.url && seen === held.url;
+  const asking = useRef(false);
   const renew = async () => {
-    // The page stays until there is one that works, unless another was picked meanwhile.
-    const url = await fresh();
-    if (url) setHeld((held) => (held.name === name ? { name, url } : held));
-    else toast.error("The page couldn’t be loaded. Try again.");
+    if (asking.current) return;
+    asking.current = true;
+    try {
+      const url = await renewPreview(id, target);
+      // Another one may have been picked meanwhile.
+      setHeld((held) => (held.name === name ? { name, url } : held));
+    } catch {
+      toast.error("The page couldn’t be loaded. Try again.");
+      // There may be something newer to offer instead.
+      refresh();
+    } finally {
+      asking.current = false;
+    }
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when there is another address.
   useEffect(() => onLate?.(isLate ? renew : null), [isLate, last]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when there is another address.
   useEffect(() => {
-    if (url && (isOther || seen !== held.url)) setHeld({ name, url });
+    if (isOther) {
+      // The frame is gone, so nothing is left of what it was, also if somebody comes back.
+      setHeld(url ? { name, url } : { name: "", url: "" });
+      setReady("");
+      setSeen("");
+    } else if (url && seen !== held.url) setHeld({ name, url });
   }, [name, url]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only when there is another page, or this one is back.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when there is another page.
   useEffect(() => {
     // Also while another address is on its way, as somebody may begin to type before it is there.
     if (!frame.current || ready !== held.url) return;
@@ -207,7 +222,7 @@ export function Page({
     });
     watch.observe(frame.current);
     return () => watch.disconnect();
-  }, [held.url, ready, isOther]);
+  }, [held.url, ready]);
 
   // What had the focus was the button that asked for this, or the page before.
   const first = useRef("");

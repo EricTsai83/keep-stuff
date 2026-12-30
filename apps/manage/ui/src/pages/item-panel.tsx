@@ -143,6 +143,21 @@ export function ItemPanel({
     watch.observe(head);
     return () => watch.disconnect();
   }, []);
+  const content = useRef<HTMLDivElement>(null);
+  // Never gets shorter again: below the preview there may soon be less than before, and with the end
+  // in view everything would then move down.
+  useEffect(() => {
+    const box = content.current;
+    if (!box) return;
+    let width = 0;
+    const watch = new ResizeObserver(() => {
+      if (box.offsetWidth !== width) box.style.minHeight = "";
+      width = box.offsetWidth;
+      box.style.minHeight = `${box.offsetHeight}px`;
+    });
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, []);
   /** Brings the preview into view, and says whether that was needed. */
   const reveal = () => {
     const box = pane.current;
@@ -403,7 +418,10 @@ export function ItemPanel({
         </div>
       </header>
 
-      <div className="mx-auto flex max-w-[49rem] @6xl:max-w-[63rem] flex-col gap-6 p-4 two:p-6">
+      <div
+        ref={content}
+        className="mx-auto flex max-w-[49rem] @6xl:max-w-[63rem] flex-col gap-6 p-4 two:p-6"
+      >
         <figure data-part="stage" className="overflow-hidden rounded-lg border">
           {lost ? (
             <div className="grid aspect-[8/5] w-full place-content-center justify-items-center gap-2 bg-side p-4 text-center text-muted-foreground">

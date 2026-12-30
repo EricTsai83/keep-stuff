@@ -92,7 +92,7 @@ function offer(version) {
   notice.title = notice.textContent;
   updateButton.hidden = false;
   // It is about to become invisible.
-  if (document.activeElement === byId("fixed")) updateButton.focus();
+  if (document.activeElement === byId("fixed")) updateButton.focus({ preventScroll: true });
 }
 
 /** Readers choose when to switch, because switching resets whatever they were doing. */

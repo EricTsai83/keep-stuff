@@ -32,15 +32,17 @@ type HistoryProps = {
 };
 
 export function History({ item, versions, shown, pick, restore }: HistoryProps) {
-  // What is there does not go away again when there is one more.
-  const [all, setAll] = useState(opened === item.id || versions.length <= FEW + 1);
+  /** The oldest one that is there. It does not go away again when there is a newer one. */
+  const [oldest, setOldest] = useState(() =>
+    opened === item.id || versions.length <= FEW + 1 ? 0 : (versions[FEW - 1]?.version ?? 0),
+  );
   const target = useRef<HTMLElement>(null);
   const asking = useRef(false);
   const list = useRef<HTMLOListElement>(null);
   const closed = useMaintenance();
   const draft = draftAt(item);
-  const picked = versions.findIndex(({ version }) => version === shown);
-  const rows = !all && picked < FEW ? versions.slice(0, FEW) : versions;
+  const isOlder = typeof shown === "number" && shown < oldest;
+  const rows = isOlder ? versions : versions.filter(({ version }) => version >= oldest);
   return (
     <>
       <ol ref={list} className="-mx-2 flex flex-col">
@@ -141,7 +143,7 @@ export function History({ item, versions, shown, pick, restore }: HistoryProps) 
           className="-ml-[calc(0.625rem+1px)] text-muted-foreground"
           onClick={() => {
             const next = list.current?.children.length ?? 0;
-            setAll(true);
+            setOldest(0);
             opened = item.id;
             setTimeout(() => list.current?.children[next]?.querySelector("button")?.focus());
           }}

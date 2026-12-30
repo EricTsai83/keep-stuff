@@ -11,8 +11,11 @@ const SCHEDULE_WARNING_MS = 3 * 60 * 60 * 1000;
 
 export type Problem = {
   name: string;
-  /** Shows on every page. The others only show in Settings. */
-  everywhere?: boolean;
+  /**
+   * Shows on every page, at the bottom if it comes up while somebody reads, so that nothing moves.
+   * The others only show in Settings.
+   */
+  everywhere?: "top" | "bottom";
   title: string;
   text: ReactNode;
   /** What to run against it. */
@@ -32,7 +35,7 @@ export function problemsOf(status: SystemStatus | undefined): Problem[] {
   if (maintenance) {
     problems.push({
       name: "maintenance",
-      everywhere: true,
+      everywhere: "top",
       title: "Maintenance is on.",
       text: "Readers can’t open any page. You can still stop sharing and manage tokens.",
     });
@@ -40,7 +43,7 @@ export function problemsOf(status: SystemStatus | undefined): Problem[] {
   if (cleanupProblem === "DATABASE_BEHIND") {
     problems.push({
       name: "behind",
-      everywhere: true,
+      everywhere: "top",
       title: "The database is older than the backup records.",
       text: maintenance ? (
         <>
@@ -55,7 +58,7 @@ export function problemsOf(status: SystemStatus | undefined): Problem[] {
   if (missingFiles > 0) {
     problems.push({
       name: "damaged",
-      everywhere: true,
+      everywhere: "top",
       title: `${count(missingFiles, "file is", "files are")} missing.`,
       text: (
         <>
@@ -120,11 +123,11 @@ export function useProblems(): Problem[] {
       <button type="button" onClick={() => location.reload()} className={LINK}>
         Reload the page
       </button>{" "}
-      to sign in again. Until then nothing new can be loaded or changed.
+      to sign in again.
     </>
   );
   return [
-    { name: "signed-out", everywhere: true, title: "Your sign-in has expired.", text: again },
+    { name: "signed-out", everywhere: "bottom", title: "Your sign-in has expired.", text: again },
     ...problems,
   ];
 }

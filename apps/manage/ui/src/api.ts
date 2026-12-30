@@ -110,8 +110,8 @@ export const api = {
     return items;
   },
   getItem: (id: string) => request<ItemDetail>("GET", `/items/${id}`),
-  createPreview: (id: string, target: PreviewTarget) =>
-    request<{ url: string; expiresAt: string }>("POST", `/items/${id}/previews`, target),
+  createPreview: (id: string, target: PreviewTarget, signal?: AbortSignal) =>
+    request<{ url: string; expiresAt: string }>("POST", `/items/${id}/previews`, target, signal),
   share: (id: string, visibility: Visibility, seen: ItemSummary) =>
     request<ShareResult>(
       "PUT",
