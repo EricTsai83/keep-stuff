@@ -123,10 +123,10 @@ export function Library() {
   // What somebody works with in the preview happens in a frame, which only takes the focus away.
   useEffect(() => {
     const away = () =>
-      // A moment later, as a page that took it by itself has to give it back.
+      // Only then does the browser say where the focus went.
       setTimeout(() => {
         if (document.activeElement?.closest("[data-part=panel]")) pinned.current();
-      }, 50);
+      });
     addEventListener("blur", away);
     return () => removeEventListener("blur", away);
   }, []);
@@ -247,7 +247,7 @@ export function Library() {
   useEffect(() => setGone(""), [filter, text, id]);
 
   // Whatever rearranges the list, the open item stays in view.
-  const arranged = [id, view, order, filter, text === ""].join();
+  const arranged = [id, view, order, filter, text === "", items.isSuccess].join();
   const seen = useRef(left ? arranged : "");
   useEffect(() => {
     if (seen.current === arranged) return;

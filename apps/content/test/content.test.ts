@@ -91,6 +91,35 @@ describe("fixed versions", () => {
     expect(script.headers.get("Access-Control-Allow-Origin")).toBe("*");
   });
 
+  it("keeps a page next to others from taking the focus, and changes nothing else in it", async () => {
+    const whole = `<!doctype html><title>x</title>${"字".repeat(2000)}`;
+    const files = {
+      "index.html": whole,
+      "bare.html": "<p>x",
+      "bom.html": `\uFEFF<!-- a --> ${whole}`,
+    };
+    await publish("calm", 0, { ...files, "a.css": "x" });
+    const key = await share("calm", "link");
+    const read = async (path: string) =>
+      new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+        await (await get(`/a/${key}/v/1/${path}`)).arrayBuffer(),
+      );
+    const script = /<script>.*?<\/script>/;
+    for (const [path, content] of Object.entries(files)) {
+      const page = await read(`${path}?calm`);
+      expect(page.replace(script, ""), path).toBe(content);
+      expect(page.search(script), path).toBe(
+        content.includes("<!doctype html>") ? content.indexOf("<title>") : 0,
+      );
+    }
+    expect(await read("")).toBe(whole);
+    expect(await read("a.css?calm")).toBe("x");
+    const etags = await Promise.all(
+      ["", "?calm"].map(async (query) => (await get(`/a/${key}/v/1/${query}`)).headers.get("ETag")),
+    );
+    expect(etags[0]).not.toBe(etags[1]);
+  });
+
   it("resolves folders and encoded names", async () => {
     expect(await (await get("/a/lesson/v/1/sub/")).text()).toBe("sub");
     expect(await (await get(`/a/lesson/v/1/${encodeURIComponent("圖 片.txt")}`)).text()).toBe(

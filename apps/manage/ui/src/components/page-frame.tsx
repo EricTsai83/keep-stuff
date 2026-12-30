@@ -2,13 +2,14 @@ import { type ItemSummary, type PreviewTarget, WORK_SANDBOX } from "@keepstuff/c
 import { cn } from "cn";
 import { FileText } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { focusLater, neverFocus } from "../../../../content/public/_keepstuff/focus.js";
 import {
   addThumbnail,
+  calmly,
   HEIGHT,
   onTrouble,
   WIDTH,
 } from "../../../../content/public/_keepstuff/thumbnails.js";
+import { isUnauthorized } from "../api.ts";
 import { latestOf, targetOf } from "../library.ts";
 import { useMaintenance, usePreview } from "../queries.ts";
 import { Button } from "./ui/button.tsx";
@@ -37,7 +38,7 @@ export function Thumbnail({ item, className }: { item: ItemSummary; className?: 
   const closed = useMaintenance();
   const target = targetOf(item, latestOf(item));
   const preview = usePreview(item.id, target, { on: on && !closed });
-  const { url: fresh, isError } = preview;
+  const { url: fresh, isError, error } = preview;
   // A new address is only for the next time. The picture that is there stays as it is.
   const name = `${target.type} ${target.number}`;
   const [held, setHeld] = useState({ name: "", url: "" });
@@ -48,17 +49,16 @@ export function Thumbnail({ item, className }: { item: ItemSummary; className?: 
   const url = held.name === name && held.url;
   const failed = on && !url && (isError || closed);
   useEffect(() => {
-    if (failed) turn.current?.failed();
-  }, [failed]);
+    if (!failed) return;
+    // Asking again only helps after signing in. The window then has the focus again, which is enough.
+    if (isUnauthorized(error)) turn.current?.loaded();
+    else turn.current?.failed();
+  }, [failed, error]);
 
-  const attach = useCallback((frame: HTMLIFrameElement) => {
-    const calm = neverFocus(frame);
-    const hear = onTrouble(frame, () => turn.current?.failed());
-    return () => {
-      calm();
-      hear();
-    };
-  }, []);
+  const attach = useCallback(
+    (frame: HTMLIFrameElement) => onTrouble(frame, () => turn.current?.failed()),
+    [],
+  );
 
   return (
     <span
@@ -72,7 +72,7 @@ export function Thumbnail({ item, className }: { item: ItemSummary; className?: 
         <iframe
           ref={attach}
           key={url}
-          src={url}
+          src={calmly(url)}
           title="Thumbnail"
           tabIndex={-1}
           sandbox="allow-scripts"
@@ -101,6 +101,10 @@ type PageProps = {
   className?: string;
   /** Shown next to other things, whose focus it may not take while it loads. */
   calm?: boolean;
+  /** Somebody went in there. */
+  onUse?: () => void;
+  /** After it was loaded again, which leaves the focus nowhere. Otherwise the page gets it. */
+  onRenew?: () => void;
   /** What to show while the page loads, or when it cannot be loaded. */
   wait: ReactNode;
   /** There is something newer already, and what is shown may not exist any more. */
@@ -112,7 +116,18 @@ type PageProps = {
  * A version or draft at its full size, in which everything works. Its address expires, but loading
  * it again would throw away what somebody did in there. So the page stays until they say so.
  */
-export function Page({ id, target, title, className, calm, wait, isOld, failed }: PageProps) {
+export function Page({
+  id,
+  target,
+  title,
+  className,
+  calm,
+  onUse,
+  onRenew,
+  wait,
+  isOld,
+  failed,
+}: PageProps) {
   const { url, error, refetch } = usePreview(id, target, { on: true });
   const name = `${id} ${target.type} ${target.number}`;
   const [held, setHeld] = useState({ name: "", url: "" });
@@ -120,51 +135,59 @@ export function Page({ id, target, title, className, calm, wait, isOld, failed }
   const frame = useRef<HTMLIFrameElement>(null);
   /** Somebody was in there. */
   const used = useRef("");
+  const use = useRef(onUse);
+  useEffect(() => {
+    use.current = onUse;
+  });
   useEffect(() => {
     const look = () =>
-      // A moment later, as a page that took the focus by itself has to give it back.
+      // Only then does the browser say where the focus went.
       setTimeout(() => {
         const element = frame.current;
-        if (element && document.activeElement === element)
-          used.current = element.getAttribute("src") ?? "";
-      }, 50);
+        if (!element || document.activeElement !== element) return;
+        used.current = element.getAttribute("src") ?? "";
+        use.current?.();
+      });
     addEventListener("blur", look);
     return () => removeEventListener("blur", look);
   }, []);
-  const attach = useCallback(
-    (element: HTMLIFrameElement) => {
-      frame.current = element;
-      const release = calm ? focusLater(element) : null;
-      return () => {
-        frame.current = null;
-        release?.();
-      };
-    },
-    [calm],
-  );
   const isOther = held.name !== name;
   const isLate = !isOther && !!url && url !== held.url;
   const renew = () => url && setHeld({ name, url });
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when there is another address.
   useEffect(() => {
-    if (isOther || (calm && isLate && used.current !== held.url)) renew();
+    if (isOther || (calm && isLate && used.current !== frame.current?.getAttribute("src"))) renew();
   }, [name, url]);
+
+  // What had the focus was the button that asked for this, or the page before.
+  const first = useRef("");
+  useEffect(() => {
+    first.current ||= held.url;
+    if (calm || first.current === held.url) return;
+    if (document.activeElement === document.body) frame.current?.focus();
+  }, [held.url, calm]);
 
   if (isOther) return !url && error ? failed(error, refetch) : wait;
   return (
     <>
       {isLate && !isOld && (
         <Bar text="This page has been open for a while, so its links may not work any more.">
-          <Button size="sm" onClick={renew}>
+          <Button
+            size="sm"
+            onClick={() => {
+              renew();
+              onRenew?.();
+            }}
+          >
             Load it again
           </Button>
         </Bar>
       )}
       {ready !== held.url && wait}
       <iframe
-        ref={attach}
+        ref={frame}
         key={held.url}
-        src={held.url}
+        src={calm ? calmly(held.url) : held.url}
         title={title}
         sandbox={WORK_SANDBOX}
         referrerPolicy="no-referrer"

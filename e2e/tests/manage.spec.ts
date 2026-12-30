@@ -155,8 +155,10 @@ test("what is published or saved meanwhile does not take a page away", async ({
   await expect(page.getByText("v2 is out")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("第一版");
   await expect(work.getByLabel("Notes")).toHaveValue("half done");
-  await page.getByRole("button", { name: "Update" }).click();
+  await page.getByRole("button", { name: "Update" }).focus();
+  await page.keyboard.press("Enter");
   await expect(work.getByRole("heading")).toHaveText("第二版");
+  await expect(page.locator("iframe")).toBeFocused();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("第二版");
 
   await save("草稿二", 0);
@@ -171,6 +173,33 @@ test("what is published or saved meanwhile does not take a page away", async ({
   await expect(work.getByLabel("Notes")).toHaveValue("half done");
   await page.getByRole("button", { name: "Update" }).click();
   await expect(work.getByRole("heading")).toHaveText("草稿三");
+});
+
+test("what somebody types in the preview stays theirs", async ({ page, cli, word, writePage }) => {
+  const notes = '<textarea aria-label="Notes"></textarea>';
+  const greedy =
+    '<input autofocus><dialog><button>x</button></dialog><script>setInterval(() => document.querySelector("input").focus(), 400);setTimeout(() => document.querySelector("dialog").showModal(), 1500)</script>';
+  const { id } = await cli.create(await writePage("筆記一", notes));
+  await cli.create(await writePage(`搶焦點 ${word}`, greedy));
+  await page.goto(`/artifact/${id}`);
+  await expect(page.locator(`[data-item="${id}"]`)).toBeInViewport();
+  const field = panel(page).frameLocator("iframe").getByLabel("Notes");
+  const picture = rows(page).filter({ hasText: word }).locator("iframe");
+  await expect(picture.contentFrame().getByRole("heading")).toBeAttached();
+  await panel(page).getByRole("button", { name: "More actions" }).focus();
+  await page.keyboard.press("Tab");
+  const text = "a sentence that takes a while to write";
+  await page.keyboard.type(text, { delay: 60 });
+  await expect(field).toHaveValue(text);
+
+  // Nor does a new version take it away.
+  await cli.publish(id, await writePage("筆記二"), 1);
+  await page.waitForTimeout(10_000 - text.length * 60); // As long as nothing is asked for again.
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await expect(panel(page).getByText("v2 is out")).toBeVisible();
+  await expect(field).toHaveValue(text);
+  await panel(page).getByRole("button", { name: "Update" }).click();
+  await expect(preview(page)).toHaveText("筆記二");
 });
 
 test("sharing waits until it can say which older versions would be open", async ({
@@ -323,18 +352,19 @@ test("an expired sign-in is called that, and thumbnails come back after an outag
   }).toPass({ timeout: 10_000 });
 
   // The address can also work while the page itself does not.
-  const pages = /\/p\//;
-  await page.route(pages, (route) =>
-    route.fulfill({
+  let isBroken = true;
+  await page.route(/\/p\//, (route) => {
+    if (!isBroken) return route.continue();
+    return route.fulfill({
       status: 503,
       contentType: "text/html",
       body: `<script src="${CONTENT_ORIGIN}/_keepstuff/later.js"></script>`,
-    }),
-  );
+    });
+  });
   await page.reload();
   await page.waitForTimeout(1000);
   await expect(picture).toHaveCount(0);
-  await page.unroute(pages);
+  isBroken = false;
   await expect(async () => {
     await page.clock.fastForward("00:16");
     await expect(picture).toBeAttached({ timeout: 500 });

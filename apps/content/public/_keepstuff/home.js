@@ -1,7 +1,6 @@
 // The public list: finds pages by their words, and shows each one as a thumbnail.
-import { neverFocus } from "./focus.js";
 import "./site.js";
-import { addThumbnail, onTrouble, WIDTH } from "./thumbnails.js";
+import { addThumbnail, calmly, onTrouble, WIDTH } from "./thumbnails.js";
 
 const byId = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
@@ -133,14 +132,9 @@ function addPicture(box) {
       next.classList.add("ready");
       turn.loaded();
     });
-    next.src = box.dataset.page ?? "";
+    next.src = calmly(box.dataset.page ?? "");
     frame = next;
-    const calm = neverFocus(next);
-    const hear = onTrouble(next, () => turn.failed());
-    release = () => {
-      calm();
-      hear();
-    };
+    release = onTrouble(next, () => turn.failed());
     resize();
     box.append(next);
   });

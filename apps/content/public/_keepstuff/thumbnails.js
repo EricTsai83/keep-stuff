@@ -17,6 +17,13 @@
 export const WIDTH = 1280;
 export const HEIGHT = 800;
 
+/**
+ * The address of a page that is shown next to other things, and cannot take the focus from them. See
+ * calm.ts.
+ * @param {string} url
+ */
+export const calmly = (url) => `${url}?calm`;
+
 const NARROW = matchMedia("(width < 43.75rem)");
 const AT_ONCE = 3;
 /** With those that are out of sight, which are there again at once on the way back. */

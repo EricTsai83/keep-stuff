@@ -22,6 +22,7 @@ import {
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import { CALM_PARAMETER } from "./calm.ts";
 import { type ServeOptions, serveFile } from "./files.ts";
 import { homePage } from "./home-page.ts";
 import { html } from "./html.ts";
@@ -80,7 +81,8 @@ function respond(request: Request, origins: Origins, env: Env, context: Executio
   const url = new URL(request.url);
   if (url.origin === origins.site) return handleSite(parseSiteRoute(url), url, request, origins);
   if (url.origin === origins.content) {
-    return handleContent(parseContentRoute(url), request, origins, env, context);
+    const isCalm = url.searchParams.has(CALM_PARAMETER);
+    return handleContent(parseContentRoute(url), isCalm, request, origins, env, context);
   }
   return Effect.succeed(null);
 }
@@ -117,13 +119,14 @@ const handleSite = Effect.fnUntraced(function* (
 
 const handleContent = Effect.fnUntraced(function* (
   route: ContentRoute | null,
+  isCalm: boolean,
   request: Request,
   origins: Origins,
   env: Env,
   context: ExecutionContext,
 ) {
-  const serve = (file: PublicFile, options: ServeOptions) =>
-    serveFile(request, context, file, options);
+  const serve = (file: PublicFile, options: Omit<ServeOptions, "isCalm">) =>
+    serveFile(request, context, file, { ...options, isCalm });
   switch (route?.type) {
     case undefined:
       return null;

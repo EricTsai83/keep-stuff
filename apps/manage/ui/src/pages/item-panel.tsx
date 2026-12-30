@@ -1,5 +1,6 @@
 import {
   type ItemSummary,
+  type PreviewTarget,
   type ShareResult,
   type VersionSummary,
   type Visibility,
@@ -16,7 +17,7 @@ import { Confirm, type Question } from "../components/confirm.tsx";
 import { CopyButton, copy } from "../components/copy.tsx";
 import { Hint } from "../components/hint.tsx";
 import { RetryButton } from "../components/message.tsx";
-import { Page } from "../components/page-frame.tsx";
+import { Bar, Page } from "../components/page-frame.tsx";
 import { usePlace } from "../components/place.ts";
 import { Line } from "../components/placeholder.tsx";
 import { Badge } from "../components/ui/badge.tsx";
@@ -90,7 +91,7 @@ export function ItemPanel({ item, versions, failure, retry, back, remove }: Prop
     shown === latest ||
     (shown === "draft" ? draft : versions?.some((one) => one.version === shown));
   /** Asked for by its address, but never there or not any more. */
-  const lost = !known && (shown === "draft" || !!versions);
+  const gone = !known && (shown === "draft" || !!versions);
   const setPicked = (next: Shown | null) =>
     go({ item: item.id, version: next === latest ? null : next, detail: true }, "replace");
   const bar = useRef<HTMLElement>(null);
@@ -156,6 +157,17 @@ export function ItemPanel({ item, versions, failure, retry, back, remove }: Prop
   const at =
     shown === "draft" ? draft : (showing?.publishedAt ?? (fixed ? null : item.publishedAt));
   const title = titleOf(item, versions, shown);
+  // What is published or saved meanwhile must not take away what somebody does in the preview.
+  const target = targetOf(item, shown);
+  const [used, setUsed] = useState<{ shown: Shown; target: PreviewTarget; at: typeof at } | null>(
+    null,
+  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another one was asked for.
+  useEffect(() => setUsed(null), [picked]);
+  const isBehind =
+    !!used && (gone || used.target.type !== target.type || used.target.number !== target.number);
+  const lost = gone && !isBehind;
+  const seen = isBehind ? used : { shown, target, at };
   /** The link that goes on showing the latest version, or the one that stays with this version. */
   const link = fixed ? showing?.versionUrl : item.shareUrl;
 
@@ -163,6 +175,7 @@ export function ItemPanel({ item, versions, failure, retry, back, remove }: Prop
   const update = () => {
     refresh();
     setPicked(null);
+    setUsed(null);
   };
 
   const restore = (number: number) => {
@@ -258,7 +271,7 @@ export function ItemPanel({ item, versions, failure, retry, back, remove }: Prop
               shared ? "two:@min-[36rem]:min-w-[16.5rem]" : "two:@min-[36rem]:min-w-32",
             )}
           >
-            {frozen || lost ? (
+            {frozen || gone ? (
               <Button disabled>Open</Button>
             ) : (
               // Shared pages open at the address that readers use, ready to be passed on.
@@ -272,7 +285,7 @@ export function ItemPanel({ item, versions, failure, retry, back, remove }: Prop
                 </span>
               </ButtonLink>
             )}
-            {link && !lost && (
+            {link && !gone && (
               <CopyButton
                 key={shown}
                 text={link}
@@ -332,10 +345,29 @@ export function ItemPanel({ item, versions, failure, retry, back, remove }: Prop
             </div>
           ) : (
             <div data-part="preview" className="relative">
+              {isBehind && (
+                <Bar
+                  text={`${shown === "draft" && !gone ? "The draft was saved again" : `v${latestVersion} is out`}. Updating starts the page over.`}
+                >
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      if (gone) setPicked(null);
+                      setUsed(null);
+                      bar.current?.focus();
+                    }}
+                  >
+                    Update
+                  </Button>
+                </Bar>
+              )}
               <Page
                 calm
                 id={item.id}
-                target={targetOf(item, shown)}
+                target={seen.target}
+                isOld={isBehind}
+                onUse={() => !isBehind && setUsed({ shown, target, at })}
+                onRenew={() => bar.current?.focus()}
                 title={`Preview of ${title}`}
                 className="block aspect-[8/5] w-full bg-background"
                 wait={<Skeleton className="aspect-[8/5] w-full rounded-none" />}
@@ -368,27 +400,27 @@ export function ItemPanel({ item, versions, failure, retry, back, remove }: Prop
             )}
           >
             <span role="status">
-              <span className={cn("font-medium text-foreground", shown !== "draft" && "fact")}>
-                {nameOf(shown)}
+              <span className={cn("font-medium text-foreground", seen.shown !== "draft" && "fact")}>
+                {nameOf(seen.shown)}
               </span>
               <span className="fact">{" · "}</span>
               {/* The history below has the exact time, so a narrow bar can stay on one line. */}
               {lost && "Not available"}
-              {shown === "draft" && !lost && <span className="@md:hidden">Only you</span>}
-              {at && !lost && (
+              {seen.shown === "draft" && !lost && <span className="@md:hidden">Only you</span>}
+              {seen.at && !lost && (
                 <time
-                  dateTime={at}
-                  title={exact(at)}
-                  className={cn("fact", shown === "draft" && "hidden @md:inline")}
+                  dateTime={seen.at}
+                  title={exact(seen.at)}
+                  className={cn("fact", seen.shown === "draft" && "hidden @md:inline")}
                 >
                   <span className="hidden @md:inline">
-                    {shown === "draft" ? "Saved" : "Published"} {inline(at)}
+                    {seen.shown === "draft" ? "Saved" : "Published"} {inline(seen.at)}
                   </span>
-                  <span className="hidden @min-[22.5rem]:inline @md:hidden">{moment(at)}</span>
-                  <span className="@min-[22.5rem]:hidden">{day(at)}</span>
+                  <span className="hidden @min-[22.5rem]:inline @md:hidden">{moment(seen.at)}</span>
+                  <span className="@min-[22.5rem]:hidden">{day(seen.at)}</span>
                 </time>
               )}
-              {shown === "draft" && !lost && (
+              {seen.shown === "draft" && !lost && (
                 <span className="hidden @md:inline">
                   <span className="fact">{" · "}</span>Only you
                   <span className="hidden @min-[32rem]:inline"> can see this</span>

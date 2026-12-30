@@ -176,7 +176,7 @@ mark {
   justify-content: flex-end; /* Also for what goes to a second line. */
   gap: 0.5rem;
   min-height: 4rem;
-  padding: 0 1.25rem;
+  padding: 0.75rem 1.25rem;
 }
 
 /* ── A question or an answer on top of the page ────────────────────────────────────────────── */
