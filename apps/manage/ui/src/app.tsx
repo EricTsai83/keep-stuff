@@ -1,94 +1,72 @@
-import { managePath } from "@keepstuff/core";
-import { useQuery } from "@tanstack/react-query";
-import { Fragment } from "react";
-import { Link, Redirect, Route, Switch } from "wouter";
-import { api } from "./api.ts";
-import { ItemPage } from "./pages/item-page.tsx";
-import { LibraryPage } from "./pages/library-page.tsx";
-import { SettingsPage } from "./pages/settings-page.tsx";
+import { CSPProvider } from "@base-ui/react/csp-provider";
+import { FileX } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { ButtonLink } from "./components/button-link.tsx";
+import { useClearFocus } from "./components/clear.ts";
+import { CopyByHand } from "./components/copy.tsx";
+import { Message } from "./components/message.tsx";
+import { usePageKeys } from "./components/page-keys.ts";
+import { landWhereLeft } from "./components/place.ts";
+import { NARROW } from "./components/screen.ts";
+import { Shell } from "./components/shell.tsx";
+import { Toaster } from "./components/ui/sonner.tsx";
+import { TooltipProvider } from "./components/ui/tooltip.tsx";
+import { Library } from "./pages/library.tsx";
+import { Reader } from "./pages/reader.tsx";
+import { Settings } from "./pages/settings.tsx";
+import { useRoute } from "./route.ts";
 
 export function App() {
+  const { page, item, version, detail } = useRoute();
+
+  useClearFocus();
+  usePageKeys();
+
+  // Whatever had the focus may be gone with the page it was on. A page that remembers its place has
+  // taken the focus by now.
+  const shown = page === "read" ? `${page} ${item} ${version}` : page;
+  const before = useRef(shown);
+  useEffect(() => {
+    if (before.current === shown) return;
+    before.current = shown;
+    if (document.activeElement !== document.body) return;
+    const covered = detail && NARROW.matches;
+    const place =
+      document.querySelector<HTMLElement>(covered ? "[data-heading]" : "h1") ??
+      document.querySelector<HTMLElement>("main");
+    if (!place) return;
+    place.tabIndex = -1;
+    landWhereLeft(place);
+  }, [shown, detail]);
+
   return (
-    <>
-      <header className="top">
-        <Link href="/" className="brand">
-          <picture>
-            <source
-              media="(max-width: 480px)"
-              srcSet="/_keepstuff/icon.svg"
-              width="32"
-              height="32"
-            />
-            <img src="/_keepstuff/logo.svg" alt="KeepStuff" width="138" height="32" />
-          </picture>
-        </Link>
-        <nav>
-          <Link href="/" className={(active) => (active ? "active" : "")}>
-            作品
-          </Link>
-          <Link href="/settings" className={(active) => (active ? "active" : "")}>
-            設定
-          </Link>
-          <a href="/explore/">公開清單</a>
-        </nav>
-      </header>
-      <SystemNotice />
-      <main>
-        <Switch>
-          <Route path="/" component={LibraryPage} />
-          <Route path="/artifact/:id">{({ id }) => <ItemPage key={id} id={id} />}</Route>
-          {/* The address of this page until v0.6. Old bookmarks and conversations still use it. */}
-          <Route path="/items/:id">{({ id }) => <Redirect to={managePath(id)} replace />}</Route>
-          <Route path="/settings" component={SettingsPage} />
-          <Route>
-            <h1>找不到這個頁面</h1>
-            <Link href="/">回到作品</Link>
-          </Route>
-        </Switch>
+    // The page's policy allows no styles but those in its own file. See styles.css.
+    <CSPProvider disableStyleElements>
+      <TooltipProvider>
+        {page === "library" && <Library />}
+        {page === "settings" && <Settings />}
+        {page === "read" && item && <Reader key={item} id={item} />}
+        {page === "unknown" && <Unknown />}
+        <CopyByHand />
+        <Toaster position="bottom-left" />
+      </TooltipProvider>
+    </CSPProvider>
+  );
+}
+
+function Unknown() {
+  useEffect(() => {
+    document.title = "Page not found · KeepStuff";
+  }, []);
+  return (
+    <Shell>
+      <main className="grid min-h-0 flex-1 place-items-center overflow-auto pb-24">
+        <Message icon={<FileX />} title="Page not found" text="There is nothing at this address.">
+          <ButtonLink variant="outline" to={{ page: "library" }}>
+            Open the library
+          </ButtonLink>
+        </Message>
       </main>
-    </>
+    </Shell>
   );
 }
-
-/** Conditions the owner should know about on every page. One never hides another. */
-function SystemNotice() {
-  const { data } = useQuery({
-    queryKey: ["system"],
-    queryFn: api.getSystem,
-    staleTime: 60_000,
-    refetchInterval: 5 * 60_000,
-  });
-  if (!data) return null;
-  return (
-    <>
-      {data.maintenance && (
-        <p className="notice">維護模式已開啟。讀者看不到作品，也無法發布或修改。</p>
-      )}
-      {data.cleanupProblem === "DATABASE_BEHIND" && (
-        <p className="notice">
-          資料庫缺少備份紀錄中的內容，已停止分享的作品可能重新出現。清理工作已暫停，請依部署文件「還原」一節重建。
-        </p>
-      )}
-      {data.missingFiles > 0 && (
-        <p className="notice">
-          有 {data.missingFiles} 個檔案遺失，部分作品無法正常開啟：
-          <ItemLinks ids={data.damagedItems} />
-          。處理方式見部署文件「還原」一節。
-        </p>
-      )}
-      {data.pendingRecords > 0 && (
-        <p className="notice">
-          有 {data.pendingRecords} 筆備份紀錄待完成，系統會每小時重試。完成前請勿還原資料庫。
-        </p>
-      )}
-    </>
-  );
-}
-
-const ItemLinks = ({ ids }: { ids: readonly string[] }) =>
-  ids.map((id, i) => (
-    <Fragment key={id}>
-      {i > 0 && "、"}
-      <Link href={managePath(id)}>{id}</Link>
-    </Fragment>
-  ));

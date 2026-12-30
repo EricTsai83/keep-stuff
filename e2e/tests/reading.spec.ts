@@ -62,11 +62,35 @@ test("another site can embed a version, and the version cannot touch that site",
   await expect(page).toHaveURL("https://blog.example/article");
 });
 
-test("another site can embed the share link", async ({ page, cli, writePage, embed }) => {
+test("another site can embed the share link", async ({
+  page,
+  browserName,
+  cli,
+  writePage,
+  embed,
+}) => {
   const { id } = await cli.create(await writePage("嵌入共同連結"));
   const { shareUrl } = await cli.share(id, "link");
   await embed(shareUrl);
   await expect(work(page).frameLocator("iframe").getByRole("heading")).toHaveText("嵌入共同連結");
+
+  // Chromium lets no frame copy, so the reader does it by hand.
+  if (browserName !== "chromium") return;
+  await work(page).getByRole("button", { name: "Copy link" }).click();
+  const dialog = work(page).getByRole("dialog");
+  await expect(dialog.getByLabel("Text to copy")).toHaveValue(shareUrl);
+  await expect(dialog).toHaveCSS("border-top-width", "1px");
+});
+
+test("the share page copies its own address", async ({ page, context, cli, writePage }, info) => {
+  test.skip(info.project.name !== "chromium", "Only Chromium lets a test read the clipboard");
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const { id } = await cli.create(await writePage("複製"));
+  const { shareUrl } = await cli.share(id, "link");
+  await page.goto(shareUrl);
+  await page.getByRole("button", { name: "Copy link" }).click();
+  await expect(page.locator("#copied")).toHaveText("Copied");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(shareUrl);
 });
 
 test("the management UI cannot be embedded", async ({ page, embed }) => {
@@ -98,11 +122,88 @@ test("only public items appear in the public list, and search finds them", async
   await cli.share(hidden.id, "link");
 
   await page.goto(`${SITE_ORIGIN}/explore/`);
-  await page.getByLabel("搜尋公開作品").fill(word);
-  await expect(page.getByRole("link")).toHaveCount(1);
-  await expect(page.getByRole("status")).toContainText("1 件");
-  await page.getByRole("link", { name: `公開 ${word}` }).click();
+  const search = page.getByLabel("Search the public list");
+  await search.fill(word);
+  const cards = page.getByRole("listitem");
+  await expect(cards).toHaveCount(1);
+  await expect(page.locator("#count")).toHaveText("1 page");
+  await expect(cards.locator("mark")).toHaveText(word);
+  // The page itself is the picture, and does not get in the way of the link.
+  const picture = cards.locator("iframe");
+  await expect(picture.contentFrame().getByRole("heading")).toHaveText(`公開 ${word}`);
+  await expect(picture).toHaveCSS("pointer-events", "none");
+  await expect(picture).toHaveAttribute("src", /\/still\/a\//);
+  await cards.click({ position: { x: 40, y: 40 } });
   await expect(page).toHaveURL(`${SITE_ORIGIN}/a/${id}`);
+
+  await page.goBack();
+  await expect(search).toHaveValue(word);
+  await expect(cards).toHaveCount(1);
+  await search.fill(`${word} missing`);
+  await expect(cards).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText(
+    `Nothing found for “${word} missing”`,
+  );
+  await page.getByRole("button", { name: "Show all pages" }).click();
+  await expect(search).toBeFocused();
+  await expect(cards.filter({ hasText: word })).toHaveCount(1);
+});
+
+test("a page is laid out the same next to others as on its own", async ({ page, cli, folder }) => {
+  const pages = {
+    "index.html":
+      '<!doctype html>\n<html lang="en">\n<head data-mode="example"><title>x</title></head><body class="b"><h1>一</h1></body></html>',
+    "late.html": `<!--${"a".repeat(1050)}--><!doctype html><title>x</title><p>一`,
+    "bare.html": "<h1>一</h1>",
+    "inert.html": "<!doctype html><html inert><head><!-- 一 --><title>x</title></head><p>一",
+    "old.html": '<?xml version="1.0"?><!doctype html><html><head/><p>一',
+  };
+  for (const [name, text] of Object.entries(pages)) await writeFile(join(folder, name), text);
+  await writeFile(
+    join(folder, "wide.html"),
+    Buffer.from("\uFEFF<!doctype html><h1>一</h1>", "utf16le"),
+  );
+  const { id } = await cli.create(folder);
+  const { versionUrl } = await cli.share(id, "link");
+  const { origin, pathname } = new URL(versionUrl);
+  const look = async (path: string) => {
+    await page.goto(origin + path);
+    return page.evaluate(() => {
+      const { compatMode, characterSet, documentElement } = document;
+      return [compatMode, characterSet, documentElement.outerHTML];
+    });
+  };
+  const still = ([mode, encoding, markup = ""]: (string | undefined)[]) => [
+    mode,
+    encoding,
+    markup.replace(/^<html([^>]*?)(?: inert="")?>/, '<html$1 inert="">'),
+  ];
+  for (const name of [...Object.keys(pages), "wide.html"]) {
+    const own = await look(pathname + name);
+    expect(own[2], name).toContain("一");
+    expect(await look(`/calm${pathname}${name}`), name).toEqual(own);
+    expect(await look(`/still${pathname}${name}`), name).toEqual(
+      name === "wide.html" ? own : still(own), // That one is left alone.
+    );
+  }
+});
+
+test("the chosen theme is the same on every page, and lasts", async ({ page, cli, writePage }) => {
+  const { id } = await cli.create(await writePage("主題"));
+  const { shareUrl } = await cli.share(id, "link");
+  const look = page.locator("html");
+  const toDark = page.getByRole("button", { name: "Switch to dark mode" });
+  await page.goto(SITE_ORIGIN);
+  await expect(look).toHaveAttribute("data-theme", "light");
+  await toDark.click();
+  for (const url of [SITE_ORIGIN, `${SITE_ORIGIN}/explore/`, shareUrl]) {
+    await page.goto(url);
+    await expect(look, url).toHaveAttribute("data-theme", "dark");
+    await expect(page.locator("body")).toHaveCSS("background-color", "rgb(10, 10, 10)");
+  }
+  await page.getByRole("button", { name: "Switch to light mode" }).click();
+  await page.reload();
+  await expect(toDark).toBeVisible();
 });
 
 test("the logo and icons load on every kind of page", async ({ page, cli, writePage }) => {

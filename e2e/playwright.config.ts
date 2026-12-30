@@ -19,8 +19,14 @@ export default defineConfig({
       name: "chromium",
       use: {
         ...devices["Desktop Chrome"],
-        // Chrome keeps public sites from framing this computer. Real installations are public.
-        launchOptions: { args: ["--disable-features=LocalNetworkAccessChecks"] },
+        launchOptions: {
+          args: [
+            // Chrome keeps public sites from framing this computer. Real installations are public.
+            "--disable-features=LocalNetworkAccessChecks",
+            // `ignoreHTTPSErrors` alone misses connections that Chrome opens ahead of time.
+            "--ignore-certificate-errors",
+          ],
+        },
       },
     },
     { name: "firefox", use: devices["Desktop Firefox"] },

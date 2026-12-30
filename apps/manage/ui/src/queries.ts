@@ -1,0 +1,210 @@
+import {
+  type ApiTokenSummary,
+  type ItemDetail,
+  type ItemSummary,
+  PREVIEW_LIFETIME_SECONDS,
+  type PreviewTarget,
+  type RestoreResult,
+  type ShareResult,
+} from "@keepstuff/core";
+import { QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
+import { ApiError, api } from "./api.ts";
+
+export const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 10_000,
+      // Only an outage is worth another try. Every other answer would be the same.
+      retry: (failures, error) =>
+        failures < 2 && !(error instanceof ApiError && error.code !== "UNAVAILABLE"),
+    },
+  },
+});
+
+const ITEMS = queryOptions({
+  queryKey: ["items"],
+  queryFn: ({ signal }) => api.listItems(signal),
+});
+export const useItems = () => useQuery(ITEMS);
+/** What the list said about an item, without asking for the whole library. */
+export const useListed = (id: string) =>
+  useQuery({ ...ITEMS, enabled: false }).data?.find((item) => item.id === id);
+
+export const useItem = (id: string | null) =>
+  useQuery({
+    queryKey: ["item", id],
+    queryFn: () => api.getItem(id as string),
+    enabled: id !== null,
+  });
+
+export const useTokens = () => useQuery({ queryKey: ["tokens"], queryFn: api.listTokens });
+
+export const useSystem = () =>
+  useQuery({
+    queryKey: ["system"],
+    queryFn: api.getSystem,
+    staleTime: 60_000,
+    refetchInterval: 5 * 60_000,
+  });
+
+/** While it is on, readers see nothing, and the owner can only stop sharing. */
+export const useMaintenance = () => useSystem().data?.maintenance ?? false;
+
+/** Get a new address shortly before the current one expires. */
+const PREVIEW_MS = (PREVIEW_LIFETIME_SECONDS - 5 * 60) * 1000;
+
+/** The address of a version or draft that only works for a while, and needs no sign-in. */
+export function usePreview(id: string, target: PreviewTarget, options: { on: boolean }) {
+  const { data, isStale, isFetching, ...rest } = useQuery({
+    queryKey: ["preview", id, target.type, target.number],
+    queryFn: () => api.createPreview(id, target),
+    enabled: options.on,
+    staleTime: PREVIEW_MS,
+    refetchInterval: PREVIEW_MS,
+  });
+  // One from long ago may not work any more, so it is not worth a try while another is on its way.
+  return { ...rest, url: isStale && isFetching ? undefined : data?.url };
+}
+
+/** Asks again. An answer that is still on its way may be from before the change, so it is not used. */
+async function renew(name: string) {
+  const queryKey = [name];
+  // The others are asked again anyway, and would lose what was written into them since.
+  await queryClient.cancelQueries({ queryKey, predicate: ({ state }) => !state.data });
+  const asked = Date.now();
+  await queryClient.invalidateQueries({ queryKey });
+  // Without a connection nothing was asked, and that is no error.
+  return queryClient
+    .getQueryCache()
+    .findAll({ queryKey, type: "active" })
+    .every(({ state }) => state.status === "success" && state.dataUpdatedAt >= asked);
+}
+
+/**
+ * After a change, and when someone else changed something. Previews stay: a version never changes,
+ * and a new address would load the page again. Waits only for the open item, and returns whether it
+ * is up to date now.
+ */
+export function refresh() {
+  renew("items");
+  renew("system");
+  return renew("item");
+}
+
+/** The page is gone, so nothing should ask for it again. */
+export function forget(id: string) {
+  queryClient.setQueryData<ItemSummary[]>(["items"], (all) =>
+    all?.filter((item) => item.id !== id),
+  );
+  queryClient.removeQueries({ queryKey: ["item", id] });
+  queryClient.removeQueries({ queryKey: ["preview", id] });
+  return refresh();
+}
+
+const isShareNewer = (one: ItemSummary, other: ItemSummary) =>
+  (one.sharingRevision ?? 0) > (other.sharingRevision ?? 0);
+/** Whether `one` says something that `other` does not know yet. */
+const isNewer = (one: ItemSummary, other: ItemSummary) =>
+  one.updatedAt > other.updatedAt || isShareNewer(one, other);
+
+/** The list and the item are fetched on their own, so either can be the newer one. */
+function newest(one: ItemSummary, other: ItemSummary): ItemSummary {
+  const latest = one.updatedAt > other.updatedAt ? one : other;
+  // Sharing does not count as an update of the page. It has a number of its own.
+  const { visibility, sharingRevision, shareUrl } = isShareNewer(one, other) ? one : other;
+  return { ...latest, visibility, sharingRevision, shareUrl };
+}
+
+/** Everything that is known about an item, and what is behind and has to be asked for again. */
+export function together(summary: ItemSummary | undefined, detail: ItemDetail | undefined) {
+  const item = summary && detail ? newest(summary, detail) : (detail ?? summary);
+  const isOutdated = !!detail && !!item && detail.sharingRevision !== item.sharingRevision;
+  /** Without versions that are only in the list so far. */
+  const isComplete = !!detail && detail.latestVersion === item?.latestVersion;
+  return {
+    item,
+    // A version stays what it is, but its link may not work any more.
+    versions: isOutdated
+      ? detail.versions.map((version) => ({ ...version, versionUrl: null }))
+      : detail?.versions,
+    isComplete,
+    itemBehind: !!detail && (!isComplete || isOutdated) && item,
+    listBehind: !!summary && !!item && isNewer(item, summary) && item,
+  };
+}
+
+/** Asks again for what is older than `known`, but only once, as it may stay that way. */
+export function useCatchUp(
+  known: ItemSummary | false | undefined,
+  { isFetching, refetch }: { isFetching: boolean; refetch: () => unknown },
+) {
+  const state = known && `${known.id} ${known.updatedAt} ${known.sharingRevision}`;
+  const asked = useRef<typeof state>(false);
+  useEffect(() => {
+    if (!state || isFetching || asked.current === state) return;
+    asked.current = state;
+    refetch();
+  }, [state, isFetching, refetch]);
+}
+
+/** Writes what is newer about an item into the list, which is fetched on its own. */
+function learnRow(known: ItemSummary) {
+  queryClient.setQueryData<ItemSummary[]>(["items"], (all) =>
+    all?.map((row) => (row.id === known.id ? newest(row, known) : row)),
+  );
+}
+
+/** Or the row would go on saying who could see the item before. */
+export function useRow(known: ItemSummary | false | undefined) {
+  useEffect(() => {
+    if (known) learnRow(known);
+  }, [known]);
+}
+
+/**
+ * Writes down who can view an item now. Asking for it afterwards may fail or take long, so nothing
+ * waits for that. Returns false if a later decision is known already, which then stays.
+ */
+export function shared(result: ShareResult) {
+  const { id, visibility, shareUrl, sharingRevision, latestVersion, versionUrl } = result;
+  const detail = queryClient.getQueryData<ItemDetail>(["item", id]);
+  const row = queryClient.getQueryData<ItemSummary[]>(["items"])?.find((item) => item.id === id);
+  const now = { visibility, shareUrl, sharingRevision };
+  const stands = [detail, row].every((item) => !item || !isShareNewer(item, { ...item, ...now }));
+  if (row) learnRow({ ...row, ...now });
+  if (detail && isShareNewer({ ...detail, ...now }, detail)) {
+    // The links of the others come with the next answer.
+    const versions = detail.versions.map((one) => ({
+      ...one,
+      versionUrl: one.version === latestVersion ? versionUrl : null,
+    }));
+    queryClient.setQueryData<ItemDetail>(["item", id], { ...detail, ...now, versions });
+  }
+  refresh();
+  return stands;
+}
+
+/** Writes down what a restored version has changed, as in `shared`. */
+export function restored({ item }: RestoreResult) {
+  queryClient.setQueryData<ItemDetail>(["item", item.id], (known) => {
+    if (!known) return item;
+    const [older, newer] = known.updatedAt > item.updatedAt ? [item, known] : [known, item];
+    return { ...newest(older, newer), versions: together(older, newer).versions ?? [] };
+  });
+  learnRow(item);
+  refresh();
+}
+
+const changeTokens = (change: (tokens: ApiTokenSummary[]) => ApiTokenSummary[]) => {
+  queryClient.setQueryData<{ tokens: ApiTokenSummary[] }>(
+    ["tokens"],
+    (all) => all && { tokens: change(all.tokens) },
+  );
+  return renewTokens();
+};
+export const renewTokens = () => renew("tokens");
+const without = (all: ApiTokenSummary[], id: string) => all.filter((token) => token.id !== id);
+export const created = (token: ApiTokenSummary) =>
+  changeTokens((all) => [token, ...without(all, token.id)]);
+export const revoked = (id: string) => changeTokens((all) => without(all, id));

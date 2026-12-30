@@ -27,6 +27,7 @@ import {
   PublishInput,
   PublishResult,
   RebuildStep,
+  RestoreResult,
   RestoreVersionInput,
   SaveDraftInput,
   SaveDraftResult,
@@ -254,7 +255,7 @@ export class OwnerApi extends HttpApi.make("keepstuff-owner")
         HttpApiEndpoint.post("restoreVersion", "/items/:id/versions/:version/restore", {
           params: itemVersion,
           payload: RestoreVersionInput,
-          success: PublishResult.pipe(created),
+          success: RestoreResult.pipe(created),
         }).annotateMerge(owner("closed")),
         HttpApiEndpoint.post("createPreview", "/items/:id/previews", {
           params: item,

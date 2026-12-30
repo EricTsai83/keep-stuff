@@ -45,8 +45,10 @@ const library = HttpApiBuilder.group(AgentApi, "library", (handlers) =>
         answer(
           Effect.gen(function* () {
             const actor = yield* CurrentActor;
-            if ((yield* Caller).inMaintenance) yield* withdrawForImport(actor, id);
-            const saved = yield* saveDraft(actor, id, payload);
+            const { savedAt, ...input } = payload;
+            const isImport = (yield* Caller).inMaintenance;
+            if (isImport) yield* withdrawForImport(actor, id);
+            const saved = yield* saveDraft(actor, id, isImport ? payload : input);
             const manageUrl = new Presenter(yield* WorkerEnv).manageUrl(id);
             return { ...done, id, ...saved, manageUrl };
           }),

@@ -16,6 +16,7 @@ export type LibraryItem = {
   id: string;
   shareKey: string | null;
   visibility: Visibility;
+  sharingRevision: number;
   latestVersion: number;
   draftRevision: number;
   title: string;
@@ -25,6 +26,7 @@ export type LibraryItem = {
   draftUpdatedAt: string | null;
   draftFingerprint: string | null;
   hasUnpublishedChanges: boolean;
+  draft?: { title: string; summary: string; tags: string[] };
   updatedAt: string;
 };
 
@@ -40,6 +42,7 @@ type ItemRow = {
   id: string;
   public_id: string | null;
   visibility: Visibility;
+  sharing_revision: number;
   latest_version: number;
   draft_revision: number;
   title: string;
@@ -49,17 +52,37 @@ type ItemRow = {
   draft_updated_at: string | null;
   draft_fingerprint: string | null;
   has_unpublished_changes: number;
+  draft_title: string | null;
+  draft_summary: string | null;
+  draft_tags: string | null;
   updated_at: string;
 };
 
-/** An item shows its latest version's details, or its draft's while nothing is published. */
+/**
+ * An item shows its latest version's details, or its draft's while nothing is published. A draft is
+ * done with if it was the same as the version of its time, once it is published, or once something
+ * new is. An old version that is published again says nothing about the draft.
+ */
 const ITEMS = `
-  SELECT i.id, i.public_id, i.visibility, i.latest_version, i.draft_revision, i.updated_at,
+  SELECT i.id, i.public_id, i.visibility, i.sharing_revision, i.latest_version, i.draft_revision,
+         i.updated_at,
          COALESCE(v.title, d.title) AS title, COALESCE(v.summary, d.summary) AS summary,
          COALESCE(v.tags, d.tags) AS tags, v.published_at, d.updated_at AS draft_updated_at,
          d.fingerprint AS draft_fingerprint,
-         d.item_id IS NOT NULL AND d.fingerprint IS NOT v.fingerprint
-           AND (v.published_at IS NULL OR d.updated_at > v.published_at) AS has_unpublished_changes
+         d.title AS draft_title, d.summary AS draft_summary, d.tags AS draft_tags,
+         d.item_id IS NOT NULL
+           -- The latest version when the draft was saved.
+           AND d.fingerprint IS NOT (
+             SELECT fingerprint FROM versions
+             WHERE item_id = i.id AND published_at < d.updated_at ORDER BY version DESC LIMIT 1)
+           AND NOT EXISTS (
+             SELECT 1 FROM versions later
+             WHERE later.item_id = i.id AND later.published_at >= d.updated_at
+               AND (later.fingerprint = d.fingerprint OR NOT EXISTS (
+                 SELECT 1 FROM versions earlier
+                 WHERE earlier.item_id = i.id AND earlier.version < later.version
+                   AND earlier.fingerprint = later.fingerprint))
+           ) AS has_unpublished_changes
   FROM items i
   LEFT JOIN versions v ON v.item_id = i.id AND v.version = i.latest_version
   LEFT JOIN drafts d ON d.item_id = i.id
@@ -69,6 +92,7 @@ const toItem = (row: ItemRow): LibraryItem => ({
   id: row.id,
   shareKey: row.public_id,
   visibility: row.visibility,
+  sharingRevision: row.sharing_revision,
   latestVersion: row.latest_version,
   draftRevision: row.draft_revision,
   title: row.title,
@@ -78,6 +102,14 @@ const toItem = (row: ItemRow): LibraryItem => ({
   draftUpdatedAt: row.draft_updated_at,
   draftFingerprint: row.draft_fingerprint,
   hasUnpublishedChanges: row.has_unpublished_changes === 1,
+  ...(row.has_unpublished_changes === 1 &&
+    row.latest_version > 0 && {
+      draft: {
+        title: row.draft_title ?? "",
+        summary: row.draft_summary ?? "",
+        tags: JSON.parse(row.draft_tags ?? "[]"),
+      },
+    }),
   updatedAt: row.updated_at,
 });
 

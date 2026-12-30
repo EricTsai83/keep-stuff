@@ -86,9 +86,15 @@ function complete(name: string, body: unknown): unknown {
     return { ...page, items: items.map((item) => ({ ...anItem, ...item })) };
   }
   if (/^GET \/items\/[^/]+$/.test(name)) {
-    const { versions, ...item } = body as { versions: object[] };
+    const { versions, ...item } = body as { versions: object[]; draftFingerprint?: string };
     const aVersion = { title: "", publishedBy: "eric", versionUrl: null };
-    return { ...anItem, ...item, versions: versions.map((own) => ({ ...aVersion, ...own })) };
+    const draftUpdatedAt = item.draftFingerprint ? time : null;
+    return {
+      ...anItem,
+      draftUpdatedAt,
+      ...item,
+      versions: versions.map((own) => ({ ...aVersion, ...own })),
+    };
   }
   if (/^PUT .*\/draft$/.test(name)) {
     return { ok: true, id: "", revision: 1, updatedAt: time, manageUrl: "", ...body };
@@ -476,6 +482,28 @@ it("keeps a newer draft that a rewound server has forgotten", async () => {
   );
   expect(kept.revision).toBe(5);
   expect(JSON.parse(await readFile(draft, "utf8")).revision).toBe(3);
+});
+
+it("does not take the same draft from another time for the one that is there", async () => {
+  const folder = await backupOf("sketch");
+  const place = join(folder, "items/sketch/draft/draft.json");
+  const draft = JSON.parse(await readFile(place, "utf8"));
+  const later = { ...draft, updatedAt: "2026-02-03T04:05:06.000Z" };
+  const { api } = await serveRoutes({
+    "GET /deletions": () => ({ deletions: [] }),
+    "GET /items": () => list("sketch"),
+    "GET /items/sketch": async () => ({
+      ...{ id: "sketch", latestVersion: 1, draftRevision: draft.revision },
+      ...{ draftFingerprint: draft.fingerprint, draftUpdatedAt: later.updatedAt },
+      versions: [listed(await versionOf("sketch", "sketch"))],
+    }),
+    "GET /items/sketch/draft": () => later,
+    "GET /items/sketch/draft/files/site/index.html": () => "sketch",
+    "GET /items/sketch/sharing": () => ({ sharing: null }),
+    "POST /backups": () => ({ ok: true }),
+  });
+  await exportCommand(api, { out: folder, json: true });
+  expect(JSON.parse(await readFile(place, "utf8")).updatedAt).toBe(later.updatedAt);
 });
 
 /** Leaves a backup as an export does that is killed in the middle of replacing a folder. */

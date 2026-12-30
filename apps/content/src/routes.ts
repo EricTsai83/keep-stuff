@@ -1,5 +1,6 @@
 import { ENTRY_FILE, RESERVED_SITE_FILE, SHARE_KEY_PARAMETER } from "@keepstuff/core";
 import type { ReaderAddress } from "@keepstuff/store";
+import type { Calm } from "./calm.ts";
 
 /** A folder URL without its slash. Relative links only resolve inside a folder. */
 type Redirect = { type: "redirect"; location: string };
@@ -22,6 +23,8 @@ const ITEM = /^\/a\/(?<name>[a-z0-9-]{1,100})(?<rest>\/.*)?$/s;
 const VERSION = /^\/v\/(?<version>[1-9]\d{0,8})(?<rest>\/.*)?$/s;
 const PREVIEW = /^\/p\/(?<token>[\w.-]{1,500})(?<rest>\/.*)?$/s;
 
+const CALM = /^(\/(calm|still))(\/.*)$/s;
+
 const addSlash = ({ pathname, search }: URL): Redirect => ({
   type: "redirect",
   location: `${pathname}/${search}`,
@@ -38,6 +41,14 @@ export function parseSiteRoute({ pathname, searchParams }: URL): SiteRoute | nul
   if (!rest || rest === "/") return { type: "share", address };
   if (rest === "/versions.json") return { type: "versions", address };
   return null;
+}
+
+/** Takes the part off that says how a page is shown. What is left is the address of the page. */
+export function splitCalm(url: URL): { calm: Calm | null; prefix: string; page: URL } {
+  const [, prefix = "", calm = null, rest] = CALM.exec(url.pathname) ?? [];
+  const page = new URL(url);
+  if (rest) page.pathname = rest;
+  return { calm: calm as Calm | null, prefix, page };
 }
 
 export function parseContentRoute(url: URL): ContentRoute | null {

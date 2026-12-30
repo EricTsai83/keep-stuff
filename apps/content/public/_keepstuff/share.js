@@ -1,5 +1,6 @@
 // Keeps a share page current: offers newer versions, and closes the page once it is withdrawn.
-import { localizeTimes, localTime } from "./time.js";
+import "./site.js";
+import { inline, localizeTimes } from "./time.js";
 
 const CHECK_INTERVAL_MS = 60_000;
 const MAX_INTERVAL_MS = 10 * 60_000;
@@ -20,8 +21,11 @@ let newest;
 let withdrawn = false;
 let checking = false;
 
-localizeTimes();
-byId("manage").hidden = !isOwnerBrowser();
+const copyButton = byId("copy");
+const byHand = /** @type {HTMLDialogElement} */ (document.getElementById("by-hand"));
+copyButton.hidden = false;
+copyButton.addEventListener("click", copyLink);
+byId("close").addEventListener("click", () => byHand.close());
 if (location.hash) showWork(byId("fixed").getAttribute("href") ?? "");
 updateButton.addEventListener("click", showNewest);
 document.addEventListener("visibilitychange", () => {
@@ -30,15 +34,23 @@ document.addEventListener("visibilitychange", () => {
 });
 schedule();
 
-/**
- * The management UI leaves this mark on the same origin. It only decides whether the link to that
- * UI is worth showing. Opening it still takes a sign-in.
- */
-function isOwnerBrowser() {
+/** The address that goes on showing the latest version, whatever is on the screen now. */
+async function copyLink() {
+  const canonical = /** @type {HTMLLinkElement} */ (document.querySelector("link[rel=canonical]"));
   try {
-    return localStorage.getItem("keepstuff-owner") === "1";
+    await navigator.clipboard.writeText(canonical.href);
+    copyButton.classList.add("copied");
+    byId("copied").textContent = "Copied";
+    setTimeout(() => {
+      copyButton.classList.remove("copied");
+      byId("copied").textContent = "";
+    }, 2000);
   } catch {
-    return false; // Storage is blocked, for example inside another site's frame.
+    // The browser refuses, as it does inside another site's frame.
+    const input = /** @type {HTMLInputElement} */ (byId("link"));
+    input.value = canonical.href;
+    byHand.showModal();
+    input.select();
   }
 }
 
@@ -75,8 +87,22 @@ function offer(version) {
   if (!version || version.version <= shownVersion) return;
   if (version.version === newest?.version) return;
   newest = version;
-  notice.textContent = `有新版 v${version.version}，${localTime(version.publishedAt)} 更新`;
+  say(
+    `v${version.version} is out`,
+    `, published ${inline(version.publishedAt)}. Updating starts the page over.`,
+  );
+  byId("copy-label").textContent = "Copy latest link";
   updateButton.hidden = false;
+}
+
+/**
+ * @param {string} title
+ * @param {string} text
+ */
+function say(title, text) {
+  const strong = document.createElement("strong");
+  strong.textContent = title;
+  notice.replaceChildren(strong, text);
 }
 
 /** Readers choose when to switch, because switching resets whatever they were doing. */
@@ -84,15 +110,20 @@ function showNewest() {
   if (!newest) return;
   shownVersion = newest.version;
   document.title = newest.title;
-  /** @type {HTMLElement} */ (document.querySelector("h1")).textContent = newest.title;
+  const heading = /** @type {HTMLElement} */ (document.querySelector("h1"));
+  heading.textContent = newest.title;
+  heading.title = newest.title;
   byId("version").textContent = `v${newest.version}`;
   const time = /** @type {HTMLTimeElement} */ (document.querySelector("#published time"));
   time.dateTime = newest.publishedAt;
   localizeTimes();
   byId("fixed").setAttribute("href", newest.url);
-  showWork(newest.url);
-  notice.textContent = "";
+  byId("fixed").title = `Open v${newest.version} only`;
+  byId("copy-label").textContent = "Copy link";
+  notice.replaceChildren();
   updateButton.hidden = true;
+  // The button that was pressed is gone.
+  showWork(newest.url).focus();
 }
 
 /**
@@ -105,13 +136,16 @@ function showWork(url) {
   next.src = url + location.hash;
   next.title = document.title;
   current.replaceWith(next);
+  return next;
 }
 
 function withdraw() {
   withdrawn = true;
   byId("work").remove();
-  byId("fixed").remove();
-  updateButton.hidden = true;
-  notice.textContent = "作品已停止分享或刪除";
+  byId("facts").remove();
+  copyButton.remove();
+  updateButton.remove();
   document.body.classList.add("withdrawn");
+  notice.classList.add("message");
+  say("This page isn’t available", "The author stopped sharing it, or deleted it.");
 }

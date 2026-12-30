@@ -1,6 +1,7 @@
 import { workHeaders } from "@keepstuff/core";
 import type { PublicFile } from "@keepstuff/store";
 import * as Effect from "effect/Effect";
+import { CALM_TAG, type Calm, calm as calmed } from "./calm.ts";
 import { openFile } from "./file-cache.ts";
 
 export type ServeOptions = {
@@ -8,6 +9,7 @@ export type ServeOptions = {
   frameAncestors?: string;
   cacheControl: string;
   noindex: boolean;
+  calm: Calm | null;
 };
 
 /** Streams a file. The caller has already checked in D1 that the reader may see it. */
@@ -15,17 +17,25 @@ export const serveFile = Effect.fnUntraced(function* (
   request: Request,
   context: ExecutionContext,
   file: PublicFile,
-  { baseUrl, frameAncestors, cacheControl, noindex }: ServeOptions,
+  { baseUrl, frameAncestors, cacheControl, noindex, calm }: ServeOptions,
 ) {
-  const etag = `"${file.sha256}"`;
+  const isPage = file.mediaType.startsWith("text/html");
+  // Not what a page fetches to put it together itself.
+  const mode = isPage && isShownAsPage(request) ? calm : null;
+  const etag = mode ? `"${file.sha256}-${CALM_TAG}-${mode}"` : `"${file.sha256}"`;
   const headers = workHeaders(file.mediaType, { baseUrl, frameAncestors });
   headers.set("ETag", etag);
   headers.set("Cache-Control", cacheControl);
-  headers.set("Accept-Ranges", "bytes");
+  if (calm && isPage) headers.set("Vary", "Sec-Fetch-Dest, Accept");
+  if (!mode) headers.set("Accept-Ranges", "bytes");
   if (noindex) headers.set("X-Robots-Tag", "noindex");
 
   if (matchesEtag(request.headers.get("If-None-Match"), etag)) {
     return new Response(null, { status: 304, headers });
+  }
+  if (mode) {
+    if (request.method === "HEAD") return new Response(null, { headers });
+    return new Response(calmed(yield* openFile(context, file, null), mode), { headers });
   }
   if (request.method === "HEAD") {
     headers.set("Content-Length", String(file.size));
@@ -45,6 +55,13 @@ export const serveFile = Effect.fnUntraced(function* (
   headers.set("Content-Length", String(range ? range.length : file.size));
   return new Response(body, { status: range ? 206 : 200, headers });
 });
+
+/** Older browsers do not say what a file is for, but ask for HTML by name when they show it. */
+function isShownAsPage({ headers }: Request): boolean {
+  const use = headers.get("Sec-Fetch-Dest");
+  if (use === null) return headers.get("Accept")?.includes("text/html") ?? false;
+  return ["document", "iframe", "frame", "embed", "object"].includes(use);
+}
 
 export function matchesEtag(ifNoneMatch: string | null, etag: string): boolean {
   if (!ifNoneMatch) return false;

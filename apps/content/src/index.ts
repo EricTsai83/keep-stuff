@@ -24,9 +24,10 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import { type ServeOptions, serveFile } from "./files.ts";
 import { homePage } from "./home-page.ts";
+import { html } from "./html.ts";
 import { indexDocument, jsonResponse, manifestDocument, versionsDocument } from "./json.ts";
-import { errorPage } from "./page.ts";
-import { type ContentRoute, parseContentRoute, parseSiteRoute, type SiteRoute } from "./routes.ts";
+import { messagePage } from "./page.ts";
+import { parseContentRoute, parseSiteRoute, type SiteRoute, splitCalm } from "./routes.ts";
 import { sharePage } from "./share-page.ts";
 import { warmUp } from "./warm-up.ts";
 
@@ -43,7 +44,11 @@ async function answer(request: Request, env: Env, context: ExecutionContext): Pr
   }
   const origins = { site: env.SITE_ORIGIN, content: env.CONTENT_ORIGIN };
   if (env.MAINTENANCE === "true") {
-    const closed = unavailable(origins);
+    const closed = later(origins, {
+      icon: "wrench",
+      title: "Closed for maintenance",
+      text: "Links will work again afterwards.",
+    });
     closed.headers.set(MAINTENANCE_HEADER, "true");
     return closed;
   }
@@ -74,9 +79,7 @@ type Answer = Effect.Effect<Response | null, unknown, Store>;
 function respond(request: Request, origins: Origins, env: Env, context: ExecutionContext): Answer {
   const url = new URL(request.url);
   if (url.origin === origins.site) return handleSite(parseSiteRoute(url), url, request, origins);
-  if (url.origin === origins.content) {
-    return handleContent(parseContentRoute(url), request, origins, env, context);
-  }
+  if (url.origin === origins.content) return handleContent(url, request, origins, env, context);
   return Effect.succeed(null);
 }
 
@@ -111,43 +114,48 @@ const handleSite = Effect.fnUntraced(function* (
 });
 
 const handleContent = Effect.fnUntraced(function* (
-  route: ContentRoute | null,
+  url: URL,
   request: Request,
   origins: Origins,
   env: Env,
   context: ExecutionContext,
 ) {
-  const serve = (file: PublicFile, options: ServeOptions) =>
-    serveFile(request, context, file, options);
+  const { calm, prefix, page } = splitCalm(url);
+  const route = parseContentRoute(page);
+  const serve = (file: PublicFile, options: Omit<ServeOptions, "calm">) =>
+    serveFile(request, context, file, { ...options, calm });
   switch (route?.type) {
     case undefined:
       return null;
     case "redirect":
-      return redirect(route.location);
+      return redirect(prefix + route.location);
     case "manifest": {
       const manifest = yield* findSharedManifest({ name: route.name, key: null }, route.version);
       if (!manifest) return null;
       const document = manifestDocument(origins, manifest);
-      return yield* jsonResponse(request, document, { visibility: manifest.visibility });
+      const response = yield* jsonResponse(request, document, { visibility: manifest.visibility });
+      if (calm) response.headers.set("X-Robots-Tag", "noindex");
+      return response;
     }
     case "file": {
       const address = { name: route.name, key: null };
       const file = yield* findSharedFile(address, route.version, route.path);
       if (!file) return null;
       return yield* serve(file, {
-        baseUrl: origins.content + versionPath(route.name, route.version),
+        baseUrl: origins.content + prefix + versionPath(route.name, route.version),
         frameAncestors: sharedFrameAncestors(origins.site),
         cacheControl: "no-cache",
-        noindex: file.visibility !== "public",
+        noindex: file.visibility !== "public" || !!calm,
       });
     }
     case "preview": {
       const now = (yield* Clock.currentTimeMillis) / 1000;
       const claims = yield* verifyPreviewToken(route.token, env.PREVIEW_SIGNING_KEY, now);
-      const file = claims && (yield* findPreviewFile(claims, route.path));
+      if (!claims) return expired(origins);
+      const file = yield* findPreviewFile(claims, route.path);
       if (!file) return null;
       return yield* serve(file, {
-        baseUrl: origins.content + previewPath(route.token),
+        baseUrl: origins.content + prefix + previewPath(route.token),
         frameAncestors: origins.site,
         cacheControl: "no-store",
         noindex: true,
@@ -163,17 +171,31 @@ const redirect = (location: string) =>
   });
 
 /** The same answer whether a page never existed, is private, or was withdrawn. */
-function notFound(origins: Origins): Response {
-  return errorPage(
-    origins,
-    404,
-    "找不到這個頁面",
-    "連結可能不完整，或作者已停止分享。請向分享的人索取完整連結。",
-  );
-}
+const notFound = (origins: Origins) =>
+  messagePage(origins, 404, {
+    icon: "gone",
+    title: "This page isn’t available",
+    text: "The link may be incomplete, or the author stopped sharing it. Ask them for the full link.",
+  });
 
-function unavailable(origins: Origins): Response {
-  const response = errorPage(origins, 503, "暫時無法開啟", "服務正在恢復，請稍後再試。");
+/** Only the author gets there, from a page that was open for too long. */
+const expired = (origins: Origins) =>
+  messagePage(origins, 404, {
+    icon: "gone",
+    title: "This preview has expired",
+    text: "Open the page again from your library.",
+  });
+
+const unavailable = (origins: Origins) =>
+  later(origins, {
+    icon: "wrench",
+    title: "This can’t be opened right now",
+    text: "Please try again in a moment.",
+  });
+
+function later(origins: Origins, message: Parameters<typeof messagePage>[2]): Response {
+  const head = html`<script src="/_keepstuff/later.js"></script>`;
+  const response = messagePage(origins, 503, message, head);
   response.headers.set("Retry-After", "30");
   return response;
 }

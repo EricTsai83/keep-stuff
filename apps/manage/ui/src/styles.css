@@ -1,368 +1,286 @@
-:root {
-  color-scheme: light dark;
-  --background: light-dark(#ffffff, #141816);
-  --surface: light-dark(#f3f6f4, #1d2320);
-  --text: light-dark(#17211d, #e8eeea);
-  --muted: light-dark(#56645e, #a0aea7);
-  --line: light-dark(#d5ddd8, #333c37);
-  --accent: light-dark(#1d5c4d, #7fcfb8);
-  --on-accent: light-dark(#ffffff, #10201a);
-  --danger: light-dark(#ab2a1d, #ff9d90);
-  --on-danger: light-dark(#ffffff, #2a0b07);
-  --warning-surface: light-dark(#fff3d4, #3a2f12);
-  font:
-    16px / 1.6 system-ui,
-    "PingFang TC",
-    "Noto Sans TC",
-    sans-serif;
-}
-* {
-  box-sizing: border-box;
-  min-width: 0;
-}
-body {
-  margin: 0;
-  background: var(--background);
-  color: var(--text);
-}
-main {
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 32px 20px 80px;
-}
-h1 {
-  margin: 0 0 16px;
-  font-size: 28px;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-}
-h2 {
-  margin: 0 0 12px;
-  font-size: 19px;
-}
-h3 {
-  margin: 24px 0 8px;
-  font-size: 16px;
-}
-p {
-  margin: 0 0 12px;
-  overflow-wrap: anywhere;
-}
-ul,
-ol {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-a {
-  color: var(--accent);
-}
-code,
-pre {
-  font:
-    14px / 1.6 ui-monospace,
-    Menlo,
-    monospace;
-}
-code {
-  overflow-wrap: anywhere;
-}
-pre {
-  margin: 0 0 12px;
-  padding: 12px;
-  overflow-x: auto;
-  border-radius: 6px;
-  background: var(--surface);
-}
-fieldset {
-  margin: 0 0 12px;
-  padding: 0;
-  border: 0;
-}
-legend {
-  padding: 0;
-  font-weight: 600;
-}
-:focus-visible {
-  outline: 3px solid var(--accent);
-  outline-offset: 2px;
-}
+/* biome-ignore-all lint/complexity/noImportantStyles: they have to win from what libraries set. */
+@import "tailwindcss" source("..");
+@import "tw-animate-css";
+/* What the library would add to the page itself, which the page's policy forbids. */
+@import "sonner/dist/styles.css";
+/* Part of this bundle, so that the interface also works while the content Worker does not. */
+@import "../../../content/public/_keepstuff/theme.css";
 
-button,
-.button {
-  display: inline-flex;
-  align-items: center;
-  min-height: 40px;
-  padding: 0 14px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--background);
-  color: var(--text);
-  font: inherit;
-  font-size: 15px;
-  text-decoration: none;
-  cursor: pointer;
-}
-:where(button:enabled, .button):hover {
-  border-color: var(--accent);
-}
-button:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-button.primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--on-accent);
-}
-button.danger {
-  border-color: var(--danger);
-  color: var(--danger);
-}
-dialog button.danger {
-  background: var(--danger);
-  color: var(--on-danger);
-}
-input:not([type="radio"], [type="checkbox"]) {
-  display: block;
-  width: 100%;
-  min-height: 44px;
-  margin: 4px 0 12px;
-  padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--background);
-  color: inherit;
-  font: inherit;
-}
-input[type="radio"],
-input[type="checkbox"] {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  margin: 4px 0 0;
-  accent-color: var(--accent);
-}
-dl {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 6px 20px;
-  margin: 0 0 16px;
-}
-dt {
-  color: var(--muted);
-}
-dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.top {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  padding: 12px 20px;
-  border-bottom: 1px solid var(--line);
-}
-.top a {
-  color: var(--text);
-  text-decoration: none;
-}
-.top nav {
-  display: flex;
-  gap: 4px;
-}
-.top nav a {
-  padding: 8px 12px;
-  border-radius: 6px;
-  color: var(--muted);
-}
-.top nav a.active {
-  background: var(--surface);
-  color: var(--text);
-}
-.brand img {
-  display: block;
-}
-.notice {
-  margin: 0;
-  padding: 10px 20px;
-  background: var(--warning-surface);
-}
-.muted,
-small {
-  color: var(--muted);
-  font-size: 14px;
-}
-.error {
-  color: var(--danger);
-}
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.badge {
-  display: inline-block;
-  padding: 1px 8px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  color: var(--muted);
-  font-size: 13px;
-  white-space: nowrap;
-}
-.badge.link {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-.badge.public {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--on-accent);
-}
-time {
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.search span {
-  font-weight: 600;
-}
-.items {
-  margin-bottom: 20px;
-}
-.items li {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 8px 32px;
-  padding: 18px 0;
-  border-top: 1px solid var(--line);
-}
-.items p {
-  margin: 4px 0 0;
-}
-.items .title {
-  font-size: 18px;
-  font-weight: 600;
-}
-.state {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 14px;
-  font-size: 14px;
-}
-.items .state {
-  flex-direction: column;
-  align-items: flex-end;
-}
-
-.preview {
-  margin: 20px 0 32px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  overflow: hidden;
-}
-.preview .toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-  min-height: 56px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface);
-}
-.preview iframe,
-.preview .placeholder {
-  display: block;
-  width: 100%;
-  height: min(70vh, 720px);
-  border: 0;
-}
-.panels {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
-  gap: 40px 48px;
-  align-items: start;
-}
-.choice {
-  display: flex;
-  gap: 10px;
-  padding: 8px 0;
-  cursor: pointer;
-}
-.choice small {
-  display: block;
-}
-.versions li,
-.tokens li {
-  padding: 14px 0;
-  border-top: 1px solid var(--line);
-}
-.versions p {
-  margin-bottom: 6px;
-}
-.versions .badge {
-  margin-left: 8px;
-}
-.tokens li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-.tokens p {
-  margin: 0;
-}
-.secret {
-  margin-top: 16px;
-  padding: 16px;
-  border: 1px solid var(--accent);
-  border-radius: 8px;
-}
-.secret code {
-  display: block;
-  margin-bottom: 12px;
-}
-.secret button {
-  margin-bottom: 12px;
-}
-.compact {
-  max-height: 180px;
-  margin-bottom: 16px;
-  overflow-y: auto;
-  font-size: 14px;
-}
-
-dialog {
-  width: min(520px, calc(100vw - 32px));
-  padding: 24px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--background);
-  color: var(--text);
-}
-dialog::backdrop {
-  background: rgb(0 0 0 / 0.5);
-}
-dialog .actions {
-  justify-content: flex-end;
-}
-
-@media (max-width: 640px) {
-  .items li {
-    grid-template-columns: 1fr;
+/* From shadcn/ui, for the states of its components. */
+@custom-variant data-open {
+  &:where([data-state="open"]),
+  &:where([data-open]:not([data-open="false"])) {
+    @slot;
   }
-  .items .state {
-    flex-direction: row;
-    align-items: center;
+}
+
+@custom-variant data-closed {
+  &:where([data-state="closed"]),
+  &:where([data-closed]:not([data-closed="false"])) {
+    @slot;
   }
+}
+
+@custom-variant data-checked {
+  &:where([data-state="checked"]),
+  &:where([data-checked]:not([data-checked="false"])) {
+    @slot;
+  }
+}
+
+@custom-variant data-disabled {
+  &:where([data-disabled="true"]),
+  &:where([data-disabled]:not([data-disabled="false"])) {
+    @slot;
+  }
+}
+
+@custom-variant data-horizontal {
+  &:where([data-orientation="horizontal"]) {
+    @slot;
+  }
+}
+
+@custom-variant data-vertical {
+  &:where([data-orientation="vertical"]) {
+    @slot;
+  }
+}
+
+@custom-variant dark (&:is([data-theme="dark"] *));
+/* Hardly any room, as with text twice as large on a phone: what else stays in place scrolls along. */
+@custom-variant tight {
+  @media (width < 18rem) or (height < 24rem) {
+    @slot;
+  }
+}
+/* The same with one column, where the menu bar and the notices scroll along as well. */
+@custom-variant small {
+  @media (width < 18rem) or ((width < 43.75rem) and (height < 24rem)) {
+    @slot;
+  }
+}
+@custom-variant flat (@media (height < 14rem));
+
+@theme static {
+  /* For the parts of shadcn/ui that ask for it. */
+  --radius: 0.625rem;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.875rem;
+}
+
+@theme {
+  /* Where the list and the selected item fit next to each other. */
+  --breakpoint-two: 43.75rem;
+}
+
+@theme inline {
+  --font-sans: var(--sans);
+  --font-mono: var(--mono);
+  --font-heading: var(--font-sans);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-side: var(--side);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-hover: var(--destructive-hover);
+  --color-warning: var(--warning);
+  --color-warning-surface: var(--warning-surface);
+  --color-success: var(--success);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-control: var(--control);
+  --color-field: var(--field);
+  --color-ring: var(--ring);
+  --color-brand: var(--brand);
+  --color-hover: var(--hover);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans antialiased;
+  }
+  body {
+    @apply m-0 bg-background font-sans text-sm text-foreground;
+    /* Titles, summaries and tags can hold one long word. */
+    overflow-wrap: anywhere;
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  .title {
+    @apply text-lg leading-7 font-semibold tracking-[-0.022em];
+  }
+  .title-page {
+    @apply text-3xl font-semibold tracking-[-0.035em];
+  }
+  /* Links in a sentence. Those that look like buttons or cards have their own line. */
+  a:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+  h1[tabindex] {
+    outline: none;
+  }
+  mark {
+    @apply rounded-[3px] bg-brand/25 text-foreground;
+  }
+}
+
+/* One solid line for the keyboard, clear of what it surrounds. */
+[data-slot="button"],
+[data-slot="dropdown-menu-trigger"],
+[data-slot="alert-dialog-cancel"],
+[data-slot="alert-dialog-action"],
+[data-slot="dialog-close"],
+[data-slot="tooltip-trigger"],
+[data-slot="toggle-group-item"],
+[data-slot="select-trigger"],
+[data-slot="checkbox"] {
+  &:focus-visible {
+    z-index: 1;
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    box-shadow: none;
+  }
+}
+[data-slot="input"]:focus-visible,
+[data-slot="input-group"]:has(input:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: -1px;
+  box-shadow: none;
+}
+[role^="menuitem"]:focus-visible,
+[role="option"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+/* Fingers need more room than a mouse pointer. */
+@media (pointer: coarse), (width < 43.75rem) {
+  [data-slot="button"],
+  [data-slot="dropdown-menu-trigger"],
+  [data-slot="tooltip-trigger"],
+  [data-slot="dialog-close"],
+  [data-sonner-toast] [data-button],
+  [data-slot="alert-dialog-cancel"],
+  [data-slot="alert-dialog-action"],
+  [data-slot="toggle-group-item"],
+  [data-slot="input-group"],
+  [data-slot="input"],
+  [data-slot="select-trigger"] {
+    min-height: 2.5rem;
+    min-width: 2.5rem;
+  }
+  [data-slot="dropdown-menu-content"] [role^="menuitem"],
+  [data-slot="select-item"] {
+    min-height: 2.75rem;
+  }
+}
+
+/* A phone with text twice as large: there is hardly room for one button. */
+@media (width < 14rem) {
+  [data-slot="button"] {
+    flex-shrink: 1;
+    max-width: 100%;
+    height: auto;
+    white-space: normal;
+    /* Between words, as "anywhere" makes them narrower than their longest one. */
+    overflow-wrap: break-word;
+  }
+}
+
+/* Below menus and dialogs, whose buttons it must not cover. */
+[data-sonner-toast],
+[data-sonner-toast] [data-button] {
+  font-family: inherit !important;
+  font-size: 0.8125rem !important;
+}
+[data-sonner-toaster] {
+  font-family: inherit !important;
+  z-index: 40 !important;
+}
+[data-sonner-toast] [data-title] {
+  @apply line-clamp-2;
+}
+
+/* The library's own button is the only one in the interface that is black or white. */
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-button] {
+  height: 1.75rem;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--foreground);
+  padding-inline: 0.625rem;
+}
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-button]:hover {
+  background: var(--muted);
+}
+
+/* Fills and shadows are removed there, so what is selected or focused needs a line. */
+@media (forced-colors: active) {
+  [data-item][aria-current],
+  [aria-label="Layout"] [aria-pressed="true"],
+  nav [aria-current],
+  li:has(> button[aria-pressed="true"]) {
+    position: relative;
+    &::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border: 2px solid Highlight;
+      border-radius: inherit;
+      pointer-events: none;
+    }
+  }
+  [role="dialog"],
+  [role="alertdialog"],
+  [role="menu"],
+  [role="listbox"] {
+    outline: 1px solid CanvasText !important;
+  }
+  :focus-visible {
+    outline: 3px solid CanvasText !important;
+    outline-offset: 1px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+/* Base UI's own rule for lists, which it would otherwise add to the page itself. */
+.base-ui-disable-scrollbar {
+  scrollbar-width: none;
+}
+.base-ui-disable-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* While the theme changes, so that nothing fades between the two. */
+.still,
+.still * {
+  transition: none !important;
 }

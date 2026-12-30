@@ -258,6 +258,8 @@ describe("managing items", () => {
       expectedVersion: 2,
     });
     expect(body).toMatchObject({ version: 3 });
+    const versions = [{ version: 3 }, { version: 2 }, { version: 1 }];
+    expect(body).toMatchObject({ item: { title: "one", latestVersion: 3, versions } });
     expect((await owner("GET", "/items/restorable")).body).toMatchObject({
       title: "one",
       latestVersion: 3,

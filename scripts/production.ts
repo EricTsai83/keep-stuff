@@ -165,7 +165,7 @@ export function requireRebuild(state: "closed" | { problem: string }): void {
     : "Still closed: the";
   console.error(
     `${reason} database was not rebuilt since the site last closed. Open the management UI, go to
-"設定" and press "開始重建". If you did not restore anything, run "pnpm release --without-rebuild".`,
+"Settings" and press "Start rebuild". If you did not restore anything, run "pnpm release --without-rebuild".`,
   );
   process.exit(1);
 }

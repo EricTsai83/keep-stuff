@@ -18,6 +18,10 @@ test("a backup restores into an empty installation, and deleted items stay delet
   await cli.publish(id, await writePage("第二版"), 1);
   await cli.share(id, "link", 2);
   await cli.run("save", await writePage("草稿"), "--id", id, "--expected-revision", "0");
+  // Revised after it was saved, so the draft is done with.
+  const { id: revised } = await cli.create(await writePage("定稿"));
+  await cli.run("save", await writePage("草稿"), "--id", revised, "--expected-revision", "0");
+  await cli.publish(revised, await writePage("修訂"), 1);
   const { id: removed } = await cli.create(await writePage("已刪除"));
   const deletion = await request.delete(`${SITE_ORIGIN}/admin/api/items/${removed}`, {
     headers: { Origin: SITE_ORIGIN, "X-KeepStuff": "1" },
@@ -45,6 +49,11 @@ test("a backup restores into an empty installation, and deleted items stay delet
     visibility: "private",
     shareUrl: null,
     draftRevision: 1,
+    hasUnpublishedChanges: true,
+  });
+  expect(await target.run("history", revised)).toMatchObject({
+    draftRevision: 1,
+    hasUnpublishedChanges: false,
   });
   expect(after.versions.map((v: { publishedAt: string }) => v.publishedAt)).toEqual(
     before.versions.map((v: { publishedAt: string }) => v.publishedAt),
@@ -60,8 +69,13 @@ test("a backup restores into an empty installation, and deleted items stay delet
 
   // Replaying the journal on top of the restored database changes nothing.
   await page.goto(`${RESTORE_ORIGIN}/settings`);
-  await page.getByRole("button", { name: "開始重建" }).click();
-  await expect(page.getByText("重建完成，所有檔案都在")).toBeVisible();
+  await page.getByRole("button", { name: "Start rebuild" }).click();
+  // It goes on while another page is open.
+  const pages = page.getByRole("navigation");
+  await pages.getByRole("link", { name: "Library" }).click();
+  await expect(page.getByRole("searchbox")).toBeVisible();
+  await pages.getByRole("link", { name: "Settings" }).click();
+  await expect(page.getByText(/^Finished: \d+ records, and no files are missing/)).toBeVisible();
   expect(await target.run("history", id)).toMatchObject({
     latestVersion: 2,
     visibility: "private",
@@ -115,8 +129,8 @@ test("both orders of import and interrupted exports stay private after a rebuild
   expect(await restore(tuesday, whole)).toMatchObject({ ok: true });
 
   await page.goto(`${RESTORE_ORIGIN}/settings`);
-  await page.getByRole("button", { name: "開始重建" }).click();
-  await expect(page.getByText("重建完成，所有檔案都在")).toBeVisible();
+  await page.getByRole("button", { name: "Start rebuild" }).click();
+  await expect(page.getByText(/^Finished: \d+ records, and no files are missing/)).toBeVisible();
   const shown = async (id: string) => {
     const { visibility, latestVersion } = await target.run("history", id);
     return `${visibility} v${latestVersion}`;

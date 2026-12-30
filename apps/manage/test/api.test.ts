@@ -357,7 +357,11 @@ describe("outages and logs", () => {
       await send("/admin/api/items/logged", { method: "DELETE", headers: foreign, body: "{}" });
       const writes = log.mock.calls.map(([entry]) => entry).filter((e) => e?.event === "write");
       expect(writes).toMatchObject([
-        { by: "token:read-write-publish", path: "/api/v1/items/logged/versions", status: 201 },
+        {
+          by: expect.stringMatching(/^token:read-write-publish /),
+          path: "/api/v1/items/logged/versions",
+          status: 201,
+        },
         { by: "owner", method: "PUT", path: "/admin/api/items/logged/sharing", status: 200 },
         { by: "owner", method: "DELETE", path: "/admin/api/items/logged", status: 403 },
       ]);
@@ -495,6 +499,29 @@ describe("maintenance mode", () => {
       shareUrl: null,
       draftRevision: 1,
     });
+  });
+
+  it("believes only an import that a draft was saved long ago", async () => {
+    const restorer = await client("restore", "write");
+    await publish(agent, "long-ago", 0, "published");
+    const savedAt = "2020-01-02T03:04:05.678Z";
+    const draft = { expectedRevision: 0, content: await contentOf(agent, "older"), savedAt };
+    const save = (body: object, overrides?: typeof closed) =>
+      restorer.call("PUT", "/items/long-ago/draft", body, overrides);
+    expect((await save(draft, closed)).status).toBe(200);
+    const imported = (await agent.call("GET", "/items/long-ago")).body;
+    expect(imported).toMatchObject({ draftUpdatedAt: savedAt, hasUnpublishedChanges: false });
+    expect(imported.updatedAt).toBe(imported.publishedAt);
+    // The same import again is fine, but not the same content from another time.
+    expect((await save(draft, closed)).status).toBe(200);
+    const later = { ...draft, savedAt: "2021-01-02T03:04:05.678Z" };
+    expect((await save(later, closed)).body).toMatchObject({ error: { code: "DRAFT_CONFLICT" } });
+
+    const content = await contentOf(agent, "newer");
+    expect((await save({ ...draft, expectedRevision: 1, content })).status).toBe(200);
+    const saved = (await agent.call("GET", "/items/long-ago")).body;
+    expect(saved.hasUnpublishedChanges).toBe(true);
+    expect(saved.draftUpdatedAt).not.toBe(savedAt);
   });
 
   it("withdraws an item for a restore, and only then", async () => {

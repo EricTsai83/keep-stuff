@@ -72,7 +72,9 @@ export async function owner<T = Record<string, unknown>>(
 /** Creates a client that uses an API token with the given scopes. */
 export async function client(...scopes: Scope[]) {
   const actor = { workspaceId: "default", name: "owner" };
-  const { token, summary } = await inStore(createToken(actor, { name: scopes.join("-"), scopes }));
+  // Several clients may have the same scopes, but no two tokens the same name.
+  const name = `${scopes.join("-")} ${crypto.randomUUID()}`;
+  const { token, summary } = await inStore(createToken(actor, { name, scopes }));
   const headers = { Authorization: `Bearer ${token}` };
 
   const call = async <T = Record<string, unknown>>(

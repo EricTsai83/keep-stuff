@@ -180,6 +180,7 @@ const copyItem = Effect.fn("copyItem")(function* (
     const hasChanged =
       current.draftRevision !== item.draftRevision ||
       current.draftFingerprint !== item.draftFingerprint ||
+      current.draftUpdatedAt !== item.draftUpdatedAt ||
       !hasSameVersions(current, item);
     if (!hasChanged || attempt === COPY_ATTEMPTS) return yield* Effect.fail(result.failure);
   }
@@ -287,7 +288,9 @@ const exportItem = Effect.fn("exportItem")(function* (
   }
   const draftPlace = placeOfDraft(folder, item.id);
   const isSameDraft = (draft: DraftDetail) =>
-    draft.revision === item.draftRevision && draft.fingerprint === item.draftFingerprint;
+    draft.revision === item.draftRevision &&
+    draft.fingerprint === item.draftFingerprint &&
+    draft.updatedAt === item.draftUpdatedAt;
   const hasDraft = yield* settleCopies(draftPlace, {
     name: `${item.id} draft`,
     isCurrent: isSameDraft,
@@ -750,12 +753,13 @@ const readRecord = Effect.fn("readRecord")(function* <A extends { readonly itemI
 
 const saveDraft = Effect.fn("saveDraft")(function* (
   id: string,
-  { title, summary, tags, baseVersion, files }: DraftDetail,
+  { title, summary, tags, baseVersion, files, updatedAt }: DraftDetail,
 ) {
   const api = yield* ApiClient;
   yield* api.saveDraft(id, {
     expectedRevision: 0,
     baseVersion,
+    savedAt: updatedAt,
     content: {
       title,
       summary,

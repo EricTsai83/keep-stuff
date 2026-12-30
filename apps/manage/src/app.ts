@@ -143,7 +143,12 @@ const publicPage = ({ request, env }: Visit) =>
       console.error({ event: "public_pages_failed", error, isTransient });
       // Open share pages keep their content on a 503 and ask again later.
       const headers = { "Cache-Control": "no-store", "Retry-After": RETRY_AFTER_SECONDS };
-      return Effect.succeed(new Response("暫時無法開啟，請稍後再試。", { status: 503, headers }));
+      return Effect.succeed(
+        new Response("This can’t be opened right now. Please try again in a moment.", {
+          status: 503,
+          headers,
+        }),
+      );
     }),
   );
 

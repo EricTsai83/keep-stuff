@@ -6,6 +6,7 @@ import { isItemId } from "./ids.ts";
 import { LIMITS } from "./limits.ts";
 import { siteMediaType } from "./media-types.ts";
 import { ENTRY_FILE, FILE_KINDS, findPathCollision, pathProblem } from "./paths.ts";
+import { tokenNameKey } from "./token-names.ts";
 
 // ── Building blocks ──────────────────────────────────────────────────────────────────────────
 
@@ -115,11 +116,15 @@ export const SaveDraftInput = Schema.Struct({
   expectedRevision: Counter,
   baseVersion: optionally(Counter, 0),
   content: VersionContent,
+  /** Only for an import, which may bring a draft that was followed by a version long ago. */
+  savedAt: Schema.optionalKey(Timestamp),
 });
 export const PublishInput = Schema.Union([
   Schema.Struct({ expectedVersion: Counter, content: VersionContent }),
   Schema.Struct({ expectedVersion: Counter, draftRevision: Position }),
 ]);
+/** The last decision about sharing that the author knew of. */
+const ExpectedSharing = Schema.Struct({ revision: Counter, visibility: VisibilitySchema });
 export const ShareInput = Schema.Union([
   Schema.Struct({ visibility: Schema.Literal("private") }),
   Schema.Struct({
@@ -128,6 +133,7 @@ export const ShareInput = Schema.Union([
       message: `must be one of ${VISIBILITIES.join(", ")}`,
     }),
     expectedVersion: Position,
+    expectedSharing: Schema.optional(ExpectedSharing),
   }),
 ]);
 export const DeleteItemInput = Schema.Struct({
@@ -135,13 +141,19 @@ export const DeleteItemInput = Schema.Struct({
   expectedDraftRevision: Counter,
 });
 export const WithdrawItemInput = Schema.Struct({ itemId: ItemId });
-export const RestoreVersionInput = Schema.Struct({ expectedVersion: Position });
+export const RestoreVersionInput = Schema.Struct({
+  expectedVersion: Position,
+  /** Whoever can see the item sees the restored version at once. */
+  expectedSharing: Schema.optional(ExpectedSharing),
+});
 export const CreatePreviewInput = Schema.Struct({
   type: Schema.Literals(["version", "draft"]),
   number: Position,
 });
 export const CreateTokenInput = Schema.Struct({
-  name: text(1, 80),
+  name: text(1, LIMITS.tokenNameLength).check(
+    Schema.makeFilter((name) => tokenNameKey(name) !== "" || "must have a visible character"),
+  ),
   scopes: normalized(
     Schema.Array(Schema.Literals(SCOPES)).check(
       Schema.makeFilter((scopes) => scopes.length > 0 || "must not be empty"),
@@ -174,6 +186,7 @@ export type FileRef = typeof FileRef.Type;
 export type VersionContent = typeof VersionContent.Type;
 export type SaveDraftInput = typeof SaveDraftInput.Type;
 export type PublishInput = typeof PublishInput.Type;
+export type ExpectedSharing = typeof ExpectedSharing.Type;
 export type ShareInput = typeof ShareInput.Type;
 export type DeleteItemInput = typeof DeleteItemInput.Type;
 export type ListItemsInput = typeof ListItemsInput.Type;
@@ -244,6 +257,8 @@ const Ok = Schema.Literal(true);
 const itemSummary = {
   id: Schema.String,
   visibility: VisibilitySchema,
+  /** Goes up with every decision about sharing. */
+  sharingRevision: Schema.optional(Schema.Int),
   latestVersion: Schema.Int,
   draftRevision: Schema.Int,
   title: Schema.String,
@@ -254,6 +269,14 @@ const itemSummary = {
   draftFingerprint: NullableString,
   /** The draft differs from the latest version. */
   hasUnpublishedChanges: Schema.Boolean,
+  /** What the draft would change it to. Only there if something is published already. */
+  draft: Schema.optional(
+    Schema.Struct({
+      title: Schema.String,
+      summary: Schema.String,
+      tags: Schema.Array(Schema.String),
+    }),
+  ),
   updatedAt: Schema.String,
   shareUrl: NullableString,
   manageUrl: Schema.String,
@@ -313,6 +336,8 @@ export const PublishResult = Schema.Struct({
   manageUrl: Schema.String,
   journalPending: Schema.Boolean,
 });
+/** With everything about the item, so that nobody has to ask again to show it. */
+export const RestoreResult = Schema.Struct({ ...PublishResult.fields, item: ItemDetail });
 export const SaveDraftResult = Schema.Struct({
   ok: Ok,
   id: Schema.String,
@@ -324,6 +349,9 @@ export const ShareResult = Schema.Struct({
   ok: Ok,
   id: Schema.String,
   visibility: VisibilitySchema,
+  sharingRevision: Schema.optional(Schema.Int),
+  /** The version that `versionUrl` belongs to. */
+  latestVersion: Schema.optional(Schema.Int),
   shareUrl: NullableString,
   versionUrl: NullableString,
   manageUrl: Schema.String,
@@ -391,6 +419,7 @@ export type ItemPage = typeof ItemPage.Type;
 export type VersionDetail = typeof VersionDetail.Type;
 export type DraftDetail = typeof DraftDetail.Type;
 export type PublishResult = typeof PublishResult.Type;
+export type RestoreResult = typeof RestoreResult.Type;
 export type SaveDraftResult = typeof SaveDraftResult.Type;
 export type ShareResult = typeof ShareResult.Type;
 export type ApiTokenSummary = typeof ApiTokenSummary.Type;
