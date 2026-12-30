@@ -17,9 +17,8 @@ export type Shown = number | "draft";
 /** Which one an address asks for. Without a version, or with one that makes no sense, the latest. */
 export function shownIn({ version }: Record<string, unknown>): { version?: Shown | undefined } {
   if (version === "draft") return { version };
-  const number = Number(version);
   // Said in so many words, as the router would keep what it was asked for.
-  return { version: Number.isSafeInteger(number) && number > 0 ? number : undefined };
+  return { version: /^[1-9]\d{0,8}$/.test(String(version)) ? Number(version) : undefined };
 }
 export const searchFor = (version: Shown | null) => (version === null ? {} : { version });
 

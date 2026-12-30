@@ -56,6 +56,14 @@ it("shows the owner's pages only to whom the API Worker lets in", async () => {
   expect(policy).toContain("frame-src https://pages.example");
 });
 
+it("opens the latest version if the address asks for none that there can be", async () => {
+  expect((await get("/artifact/lesson?version=16", "owner")).status).toBe(200);
+  for (const version of ["0x10", "1e1", "0", "-1", "1.5", "latest"]) {
+    const { headers } = await get(`/artifact/lesson?version=${version}`, "owner");
+    expect(headers.get("Location"), version).toBe("/artifact/lesson");
+  }
+});
+
 it("changes nothing itself", async () => {
   for (const method of ["POST", "PUT", "DELETE"]) {
     expect((await get("/settings", "owner", method)).status, method).toBe(405);
@@ -110,6 +118,7 @@ it("lists what is public before any script runs, and never as markup", async () 
   const none = await (await get("/explore/?q=2026")).text();
   expect(none).toContain("Nothing found for “2026”");
   expect(none).not.toContain('href="https://site.example/a/');
+  expect(none).toMatch(/<a [^>]*href="\/explore\/"[^>]*>Show all pages/);
 });
 
 it("has the page behind a share link ready before any script runs", async () => {
@@ -146,6 +155,7 @@ it("tells an address that is wrong from one that cannot be shown right now", asy
   const later = await get("/explore/", undefined, "GET", closed);
   expect(later.status).toBe(503);
   expect(later.headers.get("Retry-After")).toBe("30");
+  expect(later.headers.get("X-KeepStuff-Maintenance")).toBe("true");
   expect(later.headers.get("Cache-Control")).toBe("no-store");
   expect(await later.text()).toContain("Closed for maintenance");
 });

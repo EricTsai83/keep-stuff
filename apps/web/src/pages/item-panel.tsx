@@ -118,6 +118,7 @@ export function ItemPanel({
       params: { id: item.id },
       search: searchFor(next === latest ? null : next),
       replace: true,
+      state: true, // Still knows that it was opened from the list.
     });
   const bar = useRef<HTMLElement>(null);
   /** For the buttons in the bar, which are replaced by others when they are used. */

@@ -1,13 +1,13 @@
 import type { PublicListItem } from "@keepstuff/core";
 import { cn } from "cn";
 import { Globe, SearchX } from "lucide-react";
-import { useDeferredValue, useLayoutEffect, useRef, useState } from "react";
+import { memo, useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ButtonLink } from "../components/button-link.tsx";
 import { Message } from "../components/message.tsx";
 import { Picture, useTurn } from "../components/picture.tsx";
 import { PublicFrame } from "../components/public-frame.tsx";
 import { Marked, SearchField } from "../components/search.tsx";
 import { Time } from "../components/time.tsx";
-import { Button } from "../components/ui/button.tsx";
 import { hasWords } from "../library.ts";
 
 type Props = {
@@ -20,13 +20,12 @@ type Props = {
 export function Explore({ description, items, initialQuery, onQuery }: Props) {
   const [query, setQuery] = useState(initialQuery);
   const search = useRef<HTMLInputElement>(null);
-  const change = (next: string) => {
-    setQuery(next);
-    onQuery(next);
-  };
-  // Typing goes on while a long list is still catching up.
+  // Typing goes on while a long list is still catching up. It only does something once per search.
   const text = useDeferredValue(query).trim();
-  const found = items.filter((item) => hasWords([item.title, item.summary, ...item.tags], text));
+  const found = useMemo(
+    () => items.filter(({ title, summary, tags }) => hasWords([title, summary, ...tags], text)),
+    [items, text],
+  );
   return (
     <PublicFrame>
       <main className="px-5 pt-8 pb-20 two:px-8 two:pt-12">
@@ -40,7 +39,10 @@ export function Explore({ description, items, initialQuery, onQuery }: Props) {
               input={search}
               label="Search the public list"
               value={query}
-              onChange={change}
+              onChange={(next) => {
+                setQuery(next);
+                onQuery(next);
+              }}
               className="noscript:hidden two:w-72"
             />
           )}
@@ -65,15 +67,18 @@ export function Explore({ description, items, initialQuery, onQuery }: Props) {
         )}
         {items.length > 0 && found.length === 0 && (
           <Message icon={<SearchX />} title={`Nothing found for “${text}”`} text="Try other words.">
-            <Button
+            <ButtonLink
               variant="outline"
+              to="/explore/"
+              search={{}}
+              replace
               onClick={() => {
-                change("");
+                setQuery("");
                 search.current?.focus();
               }}
             >
               Show all pages
-            </Button>
+            </ButtonLink>
           </Message>
         )}
       </main>
@@ -81,7 +86,9 @@ export function Explore({ description, items, initialQuery, onQuery }: Props) {
   );
 }
 
-function Card({ item, query }: { item: PublicListItem; query: string }) {
+type CardProps = { item: PublicListItem; query: string };
+
+const Card = memo(function Card({ item, query }: CardProps) {
   const { title, summary, tags, version, publishedAt, shareUrl, versionUrl } = item;
   const { box, turn, on } = useTurn();
   return (
@@ -112,7 +119,7 @@ function Card({ item, query }: { item: PublicListItem; query: string }) {
       </p>
     </li>
   );
-}
+});
 
 type ClippedProps = { text: string; query: string; className: string };
 

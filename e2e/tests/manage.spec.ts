@@ -1585,6 +1585,14 @@ test("a token is shown once and stops working when it is revoked", async ({ page
   expect((await list()).status()).toBe(401);
 });
 
+test("an unknown address says so instead of showing the library", async ({ page }) => {
+  for (const path of ["/nothing", "/artifact/lesson/nothing", "/artifact/Not-an-ID"]) {
+    expect((await page.goto(path))?.status(), path).toBe(404);
+    await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+    await expect(page.getByRole("searchbox")).toHaveCount(0);
+  }
+});
+
 test("nobody gets in without signing in", async ({ request }) => {
   // The local sign-in works for localhost only, so this address stands for a stranger.
   const stranger = SITE_ORIGIN.replace("localhost", "127.0.0.1");
@@ -1687,6 +1695,29 @@ test.describe("on a phone", () => {
     await page.goBack();
     await expect(row).toBeVisible();
     await expect(page).toHaveURL(`${SITE_ORIGIN}/`);
+  });
+
+  test("looking at an older version does not get in the way back to the list", async ({
+    page,
+    cli,
+    word,
+    writePage,
+  }) => {
+    const { id } = await cli.create(await writePage(`${word} 一`));
+    await cli.publish(id, await writePage(`${word} 二`), 1);
+    await page.goto("/");
+    await find(page, word);
+    const steps = await page.evaluate(() => history.length);
+    await page.locator(`[data-item="${id}"]`).click();
+    const older = panel(page).getByRole("listitem").filter({ hasText: "v1" });
+    await older.getByRole("button").first().click();
+    await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}?version=1`);
+    await panel(page).getByRole("button", { name: "Library" }).click();
+    await expect(page).toHaveURL(`${SITE_ORIGIN}/`);
+    // It went back, and the list is not there twice.
+    await page.goForward();
+    await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}?version=1`);
+    expect(await page.evaluate(() => history.length)).toBe(steps + 1);
   });
 
   test("a page that moves by itself does not use up the way back", async ({

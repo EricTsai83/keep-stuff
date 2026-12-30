@@ -18,6 +18,8 @@ export const getRouter = () =>
   createRouter({
     routeTree,
     trailingSlash: "preserve",
+    // For all of the page. The library around an unknown address has no place for it.
+    notFoundMode: "root",
     parseSearch,
     stringifySearch,
     ssr: { nonce: getNonce() },

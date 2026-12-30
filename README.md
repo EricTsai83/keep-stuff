@@ -69,9 +69,9 @@ One host name is KeepStuff itself: the management UI, the API and the share link
 | `packages/core`  | Rules both sides agree on: input schemas, limits, IDs, fingerprints, page policy |
 | `packages/store` | All database and bucket access: versions, sharing, deletion, journal, rebuild    |
 | `packages/theme` | What every page looks like: colours, typefaces, logo                              |
-| `apps/web`       | The website: the management UI, the public list and messages                     |
+| `apps/web`       | The website: the management UI, share pages and the public list                  |
 | `apps/api`       | The API for the website and the CLI, and scheduled work                          |
-| `apps/content`   | Read-only Worker for share pages, author-made pages and what is public, as JSON  |
+| `apps/content`   | Read-only Worker for author-made pages, and for what readers may know, as JSON   |
 | `apps/cli`       | The `keepstuff` command, [released on npm](docs/releasing.md)                    |
 | `e2e`            | Browser tests in Chromium and WebKit                                             |
 

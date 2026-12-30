@@ -141,7 +141,7 @@ test("only public items appear in the public list, and search finds them", async
   await expect(page.getByRole("heading", { level: 2 })).toHaveText(
     `Nothing found for “${word} missing”`,
   );
-  await page.getByRole("button", { name: "Show all pages" }).click();
+  await page.getByRole("link", { name: "Show all pages" }).click();
   await expect(search).toBeFocused();
   await expect(cards.filter({ hasText: word })).toHaveCount(1);
 });

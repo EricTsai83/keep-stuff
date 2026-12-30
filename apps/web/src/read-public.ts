@@ -21,5 +21,6 @@ export const readPublic = createServerOnlyFn(async <T>(path: string): Promise<An
   const isClosed = response.headers.has(MAINTENANCE_HEADER);
   setResponseStatus(503);
   setResponseHeader("Retry-After", "30");
+  if (isClosed) setResponseHeader(MAINTENANCE_HEADER, "true");
   return { data: null, outage: isClosed ? "closed" : "unavailable" };
 });

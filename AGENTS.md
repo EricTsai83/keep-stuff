@@ -6,7 +6,7 @@
 
 People reach every feature in two ways: the website (`apps/web`) and the CLI, which agents use by following `skills/keepstuff/SKILL.md`. When you add or change a feature, look at all three, and say in the pull request if one stays behind on purpose.
 
-The API is defined once, in `packages/core/src/api.ts`. It is deployed before the website, so what you change there has to work with the previous website too.
+The API is defined once, in `packages/core/src/api.ts`. It is deployed before the website, so what you change there has to work with the previous website too. The same goes for `packages/core/src/public-documents.ts`, which says what the website gets from `apps/content`.
 
 ## Changesets
 

@@ -7,7 +7,7 @@
 | 服務                                                                       | 用途                           | 費用                                                                               |
 | -------------------------------------------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------- |
 | [Cloudflare 帳號](https://dash.cloudflare.com/sign-up)                     | 以下所有服務                   | 免費                                                                               |
-| [Workers](https://developers.cloudflare.com/workers/platform/pricing/)     | 執行程式與 D1 資料庫           | 可先用免費方案，每天 10 萬次請求、還原期限 7 天。付費每月 5 美元起，還原期限 30 天 |
+| [Workers](https://developers.cloudflare.com/workers/platform/pricing/)     | 執行程式與 D1 資料庫           | 付費方案，每月 5 美元起，還原期限 30 天。免費方案只適合試用：剛啟動的 Worker 產生頁面時可能超過 CPU 上限，讀者會看到錯誤頁 |
 | [R2](https://developers.cloudflare.com/r2/pricing/)                        | 存放作品檔案，需在後台啟用一次 | 每月 10 GB 內免費                                                                  |
 | [Zero Trust Free](https://developers.cloudflare.com/cloudflare-one/setup/) | 管理介面的登入                 | 免費，但設定時要填付款資料                                                         |
 | 一個網域，DNS 由 Cloudflare 管理                                           | 網站與作品各用一個子網域       | 依網域而定                                                                         |
@@ -102,7 +102,13 @@ pnpm release        # 更新資料庫並部署三個 Worker
 
 仍有範例值沒改時，兩個指令都會停下並列出位置。沿用了 `ks.ericts.com` 的設定則不會被發現，請自行核對。
 
-**從兩個 Worker 的版本升級時**，`ks` 的主機名稱要從 `keepstuff-manage` 移到新的 `keepstuff-web`。請先暫停第 9 節的自動部署，在本機執行 `pnpm release`：部署網站時 Wrangler 會說明主機名稱屬於另一個 Worker，並詢問是否移過去，請選是。API 部署後到移交完成前的幾秒，網站會回 404，CLI 不受影響。完成後再恢復自動部署，之後不會再詢問。
+**從兩個 Worker 的版本升級時**，`ks` 的主機名稱要從 `keepstuff-manage` 移到新的 `keepstuff-web`。先關閉網站再換，讀者看到的是維護中，而不是作品已撤回：
+
+1. 暫停第 9 節的自動部署。
+2. `pnpm release --maintenance`，**在升級前的版本執行**，看到 `Closed.` 再繼續。
+3. 換到新版本，執行 `pnpm install` 與 `pnpm --filter @keepstuff/web release`。Wrangler 會說明主機名稱屬於另一個 Worker，並詢問是否移過去，請選是。
+4. `pnpm release --without-rebuild`，部署其他部分並開放。這裡沒有還原資料，所以不需要重建。
+5. 依下面的清單檢查，再恢復自動部署。之後的更新不需要這些步驟。
 
 **只有網站部署失敗時**，在排除原因後執行以下指令。它只建置並部署網站，不動資料庫，也不改變維護模式。`pnpm release` 在這時可能會停下，因為它從網站判斷目前是否開放：
 
