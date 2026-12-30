@@ -65,7 +65,7 @@ if(was)window[name]=(...all)=>may()&&was.apply(window,all)}
 document.currentScript.remove()}</script>`.replaceAll("\n", "");
 
 /** Another one when the script or its place changes. */
-export const CALM_TAG = "calm-5";
+export const CALM_TAG = "calm-6";
 
 const BETWEEN = String.raw`(?:[\t\n\f\r ]|<\?[^>]*>|<!--(?:-?>|[\s\S]*?--!?>))*`;
 const tag = (name: string) => String.raw`(?:<${name}(?:[\s/](?:"[^"]*"|'[^']*'|[^"'>])*)?>)?`;

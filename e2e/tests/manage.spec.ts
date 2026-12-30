@@ -726,7 +726,8 @@ test("nobody types into a preview that is not to be seen yet", async ({ page, cl
     await late;
     await route.fulfill({ status: 404 });
   });
-  await page.goto(`/artifact/${id}`);
+  // The window may count as loaded only once the preview is.
+  await page.goto(`/artifact/${id}`, { waitUntil: "commit" });
   const name = panel(page).frameLocator("iframe").getByLabel("Name");
   await expect(name).toBeAttached();
   await panel(page).getByRole("button", { name: "More actions" }).focus();
@@ -757,6 +758,7 @@ test("sharing waits until it can say which older versions would be open", async 
     return route.continue();
   });
   await page.reload();
+  await expect(page.locator(`[data-item="${id}"]`)).toContainText("v2");
   await shareWith(page, "Link only");
   await expect(question(page)).toContainText("Readers see v2");
   await expect(question(page)).toContainText("this older version");
