@@ -1088,7 +1088,8 @@ test.describe("on a phone, in dark mode", () => {
   });
 
   test.describe("with a finger", () => {
-    test.use({ hasTouch: true });
+    // Low enough for the panel to have something to scroll.
+    test.use({ hasTouch: true, viewport: { width: 375, height: 400 } });
 
     test("a finger that only scrolls past a page does not work in it", async ({
       page,
@@ -1097,8 +1098,13 @@ test.describe("on a phone, in dark mode", () => {
       browserName,
     }) => {
       test.skip(browserName !== "chromium", "Only there can a test move a finger.");
-      const drawing = '<canvas style="background:#888;touch-action:none"></canvas>';
-      const { id } = await cli.create(await writePage("滑過", drawing));
+      // It scrolls up and down by itself, but not to the sides.
+      const slider =
+        '<p style="position:fixed;inset:auto 0 0 auto;margin:0;width:4rem;height:4rem;touch-action:pan-y"></p>';
+      // It hears of the finger as late as it can, and keeps it, as many drawing pages do.
+      const drawing =
+        '<canvas style="background:#888"></canvas><output>0</output><script>const canvas = document.querySelector("canvas"); canvas.onpointerdown = (event) => canvas.setPointerCapture(event.pointerId); canvas.onpointermove = () => { document.querySelector("output").textContent++ }; addEventListener("touchmove", (event) => event.preventDefault(), { passive: false })</script>';
+      const { id } = await cli.create(await writePage("滑過", slider));
       const fingers = await page.context().newCDPSession(page);
       const touch = (type: string, touchPoints: object[]) =>
         fingers.send("Input.dispatchTouchEvent", { type, touchPoints } as never);
@@ -1107,6 +1113,10 @@ test.describe("on a phone, in dark mode", () => {
         for (let y = step; y <= far; y += step)
           await touch("touchMove", [{ ...from, y: from.y - y }]);
       };
+      const toTop = () =>
+        panel(page).evaluate((region) => {
+          for (const box of [region, ...region.querySelectorAll("*")]) box.scrollTop = 0;
+        });
       const later = async () => {
         await page.waitForTimeout(500);
         await page.clock.fastForward("01:00");
@@ -1117,16 +1127,28 @@ test.describe("on a phone, in dark mode", () => {
       await expect(preview(page)).toHaveText("滑過");
       const box = await panel(page).locator("iframe").boundingBox();
       if (!box) throw new Error("There is no preview.");
-      // As slow as it gets, and with two fingers.
       const corner = { x: box.x + box.width - 10, y: box.y + box.height - 10, id: 0 };
+      // As slow as it gets.
       await drag(corner, 1, 60);
       await touch("touchEnd", []);
+      await cli.publish(id, await writePage("兩指", slider), 1);
+      await later();
+      await expect(preview(page)).toHaveText("兩指");
+      await toTop();
+      // With two fingers, which only scroll above that corner.
       const both = (y: number) => [0, 1].map((id) => ({ x: corner.x - 8 * id, y, id }));
       await touch("touchStart", both(corner.y - 60).slice(0, 1));
       await touch("touchStart", both(corner.y - 60));
-      for (let y = 60; y > 0; y -= 5) await touch("touchMove", both(corner.y - y));
+      for (let y = 65; y <= 120; y += 5) await touch("touchMove", both(corner.y - y));
       await touch("touchEnd", []);
-      await cli.publish(id, await writePage("畫上", drawing), 1);
+      await cli.publish(id, await writePage("長頁", '<p style="height:200rem">'), 2);
+      await later();
+      await expect(preview(page)).toHaveText("長頁");
+      // Now it is the page itself that scrolls.
+      await toTop();
+      await drag(corner, 5, 60);
+      await touch("touchEnd", []);
+      await cli.publish(id, await writePage("畫上", drawing), 3);
       await later();
       await expect(preview(page)).toHaveText("畫上");
 
@@ -1136,14 +1158,15 @@ test.describe("on a phone, in dark mode", () => {
       if (!field) throw new Error("There is no canvas.");
       // Also as long as the finger is down, and if it is only a short line.
       await drag({ x: field.x + 30, y: field.y + 125 }, 27, 54);
-      await cli.publish(id, await writePage("之後", drawing), 2);
+      await cli.publish(id, await writePage("之後", drawing), 4);
       await later();
-      await expect(panel(page).getByText("v3 is out")).toBeVisible();
+      await expect(panel(page).getByText("v5 is out")).toBeVisible();
       await expect(preview(page)).toHaveText("畫上");
       // Something else interrupts it. That is no scrolling either.
       await touch("touchCancel", []);
       await page.waitForTimeout(200);
       await expect(preview(page)).toHaveText("畫上");
+      await expect(panel(page).frameLocator("iframe").locator("output")).toHaveText("2");
     });
   });
 });

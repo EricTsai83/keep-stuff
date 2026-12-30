@@ -15,9 +15,9 @@ export type Calm = "calm" | "still";
  * page's own `blur()`, which leads nowhere else.
  *
  * It also tells the page around it about a press, which may leave the focus out there. Then nothing
- * else would show that somebody is working in it. A finger may only
- * scroll past, which it tells too. That is when the browser takes over, where the page has left
- * scrolling to it. Anywhere else something has interrupted a drawing.
+ * else would show that somebody is working in it. A finger may only scroll past. The browser then
+ * takes over, and something scrolls: in here, which it tells too, or around the page. If nothing
+ * does, something else has interrupted a drawing.
  *
  * Not covered: frames inside the page, and unless it is a picture, a page that goes to the name of a
  * field in itself or in another one of its files. Nothing can get in between there.
@@ -26,15 +26,13 @@ const script = (mode: Calm) =>
   `<script>{
 const still=()=>{const root=document.documentElement;if(root)root.inert=true};
 ${mode === "still" ? "still();new MutationObserver(still).observe(document,{childList:true});" : ""}
-let pressed=-1e3,own=false;
+let pressed=-1e3,taken=-1e3;
 const tell=what=>top!==window&&top.postMessage("keepstuff:"+what,"*");
 for(const type of["pointerdown","mousedown","pointerup","mouseup","touchend","click"])
 addEventListener(type,event=>{if(!event.isTrusted)return;pressed=performance.now();
-if(type==="pointerdown"&&event.isPrimary){own=false;tell("pressed")}},true);
-for(const type of["touchstart","touchmove"])
-addEventListener(type,event=>{own||=event.defaultPrevented},{passive:true});
-addEventListener("pointercancel",event=>{if(event.isTrusted&&event.isPrimary&&!own&&event.composedPath().every(one=>
-!(one instanceof Element)||/^(auto|manipulation)$/.test(getComputedStyle(one).touchAction)))tell("passed")},true);
+if(type==="pointerdown"&&event.isPrimary)tell("pressed")},true);
+addEventListener("pointercancel",event=>{if(event.isTrusted&&event.isPrimary){taken=performance.now();tell("taken")}},true);
+addEventListener("scroll",()=>{if(performance.now()-taken<500){taken=-1e3;tell("passed")}},{capture:true,passive:true});
 const isFirefox="mozInnerScreenX"in window;let leaving=false,byPage=false;
 addEventListener("blur",event=>{if(event.target===window)pressed=-1e3;
 else if(isFirefox&&!byPage&&!event.relatedTarget){leaving=true;setTimeout(()=>leaving=false)}},true);
@@ -63,7 +61,7 @@ if(was)window[name]=(...all)=>may()&&was.apply(window,all)}
 document.currentScript.remove()}</script>`.replaceAll("\n", "");
 
 /** Another one when the script or its place changes. */
-export const CALM_TAG = "calm-4";
+export const CALM_TAG = "calm-5";
 
 const BETWEEN = String.raw`(?:[\t\n\f\r ]|<\?[^>]*>|<!--(?:-?>|[\s\S]*?--!?>))*`;
 const tag = (name: string) => String.raw`(?:<${name}(?:[\s/](?:"[^"]*"|'[^']*'|[^"'>])*)?>)?`;

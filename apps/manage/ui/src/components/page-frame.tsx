@@ -94,6 +94,9 @@ export function Thumbnail({ item, className }: { item: ItemSummary; className?: 
   );
 }
 
+/** A browser that takes a finger over to scroll does so at once, in ms. */
+const SOON = 500;
+
 /** Also a page in a page. */
 function isInside(source: MessageEventSource | null, frame: HTMLIFrameElement) {
   let page = source as Window | null;
@@ -182,11 +185,29 @@ export function Page({
         tabbed = false;
       });
     addEventListener("blur", look, { signal });
+    // A finger on the page that scrolls what is around it. The two are heard of in any order.
+    let taken = Number.NEGATIVE_INFINITY;
+    let scrolled = Number.NEGATIVE_INFINITY;
+    const pass = () => {
+      if (isFirst.current && Math.abs(taken - scrolled) < SOON) using.current(false);
+    };
+    const scroll = () => {
+      scrolled = performance.now();
+      pass();
+    };
+    addEventListener("scroll", scroll, { capture: true, passive: true, signal });
     // Some pages keep a press to themselves, and the focus then stays out here. See calm.ts.
     const press = ({ source, data }: MessageEvent) => {
       const element = frame.current;
       if (!element || !isInside(source, element)) return;
-      if (data === "keepstuff:pressed") using.current(true);
+      if (data === "keepstuff:pressed") {
+        taken = scrolled = Number.NEGATIVE_INFINITY;
+        using.current(true);
+      }
+      if (data === "keepstuff:taken") {
+        taken = performance.now();
+        pass();
+      }
       if (data === "keepstuff:passed" && isFirst.current) using.current(false);
     };
     addEventListener("message", press, { signal });
