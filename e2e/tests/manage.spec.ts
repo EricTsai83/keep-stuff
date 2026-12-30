@@ -286,7 +286,8 @@ for (const [title, place] of TITLES.flatMap((title) =>
         await page.setViewportSize({ width, height: 800 });
         await page.goto(place === "shared" ? shareUrl : `/artifact/${id}${place}`);
         await expect(whole(page)).toHaveCSS("opacity", "1");
-        await page.waitForLoadState("networkidle");
+        // It comes last, and may take a row of its own.
+        await expect(page.getByRole("button", { name: /^Copy/ }).first()).toBeVisible();
         await page.evaluate(() => document.fonts.ready);
         return { page, width, box: await whole(page).boundingBox() };
       }),
