@@ -6,14 +6,16 @@ import {
   WORK_SANDBOX,
 } from "@keepstuff/core";
 import { cn } from "cn";
-import { Code, Ellipsis, FileX, Fingerprint, RotateCw, Trash2, Wrench } from "lucide-react";
+import { Code, Ellipsis, FileX, Fingerprint, Trash2, Wrench } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
+import { isUnauthorized } from "../api.ts";
 import { ButtonLink } from "../components/button-link.tsx";
 import { Confirm, type Question } from "../components/confirm.tsx";
 import { CopyButton, copy } from "../components/copy.tsx";
 import { Hint } from "../components/hint.tsx";
+import { RetryButton } from "../components/message.tsx";
 import { Page } from "../components/page-frame.tsx";
 import { usePlace } from "../components/place.ts";
 import { Line } from "../components/placeholder.tsx";
@@ -186,6 +188,7 @@ export function ItemPanel({ item, versions, failure, retry, back, remove }: Prop
       return setQuestion({
         ...unshareQuestion(item),
         rest,
+        refresh: update,
         done: () => {
           // There is no link any more that could stay with this version.
           if (picked === latest) setPicked(null);
@@ -336,19 +339,20 @@ export function ItemPanel({ item, versions, failure, retry, back, remove }: Prop
                 title={`Preview of ${title}`}
                 className="block aspect-[8/5] w-full bg-background"
                 wait={<Skeleton className="aspect-[8/5] w-full rounded-none" />}
-                failed={(again) => (
+                failed={(error, again) => (
                   <div className="grid aspect-[8/5] w-full place-content-center justify-items-center gap-3 bg-side p-4 text-center">
-                    <p className="text-muted-foreground">The preview couldn’t be loaded.</p>
-                    <Button
-                      variant="outline"
-                      onClick={() => {
+                    <p className="text-muted-foreground">
+                      {isUnauthorized(error)
+                        ? "Your sign-in has expired."
+                        : "The preview couldn’t be loaded."}
+                    </p>
+                    <RetryButton
+                      error={error}
+                      retry={() => {
                         again();
                         bar.current?.focus();
                       }}
-                    >
-                      <RotateCw />
-                      Try again
-                    </Button>
+                    />
                   </div>
                 )}
               />
@@ -506,11 +510,12 @@ export function ItemPanel({ item, versions, failure, retry, back, remove }: Prop
               <h3 className="mb-1.5 font-medium">Versions</h3>
               {failure ? (
                 <p role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <span className="text-muted-foreground">They couldn’t be loaded.</span>
-                  <Button variant="outline" size="sm" onClick={retry}>
-                    <RotateCw />
-                    Try again
-                  </Button>
+                  <span className="text-muted-foreground">
+                    {isUnauthorized(failure)
+                      ? "Your sign-in has expired."
+                      : "They couldn’t be loaded."}
+                  </span>
+                  <RetryButton error={failure} retry={retry} size="sm" />
                 </p>
               ) : (
                 <div role="status" aria-label="Loading" className="flex h-9 items-center">

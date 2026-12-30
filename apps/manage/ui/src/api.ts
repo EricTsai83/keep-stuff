@@ -44,8 +44,19 @@ export class ApiError extends Error {
 export const isConflict = (error: unknown) =>
   error instanceof ApiError &&
   (error.code === "VERSION_CONFLICT" || error.code === "DRAFT_CONFLICT");
+export const isUnauthorized = (error: unknown) =>
+  error instanceof ApiError && error.code === "UNAUTHORIZED";
 export const isGone = (error: unknown) =>
   error instanceof ApiError && (error.code === "NOT_FOUND" || error.code === "ITEM_DELETED");
+
+/** The last answer was that nobody is signed in any more. */
+let signedOut = false;
+const listeners = new Set<() => void>();
+export const isSignedOut = () => signedOut;
+export const onSignIn = (listener: () => void) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
 
 async function request<T>(
   method: string,
@@ -67,11 +78,17 @@ async function request<T>(
     if (signal?.aborted) throw error; // Nobody waits for this answer any more.
     throw new ApiError("UNAVAILABLE");
   }
-  if (response.type === "opaqueredirect") throw new ApiError("UNAUTHORIZED");
+  const isSignedOut = response.type === "opaqueredirect" || response.status === 401;
+  if (isSignedOut !== signedOut) {
+    signedOut = isSignedOut;
+    for (const listener of listeners) listener();
+  }
+  if (isSignedOut) throw new ApiError("UNAUTHORIZED");
   if (response.ok) return response.json();
-  const failure: ErrorBody | null = await response.json().catch(() => null);
-  const code = failure?.error.code ?? (response.status >= 500 ? "UNAVAILABLE" : "INTERNAL");
-  throw new ApiError(code, failure?.error.message);
+  // Something on the way may have answered, in its own words.
+  const failure: Partial<ErrorBody> | null = await response.json().catch(() => null);
+  const code = failure?.error?.code ?? (response.status >= 500 ? "UNAVAILABLE" : "INTERNAL");
+  throw new ApiError(code, failure?.error?.message);
 }
 
 export const api = {

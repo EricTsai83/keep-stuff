@@ -1,6 +1,7 @@
 import type { SystemStatus } from "@keepstuff/core";
-import { Fragment, type ReactNode } from "react";
-import { useItems, useSystem } from "../queries.ts";
+import { Fragment, type ReactNode, useSyncExternalStore } from "react";
+import { isSignedOut, onSignIn } from "../api.ts";
+import { queryClient, useItems, useSystem } from "../queries.ts";
 import { linkTo, useRoute } from "../route.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -103,7 +104,24 @@ export function problemsOf(status: SystemStatus | undefined): Problem[] {
   return problems;
 }
 
-export const useProblems = () => problemsOf(useSystem().data);
+export function useProblems(): Problem[] {
+  const problems = problemsOf(useSystem().data);
+  const signedOut = useSyncExternalStore(onSignIn, isSignedOut);
+  // As long as there is nothing else to see, that is what the page itself says.
+  if (!signedOut || !queryClient.getQueryData(["items"])) return problems;
+  const again = (
+    <>
+      <button type="button" onClick={() => location.reload()} className={LINK}>
+        Reload the page
+      </button>{" "}
+      to sign in again. Until then nothing new can be loaded or changed.
+    </>
+  );
+  return [
+    { name: "signed-out", everywhere: true, title: "Your sign-in has expired.", text: again },
+    ...problems,
+  ];
+}
 
 const LINK = "underline underline-offset-3";
 

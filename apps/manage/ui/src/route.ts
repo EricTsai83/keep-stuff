@@ -34,7 +34,8 @@ function parse(): Route {
     page: read ? "read" : "library",
     item: id,
     detail: !read,
-    version: version === "draft" ? "draft" : Number(version) || null,
+    version:
+      version === "draft" ? "draft" : /^[1-9]\d*$/.test(version ?? "") ? Number(version) : null,
   };
 }
 

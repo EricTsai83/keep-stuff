@@ -1,7 +1,7 @@
-import { LIMITS, type Scope, tokenNameKey } from "@keepstuff/core";
+import { LIMITS, type Scope, TOKEN_NAME_TAKEN, tokenNameKey } from "@keepstuff/core";
 import { cn } from "cn";
 import { type SubmitEvent, useEffect, useRef, useState } from "react";
-import { api } from "../../api.ts";
+import { ApiError, api } from "../../api.ts";
 import { Busy } from "../../components/busy.tsx";
 import { Command, CopyButton } from "../../components/copy.tsx";
 import { Scroller } from "../../components/scroller.tsx";
@@ -29,6 +29,7 @@ import { Input } from "../../components/ui/input.tsx";
 import { SCOPE_ORDER, SCOPES } from "../../library.ts";
 import { queryClient } from "../../queries.ts";
 
+const TAKEN = `${TOKEN_NAME_TAKEN}. Choose one that tells them apart.`;
 const DEFAULTS: Scope[] = ["read", "write", "publish"];
 
 /** Importing a backup only works together with reading and saving drafts. */
@@ -71,7 +72,7 @@ export function NewToken({ open, close, names }: NewTokenProps) {
             ? `Use at most ${LIMITS.tokenNameLength} characters. This has ${tidy.length}.`
             : `Use at most ${LIMITS.tokenNameLength} characters. Emoji count as two or more.`
           : names.some((other) => tokenNameKey(other) === tokenNameKey(tidy))
-            ? "Another token has this name. Choose one that tells them apart."
+            ? TAKEN
             : "",
       scopes: scopes.length ? "" : "Choose at least one.",
       send: "",
@@ -85,7 +86,12 @@ export function NewToken({ open, close, names }: NewTokenProps) {
       setSecret(token);
       queryClient.invalidateQueries({ queryKey: ["tokens"] });
     } catch (error) {
-      setProblem({ ...missing, send: (error as Error).message });
+      if (error instanceof ApiError && error.detail === TOKEN_NAME_TAKEN) {
+        // Made somewhere else since this page was loaded.
+        setProblem({ ...missing, name: TAKEN });
+        document.getElementById("token-name")?.focus();
+        queryClient.invalidateQueries({ queryKey: ["tokens"] });
+      } else setProblem({ ...missing, send: (error as Error).message });
     } finally {
       setBusy(false);
     }

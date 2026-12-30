@@ -229,17 +229,7 @@ function Opened({ item, versions }: OpenedProps) {
           title={title}
           className="min-h-0 w-full flex-1"
           wait={<Skeleton className="absolute inset-0 rounded-none" />}
-          failed={(again) => (
-            <Message
-              icon={<FileX />}
-              title="The page couldn’t be loaded"
-              text="Check your connection, then try again."
-            >
-              <Button variant="outline" onClick={again}>
-                Try again
-              </Button>
-            </Message>
-          )}
+          failed={(error, again) => <Failure error={error} retry={again} />}
         />
       </main>
     </div>

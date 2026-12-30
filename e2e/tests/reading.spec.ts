@@ -77,7 +77,9 @@ test("another site can embed the share link", async ({
   // Chromium lets no frame copy, so the reader does it by hand.
   if (browserName !== "chromium") return;
   await work(page).getByRole("button", { name: "Copy link" }).click();
-  await expect(work(page).getByRole("dialog").getByLabel("Text to copy")).toHaveValue(shareUrl);
+  const dialog = work(page).getByRole("dialog");
+  await expect(dialog.getByLabel("Text to copy")).toHaveValue(shareUrl);
+  await expect(dialog).toHaveCSS("border-top-width", "1px");
 });
 
 test("the share page copies its own address", async ({ page, context, cli, writePage }, info) => {

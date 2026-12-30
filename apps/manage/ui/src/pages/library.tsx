@@ -295,6 +295,13 @@ export function Library() {
     go({ item: to.dataset.item ?? null, detail: !NARROW.matches }, "replace");
   };
 
+  // Deleted elsewhere, so the button that had the focus is gone.
+  const isLost = isGone(detailed.error);
+  useEffect(() => {
+    if (isLost && document.activeElement === document.body)
+      document.querySelector<HTMLElement>("[data-heading]")?.focus();
+  }, [isLost]);
+
   const title = selected && detail ? titleOf(selected, versions, version) : "Library";
   useEffect(() => {
     document.title = `${title} · KeepStuff`;

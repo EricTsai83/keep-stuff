@@ -148,7 +148,8 @@ const handleContent = Effect.fnUntraced(function* (
     case "preview": {
       const now = (yield* Clock.currentTimeMillis) / 1000;
       const claims = yield* verifyPreviewToken(route.token, env.PREVIEW_SIGNING_KEY, now);
-      const file = claims && (yield* findPreviewFile(claims, route.path));
+      if (!claims) return expired(origins);
+      const file = yield* findPreviewFile(claims, route.path);
       if (!file) return null;
       return yield* serve(file, {
         baseUrl: origins.content + previewPath(route.token),
@@ -172,6 +173,14 @@ const notFound = (origins: Origins) =>
     icon: "gone",
     title: "This page isn’t available",
     text: "The link may be incomplete, or the author stopped sharing it. Ask them for the full link.",
+  });
+
+/** Only the author gets there, from a page that was open for too long. */
+const expired = (origins: Origins) =>
+  messagePage(origins, 404, {
+    icon: "gone",
+    title: "This preview has expired",
+    text: "Open the page again from your library.",
   });
 
 const unavailable = (origins: Origins) =>

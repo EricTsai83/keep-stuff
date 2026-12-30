@@ -173,6 +173,7 @@ mark {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end; /* Also for what goes to a second line. */
   gap: 0.5rem;
   min-height: 4rem;
   padding: 0 1.25rem;

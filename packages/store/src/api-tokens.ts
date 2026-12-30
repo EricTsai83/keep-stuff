@@ -7,6 +7,7 @@ import {
   NotFound,
   type Scope,
   sha256Hex,
+  TOKEN_NAME_TAKEN,
   tokenNameKey,
 } from "@keepstuff/core";
 import * as Clock from "effect/Clock";
@@ -34,7 +35,7 @@ export const createToken = Effect.fn("createToken")(function* (
   while (added === 0) {
     const others = yield* listTokens(actor);
     if (others.some((other) => tokenNameKey(other.name) === key)) {
-      return yield* new InvalidInput({ message: "Another token has this name" });
+      return yield* new InvalidInput({ message: TOKEN_NAME_TAKEN });
     }
     added = yield* run(
       `INSERT INTO api_tokens (id, workspace_id, name, token_hash, scopes, created_at)

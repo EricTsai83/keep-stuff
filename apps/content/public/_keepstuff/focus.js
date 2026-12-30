@@ -24,8 +24,9 @@ addEventListener(
 );
 addEventListener(
   "pointerdown",
-  () => {
-    last = null; // Until something else has it.
+  ({ target }) => {
+    // Until something else has it, unless it was pressed itself and just keeps it.
+    if (!(target instanceof Node && last?.contains(target))) last = null;
     isLeaving = false;
   },
   listen,

@@ -234,11 +234,14 @@ test("a thumbnail is the page itself, and never takes the focus", async ({
   word,
   writePage,
 }) => {
-  const greedy = '<input autofocus><script>document.querySelector("input").focus()</script>';
+  const greedy =
+    '<input autofocus><script>for (const ms of [0, 300]) setTimeout(() => document.querySelector("input").focus(), ms)</script>';
   for (const name of ["甲", "乙"]) await cli.create(await writePage(`${name} ${word}`, greedy));
   await page.goto("/");
   const search = page.getByRole("searchbox", { name: "Search your library" });
-  await search.focus();
+  // The second time it has the focus already, and only the caret moves.
+  await search.click();
+  await search.click();
   await expect(preview(page)).toBeVisible();
   await page.waitForTimeout(500);
   await expect(search).toBeFocused();
@@ -276,6 +279,50 @@ test("a server that does not answer is never taken for an empty library", async 
   await expect(page.getByText("KeepStuff can’t be reached")).toHaveCount(0);
 });
 
+test("an expired sign-in is called that, and thumbnails come back after an outage", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  const ids: string[] = [];
+  for (const title of ["前一件", "後一件"]) ids.push((await cli.create(await writePage(title))).id);
+  const [first = "", second = ""] = ids;
+  const picture = page.locator(`[data-item="${first}"] iframe`);
+  const previews = /\/previews$/;
+  await page.clock.install();
+  await page.route(previews, (route) => route.abort());
+  await page.goto(`/artifact/${second}`);
+  await expect(panel(page).getByText("The preview couldn’t be loaded")).toBeVisible();
+  await expect(picture).toHaveCount(0);
+  await page.unroute(previews);
+  await expect(async () => {
+    await page.clock.fastForward("00:16");
+    await expect(picture).toBeAttached({ timeout: 500 });
+  }).toPass({ timeout: 10_000 });
+
+  await page.route(/\/admin\/api\//, (route) => route.fulfill({ status: 401, body: "Sign in" }));
+  await page.locator(`[data-item="${first}"]`).click();
+  await expect(page.getByText("Your sign-in has expired.").first()).toBeVisible();
+  await expect(panel(page).getByRole("button", { name: "Sign in again" }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reload the page" })).toBeVisible();
+});
+
+test("what was deleted elsewhere does not stay in the list", async ({ page, cli, writePage }) => {
+  const { id } = await cli.create(await writePage("別處刪除"));
+  await page.goto(`/artifact/${id}`);
+  await askToDelete(page);
+  const deletion = await page.request.delete(`/admin/api/items/${id}`, {
+    headers: { Origin: SITE_ORIGIN, "X-KeepStuff": "1" },
+    data: { expectedVersion: 1, expectedDraftRevision: 0 },
+  });
+  expect(deletion.ok()).toBe(true);
+  await answer(page, "Delete");
+  await expect(question(page)).toContainText("deleted already");
+  await answer(page, "Cancel");
+  await expect(page.locator(`[data-item="${id}"]`)).toHaveCount(0);
+  await expect(panel(page)).toContainText("This item doesn’t exist");
+});
+
 test("a token is shown once and stops working when it is revoked", async ({ page, request }) => {
   const name = `測試 ${Date.now()}`;
   await page.goto("/settings");
@@ -300,9 +347,20 @@ test("a token is shown once and stops working when it is revoked", async ({ page
   await expect(dialog).toContainText("Another token has this name");
   await dialog.getByRole("button", { name: "Cancel" }).click();
 
-  await page.getByRole("button", { name: `Revoke ${name}` }).click();
+  // Also if the other one was made somewhere else in the meantime.
+  await page.getByRole("button", { name: "New token" }).click();
+  await dialog.getByLabel("Name").fill(`${name} 2`);
+  await request.post("/admin/api/tokens", {
+    headers: { Origin: SITE_ORIGIN, "X-KeepStuff": "1" },
+    data: { name: `${name} 2`, scopes: ["read"] },
+  });
+  await dialog.getByRole("button", { name: "Create token" }).click();
+  await expect(dialog).toContainText("Another token has this name");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+
+  await page.getByRole("button", { name: `Revoke ${name}`, exact: true }).click();
   await answer(page, "Revoke");
-  await expect(page.getByRole("button", { name: `Revoke ${name}` })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: `Revoke ${name}`, exact: true })).toHaveCount(0);
   expect((await list()).status()).toBe(401);
 });
 

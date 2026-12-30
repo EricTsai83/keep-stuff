@@ -30,11 +30,21 @@ export function Thumbnail({ item, className }: { item: ItemSummary; className?: 
     };
   }, []);
   const closed = useMaintenance();
-  const preview = usePreview(item.id, targetOf(item, latestOf(item)), { on: on && !closed });
-  const { url, isError } = preview;
+  const target = targetOf(item, latestOf(item));
+  const preview = usePreview(item.id, target, { on: on && !closed });
+  const { url: fresh, isError } = preview;
+  // A new address is only for the next time. The picture that is there stays as it is.
+  const name = `${target.type} ${target.number}`;
+  const [held, setHeld] = useState({ name: "", url: "" });
   useEffect(() => {
-    if (isError || closed) turn.current?.loaded();
-  }, [isError, closed]);
+    if (!on) setHeld({ name: "", url: "" });
+    else if (fresh) setHeld((held) => (held.name === name ? held : { name, url: fresh }));
+  }, [on, fresh, name]);
+  const url = held.name === name && held.url;
+  const failed = on && !url && (isError || closed);
+  useEffect(() => {
+    if (failed) turn.current?.failed();
+  }, [failed]);
 
   return (
     <span
@@ -79,7 +89,7 @@ type PageProps = {
   calm?: boolean;
   /** What to show while the page loads, or when it cannot be loaded. */
   wait: ReactNode;
-  failed: (retry: () => void) => ReactNode;
+  failed: (error: Error, retry: () => void) => ReactNode;
 };
 
 /**
@@ -124,7 +134,7 @@ export function Page({ id, target, title, className, calm, wait, failed }: PageP
     if (isOther || (calm && isLate && used.current !== held.url)) renew();
   }, [name, url]);
 
-  if (isOther) return !url && error ? failed(refetch) : wait;
+  if (isOther) return !url && error ? failed(error, refetch) : wait;
   return (
     <>
       {isLate && (

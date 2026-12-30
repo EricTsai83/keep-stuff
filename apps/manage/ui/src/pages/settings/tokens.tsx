@@ -37,6 +37,7 @@ export function Tokens() {
         await reload();
       },
       done: () => toast.success(`Revoked: “${token.name}”`),
+      refresh: reload,
     });
   };
   return (

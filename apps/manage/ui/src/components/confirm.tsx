@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { isConflict } from "../api.ts";
+import { isConflict, isGone } from "../api.ts";
 import { Busy } from "./busy.tsx";
 import { opener } from "./opener.ts";
 import { TIGHT } from "./screen.ts";
@@ -93,10 +93,15 @@ export function Confirm({ question, close }: { question: Question | null; close:
     }
   };
   const conflict = isConflict(error) ? error : null;
+  /** What was asked about is gone. The page behind should not go on showing it. */
+  const leave = () => {
+    if (isGone(error)) next.current = question?.refresh;
+    close();
+  };
   return (
     <AlertDialog
       open={!!question}
-      onOpenChange={(open) => !open && !busy && close()}
+      onOpenChange={(open) => !open && !busy && leave()}
       onOpenChangeComplete={(open) => {
         if (open) return;
         next.current?.();

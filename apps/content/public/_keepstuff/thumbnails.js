@@ -8,7 +8,7 @@
  *
  * @typedef {{
  *   visible: boolean,
- *   state: "waiting" | "loading" | "ready",
+ *   state: "waiting" | "loading" | "ready" | "failed",
  *   show: (on: boolean) => void,
  * }} Thumbnail
  */
@@ -49,10 +49,25 @@ function plan() {
 function makeRoom() {
   for (const one of all) {
     if (count("loading") + count("ready") <= most()) break;
-    if (one.visible || one.state === "waiting") continue;
+    if (one.visible || one.state === "waiting" || one.state === "failed") continue;
     one.state = "waiting";
     one.show(false);
   }
+}
+
+/** Without a page to show, somebody else can have its turn. It gets another one later. */
+const RETRY_MS = 15_000;
+
+/** @param {Thumbnail} one */
+function fail(one) {
+  one.state = "failed";
+  one.show(false);
+  plan();
+  setTimeout(() => {
+    if (one.state !== "failed") return;
+    one.state = "waiting";
+    plan();
+  }, RETRY_MS);
 }
 
 /** @param {Thumbnail} one */
@@ -82,6 +97,7 @@ export function addThumbnail(element, show) {
   watch.observe(element);
   return {
     loaded: () => finish(one),
+    failed: () => fail(one),
     remove: () => {
       watch.disconnect();
       all.delete(one);
