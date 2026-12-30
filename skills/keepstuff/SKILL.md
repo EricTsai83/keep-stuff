@@ -44,7 +44,7 @@ keepstuff preview ./page          # Keeps running. Same restrictions as the publ
 
 ## Save or publish something new
 
-First check that it does not exist yet: `keepstuff list --query "<topic>" --json`.
+First check that it does not exist yet: `keepstuff list --query "<short word>" --json`. If it seems to be there already, ask whether to update it or to make a new one.
 
 ```sh
 keepstuff publish ./page \
@@ -60,16 +60,35 @@ keepstuff publish ./page \
 
 Afterwards give the user `shareUrl` if it is not null, otherwise `manageUrl`, together with the version and its time. Give `versionUrl` only for citing or embedding a version that must not change.
 
+## Find the page the user means
+
+With a link, take the ID from it:
+
+| The link contains                 | The page                                                       |
+| --------------------------------- | -------------------------------------------------------------- |
+| `/artifact/<id>`, `/items/<id>`   | That ID                                                        |
+| `/a/<id>`, with or without `?sk=` | That ID                                                        |
+| `/a/<name>/v/<n>/`                | The ID if the page is public. Otherwise a share key, see below |
+
+To find the page of a share key, run `list` without `--query` and look for the key in each `shareUrl`, after `?sk=`. If an ID or key is not found, the link may be old: search as below.
+
+Without a link, search: `keepstuff list --query "字型" --json`. It looks for the exact text in the ID, title, summary and tags, not in the page itself. Every word separated by a space has to match, so start with one short word. Chinese has no spaces: use `字型`, not `字型載入教學`.
+
+Then be sure that it is the right one before you change it:
+
+- **One page clearly fits:** tell the user its title and version, then go on.
+- **Several could be meant:** list their titles, times and `manageUrl`, and ask which one. Do not guess, and do not simply take the newest.
+- **Nothing fits:** try shorter words, synonyms and the other language. Then go through `list` without `--query`. If `nextCursor` is not null, there is more: pass it as `--cursor`. If the page is still not there, tell the user. Do not publish a new page instead.
+
+After `get`, check that the content is what the user described. If it is not, stop and ask.
+
 ## Change an existing page
 
 ```sh
-keepstuff list --query "字型" --json
 keepstuff get <id> --out ./edit --json    # Add --source if it was saved with source.
 # Edit, validate, preview.
 keepstuff publish ./edit --id <id> --expected-version 2 --json
 ```
-
-If the user gives a link, the ID is the part after `/a/`, `/artifact/` or `/items/`, without `?sk=...`. A link that is not found this way may be an older one: search with `list`.
 
 Use the `expectedVersion` (for `publish`) or `expectedRevision` (for `save`) that `get` returned. The title, summary and tags stay as they are unless you pass new ones.
 
