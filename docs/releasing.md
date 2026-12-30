@@ -16,9 +16,9 @@ CLI 以 [`keepstuff`](https://www.npmjs.com/package/keepstuff) 發布到 npm，�
 | `minor` | 新增功能。在 `1.0` 之前，會讓既有指令或 JSON 輸出失效的改變也用 |
 | `major` | `1.0` 之後，會讓既有指令或 JSON 輸出失效的改變                 |
 
-CI 會擋下改了 `apps/cli` 卻沒有 changeset 的 PR。不影響使用者的修改，執行 `pnpm changeset --empty` 即可。
+**忘了附 changeset 時，CI 會擋下 PR。** CI 會打包修改前後的 CLI，內容不同就必須有 changeset。CLI 也包含 `packages/core` 的共用規則與 `skills/keepstuff` 的 Skill，所以修改它們也算。只影響網站的修改不需要。
 
-**`packages/core` 與 `skills/keepstuff` 也編譯在 CLI 裡，但 CI 不會提醒。** 它們的修改若影響 CLI 或 Skill，要自己加上 `keepstuff` 的 changeset，否則使用者拿不到。
+使用者不會注意到的修改，執行 `pnpm changeset --empty` 並提交產生的檔案，就不會發布新版。
 
 ## 與舊版相容
 
