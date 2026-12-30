@@ -6,7 +6,7 @@ CLI 以 [`keepstuff`](https://www.npmjs.com/package/keepstuff) 發布到 npm，�
 
 ## 平常怎麼發布
 
-1. **修改 CLI 時附上 changeset。** 執行 `pnpm changeset`，選擇版本幅度，用一句話寫下使用者會注意到的改變，和程式一起提交。
+1. **修改 CLI 時附上 changeset。** 執行 `pnpm changeset`，選擇版本幅度，用一句話寫下使用者會注意到的改變，和程式一起提交。由 AI 修改時，[AGENTS.md](../AGENTS.md) 會要求它一併寫好。
 2. 合併到 `main` 後，GitHub Actions 會開啟或更新一個名為 **Release the CLI** 的 PR，裡面是累積的版本號與 `CHANGELOG.md`。
 3. **確認網站已部署成功，再合併這個 PR。** 合併後會執行完整測試，通過才發布到 npm，並建立 Git tag 與 GitHub Release。
 
