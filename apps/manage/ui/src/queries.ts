@@ -53,6 +53,8 @@ export const useMaintenance = () => useSystem().data?.maintenance ?? false;
 
 /** Get a new address shortly before the current one expires. */
 const PREVIEW_MS = (PREVIEW_LIFETIME_SECONDS - 5 * 60) * 1000;
+/** If that failed, the page on screen is about to be cut off, so it is worth asking again soon. */
+const PREVIEW_AGAIN_MS = 60_000;
 
 /** The address of a version or draft that only works for a while, and needs no sign-in. */
 export function usePreview(id: string, target: PreviewTarget, options: { on: boolean }) {
@@ -61,10 +63,11 @@ export function usePreview(id: string, target: PreviewTarget, options: { on: boo
     queryFn: () => api.createPreview(id, target),
     enabled: options.on,
     staleTime: PREVIEW_MS,
-    refetchInterval: PREVIEW_MS,
+    refetchInterval: ({ state }) =>
+      state.data && state.status === "error" ? PREVIEW_AGAIN_MS : PREVIEW_MS,
   });
   // One from long ago may not work any more, so it is not worth a try while another is on its way.
-  return { ...rest, url: isStale && isFetching ? undefined : data?.url };
+  return { ...rest, last: data?.url, url: isStale && isFetching ? undefined : data?.url };
 }
 
 /** Asks again. An answer that is still on its way may be from before the change, so it is not used. */

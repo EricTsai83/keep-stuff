@@ -211,6 +211,8 @@ const later = async (...pages: [Page, ...Page[]]) => {
   };
   await Promise.all(pages.map((page) => page.evaluate(look)));
 };
+/** Where the management site asks for the address of a page. */
+const PREVIEWS = /\/api\/.*preview/;
 const whole = (page: Page) => page.locator("[data-part=preview] iframe, main > iframe, #work");
 const update = (page: Page) => page.getByRole("button", { name: "Update", exact: true });
 
@@ -325,6 +327,110 @@ test("the bar below a preview keeps the focus when it says something else", asyn
   await later(page);
   await expect(page.getByRole("button", { name: "Reload" })).toBeFocused();
 });
+
+test("a draft that is published meanwhile moves nothing and takes no focus away", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  const { id } = await cli.create(await writePage("一"));
+  const { shareUrl } = await cli.share(id, "link");
+  let version = 1;
+  const publishDraft = async () => {
+    await cli.run("publish", "--draft", "--id", id, "--expected-version", String(version));
+    version++;
+    await later(page);
+    await expect(page.getByText(`v${version} is out`)).toBeVisible();
+  };
+  const save = async () => {
+    const file = await writePage(`草稿 ${version}`);
+    const saved = await cli.run("save", file, "--id", id, "--expected-revision", `${version - 1}`);
+    expect(saved).toMatchObject({ ok: true });
+  };
+  await page.clock.install();
+  await page.setViewportSize({ width: 200, height: 800 });
+
+  await save();
+  await page.goto(`/artifact/${id}?version=draft`);
+  await expect(preview(page)).toHaveText("草稿 1");
+  await expect(whole(page)).toHaveCSS("opacity", "1");
+  await page.evaluate(() => document.fonts.ready);
+  const box = await whole(page).boundingBox();
+  await panel(page).getByRole("link", { name: "Open draft" }).focus();
+  await publishDraft();
+  expect(await whole(page).boundingBox()).toEqual(box);
+  await expect(panel(page).locator("figcaption")).toBeFocused();
+
+  await save();
+  await page.goto(`/artifact/${id}`);
+  await expect(whole(page)).toHaveCSS("opacity", "1");
+  await panel(page).getByRole("button", { name: "View draft" }).focus();
+  await publishDraft();
+  await expect(update(page)).toBeFocused();
+
+  // Nor does it close what somebody is copying from.
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () => Promise.reject(new Error("Not allowed"));
+  });
+  await panel(page).getByRole("button", { name: "Copy link" }).click();
+  const text = page.getByRole("textbox", { name: "Text to copy" });
+  await expect(text).toHaveValue(shareUrl);
+  await cli.publish(id, await writePage("又一版"), version);
+  await later(page);
+  await expect(page.getByText(`v${version + 1} is out`)).toBeAttached();
+  await expect(text).toHaveValue(shareUrl);
+});
+
+test("a page that was left for a moment stays too", async ({ page, cli, writePage }) => {
+  const { id } = await cli.create(await writePage("一"));
+  await cli.publish(id, await writePage("二"), 1);
+  await page.clock.install();
+  await page.goto(`/artifact/${id}`);
+  await expect(preview(page)).toHaveText("二");
+  await expect(whole(page)).toHaveCSS("opacity", "1");
+  // Back before the other one has come.
+  await page.route(PREVIEWS, () => {});
+  await panel(page).getByRole("button", { name: /^v1/ }).click();
+  await expect(whole(page)).toHaveCount(0);
+  await panel(page).getByRole("button", { name: "Back to v2" }).click();
+  await expect(preview(page)).toHaveText("二");
+  await page.unroute(PREVIEWS);
+  await cli.publish(id, await writePage("三"), 2);
+  await later(page);
+  await expect(page.getByText("v3 is out")).toBeVisible();
+  await expect(preview(page)).toHaveText("二");
+});
+
+for (const place of ["", "/read"])
+  test(`a page that could not be renewed says so once it can, ${place || "next to the list"}`, async ({
+    page,
+    cli,
+    writePage,
+  }) => {
+    const { id } = await cli.create(await writePage("斷線"));
+    await page.clock.install();
+    await page.goto(`/artifact/${id}${place}`);
+    await expect(whole(page)).toHaveCSS("opacity", "1");
+    let refusals = 0;
+    // Not the pictures of other pages.
+    const own = `**/items/${id}/previews`;
+    await page.route(own, (route) => {
+      refusals++;
+      return route.fulfill({ status: 503, json: { error: { code: "UNAVAILABLE", message: "" } } });
+    });
+    await later(page);
+    while (refusals < 3) {
+      await page.waitForTimeout(100);
+      await page.clock.runFor(1000);
+    }
+    await page.waitForTimeout(300);
+    await expect(page.getByRole("button", { name: "Reload" })).toHaveCount(0);
+    await page.unroute(own);
+    await page.clock.runFor("01:05");
+    await page.getByRole("button", { name: "Reload" }).click();
+    await expect(page.getByRole("button", { name: "Reload" })).toHaveCount(0);
+    await expect(whole(page).contentFrame().getByRole("heading")).toHaveText("斷線");
+  });
 
 test("what somebody types in the preview stays theirs", async ({ page, cli, word, writePage }) => {
   const notes = '<textarea aria-label="Notes"></textarea>';
@@ -1199,10 +1305,45 @@ test.describe("on a phone, in dark mode", () => {
     await cli.publish(id, await writePage("新的"), 1);
     await later(page);
     await expect(page.locator(`[data-item="${id}"]`)).toContainText("v2");
+    const renewed = page.waitForResponse(PREVIEWS);
     await later(page);
+    await renewed;
+    await page.waitForTimeout(200);
     await page.locator(`[data-item="${id}"]`).click();
     await expect(preview(page)).toHaveText("新的");
     await expect(panel(page).getByRole("button", { name: /^(Update|Reload)$/ })).toHaveCount(0);
+  });
+
+  test("a page stays when its next address was already on its way", async ({
+    page,
+    cli,
+    writePage,
+  }) => {
+    const { id } = await cli.create(await writePage("表單", '<input aria-label="Notes">'));
+    await page.clock.install();
+    await page.goto("/");
+    const row = page.locator(`[data-item="${id}"]`);
+    const frame = page.locator("[data-part=preview] iframe");
+    await expect(frame.contentFrame().getByLabel("Notes")).toBeAttached();
+    await page.waitForLoadState("networkidle");
+    let answer = () => {};
+    const slow = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    let asked = 0;
+    await page.route(PREVIEWS, async (route) => {
+      asked++;
+      await slow;
+      await route.continue();
+    });
+    await later(page);
+    await expect.poll(() => asked).toBeGreaterThan(0);
+    await row.click();
+    const field = frame.contentFrame().getByLabel("Notes");
+    await field.fill("half done");
+    answer();
+    await expect(page.getByRole("button", { name: "Reload" })).toBeVisible();
+    await expect(field).toHaveValue("half done");
   });
 
   test("links inside a page do not get in the way back to the list", async ({

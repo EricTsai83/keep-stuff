@@ -135,7 +135,7 @@ export function Page({
   wait,
   failed,
 }: PageProps) {
-  const { url, error, refetch } = usePreview(id, target, { on: true });
+  const { url, last, error, refetch } = usePreview(id, target, { on: true });
   const name = `${id} ${target.type} ${target.number}`;
   const [held, setHeld] = useState({ name: "", url: "" });
   const [ready, setReady] = useState("");
@@ -180,18 +180,19 @@ export function Page({
     return () => listening.abort();
   }, []);
   const isOther = held.name !== name;
-  const isLate = !isOther && !!url && url !== held.url && seen === held.url;
-  const renew = () => url && setHeld({ name, url });
+  // Also while the next address is on its way, so that what offers it does not come and go.
+  const isLate = !isOther && !!last && last !== held.url && seen === held.url;
+  const show = (url: string | undefined) => url && setHeld({ name, url });
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when there is another address.
-  useEffect(() => onLate?.(isLate ? renew : null), [isLate, url]);
+  useEffect(() => onLate?.(isLate ? () => show(last) : null), [isLate, last]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when there is another address.
   useEffect(() => {
-    if (isOther || seen !== held.url) renew();
+    if (isOther || seen !== held.url) show(url);
   }, [name, url]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only when there is another page.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when there is another page, or this one is back.
   useEffect(() => {
-    // Another address may be on its way for one that was waiting out of sight for long.
-    if (!frame.current || ready !== held.url || url !== held.url) return;
+    // Also while another address is on its way, as somebody may begin to type before it is there.
+    if (!frame.current || ready !== held.url) return;
     const watch = new ResizeObserver(([entry]) => {
       if (!entry?.contentRect.width) return;
       watch.disconnect();
@@ -200,7 +201,7 @@ export function Page({
     });
     watch.observe(frame.current);
     return () => watch.disconnect();
-  }, [held.url, ready, url]);
+  }, [held.url, ready, isOther]);
 
   // What had the focus was the button that asked for this, or the page before.
   const first = useRef("");

@@ -8,13 +8,14 @@ import {
 } from "@keepstuff/core";
 import { cn } from "cn";
 import { Code, Ellipsis, FileX, Fingerprint, Trash2, Wrench } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { isUnauthorized } from "../api.ts";
 import { ButtonLink } from "../components/button-link.tsx";
 import { Confirm, type Question } from "../components/confirm.tsx";
 import { CopyButton, copy } from "../components/copy.tsx";
+import { useFocused } from "../components/focused.ts";
 import { Hint } from "../components/hint.tsx";
 import { RetryButton } from "../components/message.tsx";
 import { Swap } from "../components/news.tsx";
@@ -123,6 +124,11 @@ export function ItemPanel({
   };
   const frozen = useMaintenance();
   const pane = useRef<HTMLElement>(null);
+  const [focused, watching] = useFocused(pane);
+  // What somebody else publishes or saves may take away the button that had the focus.
+  useLayoutEffect(() => {
+    if (focused()?.isConnected === false) bar.current?.focus({ preventScroll: true });
+  });
   const restored = usePlace(pane, "item", item.id);
   // Keeps whatever has the focus clear of the header, whose height depends on the title.
   useEffect(() => {
@@ -316,9 +322,13 @@ export function ItemPanel({
       },
     });
 
+  // Also as long as it cannot be pressed, so that the header keeps its height.
+  const open = `Open${picked === null ? "" : ` ${nameOf(shown).toLowerCase()}`}`;
+
   return (
     <article
       ref={pane}
+      {...watching}
       data-scroll
       className="@container h-full overflow-auto [scrollbar-width:thin]"
     >
@@ -341,22 +351,19 @@ export function ItemPanel({
             )}
           >
             {frozen || gone ? (
-              <Button disabled>Open</Button>
+              <Button disabled>{open}</Button>
             ) : (
               // Shared pages open at the address that readers use, ready to be passed on.
               <ButtonLink
                 mark
                 to={(!fixed && item.shareUrl) || { page: "read", item: item.id, version: picked }}
               >
-                <span>
-                  Open
-                  {fixed && <> {nameOf(shown).toLowerCase()}</>}
-                </span>
+                {open}
               </ButtonLink>
             )}
             {link && !gone && (
               <CopyButton
-                key={shown}
+                key={link}
                 text={link}
                 label={fixed ? `Copy v${shown} link` : "Copy link"}
                 className={fixed ? "max-two:[&_svg]:hidden" : ""}

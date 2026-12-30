@@ -248,7 +248,7 @@ function Opened({ item, versions }: OpenedProps) {
         <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1">
           {link && (
             <CopyButton
-              key={shown}
+              key={link}
               text={link}
               label={version === null ? "Copy link" : `Copy v${shown} link`}
             />

@@ -1,5 +1,6 @@
 import { cn } from "cn";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { useFocused } from "./focused.ts";
 
 export type News = { text: string; button: ReactNode };
 
@@ -18,14 +19,18 @@ export function Swap({
 }) {
   const box = useRef<HTMLDivElement>(null);
   const isNews = !!news;
-  // What had the focus may have become invisible.
+  const [focused, watching] = useFocused(box);
+  // What had the focus may have become invisible, or have gone at the same moment.
   useLayoutEffect(() => {
-    if (!isNews || !box.current?.contains(document.activeElement)) return;
-    box.current.querySelector<HTMLElement>("[data-news] :is(button, a)")?.focus();
-  }, [isNews]);
+    if (!isNews || !focused()) return;
+    box.current
+      ?.querySelector<HTMLElement>("[data-news] :is(button, a)")
+      ?.focus({ preventScroll: true });
+  }, [isNews, focused]);
   return (
     <div
       ref={box}
+      {...watching}
       className={cn("grid min-w-0 grid-cols-1 items-center *:[grid-area:1/1]", className)}
     >
       <div data-news className="flex min-w-0 items-center justify-between gap-3">
