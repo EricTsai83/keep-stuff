@@ -4,13 +4,20 @@ Create with AI. Keep what matters.
 
 KeepStuff turns AI-made HTML tutorials, diagrams and prototypes into standalone pages you can share, embed and revisit. It runs on your own Cloudflare account.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/library-dark.png">
+  <img src="docs/images/library-light.png" alt="The KeepStuff library: a grid of saved pages, with a preview, the sharing setting and the versions of the selected one">
+</picture>
+
 - Publish an HTML file or a folder of web assets with one command.
 - Share one link that always shows the latest version. Readers with the page open are told when a new one appears.
 - Link to or embed a fixed version that never changes. Every version shows when it was published.
-- New pages are visible only to you. Share them by link, or make them public. Stopping sharing revokes the link key. Making a page public again reopens its public URL.
-- Save private drafts, restore old versions and delete pages from a web UI that works on a phone.
-- Let AI agents find and update your pages through a CLI with JSON output.
+- New pages are visible only to you. Share them by link, or make them public. When you stop sharing, every link and embed stops working. Sharing by link again makes a new link, while a page made public again returns to its old public address.
+- Preview, share, restore and delete pages in a web UI that works on a phone.
+- Let AI agents save drafts, and find and update your pages from any conversation, through a CLI with JSON output.
 - Export everything as plain files. Import restores pages privately. Review them before sharing again.
+
+Pages must be self-contained: no CDNs, remote images or API calls, and no browser storage. `keepstuff validate` lists what to fix.
 
 ## Try it locally
 
@@ -21,7 +28,7 @@ pnpm install
 pnpm dev
 ```
 
-KeepStuff is at <http://localhost:8788>. Create a token under Settings, then:
+KeepStuff is at <http://localhost:8788>. Create a token under Settings, then publish an HTML file of your own from a second terminal:
 
 ```sh
 pnpm --filter @keepstuff/cli build
@@ -29,9 +36,25 @@ apps/cli/dist/keepstuff.js login --url http://localhost:8788
 apps/cli/dist/keepstuff.js publish ./page.html
 ```
 
+The page is private at first. Open the address that the command prints to look at it and share it.
+
+To run the CLI as `keepstuff`, as in the rest of this page, link `apps/cli/dist/keepstuff.js` into a folder on your `PATH` under that name.
+
+`login` replaces the KeepStuff that the CLI was connected to. To go back, run it again with the other address.
+
+## Change a page later
+
+Pages are kept in KeepStuff, not in the conversation that made them. Any agent that can run the CLI can pick one up again. `keepstuff skill install` teaches Claude Code and Codex [how](skills/keepstuff/SKILL.md). Then describe the page, or paste its link to be exact:
+
+> Find the page about font loading in KeepStuff and add a slow connection.
+
+The agent looks it up, downloads it, edits it and publishes a new version. The share link stays the same. There is no editor in the web UI.
+
 ## Run your own
 
-See [部署、備份與還原](docs/operations.md) for the services you need, the setup, and how to back up and restore. `keepstuff skill install` teaches [an AI agent](skills/keepstuff/SKILL.md) to use the CLI.
+See [Deployment, backup and restore](docs/operations.md) (in Chinese) for the services you need, the setup, and how to back up and restore.
+
+The `env.production` settings in `apps/content/wrangler.jsonc` and `apps/manage/wrangler.jsonc` belong to the author's site. Replace the host names, database ID and Cloudflare Access values with your own before you deploy. `pnpm release` does not notice if you forget.
 
 ## How it is built
 
@@ -46,7 +69,7 @@ Two Cloudflare Workers share a D1 database and an R2 bucket. One host name serve
 | `apps/cli`       | The `keepstuff` command                                                          |
 | `e2e`            | Browser tests in Chromium, Firefox and WebKit                                    |
 
-[系統設計](docs/system-design.md) explains the decisions behind it.
+[System design](docs/system-design.md) (in Chinese) explains the decisions behind it.
 
 ```sh
 pnpm check      # Lint, types and tests

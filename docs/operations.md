@@ -83,13 +83,13 @@ pnpm wrangler r2 bucket create keepstuff --location apac
 
 ## 4. 填入設定並部署
 
-編輯 `apps/content/wrangler.jsonc` 與 `apps/manage/wrangler.jsonc` 的 `env.production`：
+編輯 `apps/content/wrangler.jsonc` 與 `apps/manage/wrangler.jsonc` 的 `env.production`。**目前填的是 `ks.ericts.com` 的正式設定，部署自己的網站時，下表每一項都要換成自己的值：**
 
 | 欄位                               | 內容                                              |
 | ---------------------------------- | ------------------------------------------------- |
 | `database_id`                      | 建立 D1 時顯示的 ID，兩個檔案相同                 |
-| `routes[].pattern`                 | 各自的主機名稱，不含 `https://`。已填好           |
-| `CONTENT_ORIGIN`、`SITE_ORIGIN`    | 各自的完整網址，含 `https://`，結尾無斜線。已填好 |
+| `routes[].pattern`                 | 各自的主機名稱，不含 `https://`                   |
+| `CONTENT_ORIGIN`、`SITE_ORIGIN`    | 各自的完整網址，含 `https://`，結尾無斜線         |
 | `ACCESS_TEAM_DOMAIN`、`ACCESS_AUD` | 第 3 節記下的值                                   |
 
 這些值都不是密碼，可以提交到 Git。Email 與簽章金鑰則以 secret 保存：
@@ -99,7 +99,7 @@ pnpm run secrets    # 第一次部署或更換 Email 時執行，會詢問登入
 pnpm release        # 更新資料庫並部署兩個 Worker
 ```
 
-仍有範例值沒改時，兩個指令都會停下並列出位置。
+仍有範例值沒改時，兩個指令都會停下並列出位置。沿用了 `ks.ericts.com` 的設定則不會被發現，請自行核對。
 
 **部署後檢查：**
 
