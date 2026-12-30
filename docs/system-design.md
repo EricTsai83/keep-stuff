@@ -656,7 +656,7 @@ D1 的還原會[直接覆寫資料庫](https://developers.cloudflare.com/d1/refe
 - 除有效的作者預覽外，任何公開路徑都無法取得草稿、`source` 或 `journal/`
 - 作者做的檔案在網站的主機名稱上是 404，包含 `http://`，其他路徑仍需登入
 
-**Playwright，使用兩個不同網域，執行 Chromium、Firefox、WebKit**
+**Playwright，使用兩個不同網域，執行 Chromium 與 WebKit**
 
 - 單檔 HTML 與靜態目錄可直接開啟，也可在外部網站的 iframe 中操作
 - inline script、ES module、字型、圖片與相對路徑的 `fetch` 正常
@@ -676,6 +676,8 @@ D1 的還原會[直接覆寫資料庫](https://developers.cloudflare.com/d1/refe
 - 清單比版本歷史新時，分享會等到能列出所有舊版
 - 縮圖顯示作品本身。縮圖和預覽不會搶走正在使用的欄位的焦點，按下預覽時則能正常使用鍵盤
 - KeepStuff 自己的頁面沒有違反自己的 CSP
+
+不自動測試 Firefox，以縮短每次檢查的時間。`apps/content/src/calm.ts` 有一段只給 Firefox 用的焦點處理，修改它時要另外以 Firefox 確認。
 
 Playwright 的 WebKit 不等同於 iPhone 上的 Safari，上線前另以實機檢查閱讀、嵌入與刪除。
 

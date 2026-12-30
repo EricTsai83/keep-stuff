@@ -207,6 +207,7 @@ test("what somebody types in the preview stays theirs", async ({ page, cli, word
     '<input autofocus><dialog><button>x</button></dialog><script>setInterval(() => document.querySelector("input").focus(), 400);setTimeout(() => document.querySelector("dialog").showModal(), 1500)</script>';
   const { id } = await cli.create(await writePage("筆記一", notes));
   await cli.create(await writePage(`搶焦點 ${word}`, greedy));
+  await page.clock.install();
   await page.goto(`/artifact/${id}`);
   await expect(page.locator(`[data-item="${id}"]`)).toBeInViewport();
   const field = panel(page).frameLocator("iframe").getByLabel("Notes");
@@ -220,7 +221,7 @@ test("what somebody types in the preview stays theirs", async ({ page, cli, word
 
   // Nor does a new version take it away.
   await cli.publish(id, await writePage("筆記二"), 1);
-  await page.waitForTimeout(10_000 - text.length * 60); // As long as nothing is asked for again.
+  await page.clock.fastForward("01:00"); // Longer than nothing is asked for again.
   await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
   await expect(panel(page).getByText("v2 is out")).toBeVisible();
   await expect(field).toHaveValue(text);
@@ -324,6 +325,7 @@ test("looking at the latest keeps what somebody typed, as long as the page is th
   const notes = '<textarea aria-label="Notes"></textarea>';
   const { id } = await cli.create(await writePage("筆記一", notes));
   await cli.share(id, "link");
+  await page.clock.install();
   await page.goto(`/artifact/${id}?version=1`);
   const field = panel(page).frameLocator("iframe").getByLabel("Notes");
   await expect(field).toBeVisible();
@@ -345,7 +347,7 @@ test("looking at the latest keeps what somebody typed, as long as the page is th
   await expect(question(page)).toHaveCount(0);
 
   await cli.publish(id, await writePage("筆記二"), 1);
-  await page.waitForTimeout(10_000); // As long as nothing is asked for again.
+  await page.clock.fastForward("01:00"); // Longer than nothing is asked for again.
   await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
   await expect(panel(page).getByText("v2 is out")).toBeVisible();
   await expect(field).toHaveValue("notes");

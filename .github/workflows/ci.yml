@@ -65,7 +65,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @keepstuff/e2e exec playwright install --with-deps
+      - run: pnpm --filter @keepstuff/e2e exec playwright install --with-deps chromium webkit
       - run: pnpm test:e2e
       - uses: actions/upload-artifact@v7
         if: failure()
