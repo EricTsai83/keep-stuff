@@ -317,7 +317,8 @@ export function Library() {
       document.querySelector<HTMLElement>("[data-heading]")?.focus();
   }, [isLost]);
 
-  const title = selected && detail ? titleOf(selected, versions, version) : "Library";
+  const [heading, setHeading] = useState("");
+  const title = selected && detail ? heading || titleOf(selected, versions, version) : "Library";
   useEffect(() => {
     document.title = `${title} · KeepStuff`;
   }, [title]);
@@ -615,6 +616,7 @@ export function Library() {
               versions={versions}
               failure={detailed.error}
               retry={() => detailed.refetch()}
+              onTitle={setHeading}
               remove={() => {
                 const at = found.findIndex((item) => item.id === selected.id);
                 const next = found[at + 1] ?? found[at - 1];

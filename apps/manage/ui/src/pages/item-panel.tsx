@@ -68,6 +68,8 @@ type Props = {
   retry: () => void;
   back: ReactNode;
   remove: () => void;
+  /** What the page on screen is called, which may be an older one for a while. */
+  onTitle: (title: string) => void;
 };
 
 const isSame = (one: PreviewTarget, other: PreviewTarget) =>
@@ -82,7 +84,7 @@ function embedCode(url: string, title: string): string {
   return `<iframe src="${url}" title="${safeTitle}" loading="lazy" sandbox="${WORK_SANDBOX}" referrerpolicy="no-referrer" style="width:100%;height:640px;border:0"></iframe>`;
 }
 
-export function ItemPanel({ item, versions, failure, retry, back, remove }: Props) {
+export function ItemPanel({ item, versions, failure, retry, back, remove, onTitle }: Props) {
   // Follows new versions until the owner picks one.
   const { version } = useRoute();
   const draft = draftAt(item);
@@ -150,7 +152,7 @@ export function ItemPanel({ item, versions, failure, retry, back, remove }: Prop
     flushSync(() => {
       setPicked(next);
       // The latest one is picked already when the page that somebody works in is behind it.
-      if (next !== seen.shown) setUsed(null);
+      if (next !== marked) setUsed(null);
     });
     if (!reveal()) return null;
     bar.current?.focus({ preventScroll: true });
@@ -176,6 +178,9 @@ export function ItemPanel({ item, versions, failure, retry, back, remove }: Prop
   const isBehind = !!used && (gone || !isSame(used.target, target));
   const lost = gone && !isBehind;
   const seen = isBehind ? used : now;
+  useEffect(() => onTitle(seen.title), [onTitle, seen.title]);
+  /** An older draft is not in the history any more. The one that is there would open the new one. */
+  const marked = isBehind && seen.shown === "draft" ? null : seen.shown;
   /** The link that goes on showing the latest version, or the one that stays with this version. */
   const link = fixed ? showing?.versionUrl : item.shareUrl;
 
@@ -546,7 +551,7 @@ export function ItemPanel({ item, versions, failure, retry, back, remove }: Prop
             <History
               item={item}
               versions={versions}
-              shown={seen.shown}
+              shown={marked}
               pick={pickInHistory}
               restore={restore}
             />

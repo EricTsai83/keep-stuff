@@ -219,9 +219,11 @@ test("Tab leads out of a page that wants the focus back", async ({ page, cli, wr
   await page.keyboard.press("Tab");
   await page.keyboard.type("a");
   await expect(needed).toHaveValue("a");
+  await expect(panel(page).locator("iframe")).toHaveCSS("outline-style", "solid");
   await page.keyboard.press("Tab");
   await page.waitForTimeout(400);
   await expect(panel(page).getByRole("combobox", { name: "Who can view" })).toBeFocused();
+  await expect(panel(page).locator("iframe")).not.toHaveCSS("outline-style", "solid");
 });
 
 test("a page in the preview gets the keyboard when it is pressed, and shows what is restored", async ({
@@ -274,6 +276,7 @@ test("a question that comes too late does not take away what somebody typed", as
   const row = (name: string) => panel(page).getByRole("listitem").filter({ hasText: name });
   await expect(row("v1").getByRole("button").first()).toHaveAttribute("aria-pressed", "true");
   await expect(panel(page).locator("iframe")).toHaveAttribute("title", "Preview of 筆記一");
+  await expect(page).toHaveTitle("筆記一 · KeepStuff");
   await row("v2").getByRole("button").first().click();
   await expect(preview(page)).toHaveText("筆記二");
   await expect(row("v2").getByRole("button").first()).toHaveAttribute("aria-pressed", "true");
@@ -286,12 +289,18 @@ test("looking at the latest keeps what somebody typed, as long as the page is th
 }) => {
   const notes = '<textarea aria-label="Notes"></textarea>';
   const { id } = await cli.create(await writePage("筆記一", notes));
-  await page.goto(`/artifact/${id}`);
+  await cli.share(id, "link");
+  await page.goto(`/artifact/${id}?version=1`);
   const field = panel(page).frameLocator("iframe").getByLabel("Notes");
   await expect(field).toBeVisible();
   await panel(page).getByRole("button", { name: "More actions" }).focus();
   await page.keyboard.press("Tab");
   await page.keyboard.type("notes");
+  await page.getByRole("button", { name: "Use main link" }).click();
+  await expect(page).not.toHaveURL(/version/);
+  await shareWith(page, "Private");
+  await answer(page, "Stop sharing");
+  await expect(question(page)).toHaveCount(0);
   await shareWith(page, "Link only");
   await cli.share(id, "public");
   await cli.share(id, "private");

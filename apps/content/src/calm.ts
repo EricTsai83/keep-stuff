@@ -12,31 +12,34 @@ export type Calm = "calm" | "still";
  * it. Nothing `inert` can get the focus, so everything is, for as long as a call lasts that would
  * move it. A dialog has to be that itself. A picture stays that way.
  *
- * Not covered: frames inside the page, and unless it is a picture, a page that sets `location.hash`
- * to the name of a field. Nothing can get in between there.
+ * Not covered: frames inside the page, and unless it is a picture, a page that goes to the name of a
+ * field in itself or in another one of its files. Nothing can get in between there.
  */
 const script = (mode: Calm) =>
   `<script>{
-const root=document.documentElement;${mode === "still" ? "root.inert=true;" : ""}
+const still=()=>{const root=document.documentElement;if(root)root.inert=true};
+${mode === "still" ? "still();new MutationObserver(still).observe(document,{childList:true});" : ""}
 let pressed=-1e3;
 for(const type of["pointerdown","mousedown","pointerup","mouseup","touchend","click"])
 addEventListener(type,event=>{if(event.isTrusted)pressed=performance.now()},true);
 addEventListener("blur",()=>pressed=-1e3);
-const may=()=>document.hasFocus()||performance.now()-pressed<300;
+const may=()=>document.hasFocus()||performance.now()-pressed<1000;
 const guard=(on,names,part)=>{for(const name of names){const was=on.prototype[name];
 if(was)on.prototype[name]=function(...all){
 if(may()||part&&!(this.closest?.(part)&&(all[0]?.type??"click")==="click"))return was.apply(this,all);
-const quiet=[root,...document.querySelectorAll("dialog"),this].map(one=>[one,one.inert]);
+const quiet=[document.documentElement,...document.querySelectorAll("dialog"),this]
+.filter(one=>one instanceof HTMLElement).map(one=>[one,one.inert]);
 for(const[one]of quiet)one.inert=true;
 try{return was.apply(this,all)}finally{for(const[one,before]of quiet)one.inert=before}}}};
 for(const one of[HTMLElement,SVGElement,MathMLElement])one.prototype.focus=(was=>function(...all){
 if(may())was.apply(this,all)})(one.prototype.focus);
 guard(HTMLElement,["showPopover","togglePopover"]);
-const active="label,form,a,[popovertarget],[commandfor]";
+const active="label,form,a,area,[popovertarget],[commandfor]";
 guard(HTMLElement,["click"],active);guard(EventTarget,["dispatchEvent"],active);
 guard(HTMLDialogElement,["show","showModal"]);
 guard(HTMLFormElement,["reportValidity","requestSubmit"]);
-for(const one of[HTMLInputElement,HTMLTextAreaElement,HTMLSelectElement])guard(one,["select","reportValidity"]);
+for(const one of[HTMLInputElement,HTMLTextAreaElement,HTMLSelectElement,HTMLButtonElement,
+HTMLFieldSetElement,HTMLOutputElement,HTMLObjectElement,window.ElementInternals])if(one)guard(one,["select","reportValidity"]);
 for(const name of["focus","find"]){const was=window[name];
 if(was)window[name]=(...all)=>may()&&was.apply(window,all)}
 document.currentScript.remove()}</script>`.replaceAll("\n", "");

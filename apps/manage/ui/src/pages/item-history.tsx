@@ -24,7 +24,8 @@ let opened = "";
 type HistoryProps = {
   item: ItemSummary;
   versions: readonly VersionSummary[];
-  shown: Shown;
+  /** None, if it is not in the history. */
+  shown: Shown | null;
   /** Gives back where the focus went, if not where it was. */
   pick: (which: Shown) => HTMLElement | null;
   restore: (number: number) => void;

@@ -139,7 +139,18 @@ export function Page({
   useEffect(() => {
     use.current = onUse;
   });
+  /** The keyboard is in there. A page without fields would not show it, nor `:focus-visible`. */
+  const [marked, setMarked] = useState(false);
   useEffect(() => {
+    const listening = new AbortController();
+    const { signal } = listening;
+    let tabbed = false;
+    const see = (event: Event) => {
+      tabbed = event instanceof KeyboardEvent && event.key === "Tab";
+    };
+    addEventListener("keydown", see, { capture: true, signal });
+    addEventListener("pointerdown", see, { capture: true, signal });
+    addEventListener("focus", () => setMarked(false), { signal });
     const look = () =>
       // Only then does the browser say where the focus went.
       setTimeout(() => {
@@ -147,9 +158,11 @@ export function Page({
         if (!element || document.activeElement !== element) return;
         used.current = element.getAttribute("src") ?? "";
         use.current?.();
+        setMarked(tabbed);
+        tabbed = false;
       });
-    addEventListener("blur", look);
-    return () => removeEventListener("blur", look);
+    addEventListener("blur", look, { signal });
+    return () => listening.abort();
   }, []);
   const isOther = held.name !== name;
   const isLate = !isOther && !!url && url !== held.url;
@@ -200,7 +213,12 @@ export function Page({
           land(); // Firefox takes the focus away again when it starts to load.
         }}
         // Not `hidden`, as some pages measure themselves while they load.
-        className={cn(className, ready !== held.url && "pointer-events-none absolute opacity-0")}
+        className={cn(
+          className,
+          // Next to other things it has to show where the keyboard is.
+          calm && marked && "outline-2 -outline-offset-2 outline-ring",
+          ready !== held.url && "pointer-events-none absolute opacity-0",
+        )}
       />
     </>
   );
