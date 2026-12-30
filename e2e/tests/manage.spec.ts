@@ -9,9 +9,13 @@ const question = (page: Page) => page.getByRole("alertdialog");
 const answer = (page: Page, name: string) =>
   question(page).getByRole("button", { name, exact: true }).click();
 
-async function find(page: Page, word: string) {
+/**
+ * All tests share one library. Pages of others may be deleted meanwhile, or go somewhere by
+ * themselves in their picture, which takes up a step of the way back.
+ */
+async function find(page: Page, word: string, count = 1) {
   await page.getByRole("searchbox", { name: "Search your library" }).fill(word);
-  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page)).toHaveCount(count);
 }
 async function shareWith(page: Page, name: string) {
   await panel(page).getByRole("combobox", { name: "Who can view" }).click();
@@ -1332,6 +1336,7 @@ test("a thumbnail is the page itself, and never takes the focus", async ({
   await page.waitForTimeout(500);
   await expect(rows(page).nth(1)).toBeFocused();
   await page.reload();
+  await find(page, word, 2);
   await expect(rows(page).first().locator("iframe")).toBeAttached();
   await expect(page.getByRole("button", { name: "Thumbnails" })).toHaveAttribute(
     "aria-pressed",
@@ -1507,8 +1512,8 @@ test("nobody gets in without signing in", async ({ request }) => {
 test.describe("on a phone, in dark mode", () => {
   test.use({ viewport: { width: 375, height: 700 }, colorScheme: "dark" });
 
-  test("everything fits and works with the keyboard", async ({ page, cli, writePage }) => {
-    const { id } = await cli.create(await writePage("很長的標題".repeat(12)));
+  test("everything fits and works with the keyboard", async ({ page, cli, word, writePage }) => {
+    const { id } = await cli.create(await writePage("很長的標題".repeat(12) + word));
     const { shareUrl } = await cli.share(id, "public");
     for (const path of ["/", `/artifact/${id}`, "/settings", "/explore/", shareUrl]) {
       await page.goto(path);
@@ -1523,6 +1528,7 @@ test.describe("on a phone, in dark mode", () => {
 
     // One of the two covers the other, and "back" closes what is on top.
     await page.goto("/");
+    await find(page, word);
     await page.locator(`[data-item="${id}"]`).click();
     await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}`);
     await expect(page.locator(`[data-item="${id}"]`)).toBeHidden();
@@ -1605,12 +1611,14 @@ test.describe("on a phone, in dark mode", () => {
   test("links inside a page do not get in the way back to the list", async ({
     page,
     cli,
+    word,
     writePage,
   }) => {
     const links = '<a href="#end">Down</a><p id="end">End</p>';
-    const { id } = await cli.create(await writePage("目錄", links));
+    const { id } = await cli.create(await writePage(word, links));
     const row = page.locator(`[data-item="${id}"]`);
     await page.goto("/");
+    await find(page, word);
     for (let round = 0; round < 2; round++) {
       await row.click();
       await panel(page).frameLocator("iframe").getByRole("link", { name: "Down" }).click();
