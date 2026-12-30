@@ -7,7 +7,7 @@ import { ask } from "./services.ts";
 
 /** Why there is nothing to show right now, although the address may be right. */
 export type Outage = "closed" | "unavailable";
-export type Answer<T> = { data: T; outage: null } | { data: null; outage: Outage };
+type Answer<T> = { data: T; outage: null } | { data: null; outage: Outage };
 
 /**
  * One of the documents that the content Worker has for everyone, for a page made from it. The page

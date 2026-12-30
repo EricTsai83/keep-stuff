@@ -35,7 +35,7 @@ export function State({
 const pen = document.createElement("canvas").getContext("2d");
 
 /** One line of a text. Only as much is left out as would hide the words. */
-export function Excerpt({ text, words, query }: { text: string; words: string[]; query: string }) {
+function Excerpt({ text, words, query }: { text: string; words: string[]; query: string }) {
   const self = useRef<HTMLSpanElement>(null);
   const [part, setPart] = useState(text);
   const wanted = words.join(" ");
@@ -90,7 +90,7 @@ export function Excerpt({ text, words, query }: { text: string; words: string[];
 }
 
 /** The words that are marked in a text, but only where it is cut off already. */
-export function useCut(find: () => Element | null | undefined, text: string, query: string) {
+function useCut(find: () => Element | null | undefined, text: string, query: string) {
   const [cut, setCut] = useState("");
   const latest = useRef(find);
   latest.current = find;

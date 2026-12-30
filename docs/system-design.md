@@ -83,7 +83,7 @@ D1 與 R2 的連結沒有唯讀選項，因此內容 Worker 的唯讀由程式�
 
 - **權限不同。** 只有 API Worker 能寫入。讀者碰得到的畫面與作品，背後都是不能寫入的 Worker。網站的相依套件最多、更新最頻繁，所以連讀取資料的權限都沒有。
 - **信任程度不同。** 作者做的 HTML 只從內容 Worker 送出，不和登入後的頁面共用程式。
-- **不會一起壞。** `/api/*` 與 `/admin/api/*` 用 [Routes](https://developers.cloudflare.com/workers/configuration/routing/routes/) 直接連到 API Worker，不經過網站。網站壞了，CLI 照常使用；API 壞了，讀者仍看得到作品。
+- **不會一起壞。** `/api/*` 與 `/admin/api/*` 用 [Routes](https://developers.cloudflare.com/workers/configuration/routing/routes/) 直接連到 API Worker，不經過網站。網站壞了，CLI 仍能查詢、保存和發布，嵌在別處的固定版也照常顯示。但共同連結要等網站恢復，而發布已分享的作品時，CLI 確認不了讀者看到的內容，會回報 `VERIFY_FAILED`，此時新版已經發布。API 壞了，讀者仍看得到作品。
 
 **API 自己檢查每個請求的身分，不因為請求來自網站就放行。** 網站在送出管理介面前也會問一次 API，沒登入的人連空的管理介面都拿不到，但資料的安全不靠這一步。
 

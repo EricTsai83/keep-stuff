@@ -17,12 +17,12 @@ export default {
     if (env.CLOSED) {
       return new Response(null, { status: 503, headers: { "X-KeepStuff-Maintenance": "true" } });
     }
-    const path = new URL(request.url).pathname;
+    const { pathname: path, searchParams } = new URL(request.url);
     if (path === "/explore/index.json") return Response.json({ items: [item] });
     const { id, title, summary, publishedAt, version, tags, ...urls } = item;
     const lesson = { id, title, summary, publishedAt, version, visibility: "public", ...urls };
     if (/^\/a\/(lesson|older)\/latest\.json$/.test(path)) return Response.json(lesson);
-    if (path === "/a/linked/latest.json") {
+    if (path === "/a/linked/latest.json" && searchParams.get("sk") === "key") {
       const shareUrl = "https://site.example/a/linked?sk=key";
       return Response.json({ ...lesson, visibility: "link", shareUrl });
     }

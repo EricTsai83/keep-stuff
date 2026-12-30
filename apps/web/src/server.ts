@@ -3,7 +3,7 @@ import handler from "@tanstack/react-start/server-entry";
 import { ask } from "./services.ts";
 
 /**
- * Cloudflare sends these straight to the API Worker, so that the CLI works while the website does
+ * Cloudflare sends these straight to the API Worker, so that the API works while the website does
  * not. See its wrangler.jsonc. They only get here where there are no routes, as on this computer.
  */
 const API = ["/api", "/admin"];

@@ -9,7 +9,7 @@ const BACKUP_WARNING_MS = 2 * DAY;
 /** The scheduled work runs every hour. */
 const SCHEDULE_WARNING_MS = 3 * 60 * 60 * 1000;
 
-export type Problem = {
+type Problem = {
   name: string;
   /**
    * Shows on every page, at the bottom if it comes up while somebody reads, so that nothing moves.
@@ -27,7 +27,7 @@ const count = (number: number, one: string, more: string) =>
   `${number} ${number === 1 ? one : more}`;
 
 /** Everything the owner should know about. One place, so that it is the same everywhere. */
-export function problemsOf(status: SystemStatus | undefined): Problem[] {
+function problemsOf(status: SystemStatus | undefined): Problem[] {
   if (!status) return [];
   const { maintenance, cleanupProblem, missingFiles, pendingRecords } = status;
   const { lastMaintenanceAt, lastBackupAt } = status;

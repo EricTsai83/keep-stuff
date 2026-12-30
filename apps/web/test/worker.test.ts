@@ -136,6 +136,11 @@ it("has the page behind a share link ready before any script runs", async () => 
   const linked = await get("/a/linked?sk=key");
   expect(linked.headers.get("X-Robots-Tag")).toBe("noindex");
   await linked.text();
+  // Something may have added to a link. What it came with is what counts.
+  const twice = await get("/a/linked?sk=key&sk=other");
+  expect(twice.status).toBe(200);
+  await twice.text();
+  expect((await get("/a/linked?sk=other")).status).toBe(404);
 
   // Links from before the key moved to the query, and with a slash that does not belong there.
   for (const path of ["/a/older/", "/a/older", "/a/lesson/"]) {

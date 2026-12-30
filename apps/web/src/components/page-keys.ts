@@ -4,7 +4,7 @@ const scrolls = (box: HTMLElement) =>
   /auto|scroll/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight + 1;
 
 /** What the page scrolls in at the moment: the first one marked with `data-scroll` that can. */
-export const pageScroller = () =>
+const pageScroller = () =>
   [...document.querySelectorAll<HTMLElement>("[data-scroll]")].find(scrolls) ?? null;
 
 /**
