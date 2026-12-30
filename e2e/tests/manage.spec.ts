@@ -1091,6 +1091,40 @@ test.describe("on a phone, in dark mode", () => {
     // Low enough for the panel to have something to scroll.
     test.use({ hasTouch: true, viewport: { width: 375, height: 400 } });
 
+    // It hears of the finger as late as it can, and keeps it, as many drawing pages do. What it
+    // writes down on the side scrolls by itself.
+    const drawing = `<canvas style="background:#888"></canvas><output>0</output>
+<pre style="height:1em;overflow:auto"></pre><script>{
+const [canvas, count, log] = ["canvas", "output", "pre"].map((name) => document.querySelector(name));
+canvas.onpointerdown = (event) => canvas.setPointerCapture(event.pointerId);
+canvas.onpointermove = () => { count.textContent++; log.append("line\\n"); log.scrollTop = 1e6 };
+addEventListener("touchmove", (event) => event.target === canvas && event.preventDefault(), { passive: false })
+}</script>`;
+
+    const hand = async (page: Page) => {
+      const fingers = await page.context().newCDPSession(page);
+      const touch = (type: string, touchPoints: object[]) =>
+        fingers.send("Input.dispatchTouchEvent", { type, touchPoints } as never);
+      const drag = async (from: { x: number; y: number }, step: number, far: number) => {
+        await touch("touchStart", [from]);
+        for (let y = step; y <= far; y += step)
+          await touch("touchMove", [{ ...from, y: from.y - y }]);
+      };
+      const toTop = async () => {
+        await panel(page).evaluate((region) => {
+          for (const box of [region, ...region.querySelectorAll("*")]) box.scrollTop = 0;
+        });
+        // Until it is painted, a finger still meets what was there before.
+        await page.waitForTimeout(200);
+      };
+      const later = async () => {
+        await page.waitForTimeout(500);
+        await page.clock.fastForward("01:00");
+        await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+      };
+      return { touch, drag, toTop, later };
+    };
+
     test("a finger that only scrolls past a page does not work in it", async ({
       page,
       cli,
@@ -1101,27 +1135,8 @@ test.describe("on a phone, in dark mode", () => {
       // It scrolls up and down by itself, but not to the sides.
       const slider =
         '<p style="position:fixed;inset:auto 0 0 auto;margin:0;width:4rem;height:4rem;touch-action:pan-y"></p>';
-      // It hears of the finger as late as it can, and keeps it, as many drawing pages do.
-      const drawing =
-        '<canvas style="background:#888"></canvas><output>0</output><script>const canvas = document.querySelector("canvas"); canvas.onpointerdown = (event) => canvas.setPointerCapture(event.pointerId); canvas.onpointermove = () => { document.querySelector("output").textContent++ }; addEventListener("touchmove", (event) => event.preventDefault(), { passive: false })</script>';
       const { id } = await cli.create(await writePage("滑過", slider));
-      const fingers = await page.context().newCDPSession(page);
-      const touch = (type: string, touchPoints: object[]) =>
-        fingers.send("Input.dispatchTouchEvent", { type, touchPoints } as never);
-      const drag = async (from: { x: number; y: number }, step: number, far: number) => {
-        await touch("touchStart", [from]);
-        for (let y = step; y <= far; y += step)
-          await touch("touchMove", [{ ...from, y: from.y - y }]);
-      };
-      const toTop = () =>
-        panel(page).evaluate((region) => {
-          for (const box of [region, ...region.querySelectorAll("*")]) box.scrollTop = 0;
-        });
-      const later = async () => {
-        await page.waitForTimeout(500);
-        await page.clock.fastForward("01:00");
-        await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
-      };
+      const { touch, drag, toTop, later } = await hand(page);
       await page.clock.install();
       await page.goto(`/artifact/${id}`);
       await expect(preview(page)).toHaveText("滑過");
@@ -1148,7 +1163,16 @@ test.describe("on a phone, in dark mode", () => {
       await toTop();
       await drag(corner, 5, 60);
       await touch("touchEnd", []);
-      await cli.publish(id, await writePage("畫上", drawing), 3);
+      const inside =
+        '<div id="host"></div><script>host.attachShadow({ mode: "open" }).innerHTML = "<div style=\\"position:fixed;inset:0;overflow:auto\\"><p style=\\"height:200rem\\">"</script>';
+      await cli.publish(id, await writePage("元件", inside), 3);
+      await later();
+      await expect(preview(page)).toHaveText("元件");
+      // And here a part of it that keeps to itself.
+      await toTop();
+      await drag(corner, 5, 60);
+      await touch("touchEnd", []);
+      await cli.publish(id, await writePage("畫上", drawing), 4);
       await later();
       await expect(preview(page)).toHaveText("畫上");
 
@@ -1158,15 +1182,88 @@ test.describe("on a phone, in dark mode", () => {
       if (!field) throw new Error("There is no canvas.");
       // Also as long as the finger is down, and if it is only a short line.
       await drag({ x: field.x + 30, y: field.y + 125 }, 27, 54);
-      await cli.publish(id, await writePage("之後", drawing), 4);
+      await cli.publish(id, await writePage("之後", drawing), 5);
       await later();
-      await expect(panel(page).getByText("v5 is out")).toBeVisible();
+      await expect(panel(page).getByText("v6 is out")).toBeVisible();
       await expect(preview(page)).toHaveText("畫上");
       // Something else interrupts it. That is no scrolling either.
       await touch("touchCancel", []);
       await page.waitForTimeout(200);
       await expect(preview(page)).toHaveText("畫上");
       await expect(panel(page).frameLocator("iframe").locator("output")).toHaveText("2");
+    });
+
+    test.describe("next to the list", () => {
+      test.use({ viewport: { width: 950, height: 400 } });
+
+      test("what else scrolls does not take a drawing away", async ({
+        page,
+        cli,
+        word,
+        writePage,
+        browserName,
+      }) => {
+        test.skip(browserName !== "chromium", "Only there can a test move a finger.");
+        const { touch, drag, toTop, later } = await hand(page);
+        // A swipe goes on for a moment, and only this keeps the next finger from joining it.
+        const steady = drawing.replace('style="', 'style="touch-action:none;');
+        for (let n = 0; n < 8; n++) await cli.create(await writePage(`${word} ${n}`));
+        const { id } = await cli.create(await writePage(`${word} 塗鴉`, steady));
+        const row = page.locator(`[data-item="${id}"]`);
+        const count = panel(page).frameLocator("iframe").locator("output");
+        const canvas = async () => {
+          const box = await panel(page).frameLocator("iframe").locator("canvas").boundingBox();
+          if (!box) throw new Error("There is no canvas.");
+          return { x: box.x + 30, y: box.y + 60 };
+        };
+        await page.clock.install();
+        await page.goto("/");
+        await page.getByRole("searchbox").fill(word);
+        await expect(preview(page)).toHaveText(`${word} 塗鴉`);
+        // The press opens it for good, and the list goes back to it.
+        await page.locator("[data-item]").last().scrollIntoViewIfNeeded();
+        await expect(row).not.toBeInViewport();
+        await drag(await canvas(), 20, 40);
+        await expect(row).toBeInViewport();
+        await touch("touchCancel", []);
+        await cli.publish(id, await writePage("塗鴉二", steady), 1);
+        await later();
+        await expect(panel(page).getByText("v2 is out")).toBeVisible();
+        await expect(count).toHaveText("2");
+
+        // Right after a finger that only scrolled past.
+        await page.reload();
+        await expect(preview(page)).toHaveText("塗鴉二");
+        await toTop();
+        const heading = await preview(page).boundingBox();
+        if (!heading) throw new Error("There is no heading.");
+        await drag({ x: heading.x + 5, y: heading.y + 5 }, 10, 40);
+        await touch("touchEnd", []);
+        await drag(await canvas(), 20, 40);
+        await touch("touchEnd", []);
+        await cli.publish(id, await writePage("塗鴉三", steady), 2);
+        await later();
+        await expect(panel(page).getByText("v3 is out")).toBeVisible();
+        await expect(count).toHaveText("2");
+
+        // With another finger that rests next to the page.
+        await page.reload();
+        await expect(preview(page)).toHaveText("塗鴉三");
+        await toTop();
+        const title = await panel(page).getByRole("heading").first().boundingBox();
+        if (!title) throw new Error("There is no title.");
+        const resting = { x: title.x + 5, y: title.y + 5, id: 0 };
+        const drawn = { ...(await canvas()), id: 1 };
+        await touch("touchStart", [resting]);
+        await touch("touchStart", [resting, drawn]);
+        await touch("touchMove", [resting, { ...drawn, y: drawn.y - 20 }]);
+        await expect(count).toHaveText("1");
+        await touch("touchEnd", []);
+        await cli.publish(id, await writePage("塗鴉四", steady), 3);
+        await later();
+        await expect(panel(page).getByText("v4 is out")).toBeVisible();
+        await expect(count).toHaveText("1");
+      });
     });
   });
 });

@@ -188,10 +188,16 @@ export function Page({
     // A finger on the page that scrolls what is around it. The two are heard of in any order.
     let taken = Number.NEGATIVE_INFINITY;
     let scrolled = Number.NEGATIVE_INFINITY;
+    const begin = () => {
+      taken = scrolled = Number.NEGATIVE_INFINITY;
+    };
+    // Another finger out here scrolls for itself.
+    addEventListener("pointerdown", begin, { capture: true, signal });
     const pass = () => {
       if (isFirst.current && Math.abs(taken - scrolled) < SOON) using.current(false);
     };
-    const scroll = () => {
+    const scroll = ({ target }: Event) => {
+      if (!(target instanceof Node) || !target.contains(frame.current)) return;
       scrolled = performance.now();
       pass();
     };
@@ -201,7 +207,7 @@ export function Page({
       const element = frame.current;
       if (!element || !isInside(source, element)) return;
       if (data === "keepstuff:pressed") {
-        taken = scrolled = Number.NEGATIVE_INFINITY;
+        begin();
         using.current(true);
       }
       if (data === "keepstuff:taken") {
