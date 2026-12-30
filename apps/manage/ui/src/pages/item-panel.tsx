@@ -197,13 +197,10 @@ export function ItemPanel({
   /** The link that goes on showing the latest version, or the one that stays with this version. */
   const link = fixed ? showing?.versionUrl : item.shareUrl;
 
-  /** What is new since the question was asked, which may be only the draft. */
+  /** What a deletion was refused for, which may be only the draft. */
   const about = question?.about;
   const isDraftNews =
-    !!draft &&
-    about?.latestVersion === latestVersion &&
-    about.sharingRevision === item.sharingRevision &&
-    about.draftRevision !== item.draftRevision;
+    !!draft && about?.latestVersion === latestVersion && about.draftRevision !== item.draftRevision;
   const news = isDraftNews ? "draft" : latest;
   const newest = targetOf(item, news);
   /** Only on request, as it starts a page over that somebody may be working in. */

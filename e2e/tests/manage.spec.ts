@@ -124,6 +124,7 @@ test("the latest is the draft if only that has changed", async ({ page, cli, wri
   await askToDelete(page);
   await expect(question(page)).toBeVisible();
   await save("草稿二", 1);
+  await cli.share(id, "link"); // Which a deletion does not ask about.
   await answer(page, "Delete");
   await expect(question(page)).toContainText("Nothing was changed");
   await answer(page, "Show the latest");
@@ -1101,9 +1102,10 @@ test.describe("on a phone, in dark mode", () => {
       const fingers = await page.context().newCDPSession(page);
       const touch = (type: string, touchPoints: object[]) =>
         fingers.send("Input.dispatchTouchEvent", { type, touchPoints } as never);
-      const drag = async (from: { x: number; y: number }) => {
+      const drag = async (from: { x: number; y: number }, step: number, far: number) => {
         await touch("touchStart", [from]);
-        for (let y = 10; y <= 120; y += 10) await touch("touchMove", [{ ...from, y: from.y - y }]);
+        for (let y = step; y <= far; y += step)
+          await touch("touchMove", [{ ...from, y: from.y - y }]);
       };
       const later = async () => {
         await page.waitForTimeout(500);
@@ -1115,7 +1117,8 @@ test.describe("on a phone, in dark mode", () => {
       await expect(preview(page)).toHaveText("滑過");
       const box = await panel(page).locator("iframe").boundingBox();
       if (!box) throw new Error("There is no preview.");
-      await drag({ x: box.x + box.width - 10, y: box.y + box.height - 10 });
+      // As slow as it gets.
+      await drag({ x: box.x + box.width - 10, y: box.y + box.height - 10 }, 1, 60);
       await touch("touchEnd", []);
       await cli.publish(id, await writePage("畫上", drawing), 1);
       await later();
@@ -1125,8 +1128,8 @@ test.describe("on a phone, in dark mode", () => {
       await canvas.scrollIntoViewIfNeeded();
       const field = await canvas.boundingBox();
       if (!field) throw new Error("There is no canvas.");
-      // Also as long as the finger is down.
-      await drag({ x: field.x + 30, y: field.y + 125 });
+      // Also as long as the finger is down, and if it is only a short line.
+      await drag({ x: field.x + 30, y: field.y + 125 }, 27, 54);
       await cli.publish(id, await writePage("之後", drawing), 2);
       await later();
       await expect(panel(page).getByText("v3 is out")).toBeVisible();

@@ -512,6 +512,10 @@ describe("maintenance mode", () => {
     const imported = (await agent.call("GET", "/items/long-ago")).body;
     expect(imported).toMatchObject({ draftUpdatedAt: savedAt, hasUnpublishedChanges: false });
     expect(imported.updatedAt).toBe(imported.publishedAt);
+    // The same import again is fine, but not the same content from another time.
+    expect((await save(draft, closed)).status).toBe(200);
+    const later = { ...draft, savedAt: "2021-01-02T03:04:05.678Z" };
+    expect((await save(later, closed)).body).toMatchObject({ error: { code: "DRAFT_CONFLICT" } });
 
     const content = await contentOf(agent, "newer");
     expect((await save({ ...draft, expectedRevision: 1, content })).status).toBe(200);

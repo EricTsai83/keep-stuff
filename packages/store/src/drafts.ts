@@ -36,7 +36,11 @@ export const saveDraft = Effect.fn("saveDraft")(function* (
     const current = item?.draft_revision ?? 0;
     if (current === expectedRevision + 1) {
       const draft = yield* first<DraftRow>(...selectDraft(itemId));
-      if (draft?.fingerprint === contentFingerprint) {
+      // An import may bring the same content from another time, which can mean something else.
+      if (
+        draft?.fingerprint === contentFingerprint &&
+        (savedAt === undefined || savedAt === draft.updated_at)
+      ) {
         return { revision: draft.revision, updatedAt: draft.updated_at };
       }
     }

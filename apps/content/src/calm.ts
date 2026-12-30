@@ -16,8 +16,8 @@ export type Calm = "calm" | "still";
  *
  * It also tells the page around it about a press, which may leave the focus out there. Then nothing
  * else would show that somebody is working in it. A finger may only
- * scroll past, which it tells too. The browser then takes over within the first moves, while a
- * drawing that something else interrupts has come further.
+ * scroll past, which it tells too. That is when the browser takes over, where the page has left
+ * scrolling to it. Anywhere else something has interrupted a drawing.
  *
  * Not covered: frames inside the page, and unless it is a picture, a page that goes to the name of a
  * field in itself or in another one of its files. Nothing can get in between there.
@@ -26,16 +26,18 @@ const script = (mode: Calm) =>
   `<script>{
 const still=()=>{const root=document.documentElement;if(root)root.inert=true};
 ${mode === "still" ? "still();new MutationObserver(still).observe(document,{childList:true});" : ""}
-let pressed=-1e3,moves=0;
+let pressed=-1e3,own=false;
 const tell=what=>top!==window&&top.postMessage("keepstuff:"+what,"*");
 for(const type of["pointerdown","mousedown","pointerup","mouseup","touchend","click"])
 addEventListener(type,event=>{if(!event.isTrusted)return;pressed=performance.now();
-if(type==="pointerdown"){moves=0;tell("pressed")}},true);
-addEventListener("pointermove",()=>{moves++},{capture:true,passive:true});
-addEventListener("pointercancel",event=>event.isTrusted&&moves<4&&tell("passed"),true);
-const isFirefox="mozInnerScreenX"in window;let leaving=false,own=false;
+if(type==="pointerdown"){own=false;tell("pressed")}},true);
+for(const type of["touchstart","touchmove"])
+addEventListener(type,event=>{own||=event.defaultPrevented},{passive:true});
+addEventListener("pointercancel",event=>{if(event.isTrusted&&!own&&event.composedPath().every(one=>
+!(one instanceof Element)||/^(auto|manipulation)$/.test(getComputedStyle(one).touchAction)))tell("passed")},true);
+const isFirefox="mozInnerScreenX"in window;let leaving=false,byPage=false;
 addEventListener("blur",event=>{if(event.target===window)pressed=-1e3;
-else if(isFirefox&&!own&&!event.relatedTarget){leaving=true;setTimeout(()=>leaving=false)}},true);
+else if(isFirefox&&!byPage&&!event.relatedTarget){leaving=true;setTimeout(()=>leaving=false)}},true);
 const may=()=>document.hasFocus()||performance.now()-pressed<1000;
 const guard=(on,names,part)=>{for(const name of names){const was=on.prototype[name];
 if(was)on.prototype[name]=function(...all){
@@ -48,7 +50,7 @@ for(const one of[HTMLElement,SVGElement,MathMLElement])one.prototype.focus=(was=
 const act=()=>{if(may())was.apply(this,all)};
 if(leaving)setTimeout(act);else act()})(one.prototype.focus);
 for(const one of[HTMLElement,SVGElement,MathMLElement])one.prototype.blur=(was=>function(){
-own=true;try{was.call(this)}finally{own=false}})(one.prototype.blur);
+byPage=true;try{was.call(this)}finally{byPage=false}})(one.prototype.blur);
 guard(HTMLElement,["showPopover","togglePopover"]);
 const active="label,form,a,area,[popovertarget],[commandfor]";
 guard(HTMLElement,["click"],active);guard(EventTarget,["dispatchEvent"],active);
