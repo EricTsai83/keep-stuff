@@ -10,6 +10,8 @@ keepstuff login --url https://keepstuff.example.com
 keepstuff publish ./page.html
 ```
 
+If Vite+ manages your Node.js, install with `vp install --global keepstuff` instead. What npm installs would not be on your `PATH`.
+
 Create the token that `login` asks for under Settings in your KeepStuff.
 
 Teach Claude Code and Codex to use it. Run this again after every update:

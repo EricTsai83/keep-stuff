@@ -45,7 +45,7 @@ npm deprecate keepstuff@<有問題的版本> "<原因>"         # 已安裝的�
 
 `pnpm cli:install` 把目前的 checkout 打包後安裝成 `keepstuff`，並更新 Skill。版本顯示為 `0.0.0-dev-<commit>`，有未提交的修改時結尾是 `-dirty`。
 
-它與正式版是同一個 package，所以**後安裝的會取代先安裝的，不會並存**。要回到正式版，安裝 `keepstuff@latest`。
+它與正式版是同一個 package，所以**後安裝的會取代先安裝的，不會並存**。要回到正式版，執行 `npm install --global keepstuff@latest`，用 Vite+ 管理 Node.js 時則是 `vp install --global keepstuff@latest`。
 
 ## 第一次設定
 

@@ -120,7 +120,7 @@ npm install --global keepstuff
 keepstuff login --url https://ks.ericts.com
 ```
 
-用 Vite+ 管理 Node.js 時，改用 `vp install --global keepstuff`，否則指令不會出現在 PATH。
+**用 [Vite+](https://viteplus.dev) 管理 Node.js 時，把本節的 `npm install --global` 都換成 `vp install --global`。** 用 npm 安裝不會報錯，但指令不會出現在 PATH。`pnpm cli:install` 會自動選擇，不必更換。
 
 token 在管理介面的 Settings 建立，並存入 macOS 鑰匙圈。其他系統存成只有自己能讀的檔案。CI 改用環境變數 `KEEPSTUFF_URL` 與 `KEEPSTUFF_TOKEN`。
 
