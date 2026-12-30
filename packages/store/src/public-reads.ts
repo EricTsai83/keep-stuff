@@ -58,6 +58,19 @@ export function findPreviewFile({ itemId, target }: PreviewClaims, path: string)
   );
 }
 
+/**
+ * Whether the draft made way for a newer one, whose files are the only ones left. Like above, only
+ * for claims from a verified token.
+ */
+export const isDraftReplaced = ({ itemId, target }: PreviewClaims) =>
+  target.type === "draft"
+    ? first(
+        "SELECT 1 FROM items WHERE id = ?1 AND deleted_at IS NULL AND draft_revision > ?2",
+        itemId,
+        target.number,
+      ).pipe(Effect.map((row) => row !== null))
+    : Effect.succeed(false);
+
 export type SharedItem = SharedAddress & {
   version: number;
   title: string;

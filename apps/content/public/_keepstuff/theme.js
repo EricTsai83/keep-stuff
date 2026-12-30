@@ -17,3 +17,24 @@
   addEventListener("storage", apply);
   addEventListener("pageshow", apply);
 }
+
+// Puts the page behind a share link in its place, and leads it to the part that the address names,
+// which only the browser knows. It must not happen later: a page may look for that part just once,
+// when it starts. Loading it again would throw away what somebody has typed by then, and in Safari
+// may need another press on "back".
+//
+// It is in here because this file is there first. One of its own could get stuck and hold up the
+// page, and with `async` Safari may let it wait for others. Without this file, share.js does it.
+document.addEventListener(
+  "readystatechange",
+  () => {
+    const template = /** @type {HTMLTemplateElement | null} */ (
+      document.querySelector(".share > template")
+    );
+    if (!template) return;
+    const work = /** @type {HTMLIFrameElement} */ (template.content.firstElementChild);
+    work.src += location.hash;
+    template.replaceWith(work);
+  },
+  { once: true },
+);

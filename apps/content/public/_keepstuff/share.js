@@ -21,12 +21,21 @@ let newest;
 let withdrawn = false;
 let checking = false;
 
+// Still there if theme.js did not arrive.
+const template = /** @type {HTMLTemplateElement | null} */ (
+  document.querySelector(".share > template")
+);
+if (template) {
+  const work = /** @type {HTMLIFrameElement} */ (template.content.firstElementChild);
+  work.src += location.hash;
+  template.replaceWith(work);
+}
+
 const copyButton = byId("copy");
 const byHand = /** @type {HTMLDialogElement} */ (document.getElementById("by-hand"));
 copyButton.hidden = false;
 copyButton.addEventListener("click", copyLink);
 byId("close").addEventListener("click", () => byHand.close());
-if (location.hash) showWork(byId("fixed").getAttribute("href") ?? "");
 updateButton.addEventListener("click", showNewest);
 document.addEventListener("visibilitychange", () => {
   clearTimeout(timer);

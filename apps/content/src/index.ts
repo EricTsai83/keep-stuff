@@ -13,6 +13,7 @@ import {
   findSharedFile,
   findSharedItem,
   findSharedManifest,
+  isDraftReplaced,
   listPublicItems,
   listSharedVersions,
   type PublicFile,
@@ -153,7 +154,7 @@ const handleContent = Effect.fnUntraced(function* (
       const claims = yield* verifyPreviewToken(route.token, env.PREVIEW_SIGNING_KEY, now);
       if (!claims) return expired(origins);
       const file = yield* findPreviewFile(claims, route.path);
-      if (!file) return null;
+      if (!file) return (yield* isDraftReplaced(claims)) ? replaced(origins) : null;
       return yield* serve(file, {
         baseUrl: origins.content + prefix + previewPath(route.token),
         frameAncestors: origins.site,
@@ -185,6 +186,14 @@ const expired = (origins: Origins) =>
     title: "This preview has expired",
     text: "Open the page again from your library.",
   });
+
+/** The management UI then offers the new one. See `Page` there. */
+function replaced(origins: Origins): Response {
+  const head = html`<script src="/_keepstuff/replaced.js"></script>`;
+  const title = "This draft has been replaced";
+  const text = "Press Update to see the latest.";
+  return messagePage(origins, 404, { icon: "gone", title, text }, head);
+}
 
 const unavailable = (origins: Origins) =>
   later(origins, {

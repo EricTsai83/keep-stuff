@@ -148,14 +148,16 @@ export function addThumbnail(element, show) {
 }
 
 /**
- * Nobody outside can tell a page from an answer that there is none right now, so that answer says
- * so itself. See later.js.
+ * Nobody outside can tell a page from an answer that there is none right now, or that a draft was
+ * replaced, so that answer says so itself. See later.js and replaced.js.
  * @param {HTMLIFrameElement} frame
- * @param {() => void} act
+ * @param {(isReplaced: boolean) => void} act
  */
 export function onTrouble(frame, act) {
   const listen = (/** @type {MessageEvent} */ { source, data }) => {
-    if (source === frame.contentWindow && data === "keepstuff:later") act();
+    if (source !== frame.contentWindow) return;
+    if (data === "keepstuff:later" || data === "keepstuff:replaced")
+      act(data === "keepstuff:replaced");
   };
   addEventListener("message", listen);
   return () => removeEventListener("message", listen);
