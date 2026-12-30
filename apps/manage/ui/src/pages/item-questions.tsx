@@ -13,7 +13,7 @@ type Asked = Pick<Question, "title" | "body" | "confirm" | "busy" | "danger" | "
 const overtaken = (item: ItemSummary) =>
   toast(`Who can view “${item.title}” was changed again meanwhile. The page shows how it is now.`);
 
-export function restoreQuestion(item: ItemSummary, old: VersionSummary, isUsed: boolean): Asked {
+export function restoreQuestion(item: ItemSummary, old: VersionSummary): Asked {
   const { latestVersion, title } = item;
   const next = latestVersion + 1;
   return {
@@ -31,7 +31,7 @@ export function restoreQuestion(item: ItemSummary, old: VersionSummary, isUsed: 
         {isShared(item) && (
           <p>This page is shared, so readers see the restored version right away.</p>
         )}
-        {isUsed && <p>The page in the preview starts over then, without what you did there.</p>}
+        <p>The page in the preview starts over then.</p>
       </>
     ),
     confirm: `Publish as v${next}`,

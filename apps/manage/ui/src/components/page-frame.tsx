@@ -12,7 +12,6 @@ import {
 import { isUnauthorized } from "../api.ts";
 import { latestOf, targetOf } from "../library.ts";
 import { useMaintenance, usePreview } from "../queries.ts";
-import { Button } from "./ui/button.tsx";
 
 /** The page of an item as a small picture, or a plain sheet while there is none. */
 export function Thumbnail({ item, className }: { item: ItemSummary; className?: string }) {
@@ -94,9 +93,6 @@ export function Thumbnail({ item, className }: { item: ItemSummary; className?: 
   );
 }
 
-/** A browser that takes a finger over to scroll does so at once, in ms. */
-const SOON = 500;
-
 /** Also a page in a page. */
 function isInside(source: MessageEventSource | null, frame: HTMLIFrameElement) {
   let page = source as Window | null;
@@ -111,20 +107,21 @@ type PageProps = {
   className?: string;
   /** Shown next to other things, whose focus it may not take while it loads. */
   calm?: boolean;
-  /** Somebody went in there, or only seemed to. */
-  onUse?: (isUsed: boolean) => void;
-  /** After it was loaded again, which leaves the focus nowhere. Otherwise the page gets it. */
-  onRenew?: () => void;
+  /** From now on it can be seen. */
+  onShow?: () => void;
+  /** Somebody pressed something in there. */
+  onPress?: () => void;
+  /** Its address has expired, and how to load it again. */
+  onLate?: (renew: (() => void) | null) => void;
   /** What to show while the page loads, or when it cannot be loaded. */
   wait: ReactNode;
-  /** There is something newer already, and what is shown may not exist any more. */
-  isOld?: boolean;
   failed: (error: Error, retry: () => void) => ReactNode;
 };
 
 /**
  * A version or draft at its full size, in which everything works. Its address expires, but loading
- * it again would throw away what somebody did in there. So the page stays until they say so.
+ * it again would throw away what somebody did in there, and the place where they were reading. So the
+ * page stays until they say so.
  */
 export function Page({
   id,
@@ -132,10 +129,10 @@ export function Page({
   title,
   className,
   calm,
-  onUse,
-  onRenew,
+  onShow,
+  onPress,
+  onLate,
   wait,
-  isOld,
   failed,
 }: PageProps) {
   const { url, error, refetch } = usePreview(id, target, { on: true });
@@ -143,19 +140,9 @@ export function Page({
   const [held, setHeld] = useState({ name: "", url: "" });
   const [ready, setReady] = useState("");
   const frame = useRef<HTMLIFrameElement>(null);
-  /** Somebody was in there. */
-  const used = useRef("");
-  /** Only by the finger that is down now, which may turn out to scroll past. */
-  const isFirst = useRef(false);
-  const use = (isUsed: boolean) => {
-    const src = frame.current?.getAttribute("src") ?? "";
-    isFirst.current = isUsed && used.current !== src;
-    used.current = isUsed ? src : "";
-    onUse?.(isUsed);
-  };
-  const using = useRef(use);
+  const pressed = useRef(onPress);
   useEffect(() => {
-    using.current = use;
+    pressed.current = onPress;
   });
   /** The keyboard is in there. A page without fields would not show it, nor `:focus-visible`. */
   const [marked, setMarked] = useState(false);
@@ -177,44 +164,15 @@ export function Page({
     const look = () =>
       // Only then does the browser say where the focus went.
       setTimeout(() => {
-        const element = frame.current;
-        if (!element || document.activeElement !== element) return;
-        using.current(true);
-        isFirst.current = false;
+        if (!frame.current || document.activeElement !== frame.current) return;
         setMarked(tabbed);
         tabbed = false;
       });
     addEventListener("blur", look, { signal });
-    // A finger on the page that scrolls what is around it. The two are heard of in any order.
-    let taken = Number.NEGATIVE_INFINITY;
-    let scrolled = Number.NEGATIVE_INFINITY;
-    const begin = () => {
-      taken = scrolled = Number.NEGATIVE_INFINITY;
-    };
-    // Another finger out here scrolls for itself.
-    addEventListener("pointerdown", begin, { capture: true, signal });
-    const pass = () => {
-      if (isFirst.current && Math.abs(taken - scrolled) < SOON) using.current(false);
-    };
-    const scroll = ({ target }: Event) => {
-      if (!(target instanceof Node) || !target.contains(frame.current)) return;
-      scrolled = performance.now();
-      pass();
-    };
-    addEventListener("scroll", scroll, { capture: true, passive: true, signal });
     // Some pages keep a press to themselves, and the focus then stays out here. See calm.ts.
     const press = ({ source, data }: MessageEvent) => {
-      const element = frame.current;
-      if (!element || !isInside(source, element)) return;
-      if (data === "keepstuff:pressed") {
-        begin();
-        using.current(true);
-      }
-      if (data === "keepstuff:taken") {
-        taken = performance.now();
-        pass();
-      }
-      if (data === "keepstuff:passed" && isFirst.current) using.current(false);
+      if (data !== "keepstuff:pressed" || !frame.current) return;
+      if (isInside(source, frame.current)) pressed.current?.();
     };
     addEventListener("message", press, { signal });
     return () => listening.abort();
@@ -223,8 +181,10 @@ export function Page({
   const isLate = !isOther && !!url && url !== held.url;
   const renew = () => url && setHeld({ name, url });
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when there is another address.
+  useEffect(() => onLate?.(isLate ? renew : null), [isLate, url]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when there is another address.
   useEffect(() => {
-    if (isOther || (calm && isLate && used.current !== frame.current?.getAttribute("src"))) renew();
+    if (isOther) renew();
   }, [name, url]);
 
   // What had the focus was the button that asked for this, or the page before.
@@ -243,19 +203,6 @@ export function Page({
   if (isOther) return !url && error ? failed(error, refetch) : wait;
   return (
     <>
-      {isLate && !isOld && (
-        <Bar text="This page has been open for a while, so its links may not work any more.">
-          <Button
-            size="sm"
-            onClick={() => {
-              renew();
-              onRenew?.();
-            }}
-          >
-            Load it again
-          </Button>
-        </Bar>
-      )}
       {ready !== held.url && wait}
       <iframe
         ref={frame}
@@ -264,7 +211,10 @@ export function Page({
         title={title}
         sandbox={WORK_SANDBOX}
         referrerPolicy="no-referrer"
-        onLoad={() => setReady(held.url)}
+        onLoad={() => {
+          setReady(held.url);
+          onShow?.();
+        }}
         // Nobody should type where they cannot see it.
         inert={ready !== held.url}
         // Not `hidden`, as some pages measure themselves while they load.
@@ -276,18 +226,5 @@ export function Page({
         )}
       />
     </>
-  );
-}
-
-/** Something about the page below, and what can be done about it. */
-export function Bar({ text, children }: { text: string; children: ReactNode }) {
-  return (
-    <div
-      role="status"
-      className="flex shrink-0 flex-wrap items-center gap-x-3 border-b bg-accent px-4 py-1.5"
-    >
-      <p className="flex-1 basis-36">{text}</p>
-      <span className="ml-auto">{children}</span>
-    </div>
   );
 }

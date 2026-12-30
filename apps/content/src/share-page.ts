@@ -25,6 +25,7 @@ ${shortLogo}
 <div class="about">
 <h1 title="${title}">${title}</h1>
 <p class="fact" id="facts"><a id="fixed" href="${versionUrl}" target="_blank" rel="noopener" title="Open v${version} only"><span id="version">v${version}</span></a> · <span id="published" data-sentence><span class="word">Published </span>${timeElement(publishedAt)}</span></p>
+<div class="news"><p id="notice" role="status"></p><button class="button main" id="update" type="button" hidden>Update</button></div>
 </div>
 <div class="actions">
 <button class="button copy" id="copy" type="button" hidden><span class="ask">${icon("copy")}<span id="copy-label">Copy link</span></span><span class="done" aria-hidden="true">${icon("check")}Copied</span></button>
@@ -32,7 +33,7 @@ ${shortLogo}
 ${siteActions(managePath(id))}
 </div>
 </header>
-<div class="news"><p id="notice" role="status"></p><button class="button main" id="update" type="button" hidden>Update</button></div>
+<p id="gone" role="status"></p>
 <iframe id="work" src="${versionUrl}" title="${title}" sandbox="${WORK_SANDBOX}" allow="fullscreen" referrerpolicy="no-referrer"></iframe>
 <dialog id="by-hand" aria-labelledby="by-hand-title">
 <h2 id="by-hand-title">Copy it by hand</h2>

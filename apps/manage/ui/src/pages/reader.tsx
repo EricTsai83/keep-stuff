@@ -7,7 +7,7 @@ import { CopyButton } from "../components/copy.tsx";
 import { Logo, ThemeButton } from "../components/header.tsx";
 import { useSignedOut } from "../components/health.tsx";
 import { Failure, Message } from "../components/message.tsx";
-import { Bar, Page } from "../components/page-frame.tsx";
+import { Page } from "../components/page-frame.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Skeleton } from "../components/ui/skeleton.tsx";
 import {
@@ -15,8 +15,10 @@ import {
   exact,
   inline,
   isShared,
+  LATE,
   latestOf,
   moment,
+  newsOf,
   targetOf,
   titleOf,
 } from "../library.ts";
@@ -145,44 +147,110 @@ function Opened({ item, versions }: OpenedProps) {
       : version === null && shown !== latest
         ? latest
         : null;
+  const [again, setAgain] = useState<(() => void) | null>(null);
+  /** Said in the header instead of the date, so that the page below never moves. */
+  const news = signedOut
+    ? {
+        text: "Your sign-in has expired. This page stays as it is.",
+        button: (
+          <ButtonLink variant="outline" size="sm" to="/" apart>
+            Sign in again
+          </ButtonLink>
+        ),
+      }
+    : next
+      ? {
+          text: newsOf(next),
+          button: (
+            <Button
+              size="sm"
+              onClick={() => {
+                // The draft was asked for by its address, and there is none any more.
+                if (version === "draft" && next !== "draft")
+                  go({ page: "read", item: item.id, version: null }, "replace");
+                else setHeld(facts(item, versions, next));
+              }}
+            >
+              Update
+            </Button>
+          ),
+        }
+      : again && {
+          text: LATE,
+          button: (
+            <Button size="sm" onClick={again}>
+              Reload
+            </Button>
+          ),
+        };
   return (
     <div className="fixed inset-0 flex flex-col bg-background">
       <header className="flex min-h-12 shrink-0 items-center gap-3 border-b px-4 py-2 max-[30rem]:flex-wrap max-[30rem]:gap-y-1">
         <span className="block w-6 overflow-hidden">
           <Logo />
         </span>
-        <div className="flex min-w-0 flex-1 gap-x-3 max-[30rem]:order-1 max-[30rem]:basis-full max-two:flex-col two:items-baseline">
+        <div className="flex min-w-0 flex-1 gap-x-3 max-[30rem]:order-1 max-[30rem]:basis-full max-two:flex-col two:items-center">
           <h1
             className="font-medium break-words outline-none max-two:line-clamp-2 two:truncate"
             title={title}
           >
             {title}
           </h1>
-          <p className="text-[0.8125rem] text-muted-foreground max-[18rem]:shrink min-[18rem]:*:whitespace-nowrap two:shrink-0 two:whitespace-nowrap">
-            <span className="fact">
-              {shown === "draft" ? <span className="font-sans">Draft</span> : `v${shown}`}
-              {at && (
-                <>
-                  {" · "}
-                  <time dateTime={at} title={exact(at)}>
-                    <span className="max-two:hidden">
-                      {shown === "draft" ? "Saved" : "Published"} {inline(at)}
-                    </span>
-                    <span className="two:hidden">{moment(at)}</span>
-                  </time>
-                </>
-              )}
-              {alone && " ·"}
-            </span>
-            {alone && (
+          {/* On a phone as high as a button from the start. */}
+          <div
+            role="status"
+            className="flex min-w-0 items-center gap-3 max-two:min-h-10 max-two:justify-between two:has-[p]:shrink-0"
+          >
+            {news ? (
               <>
-                {" "}
-                <span>
-                  Only you<span className="max-two:hidden"> can see this</span>
+                <span title={news.text} className="min-w-0 truncate text-[0.8125rem]">
+                  {news.text}
                 </span>
+                <span className="shrink-0">{news.button}</span>
+              </>
+            ) : (
+              <>
+                <p className="text-[0.8125rem] text-muted-foreground max-[18rem]:shrink min-[18rem]:*:whitespace-nowrap two:whitespace-nowrap">
+                  <span className="fact">
+                    {shown === "draft" ? <span className="font-sans">Draft</span> : `v${shown}`}
+                    {at && (
+                      <>
+                        {" · "}
+                        <time dateTime={at} title={exact(at)}>
+                          <span className="max-two:hidden">
+                            {shown === "draft" ? "Saved" : "Published"} {inline(at)}
+                          </span>
+                          <span className="two:hidden">{moment(at)}</span>
+                        </time>
+                      </>
+                    )}
+                    {alone && " ·"}
+                  </span>
+                  {alone && (
+                    <>
+                      {" "}
+                      <span>
+                        Only you<span className="max-two:hidden"> can see this</span>
+                      </span>
+                    </>
+                  )}
+                </p>
+                {isOld && (
+                  <ButtonLink
+                    variant="ghost"
+                    size="sm"
+                    className="shrink-0"
+                    to={item.shareUrl ?? { page: "read", item: item.id, version: null }}
+                  >
+                    <span>
+                      See v{latest}
+                      <span className="max-two:sr-only">, the latest</span>
+                    </span>
+                  </ButtonLink>
+                )}
               </>
             )}
-          </p>
+          </div>
         </div>
         <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1">
           {link && (
@@ -202,46 +270,11 @@ function Opened({ item, versions }: OpenedProps) {
           <ThemeButton />
         </div>
       </header>
-      {signedOut && (
-        <Bar text="Your sign-in has expired. This page stays as it is.">
-          <ButtonLink variant="outline" size="sm" to="/" apart>
-            Sign in again
-          </ButtonLink>
-        </Bar>
-      )}
-      {isOld && (
-        <Bar text="This is an older version.">
-          <ButtonLink
-            variant="ghost"
-            size="sm"
-            to={item.shareUrl ?? { page: "read", item: item.id, version: null }}
-          >
-            See the latest, v{latest}
-          </ButtonLink>
-        </Bar>
-      )}
-      {next && (
-        <Bar
-          text={`${next === "draft" ? "The draft was saved again" : `v${next} is out`}. Updating starts the page over.`}
-        >
-          <Button
-            size="sm"
-            onClick={() => {
-              // The draft was asked for by its address, and there is none any more.
-              if (version === "draft" && next !== "draft")
-                go({ page: "read", item: item.id, version: null }, "replace");
-              else setHeld(facts(item, versions, next));
-            }}
-          >
-            Update
-          </Button>
-        </Bar>
-      )}
       <main className="relative flex min-h-0 flex-1 flex-col">
         <Page
           id={item.id}
           target={target}
-          isOld={next !== null}
+          onLate={(renew) => setAgain(() => renew)}
           title={title}
           className="min-h-0 w-full flex-1"
           wait={<Skeleton className="absolute inset-0 rounded-none" />}

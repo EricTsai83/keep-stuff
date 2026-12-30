@@ -149,8 +149,15 @@ export function Library() {
   const fits = (item: ItemSummary) => FILTERS[filter]?.(item) && matches(item, text);
   const compare = ORDERS[order];
   const found = all.filter(fits).sort(compare);
+  // The first one, and still that one when something newer comes in above it.
+  const asked = [filter, order, text].join();
+  const [first, setFirst] = useState({ asked, id: "" });
+  if (!found.some((item) => item.id === first.id) || first.asked !== asked) {
+    const next = found[0]?.id ?? "";
+    if (first.id !== next || first.asked !== asked) setFirst({ asked, id: next });
+  }
   // Stays open when it no longer fits the list, so nobody acts on another item by mistake.
-  const openId = id ?? found[0]?.id ?? null;
+  const openId = id ?? (first.id || null);
   const summary = all.find((item) => item.id === openId);
   const detailed = useItem(openId);
   const known = together(summary, detailed.data);

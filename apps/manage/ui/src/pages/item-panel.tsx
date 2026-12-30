@@ -17,7 +17,7 @@ import { Confirm, type Question } from "../components/confirm.tsx";
 import { CopyButton, copy } from "../components/copy.tsx";
 import { Hint } from "../components/hint.tsx";
 import { RetryButton } from "../components/message.tsx";
-import { Bar, Page } from "../components/page-frame.tsx";
+import { Page } from "../components/page-frame.tsx";
 import { usePlace } from "../components/place.ts";
 import { Line } from "../components/placeholder.tsx";
 import { Badge } from "../components/ui/badge.tsx";
@@ -43,9 +43,11 @@ import {
   exact,
   inline,
   isShared,
+  LATE,
   latestOf,
   moment,
   nameOf,
+  newsOf,
   targetOf,
   titleOf,
   VISIBILITY,
@@ -164,8 +166,8 @@ export function ItemPanel({
     // The bar has to have its new words before it can be measured.
     flushSync(() => {
       setPicked(next);
-      // The latest one is picked already when the page that somebody works in is behind it.
-      if (next !== marked) setUsed(null);
+      // The latest one is picked already when the page in the preview is behind it.
+      if (next !== marked) setHeld(null);
     });
     if (!reveal()) return null;
     bar.current?.focus({ preventScroll: true });
@@ -179,18 +181,33 @@ export function ItemPanel({
   const at =
     shown === "draft" ? draft : (showing?.publishedAt ?? (fixed ? null : item.publishedAt));
   const title = titleOf(item, versions, shown);
-  // What is published or saved meanwhile must not take away what somebody does in the preview.
+  // What is published or saved meanwhile must not take away what somebody reads or does in there.
   const target = targetOf(item, shown);
   const now = { shown, target, at, title };
-  const [used, setUsed] = useState<typeof now | null>(null);
-  /** Only when another page takes its place. Until then somebody may still be working in it. */
+  /** What the preview has shown since it could be seen. */
+  const [held, setHeld] = useState<typeof now | null>(null);
+  /** Only when another page takes its place. */
   const leaveFor = (next: PreviewTarget) =>
-    setUsed((used) => (used && isSame(used.target, next) ? used : null));
+    setHeld((held) => (held && isSame(held.target, next) ? held : null));
   // biome-ignore lint/correctness/useExhaustiveDependencies: another one was asked for.
   useEffect(() => leaveFor(target), [picked]);
-  const isBehind = !!used && (gone || !isSame(used.target, target));
+  const isBehind = !!held && (gone || !isSame(held.target, target));
   const lost = gone && !isBehind;
-  const seen = isBehind ? used : now;
+  const seen = isBehind ? held : now;
+  const [again, setAgain] = useState<(() => void) | null>(null);
+  /** What the bar says instead, and offers. It is always there, so nothing below or above moves. */
+  const news = frozen
+    ? null
+    : isBehind
+      ? {
+          text: newsOf(gone ? latest : shown),
+          label: "Update",
+          act: () => {
+            if (gone) setPicked(null);
+            setHeld(null);
+          },
+        }
+      : again && !lost && { text: LATE, label: "Reload", act: again };
   useEffect(() => onTitle(seen.title), [onTitle, seen.title]);
   /** An older draft is not in the history any more. The one that is there would open the new one. */
   const marked = isBehind && seen.shown === "draft" ? null : seen.shown;
@@ -201,29 +218,29 @@ export function ItemPanel({
   const about = question?.about;
   const isDraftNews =
     !!draft && about?.latestVersion === latestVersion && about.draftRevision !== item.draftRevision;
-  const news = isDraftNews ? "draft" : latest;
-  const newest = targetOf(item, news);
-  /** Only on request, as it starts a page over that somebody may be working in. */
+  const newer = isDraftNews ? "draft" : latest;
+  const newest = targetOf(item, newer);
+  /** Only on request, as the page in the preview starts over. */
   const showLatest = () => {
     flushSync(() => {
-      setPicked(news);
+      setPicked(newer);
       leaveFor(newest);
     });
     land();
   };
-  const isCostly = !!used && !isSame(used.target, newest);
+  const isCostly = !!held && !isSame(held.target, newest);
 
   const restore = (number: number) => {
     const old = versions?.find((one) => one.version === number);
     if (!old) return;
     setQuestion({
-      ...restoreQuestion(item, old, !!used),
+      ...restoreQuestion(item, old),
       rest,
       refresh,
       // Before the question goes, so that the page behind it already shows the new version.
       done: () => {
         setPicked(null);
-        setUsed(null);
+        setHeld(null);
         toast.success(`v${number} restored as v${latestVersion + 1}`);
       },
       after: land,
@@ -383,33 +400,13 @@ export function ItemPanel({
             </div>
           ) : (
             <div data-part="preview" className="relative">
-              {isBehind && (
-                <Bar
-                  text={`${shown === "draft" && !gone ? "The draft was saved again" : `v${latestVersion} is out`}. Updating starts the page over.`}
-                >
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      if (gone) setPicked(null);
-                      setUsed(null);
-                      bar.current?.focus();
-                    }}
-                  >
-                    Update
-                  </Button>
-                </Bar>
-              )}
               <Page
                 calm
                 id={item.id}
                 target={seen.target}
-                isOld={isBehind}
-                onUse={(isUsed) => {
-                  if (isUsed) onUse();
-                  if (!isUsed) setUsed(null);
-                  else if (!isBehind) setUsed(now);
-                }}
-                onRenew={() => bar.current?.focus()}
+                onShow={() => !isBehind && setHeld(now)}
+                onPress={onUse}
+                onLate={(renew) => setAgain(() => renew)}
                 title={`Preview of ${seen.title}`}
                 className="block aspect-[8/5] w-full bg-background"
                 wait={<Skeleton className="aspect-[8/5] w-full rounded-none" />}
@@ -438,39 +435,59 @@ export function ItemPanel({
             className={cn(
               // As high as with buttons, so nothing below moves when they come and go.
               "flex min-h-[calc(2.5rem+1px)] flex-wrap items-center gap-x-2 border-t max-two:min-h-[calc(3.25rem+1px)] pointer-coarse:min-h-[calc(3.25rem+1px)] px-3 py-1.5 text-[0.8125rem] outline-none focus-visible:rounded-b-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-              shown === latest ? "bg-side text-muted-foreground" : "bg-accent",
+              shown === latest && !news ? "bg-side text-muted-foreground" : "bg-accent",
             )}
           >
-            <span role="status">
-              <span className={cn("font-medium text-foreground", seen.shown !== "draft" && "fact")}>
-                {nameOf(seen.shown)}
-              </span>
-              <span className="fact">{" · "}</span>
-              {/* The history below has the exact time, so a narrow bar can stay on one line. */}
-              {lost && "Not available"}
-              {seen.shown === "draft" && !lost && <span className="@md:hidden">Only you</span>}
-              {seen.at && !lost && (
-                <time
-                  dateTime={seen.at}
-                  title={exact(seen.at)}
-                  className={cn("fact", seen.shown === "draft" && "hidden @md:inline")}
-                >
-                  <span className="hidden @md:inline">
-                    {seen.shown === "draft" ? "Saved" : "Published"} {inline(seen.at)}
+            <span role="status" className={cn(news && "min-w-0 flex-1 truncate")}>
+              {news ? (
+                <span title={news.text}>{news.text}</span>
+              ) : (
+                <>
+                  <span
+                    className={cn("font-medium text-foreground", seen.shown !== "draft" && "fact")}
+                  >
+                    {nameOf(seen.shown)}
                   </span>
-                  <span className="hidden @min-[22.5rem]:inline @md:hidden">{moment(seen.at)}</span>
-                  <span className="@min-[22.5rem]:hidden">{day(seen.at)}</span>
-                </time>
-              )}
-              {seen.shown === "draft" && !lost && (
-                <span className="hidden @md:inline">
-                  <span className="fact">{" · "}</span>Only you
-                  <span className="hidden @min-[32rem]:inline"> can see this</span>
-                </span>
+                  <span className="fact">{" · "}</span>
+                  {/* The history below has the exact time, so a narrow bar can stay on one line. */}
+                  {lost && "Not available"}
+                  {seen.shown === "draft" && !lost && <span className="@md:hidden">Only you</span>}
+                  {seen.at && !lost && (
+                    <time
+                      dateTime={seen.at}
+                      title={exact(seen.at)}
+                      className={cn("fact", seen.shown === "draft" && "hidden @md:inline")}
+                    >
+                      <span className="hidden @md:inline">
+                        {seen.shown === "draft" ? "Saved" : "Published"} {inline(seen.at)}
+                      </span>
+                      <span className="hidden @min-[22.5rem]:inline @md:hidden">
+                        {moment(seen.at)}
+                      </span>
+                      <span className="@min-[22.5rem]:hidden">{day(seen.at)}</span>
+                    </time>
+                  )}
+                  {seen.shown === "draft" && !lost && (
+                    <span className="hidden @md:inline">
+                      <span className="fact">{" · "}</span>Only you
+                      <span className="hidden @min-[32rem]:inline"> can see this</span>
+                    </span>
+                  )}
+                </>
               )}
             </span>
             <span className="-mr-2 ml-auto flex @md:gap-1 max-[14rem]:flex-wrap max-[14rem]:justify-end">
-              {shown !== latest ? (
+              {news ? (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    news.act();
+                    bar.current?.focus();
+                  }}
+                >
+                  {news.label}
+                </Button>
+              ) : shown !== latest ? (
                 <>
                   {shown !== "draft" && !lost && (
                     <Button
@@ -604,9 +621,7 @@ export function ItemPanel({
         question={question}
         close={() => setQuestion(null)}
         showLatest={showLatest}
-        latestNote={
-          isCostly && "The page in the preview starts over then, without what you did there."
-        }
+        latestNote={isCostly && "The page in the preview starts over then."}
       />
     </article>
   );

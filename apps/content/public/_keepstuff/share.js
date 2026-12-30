@@ -1,6 +1,6 @@
 // Keeps a share page current: offers newer versions, and closes the page once it is withdrawn.
 import "./site.js";
-import { inline, localizeTimes } from "./time.js";
+import { localizeTimes } from "./time.js";
 
 const CHECK_INTERVAL_MS = 60_000;
 const MAX_INTERVAL_MS = 10 * 60_000;
@@ -87,22 +87,11 @@ function offer(version) {
   if (!version || version.version <= shownVersion) return;
   if (version.version === newest?.version) return;
   newest = version;
-  say(
-    `v${version.version} is out`,
-    `, published ${inline(version.publishedAt)}. Updating starts the page over.`,
-  );
+  // In place of the date, so that the page below never moves.
+  notice.textContent = `v${version.version} is out. Updating restarts the page.`;
+  notice.title = notice.textContent;
   byId("copy-label").textContent = "Copy latest link";
   updateButton.hidden = false;
-}
-
-/**
- * @param {string} title
- * @param {string} text
- */
-function say(title, text) {
-  const strong = document.createElement("strong");
-  strong.textContent = title;
-  notice.replaceChildren(strong, text);
 }
 
 /** Readers choose when to switch, because switching resets whatever they were doing. */
@@ -144,8 +133,10 @@ function withdraw() {
   byId("work").remove();
   byId("facts").remove();
   copyButton.remove();
-  updateButton.remove();
-  document.body.classList.add("withdrawn");
-  notice.classList.add("message");
-  say("This page isn’t available", "The author stopped sharing it, or deleted it.");
+  notice.parentElement?.remove();
+  const strong = document.createElement("strong");
+  strong.textContent = "This page isn’t available";
+  const gone = byId("gone");
+  gone.classList.add("message");
+  gone.append(strong, "The author stopped sharing it, or deleted it.");
 }
