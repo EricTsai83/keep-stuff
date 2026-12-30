@@ -319,6 +319,10 @@ dialog input {
   min-height: 0;
   border: 0;
 }
+/* Without scripts the page is in there. */
+.share noscript:has(> iframe) {
+  display: contents;
+}
 
 /* What it says later takes the place of the date, which goes on taking up its room, so that the page
    below never moves. It is there from the start, as it would not be read out otherwise. */

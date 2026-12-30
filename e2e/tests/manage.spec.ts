@@ -540,7 +540,7 @@ for (const place of ["", "/read"])
     // The page in there may say so again and again.
     let asked = 0;
     page.on("request", (request) => {
-      if (new URL(request.url()).pathname === "/admin/api/items") asked++;
+      if (new URL(request.url()).pathname === `/admin/api/items/${id}`) asked++;
     });
     await whole(page)
       .contentFrame()

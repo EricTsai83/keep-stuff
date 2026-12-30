@@ -21,6 +21,14 @@ let newest;
 let withdrawn = false;
 let checking = false;
 
+// Still there if jump.js did not arrive.
+const template = document.querySelector("template");
+if (template) {
+  const work = /** @type {HTMLIFrameElement} */ (template.content.firstElementChild);
+  work.src += location.hash;
+  template.replaceWith(work);
+}
+
 const copyButton = byId("copy");
 const byHand = /** @type {HTMLDialogElement} */ (document.getElementById("by-hand"));
 copyButton.hidden = false;

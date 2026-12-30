@@ -93,6 +93,46 @@ test("the part that the address names is there from the start, and nothing typed
   await expect(page).toHaveURL("/explore/");
 });
 
+test("a share link works without the script that puts the page in its place", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  const body =
+    '<p style="height:3000px"></p><h2 id="price">Price</h2><p style="height:3000px"></p>';
+  const { id } = await cli.create(await writePage("一", body));
+  const { shareUrl } = await cli.share(id, "link");
+  await page.route("**/_keepstuff/jump.js", (route) => route.fulfill({ status: 503 }));
+  await page.clock.install();
+  await page.goto(`${shareUrl}#price`);
+  const frame = page.frameLocator("#work");
+  await expect(frame.getByRole("heading", { level: 1 })).toHaveText("一");
+  const top = () => frame.locator("html").evaluate(() => window.scrollY);
+  await expect.poll(top).toBeGreaterThan(2500);
+
+  await cli.publish(id, await writePage("二"), 1);
+  await nextCheck(page);
+  await update(page).click();
+  await expect(work(page)).toHaveText("二");
+  await cli.run("share", id, "--to", "private");
+  await nextCheck(page);
+  await expect(page.locator("#gone")).toContainText("This page isn’t available");
+  await expect(page.locator("iframe")).toHaveCount(0);
+});
+
+test("the page behind a share link does not wait for the look of what is around it", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  const { id } = await cli.create(await writePage("先載入"));
+  const { shareUrl, versionUrl } = await cli.share(id, "link");
+  await page.route("**/_keepstuff/*.css", () => {});
+  const asked = page.waitForRequest(versionUrl);
+  await page.goto(shareUrl, { waitUntil: "commit" });
+  await asked;
+});
+
 test("a page in a background tab does not check for updates", async ({ page, cli, writePage }) => {
   const { id } = await cli.create(await writePage("背景分頁"));
   const { shareUrl } = await cli.share(id, "link");
@@ -204,6 +244,7 @@ test.describe("without JavaScript", () => {
     const { shareUrl } = await cli.share(id, "link");
     await page.goto(shareUrl);
     await expect(work(page)).toHaveText("沒有指令碼");
+    expect((await page.locator("iframe").boundingBox())?.height).toBeGreaterThan(600);
     await expect(page.locator("#published")).toContainText("UTC");
   });
 });

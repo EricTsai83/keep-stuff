@@ -19,6 +19,7 @@ export function sharePage(origins: Origins, item: SharedItem): Response | null {
     noindex: visibility !== "public",
     head: html`<link rel="canonical" href="${shareUrl}">
 <link rel="alternate" type="application/json" href="${manifestUrl}">
+<script src="/_keepstuff/jump.js"></script>
 <script type="module" src="/_keepstuff/share.js"></script>`,
     body: html`<body class="share" data-version="${version}" data-versions-url="${versionsUrl(shareUrl)}">
 <header class="bar">
@@ -37,7 +38,7 @@ ${siteActions(managePath(id))}
 </div>
 </header>
 <p id="gone" role="status"></p>
-<template>${work}</template><script src="/_keepstuff/jump.js"></script><noscript>${work}</noscript>
+<template>${work}</template><noscript>${work}</noscript>
 <dialog id="by-hand" aria-labelledby="by-hand-title">
 <h2 id="by-hand-title">Copy it by hand</h2>
 <p>This browser doesn’t let the page copy for you.</p>
