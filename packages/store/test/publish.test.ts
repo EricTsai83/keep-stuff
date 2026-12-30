@@ -193,6 +193,11 @@ it("keeps a draft in sight until it is published or something new is", async () 
   // Something old that is saved again is meant to be published again.
   await save(2, "one");
   expect(await isOpen()).toBe(true);
+  // The same as what is published says nothing new, also when that is not the latest any more.
+  await save(3, "something else");
+  expect(await isOpen()).toBe(false);
+  await restoreVersion(store, actor, "aside", 1, 6);
+  expect(await isOpen()).toBe(false);
 });
 
 it("lets one of several concurrent saves win", async () => {

@@ -18,6 +18,10 @@ test("a backup restores into an empty installation, and deleted items stay delet
   await cli.publish(id, await writePage("第二版"), 1);
   await cli.share(id, "link", 2);
   await cli.run("save", await writePage("草稿"), "--id", id, "--expected-revision", "0");
+  // Revised after it was saved, so the draft is done with.
+  const { id: revised } = await cli.create(await writePage("定稿"));
+  await cli.run("save", await writePage("草稿"), "--id", revised, "--expected-revision", "0");
+  await cli.publish(revised, await writePage("修訂"), 1);
   const { id: removed } = await cli.create(await writePage("已刪除"));
   const deletion = await request.delete(`${SITE_ORIGIN}/admin/api/items/${removed}`, {
     headers: { Origin: SITE_ORIGIN, "X-KeepStuff": "1" },
@@ -45,6 +49,11 @@ test("a backup restores into an empty installation, and deleted items stay delet
     visibility: "private",
     shareUrl: null,
     draftRevision: 1,
+    hasUnpublishedChanges: true,
+  });
+  expect(await target.run("history", revised)).toMatchObject({
+    draftRevision: 1,
+    hasUnpublishedChanges: false,
   });
   expect(after.versions.map((v: { publishedAt: string }) => v.publishedAt)).toEqual(
     before.versions.map((v: { publishedAt: string }) => v.publishedAt),

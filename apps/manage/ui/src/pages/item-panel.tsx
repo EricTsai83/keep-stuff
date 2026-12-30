@@ -171,7 +171,7 @@ export function ItemPanel({
     bar.current?.focus({ preventScroll: true });
     return bar.current;
   };
-  const [question, setQuestion] = useState<Question | null>(null);
+  const [question, setQuestion] = useState<(Question & { about?: ItemSummary }) | null>(null);
   /** Asked for by its number, also if that is the latest one: links then go on leading there. */
   const fixed = picked !== null && !(picked === "draft" && latest === "draft");
   const shared = isShared(item);
@@ -197,15 +197,23 @@ export function ItemPanel({
   /** The link that goes on showing the latest version, or the one that stays with this version. */
   const link = fixed ? showing?.versionUrl : item.shareUrl;
 
+  /** What is new since the question was asked, which may be only the draft. */
+  const about = question?.about;
+  const isDraftNews =
+    !!draft &&
+    about?.latestVersion === latestVersion &&
+    about.sharingRevision === item.sharingRevision &&
+    about.draftRevision !== item.draftRevision;
+  const news = isDraftNews ? "draft" : latest;
+  const newest = targetOf(item, news);
   /** Only on request, as it starts a page over that somebody may be working in. */
   const showLatest = () => {
     flushSync(() => {
-      setPicked(null);
+      setPicked(news);
       leaveFor(newest);
     });
     land();
   };
-  const newest = targetOf(item, latest);
   const isCostly = !!used && !isSame(used.target, newest);
 
   const restore = (number: number) => {
@@ -271,6 +279,7 @@ export function ItemPanel({
   const askDelete = () =>
     setQuestion({
       ...deleteQuestion(item),
+      about: item,
       rest,
       refresh,
       done: () => {

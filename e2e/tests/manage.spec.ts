@@ -111,6 +111,25 @@ test("deleting from an outdated page asks the author to look again", async ({
   await expect(preview(page)).toHaveText("新內容");
 });
 
+test("the latest is the draft if only that has changed", async ({ page, cli, writePage }) => {
+  const { id } = await cli.create(await writePage("已發布"));
+  const save = async (title: string, revision: number) =>
+    cli.run(
+      ...["save", await writePage(title), "--id", id],
+      ...["--expected-revision", String(revision)],
+    );
+  await save("草稿一", 0);
+  await page.goto(`/artifact/${id}?version=draft`);
+  await expect(preview(page)).toHaveText("草稿一");
+  await askToDelete(page);
+  await expect(question(page)).toBeVisible();
+  await save("草稿二", 1);
+  await answer(page, "Delete");
+  await expect(question(page)).toContainText("Nothing was changed");
+  await answer(page, "Show the latest");
+  await expect(preview(page)).toHaveText("草稿二");
+});
+
 test("a page opens on its own while nobody else may see it", async ({ page, cli, writePage }) => {
   const { id } = await cli.create(await writePage("還沒分享"));
   await page.goto(`/artifact/${id}`);
@@ -916,6 +935,7 @@ test("what was deleted elsewhere does not stay in the list", async ({ page, cli,
 
 test("a token is shown once and stops working when it is revoked", async ({ page, request }) => {
   const name = `測試 ${Date.now()}`;
+  await page.clock.install();
   await page.goto("/settings");
   const dialog = page.getByRole("dialog");
   const create = async () => {
@@ -957,6 +977,36 @@ test("a token is shown once and stops working when it is revoked", async ({ page
   await dialog.getByRole("button", { name: "Create token" }).click();
   await expect(dialog).toContainText("Another token has this name");
   await dialog.getByRole("button", { name: "Cancel" }).click();
+
+  // The list may know it before the answer is there.
+  let known = "";
+  let seen = () => {};
+  await page.route(/\/admin\/api\/tokens$/, async (route) => {
+    if (route.request().method() === "GET") {
+      const status = known ? 200 : 503;
+      await route.fulfill({ status, contentType: "application/json", body: known || "{}" });
+      if (known) seen();
+      return;
+    }
+    const response = await route.fetch();
+    const shown = new Promise<void>((resolve) => {
+      seen = resolve;
+    });
+    known = await (await page.request.get("/admin/api/tokens")).text();
+    await page.clock.fastForward("01:00");
+    await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+    await shown;
+    known = "";
+    await route.fulfill({ response });
+  });
+  await page.getByRole("button", { name: "New token" }).click();
+  await dialog.getByLabel("Name").fill(`${name} 3`);
+  await dialog.getByRole("button", { name: "Create token" }).click();
+  await expect(dialog.locator("[data-token] code")).toBeVisible();
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await dialog.getByRole("button", { name: "Close anyway" }).click();
+  await expect(page.getByRole("button", { name: `Revoke ${name} 3`, exact: true })).toHaveCount(1);
+  await page.unroute(/\/admin\/api\/tokens$/);
 
   await page.getByRole("button", { name: `Revoke ${name}`, exact: true }).click();
   await answer(page, "Revoke");
@@ -1080,7 +1130,10 @@ test.describe("on a phone, in dark mode", () => {
       await cli.publish(id, await writePage("之後", drawing), 2);
       await later();
       await expect(panel(page).getByText("v3 is out")).toBeVisible();
-      await touch("touchEnd", []);
+      await expect(preview(page)).toHaveText("畫上");
+      // Something else interrupts it. That is no scrolling either.
+      await touch("touchCancel", []);
+      await page.waitForTimeout(200);
       await expect(preview(page)).toHaveText("畫上");
     });
   });

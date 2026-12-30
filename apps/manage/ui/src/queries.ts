@@ -204,5 +204,7 @@ const changeTokens = (change: (tokens: ApiTokenSummary[]) => ApiTokenSummary[]) 
   return renewTokens();
 };
 export const renewTokens = () => renew("tokens");
-export const created = (token: ApiTokenSummary) => changeTokens((all) => [token, ...all]);
-export const revoked = (id: string) => changeTokens((all) => all.filter((one) => one.id !== id));
+const without = (all: ApiTokenSummary[], id: string) => all.filter((token) => token.id !== id);
+export const created = (token: ApiTokenSummary) =>
+  changeTokens((all) => [token, ...without(all, token.id)]);
+export const revoked = (id: string) => changeTokens((all) => without(all, id));

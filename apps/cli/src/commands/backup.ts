@@ -750,12 +750,13 @@ const readRecord = Effect.fn("readRecord")(function* <A extends { readonly itemI
 
 const saveDraft = Effect.fn("saveDraft")(function* (
   id: string,
-  { title, summary, tags, baseVersion, files }: DraftDetail,
+  { title, summary, tags, baseVersion, files, updatedAt }: DraftDetail,
 ) {
   const api = yield* ApiClient;
   yield* api.saveDraft(id, {
     expectedRevision: 0,
     baseVersion,
+    savedAt: updatedAt,
     content: {
       title,
       summary,

@@ -26,7 +26,7 @@ type DraftRow = {
 export const saveDraft = Effect.fn("saveDraft")(function* (
   actor: Actor,
   itemId: string,
-  { expectedRevision, baseVersion, content }: SaveDraftInput,
+  { expectedRevision, baseVersion, content, savedAt }: SaveDraftInput,
 ) {
   const contentFingerprint = yield* fingerprint(content);
 
@@ -54,7 +54,7 @@ export const saveDraft = Effect.fn("saveDraft")(function* (
   if (earlierResult) return earlierResult;
 
   const revision = expectedRevision + 1;
-  const updatedAt = yield* now;
+  const updatedAt = savedAt ?? (yield* now);
   return yield* batch([
     insertItem(actor, itemId, updatedAt),
     ["DELETE FROM draft_files WHERE item_id = ?1", itemId],
@@ -85,7 +85,7 @@ export const saveDraft = Effect.fn("saveDraft")(function* (
       filesParameter(content.files),
     ],
     [
-      "UPDATE items SET draft_revision = ?2, updated_at = ?3 WHERE id = ?1",
+      "UPDATE items SET draft_revision = ?2, updated_at = MAX(updated_at, ?3) WHERE id = ?1",
       itemId,
       revision,
       updatedAt,

@@ -116,6 +116,8 @@ export const SaveDraftInput = Schema.Struct({
   expectedRevision: Counter,
   baseVersion: optionally(Counter, 0),
   content: VersionContent,
+  /** Only for an import, which may bring a draft that was followed by a version long ago. */
+  savedAt: Schema.optionalKey(Timestamp),
 });
 export const PublishInput = Schema.Union([
   Schema.Struct({ expectedVersion: Counter, content: VersionContent }),
