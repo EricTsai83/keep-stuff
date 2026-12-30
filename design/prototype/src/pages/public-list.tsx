@@ -135,8 +135,8 @@ export function PublicList({ works, query, setQuery }: Props) {
                   <p className="mt-0.5 text-muted-foreground">
                     <Clamped text={work.summary} query={text} />
                   </p>
-                  <p className="mt-2 flex text-[0.8125rem] whitespace-pre text-muted-foreground">
-                    <span className="fact shrink-0">
+                  <p className="mt-2 flex text-[0.8125rem] text-muted-foreground max-[18rem]:flex-wrap min-[18rem]:whitespace-pre">
+                    <span className="fact shrink-0 max-[18rem]:shrink">
                       v{work.version} · {moment(work.publishedAt!)}
                       {work.tags.length > 0 && " · "}
                     </span>

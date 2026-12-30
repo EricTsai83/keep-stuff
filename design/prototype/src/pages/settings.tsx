@@ -161,13 +161,20 @@ function Tokens({ tokens, setTokens }: TokensProps) {
       ) : (
         <ul className="divide-y rounded-lg border">
           {tokens.map((token) => (
-            <li key={token.id} className="flex items-center gap-4 py-3 pr-2 pl-4">
+            <li
+              key={token.id}
+              className="flex items-center gap-4 py-3 pr-2 pl-4 max-[18rem]:flex-col max-[18rem]:items-start max-[18rem]:gap-1"
+            >
               <div className="min-w-0 flex-1">
                 <p className="font-medium break-words">{token.name}</p>
                 <p className="mt-0.5 text-[0.8125rem] text-muted-foreground">
                   {token.scopes.map((scope) => SCOPES[scope].name).join(", ")}
                   {" · "}
-                  {token.used ? `Last used ${inline(token.used)}` : "Not used yet"}
+                  {token.used ? (
+                    <span className="fact leading-none!">Last used {inline(token.used)}</span>
+                  ) : (
+                    "Not used yet"
+                  )}
                 </p>
               </div>
               <Button
@@ -246,7 +253,9 @@ function NewToken({ open, close, names, add }: NewTokenProps) {
       name: !looks(tidy)
         ? "Enter a name."
         : tidy.length > 80
-          ? `Use at most 80 characters. This has ${tidy.length}.`
+          ? [...tidy].length === tidy.length
+            ? `Use at most 80 characters. This has ${tidy.length}.`
+            : "Use at most 80 characters. Emoji count as two or more."
           : names.some((other) => looks(other) === looks(tidy))
             ? "Another token has this name. Choose one that tells them apart."
             : "",
@@ -508,9 +517,9 @@ function System({ works }: { works: Work[] }) {
         ))}
         <dl className="grid gap-x-10 px-4 py-2 two:grid-cols-2">
           {facts.map(([name, value]) => (
-            <div key={name} className="flex justify-between gap-4 py-1.5">
+            <div key={name} className="flex items-baseline justify-between gap-4 py-1.5">
               <dt className="text-muted-foreground">{name}</dt>
-              <dd className="tabular-nums">{loading ? <Line className="w-20" /> : value}</dd>
+              <dd className="fact">{loading ? <Line className="w-20" /> : value}</dd>
             </div>
           ))}
         </dl>

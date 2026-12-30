@@ -250,15 +250,21 @@ export function ItemPanel({ work, back, change, remove }: Props) {
                     <ul
                       tabIndex={older.length > 4 ? 0 : undefined}
                       aria-label="Older versions"
-                      className="max-h-28 overflow-auto rounded-lg border px-3 py-1.5 text-[0.8125rem]"
+                      className="max-h-28 overflow-auto max-[14rem]:max-h-none rounded-lg border px-3 py-1.5 text-[0.8125rem]"
                     >
                       {older.map((v) => (
-                        <li key={v.number} className="flex gap-3 py-0.5 tabular-nums">
-                          <span className="w-6 shrink-0 text-foreground">v{v.number}</span>
-                          <span className="min-w-0 flex-1 truncate" title={v.title}>
+                        <li
+                          key={v.number}
+                          className="flex gap-3 py-0.5 max-[18rem]:flex-wrap max-[18rem]:gap-x-2 max-[18rem]:gap-y-0"
+                        >
+                          <span className="fact w-6 shrink-0 text-foreground">v{v.number}</span>
+                          <span
+                            className="min-w-0 flex-1 truncate max-[18rem]:order-first max-[18rem]:basis-full max-[18rem]:whitespace-normal"
+                            title={v.title}
+                          >
                             {v.title}
                           </span>
-                          <span className="shrink-0">{moment(v.at)}</span>
+                          <span className="fact shrink-0 max-[18rem]:shrink">{moment(v.at)}</span>
                         </li>
                       ))}
                     </ul>
@@ -447,8 +453,8 @@ export function ItemPanel({ work, back, change, remove }: Props) {
             )}
           >
             <span role="status">
-              <span className="font-medium text-foreground">{name(shown)}</span>
-              {" · "}
+              <span className="fact font-medium text-foreground">{name(shown)}</span>
+              <span className="fact">{" · "}</span>
               {/* The history below has the exact time, so a narrow bar can stay on one line. */}
               {lost && "Not available"}
               {shown === "draft" && !lost && <span className="@md:hidden">Only you</span>}
@@ -456,7 +462,7 @@ export function ItemPanel({ work, back, change, remove }: Props) {
                 hidden={lost}
                 dateTime={at}
                 title={exact(at)}
-                className={shown === "draft" ? "hidden @md:inline" : undefined}
+                className={cn("fact", shown === "draft" && "hidden @md:inline")}
               >
                 <span className="hidden @md:inline">
                   {shown === "draft" ? "Saved" : "Published"} {inline(at)}
@@ -576,13 +582,24 @@ export function ItemPanel({ work, back, change, remove }: Props) {
 /** What the question is about, to compare with what was meant. */
 function Facts({ work }: { work: Work }) {
   return (
-    <div className="flex flex-col rounded-lg border px-3 py-2 text-[0.8125rem] text-foreground tabular-nums">
+    <div className="flex flex-col rounded-lg border px-3 py-2 text-[0.8125rem] text-foreground">
       <span>
         {work.visibility}
-        {work.version && ` · v${work.version} · Published ${inline(work.publishedAt!)}`}
+        {work.version && (
+          <>
+            {" · "}
+            <span className="fact">
+              v{work.version} · Published {inline(work.publishedAt!)}
+            </span>
+          </>
+        )}
       </span>
-      {work.draft && <span>Draft · Saved {inline(work.draft)}</span>}
-      <span className="font-mono text-muted-foreground">{work.id}</span>
+      {work.draft && (
+        <span>
+          Draft · <span className="fact">Saved {inline(work.draft)}</span>
+        </span>
+      )}
+      <span className="fact text-muted-foreground">{work.id}</span>
     </div>
   )
 }
@@ -683,7 +700,7 @@ function History({ work, shown, pick, restore }: HistoryProps) {
               )
             }
           >
-            <span className="shrink-0 font-medium whitespace-nowrap tabular-nums">v{number}</span>
+            <span className="fact shrink-0 font-medium whitespace-nowrap">v{number}</span>
             {title !== work.title && (
               <span
                 className="min-w-0 truncate text-[0.8125rem] text-muted-foreground"
@@ -734,7 +751,7 @@ function Row({ active, pick, at, menu, children }: RowProps) {
   return (
     <li
       className={cn(
-        "flex items-center rounded-md pr-1 hover:bg-muted",
+        "flex items-center rounded-md pr-1 hover:bg-hover",
         active && "bg-accent hover:bg-accent",
       )}
     >
@@ -749,7 +766,7 @@ function Row({ active, pick, at, menu, children }: RowProps) {
           <time
             dateTime={at}
             title={exact(at)}
-            className="ml-auto shrink-0 text-[0.8125rem] text-muted-foreground tabular-nums"
+            className="fact ml-auto shrink-0 text-muted-foreground"
           >
             {moment(at)}
           </time>

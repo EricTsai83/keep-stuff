@@ -1633,7 +1633,7 @@ const checks = {
     for (const [options, words] of [
       ["item=n4k7wq2xbt&version=draft", /^Draft/],
       ["item=t6p1vd5jke&version=1", /^v1 /],
-      ["item=t6p1vd5jke", /^v9 /],
+      ["item=t6p1vd5jke", /^(Open\s*)?v9 /],
     ])
       for (const way of ["Enter", "double click"]) {
         const { page } = await open(`theme=light&${options}`, [1024, 768])
@@ -1647,7 +1647,7 @@ const checks = {
     const { page } = await open("theme=light&item=n4k7wq2xbt&version=draft", [1024, 768])
     await page.getByRole("button", { name: /^TCP/ }).dblclick()
     await page.getByRole("link", { name: "Manage" }).waitFor()
-    assert.match(await page.locator("header p").innerText(), /^v9 /)
+    assert.match(await page.locator("header p").innerText(), /^(Open\s*)?v9 /)
   },
 
   async "a fixed link stays fixed on the way through the library"() {
@@ -1933,6 +1933,136 @@ const checks = {
       .getByRole("link", { name: "Open v4" })
       .evaluate((e) => getComputedStyle(e).backgroundClip)
     assert.equal(clip, "border-box")
+  },
+
+  async "under the pointer is not the same as selected, and stays readable"() {
+    for (const theme of ["light", "dark"]) {
+      const { page } = await open(`theme=${theme}`)
+      const color = (locator) => locator.evaluate((e) => getComputedStyle(e).backgroundColor)
+      const row = page.locator("[data-item]").nth(3)
+      await row.hover()
+      const [hover, selected] = [
+        await color(row),
+        await color(page.locator("[data-item][aria-current]")),
+      ]
+      const main = page.getByRole("link", { name: "Open", exact: true })
+      await main.hover()
+      await page.waitForTimeout(300)
+      const pressed = await color(main)
+      const [apart, readable] = await page.evaluate(
+        ([hover, selected, pressed]) => {
+          const c = document.createElement("canvas").getContext("2d", { willReadFrequently: true })
+          const light = (color) => {
+            c.fillStyle = color
+            c.fillRect(0, 0, 1, 1)
+            const [r, g, b] = [...c.getImageData(0, 0, 1, 1).data]
+              .map((x) => x / 255)
+              .map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4))
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b
+          }
+          const ratio = (a, b) => {
+            const [x, y] = [light(a), light(b)].sort((m, n) => n - m)
+            return (x + 0.05) / (y + 0.05)
+          }
+          return [ratio(hover, selected), ratio("#fff", pressed)]
+        },
+        [hover, selected, pressed],
+      )
+      assert.ok(apart >= 1.09, `${theme}: ${hover} and ${selected}, ${apart}`)
+      assert.ok(readable >= 4.5, `${theme}: ${pressed}, ${readable}`)
+    }
+  },
+
+  async "the version on the screen keeps a link of its own"() {
+    const { page, button } = await open("theme=light&page=read&item=c9f3hm8rza&state=update")
+    await button("Copy latest link").waitFor()
+    await page.getByRole("link", { name: /^Open v5/ }).click()
+    await page.getByRole("link", { name: "See the latest, v6" }).waitFor()
+    await button("Copy v5 link").waitFor()
+  },
+
+  async "with text twice as large, everything can be read and used"() {
+    for (const [width, height] of [
+      [195, 422],
+      [160, 422],
+    ]) {
+      const what = `${width}`
+      const { page, button, dialog } = await open("theme=light", [width, height])
+      await page.getByRole("searchbox").fill("css")
+      assert.ok((await page.getByRole("searchbox").boundingBox()).width >= 55, what)
+      await button("Thumbnails").click()
+      await button("List").click()
+      assert.equal(await page.getByRole("searchbox").inputValue(), "css")
+      await page.goto(`${url}#theme=light&item=k7b5yw9cfh&detail`)
+      await page.reload()
+      await page.getByRole("combobox").click()
+      await page.getByRole("option", { name: /^Public/ }).click()
+      const names = dialog().locator("li [title]")
+      await names.first().waitFor()
+      const widths = await names.evaluateAll((all) => all.map((e) => e.offsetWidth))
+      assert.ok(Math.min(...widths) >= 60, `${what}: ${widths}`)
+      const list = dialog().locator("ul")
+      assert.ok(await list.evaluate((e) => e.scrollWidth <= e.clientWidth), what)
+      const settings = await open("theme=light&page=settings", [width, height])
+      const token = settings.page.getByText("Claude Code on MacBook")
+      assert.ok((await token.boundingBox()).width >= 60, what)
+      await page.close()
+    }
+  },
+
+  async "a permission is clear of the fade when the keyboard is on it"() {
+    for (const size of [
+      [720, 450],
+      [512, 384],
+    ]) {
+      const { page, button } = await open("theme=light&page=settings", size)
+      await button("New token").click()
+      await page.getByLabel("Name").focus()
+      for (let i = 0; i < 5; i++) {
+        await page.keyboard.press("Tab")
+        await page.waitForTimeout(60)
+        const [bottom, end, more] = await page.evaluate(() => {
+          const box = document.querySelector("[role=dialog] .overflow-y-auto")
+          const line = document.activeElement.closest("[data-slot=field]")
+          return [
+            line?.getBoundingClientRect().bottom ?? 0,
+            box.getBoundingClientRect().bottom,
+            box.scrollHeight - box.scrollTop - box.clientHeight > 1,
+          ]
+        })
+        assert.ok(!more || bottom <= end - 31, `${size} ${i}: ${bottom} of ${end}`)
+      }
+    }
+  },
+
+  async "a draft stays on one line in the list"() {
+    for (const width of [700, 768, 850, 900, 950, 1024, 1100, 1440]) {
+      const { page } = await open("theme=light", [width, 700])
+      const heights = await page
+        .locator("[data-item]")
+        .evaluateAll((rows) => rows.map((row) => row.offsetHeight))
+      assert.equal(new Set(heights).size, 1, `${width}: ${heights}`)
+      await page.close()
+    }
+  },
+
+  async "nothing leaves its row when it is twice as large"() {
+    for (const options of ["", "view=grid"]) {
+      for (const width of [160, 195, 250]) {
+        const { page } = await open(`theme=light&${options}`, [width, 700])
+        const out = await page.evaluate(() =>
+          [...document.querySelectorAll("[data-item]")].flatMap((row) => {
+            const { right } = row.getBoundingClientRect()
+            return [...row.querySelectorAll("span")]
+              .filter((e) => !e.closest(".truncate") || e.matches(".truncate"))
+              .filter((e) => e.getBoundingClientRect().right > right + 1)
+              .map((e) => e.textContent)
+          }),
+        )
+        assert.deepEqual(out, [], `${options} ${width}`)
+        await page.close()
+      }
+    }
   },
 
   async "nothing jumps when loading is over"() {

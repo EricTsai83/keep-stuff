@@ -36,10 +36,16 @@ export function Scroller({ label, className, onLong, children }: Props) {
     <div className={cn("relative -m-1 flex min-h-0 flex-col", long && "-mx-5 border-b")}>
       <div
         ref={setBox}
+        // The whole line that the keyboard is on, with its label and what it says below.
+        onFocus={({ target }) => {
+          const line = target.closest("[data-slot=field]")
+          if (line && target.matches(":focus-visible")) line.scrollIntoView({ block: "nearest" })
+        }}
         {...(label && long && { tabIndex: 0, role: "group", "aria-label": label })}
         className={cn(
           "min-h-0 overflow-y-auto p-1 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-          long && "px-5",
+          // Clear of the fade.
+          long && "scroll-pb-10 px-5",
           className,
         )}
       >

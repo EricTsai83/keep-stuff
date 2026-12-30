@@ -73,7 +73,7 @@ export function Header() {
       size="sm"
       to={to}
       current={page === to.page}
-      className="text-muted-foreground aria-[current]:bg-muted aria-[current]:text-foreground max-two:px-2"
+      className="text-muted-foreground aria-[current]:bg-accent aria-[current]:text-foreground max-two:px-2"
     >
       {name}
       {name === "Settings" && attention && (
@@ -88,7 +88,9 @@ export function Header() {
       data-part="header"
       className="flex min-h-14 shrink-0 items-center gap-2 border-b px-3 py-1.5 two:gap-5 two:px-5"
     >
-      <Logo short />
+      <span className="contents max-[14rem]:hidden">
+        <Logo short />
+      </span>
       <nav aria-label="Main" className="flex min-w-0 flex-1 flex-wrap gap-0.5">
         {link("Library", { page: "library" })}
         {link("Public list", { page: "public" })}

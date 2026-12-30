@@ -256,7 +256,11 @@ export function Library({ works, change, look, setLook, hasToken }: Props) {
         <section
           aria-label="Items"
           data-part="side"
-          className={cn("@container flex min-h-0 flex-col bg-side", detail && "max-two:hidden")}
+          className={cn(
+            // With text twice as large, the tools would leave no room for the list if they stayed.
+            "@container flex min-h-0 flex-col bg-side max-[18rem]:overflow-auto",
+            detail && "max-two:hidden",
+          )}
         >
           <div className="flex shrink-0 flex-wrap items-center gap-x-2 px-4 pt-3 pb-1.5 @3xl:pb-3">
             <SearchField
@@ -270,13 +274,13 @@ export function Library({ works, change, look, setLook, hasToken }: Props) {
                 first.focus()
                 go({ item: first.dataset.item }, "replace")
               }}
-              className="w-0 flex-1 @3xl:max-w-72"
+              className="w-0 flex-1 max-[18rem]:basis-full @3xl:max-w-72"
             />
             <ToggleGroup
               aria-label="Layout"
               variant="outline"
               spacing={0}
-              className="bg-background"
+              className="bg-background max-[18rem]:mt-2"
               value={[view]}
               onValueChange={([next]) => next && go({ view: next as "list" | "grid" }, "replace")}
             >
@@ -336,7 +340,7 @@ export function Library({ works, change, look, setLook, hasToken }: Props) {
           <div
             ref={list}
             onKeyDown={move}
-            className="min-h-0 flex-1 scroll-py-1 overflow-auto px-2 pt-1 pb-3 [scrollbar-width:thin]"
+            className="min-h-0 flex-1 scroll-py-1 overflow-auto px-2 pt-1 pb-3 max-[18rem]:flex-none max-[18rem]:overflow-visible [scrollbar-width:thin]"
           >
             {selected && !listed && !loading && (
               <p className="px-2 pb-2 text-[0.8125rem] text-muted-foreground max-two:hidden">
@@ -388,7 +392,7 @@ export function Library({ works, change, look, setLook, hasToken }: Props) {
               <ul
                 className={cn(
                   view === "grid"
-                    ? "grid grid-cols-2 gap-1 @3xl:grid-cols-3 @6xl:grid-cols-4"
+                    ? "grid grid-cols-2 gap-1 max-[14rem]:grid-cols-1 @3xl:grid-cols-3 @6xl:grid-cols-4"
                     : "flex flex-col gap-0.5",
                 )}
               >
@@ -414,7 +418,7 @@ export function Library({ works, change, look, setLook, hasToken }: Props) {
                         read(work)
                       }}
                       className={cn(
-                        "group w-full rounded-lg text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring two:aria-[current]:bg-accent",
+                        "group w-full rounded-lg text-left outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring two:aria-[current]:bg-accent",
                         view === "grid"
                           ? "flex h-full flex-col gap-2 p-2"
                           : "flex items-center gap-3 p-2",
@@ -423,10 +427,13 @@ export function Library({ works, change, look, setLook, hasToken }: Props) {
                       {view === "grid" ? (
                         <Picture
                           work={work}
-                          className="aspect-[8/5] w-full rounded-md border two:group-aria-[current]:outline-2 two:group-aria-[current]:outline-brand"
+                          className="aspect-[8/5] w-full rounded-md border two:group-aria-[current]:outline-2 two:group-aria-[current]:outline-foreground"
                         />
                       ) : (
-                        <Picture work={work} className="h-10 w-16 shrink-0 rounded-sm border" />
+                        <Picture
+                          work={work}
+                          className="h-10 w-16 shrink-0 rounded-sm border max-[14rem]:hidden"
+                        />
                       )}
                       <span
                         className={cn(
@@ -449,13 +456,13 @@ export function Library({ works, change, look, setLook, hasToken }: Props) {
                           <span
                             title={`${draftIsNewer(work) ? "Draft saved" : "Published"} ${moment(touched(work))}`}
                             className={cn(
-                              "shrink-0 text-[0.8125rem] text-muted-foreground tabular-nums",
+                              "fact shrink-0 text-muted-foreground max-[14rem]:shrink",
                               view === "list" && "ml-auto",
                             )}
                           >
                             {draftIsNewer(work) && (
                               <>
-                                <span className="font-medium text-brand">
+                                <span className="font-sans text-[0.8125rem] leading-none font-medium tracking-normal text-brand">
                                   <Marked text="Draft" query={text} />
                                 </span>{" "}
                               </>
@@ -464,7 +471,7 @@ export function Library({ works, change, look, setLook, hasToken }: Props) {
                             {work.draft && !draftIsNewer(work) && (
                               <>
                                 {" · "}
-                                <span className="font-medium text-brand">
+                                <span className="font-sans text-[0.8125rem] leading-none font-medium tracking-normal text-brand">
                                   <Marked text="Draft" query={text} />
                                 </span>
                               </>
@@ -629,7 +636,7 @@ function Placeholders({ view }: { view: "list" | "grid" }) {
       <div
         className={
           view === "grid"
-            ? "grid grid-cols-2 gap-1 @3xl:grid-cols-3 @6xl:grid-cols-4"
+            ? "grid grid-cols-2 gap-1 max-[14rem]:grid-cols-1 @3xl:grid-cols-3 @6xl:grid-cols-4"
             : "flex flex-col gap-0.5"
         }
       >
@@ -644,6 +651,12 @@ function Placeholders({ view }: { view: "list" | "grid" }) {
                   <Line className="w-2/5" />
                 </span>
                 <Line small className="w-1/2" />
+                {/* The newest is often a draft, which has more to say. */}
+                {i === 0 && (
+                  <span className="@lg:hidden">
+                    <Line small className="w-2/5" />
+                  </span>
+                )}
               </div>
             </div>
           ) : (

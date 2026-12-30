@@ -20,7 +20,7 @@ import {
 import { CopyButton } from "../parts/copy"
 import { Logo, ThemeButton } from "../parts/header"
 import { Picture } from "../parts/work"
-import { scenario, useRoute } from "../route"
+import { linkTo, scenario, useRoute } from "../route"
 import { Message, Unreachable } from "./library"
 
 /** The page behind a share link: a thin bar, and the kept page itself below it. */
@@ -76,10 +76,21 @@ export function Reader({ work, change }: Props) {
   const number = shown === "draft" ? null : shown
   const at = number === null ? work.draft! : (old?.at ?? NOW)
   const alone = number === null || work.visibility === "Private"
+  const when = (
+    <>
+      {" · "}
+      <time dateTime={at} title={exact(at)}>
+        <span className="max-two:hidden">
+          {number === null ? "Saved" : "Published"} {inline(at)}
+        </span>
+        <span className="two:hidden">{moment(at)}</span>
+      </time>
+    </>
+  )
   // The link they came by: it goes on showing the latest version, or stays with this one.
   const link =
     version === null || shown === "draft"
-      ? { text: shareUrl(work), label: "Copy link" }
+      ? { text: shareUrl(work), label: held === null ? "Copy link" : "Copy latest link" }
       : { text: versionUrl(work, shown), label: `Copy v${shown} link` }
   return (
     <div className="fixed inset-0 flex flex-col bg-background">
@@ -92,16 +103,27 @@ export function Reader({ work, change }: Props) {
             {title}
           </h1>
           {/* Where that is too long, "Only you" goes to a line of its own. */}
-          <p className="text-[0.8125rem] text-muted-foreground *:whitespace-nowrap two:shrink-0 two:whitespace-nowrap">
+          <p className="text-[0.8125rem] text-muted-foreground max-[18rem]:shrink min-[18rem]:*:whitespace-nowrap two:shrink-0 two:whitespace-nowrap">
             <span className="fact">
-              {number === null ? "Draft" : `v${number}`}
-              {" · "}
-              <time dateTime={at} title={exact(at)}>
-                <span className="max-two:hidden">
-                  {number === null ? "Saved" : "Published"} {inline(at)}
-                </span>
-                <span className="two:hidden">{moment(at)}</span>
-              </time>
+              {number !== null && version === null && !alone ? (
+                // The way to what is on the screen now, whatever is published later.
+                <a
+                  {...linkTo({ page: "read", item: work.id, version: number })}
+                  title={`Link to v${number} only`}
+                  className="group -my-3 inline-block py-3"
+                >
+                  <span className="sr-only">Open </span>
+                  <span className="text-foreground underline decoration-foreground/30 underline-offset-3 group-hover:decoration-current">
+                    v{number}
+                  </span>
+                  {when}
+                </a>
+              ) : (
+                <>
+                  {number === null ? "Draft" : `v${number}`}
+                  {when}
+                </>
+              )}
               {alone && " ·"}
             </span>
             {alone && (
