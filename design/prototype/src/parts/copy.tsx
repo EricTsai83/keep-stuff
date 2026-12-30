@@ -35,7 +35,7 @@ function ByHand({ text, from, close }: ByHandProps) {
   return (
     <Dialog open={!!text} onOpenChange={(open) => !open && close()}>
       <DialogContent finalFocus={() => from() ?? true}>
-        <DialogHeader>
+        <DialogHeader className="pr-8">
           <DialogTitle>Copy it by hand</DialogTitle>
           <DialogDescription>This browser doesn’t let the page copy for you.</DialogDescription>
         </DialogHeader>

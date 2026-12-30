@@ -3,6 +3,7 @@ import { CircleCheck, Plus, TriangleAlert } from "lucide-react"
 import {
   useContext,
   useEffect,
+  useRef,
   useState,
   type Dispatch,
   type FormEvent,
@@ -58,7 +59,7 @@ export function Settings({ works, tokens, setTokens }: Props) {
   if (scenario("offline"))
     return (
       <Shell>
-        <main className="grid min-h-0 flex-1 place-items-center overflow-auto pb-24 small:flex-none small:overflow-visible">
+        <main className="grid min-h-0 flex-1 place-items-center overflow-auto pb-24 [@media(height<32rem)]:pb-4 small:flex-none small:overflow-visible">
           <h1 className="sr-only">Settings</h1>
           <Unreachable />
         </main>
@@ -68,6 +69,7 @@ export function Settings({ works, tokens, setTokens }: Props) {
     <Shell>
       <main
         data-part="page"
+        data-scroll
         className="min-h-0 flex-1 overflow-auto small:flex-none small:overflow-visible"
       >
         <div className="mx-auto flex max-w-3xl flex-col gap-10 px-5 pt-8 pb-20 two:pt-10 two:px-8">
@@ -309,6 +311,20 @@ function NewToken({ open, close, names, add }: NewTokenProps) {
     document.querySelector("[data-warning]")?.scrollIntoView({ block: "nearest" })
     button?.scrollIntoView({ block: "nearest" })
   }, [asked])
+  // What comes next starts at its top, wherever the button was that led there.
+  const title = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (!secret) return
+    title.current?.focus()
+    title.current?.closest("[role=dialog]")?.scrollTo(0, 0)
+  }, [secret])
+  // In view together with the button that was pressed, which is below it.
+  const failed = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!problem.send) return
+    failed.current?.scrollIntoView({ block: "nearest" })
+    document.activeElement?.scrollIntoView({ block: "nearest" })
+  }, [problem.send])
   // On a low screen some of the permissions are out of view, and most are on from the start.
   const [long, setLong] = useState(false)
   // Closing the tab is no different.
@@ -337,13 +353,15 @@ function NewToken({ open, close, names, add }: NewTokenProps) {
     >
       <DialogContent
         showCloseButton={!secret}
-        className="flex flex-col overflow-hidden tight:overflow-y-auto"
+        className="flex flex-col overflow-hidden tight:overflow-y-auto tight:scroll-py-2"
       >
         {secret ? (
           <>
             <Scroller whole className="flex flex-col gap-4 *:shrink-0">
               <DialogHeader>
-                <DialogTitle>Sign in with your new token</DialogTitle>
+                <DialogTitle ref={title} tabIndex={-1} className="outline-none">
+                  Sign in with your new token
+                </DialogTitle>
                 <DialogDescription>
                   The token is shown only now. Copy it before you close this.
                 </DialogDescription>
@@ -455,7 +473,9 @@ function NewToken({ open, close, names, add }: NewTokenProps) {
                 {scopes.map((scope) => SCOPES[scope].name).join(", ") || "nothing yet"}
               </p>
             )}
-            <FieldError className="shrink-0">{problem.send}</FieldError>
+            <div ref={failed} className="shrink-0 empty:hidden">
+              {problem.send && <FieldError>{problem.send}</FieldError>}
+            </div>
             <DialogFooter>
               <Button
                 type="button"

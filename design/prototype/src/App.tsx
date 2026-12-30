@@ -4,6 +4,7 @@ import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { available, titleOf, tokens as sampleTokens, works as samples, type Work } from "./data"
 import { useClearFocus } from "./parts/clear"
+import { usePageKeys } from "./parts/page-keys"
 import { CopyByHand } from "./parts/copy"
 import { landWhereLeft } from "./parts/place"
 import { NARROW } from "./parts/screen"
@@ -58,6 +59,7 @@ export default function App() {
   }, [route.page, title])
 
   useClearFocus()
+  usePageKeys()
 
   // Whatever had the focus may be gone with the page it was on. A page that remembers its place has
   // taken the focus by now.

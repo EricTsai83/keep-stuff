@@ -60,18 +60,20 @@ export function PublicList({ works, query, setQuery }: Props) {
   const loading = scenario("loading")
   const offline = scenario("offline")
   return (
-    <div ref={pane} className="fixed inset-0 scroll-p-4 overflow-auto bg-background">
+    <div ref={pane} data-scroll className="fixed inset-0 scroll-p-4 overflow-auto bg-background">
       <header className="mx-auto flex min-h-16 max-w-6xl flex-wrap items-center gap-2 px-5 two:px-8">
         <Logo />
-        <ButtonLink
-          variant="ghost"
+        <div className="ml-auto flex items-center gap-2">
+          <ButtonLink
+            variant="ghost"
 
-          to={{ page: "library" }}
-          className="ml-auto text-muted-foreground"
-        >
-          Manage
-        </ButtonLink>
-        <ThemeButton />
+            to={{ page: "library" }}
+            className="text-muted-foreground"
+          >
+            Manage
+          </ButtonLink>
+          <ThemeButton />
+        </div>
       </header>
       <main className="mx-auto max-w-6xl px-5 pt-8 pb-20 two:px-8 two:pt-12">
         <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">

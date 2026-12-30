@@ -104,7 +104,7 @@ export function Confirm({ question, close }: { question: Question | null; close:
       }}
     >
       <AlertDialogContent
-        className="tight:overflow-y-auto"
+        className="tight:scroll-py-2 tight:overflow-y-auto"
         // Not the list of versions, which would scroll the question away. In a tight window "Cancel"
         // would do so too, so it starts with the question there.
         initialFocus={() =>

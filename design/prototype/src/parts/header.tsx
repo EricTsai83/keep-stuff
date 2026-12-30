@@ -258,7 +258,7 @@ export function SystemNotice({
         }, 50)
       }}
     >
-      <summary className="sticky top-0 flex min-h-10 bg-warning-surface cursor-pointer list-none items-center gap-2.5 border-b px-4 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset two:px-5">
+      <summary className="sticky top-0 flex min-h-10 py-2 bg-warning-surface cursor-pointer list-none items-center gap-2.5 border-b px-4 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset two:px-5">
         <TriangleAlert className="size-4 shrink-0 text-warning" />
         <span className="group-open:hidden">
           {shown[0].title.replace(/\.$/, "")}

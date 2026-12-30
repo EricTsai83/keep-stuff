@@ -92,7 +92,10 @@ export function Library({ works, change, look, setLook, hasToken }: Props) {
       if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return
       if (
         target instanceof HTMLInputElement ||
-        document.querySelector("[role$=dialog],[role=menu],[role=listbox]")
+        document.querySelector(
+          // Not one that is only fading out.
+          "[role$=dialog]:not([data-closed]),[role=menu]:not([data-closed]),[role=listbox]:not([data-closed])",
+        )
       )
         return
       event.preventDefault()
@@ -159,8 +162,10 @@ export function Library({ works, change, look, setLook, hasToken }: Props) {
     const row = fromRow
     fromRow = false
     if (left && left !== "read" && NARROW.matches && !detail) {
-      // Nothing is marked there, so the list stays as it was.
-      list.current?.querySelector<HTMLElement>("[aria-current]")?.focus({ preventScroll: true })
+      // Nothing is marked there, so the list stays as it was, and the focus goes to the way there.
+      document
+        .querySelector<HTMLElement>(`[data-part=header] nav a[href*="page=${left}"]`)
+        ?.focus({ preventScroll: true })
     } else if (left) {
       // Another item may be meant now, or the list has another order.
       land(list.current?.querySelector<HTMLElement>("[aria-current]"), false)
@@ -252,7 +257,10 @@ export function Library({ works, change, look, setLook, hasToken }: Props) {
   if (works.length === 0)
     return (
       <Shell>
-        <main className="min-h-0 flex-1 overflow-auto small:flex-none small:overflow-visible">
+        <main
+          data-scroll
+          className="min-h-0 flex-1 overflow-auto small:flex-none small:overflow-visible"
+        >
           <FirstSteps hasToken={hasToken} />
         </main>
       </Shell>
@@ -261,7 +269,7 @@ export function Library({ works, change, look, setLook, hasToken }: Props) {
   if (scenario("offline"))
     return (
       <Shell>
-        <main className="grid min-h-0 flex-1 place-items-center overflow-auto pb-24 small:flex-none small:overflow-visible">
+        <main className="grid min-h-0 flex-1 place-items-center overflow-auto pb-24 [@media(height<32rem)]:pb-4 small:flex-none small:overflow-visible">
           <Unreachable />
         </main>
       </Shell>
@@ -282,6 +290,7 @@ export function Library({ works, change, look, setLook, hasToken }: Props) {
         <h1 className="sr-only">Library</h1>
         <section
           ref={side}
+          data-scroll
           aria-label="Items"
           data-part="side"
           className={cn(
@@ -367,6 +376,7 @@ export function Library({ works, change, look, setLook, hasToken }: Props) {
           </div>
           <div
             ref={list}
+            data-scroll
             onKeyDown={move}
             className="min-h-0 flex-1 scroll-py-1 overflow-auto px-2 pt-1 pb-3 tight:flex-none tight:overflow-visible [scrollbar-width:thin]"
           >
@@ -576,6 +586,7 @@ export function Shell({ children, hideHeader, self }: ShellProps) {
   return (
     <div
       ref={self}
+      data-scroll
       className={cn(
         "fixed inset-0 flex flex-col bg-side",
         !hideHeader && "small:overflow-auto small:*:shrink-0",

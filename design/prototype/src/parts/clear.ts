@@ -2,7 +2,7 @@ import { useEffect } from "react"
 import { toast } from "sonner"
 
 /** Moves something out from under a message, or takes the message away. */
-function clear(active: Element) {
+function clear(active: Element, move: boolean) {
   const under = () => {
     const own = active.getBoundingClientRect()
     return [...document.querySelectorAll("[data-sonner-toast]")]
@@ -20,23 +20,31 @@ function clear(active: Element) {
   if (most === 0) return
   let box = active.parentElement
   while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement
-  box?.scrollBy(0, most)
+  if (move) box?.scrollBy(0, most)
   if (under().length > 0) toast.dismiss()
 }
 
 /** What has the keyboard's focus, and the only button there is when a list is empty. */
-function clearAll() {
+function clearAll(move = true) {
   const active = document.activeElement
-  if (active?.matches(":focus-visible") && !active.closest("[data-sonner-toast]")) clear(active)
+  if (active?.matches(":focus-visible") && !active.closest("[data-sonner-toast]"))
+    clear(active, move)
   const out = document.querySelector("[data-way-out]")
-  if (out) clear(out)
+  if (out) clear(out, move)
 }
 
 /** Messages never cover what somebody is about to press. */
 export function useClearFocus() {
   useEffect(() => {
-    const soon = () => requestAnimationFrame(clearAll)
+    const soon = () => requestAnimationFrame(() => clearAll())
     addEventListener("focusin", soon)
+    // Somebody who scrolls decides about the place, so only the message can go.
+    let still = 0
+    const scrolled = () => {
+      clearTimeout(still)
+      still = setTimeout(() => clearAll(false), 120)
+    }
+    addEventListener("scroll", scrolled, true)
     // A new message slides in first, and only then is where it stays.
     let timer = 0
     const watch = new MutationObserver((changes) => {
@@ -48,6 +56,8 @@ export function useClearFocus() {
     if (messages) watch.observe(messages, { childList: true, subtree: true })
     return () => {
       removeEventListener("focusin", soon)
+      removeEventListener("scroll", scrolled, true)
+      clearTimeout(still)
       clearTimeout(timer)
       watch.disconnect()
     }

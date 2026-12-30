@@ -1795,6 +1795,12 @@ const checks = {
       await page.waitForTimeout(150)
       assert.equal(await top(), before, options)
       assert.notEqual(await page.evaluate(() => document.activeElement.tagName), "BODY")
+      const focus = await page.evaluate(() => {
+        const { top, bottom, left } = document.activeElement.getBoundingClientRect()
+        const hit = document.elementFromPoint(left + 8, (top + bottom) / 2)
+        return document.activeElement.tagName === "H1" || document.activeElement.contains(hit)
+      })
+      assert.ok(focus, `${options} focus`)
     }
   },
 
@@ -1826,6 +1832,12 @@ const checks = {
     assert.equal(line, "MAIN solid 2px")
     await page.keyboard.press("End")
     assert.ok(await until(() => document.querySelector("main").scrollTop > 100), "End in it")
+    // Browsers glide to the end, which takes a moment.
+    const end = () => {
+      const { scrollTop, scrollHeight, clientHeight } = document.querySelector("main")
+      return scrollHeight - scrollTop - clientHeight <= 1
+    }
+    assert.ok(await until(end), "the end")
     // A new version starts over, as the notice says.
     await button("Update").click()
     await page.getByRole("link", { name: /^Open v10/ }).waitFor()
@@ -1888,6 +1900,98 @@ const checks = {
       .locator("#token-name")
       .evaluate((e) => e.closest(".overflow-y-auto").getBoundingClientRect().top)
     assert.ok(scroller >= close.y + close.height - 8, `${scroller} ${close.y + close.height}`)
+  },
+
+  async "every page scrolls with the keyboard right after loading"() {
+    for (const options of [
+      "page=public",
+      "page=settings",
+      "state=empty",
+      "view=list",
+      "view=grid",
+    ]) {
+      const { page } = await open(`theme=light&${options}`, [1024, 420])
+      await page.waitForTimeout(150)
+      const top = async () => {
+        await page.waitForTimeout(120)
+        return page.evaluate(() =>
+          Math.max(...[...document.querySelectorAll("[data-scroll]")].map((e) => e.scrollTop)),
+        )
+      }
+      for (const [there, back] of [
+        ["PageDown", "PageUp"],
+        ["End", "Home"],
+        ["Space", "Shift+Space"],
+        ["ArrowDown", "ArrowUp"],
+      ]) {
+        await page.keyboard.press(there)
+        assert.ok((await top()) >= 40, `${options} ${there}`)
+        await page.keyboard.press(back)
+        assert.equal(await top(), 0, `${options} ${back}`)
+      }
+      // Tab still starts at the beginning.
+      await page.keyboard.press("Tab")
+      assert.ok(await page.evaluate(() => document.activeElement.matches("header *")), options)
+    }
+  },
+
+  async "what follows is in view where there is hardly any room"() {
+    const seen = (part) =>
+      part.evaluate(async (e) => {
+        await new Promise((done) => setTimeout(done, 200))
+        const { top, bottom } = e.getBoundingClientRect()
+        const box = e.closest("[role=dialog]")?.getBoundingClientRect() ?? {
+          top: 0,
+          bottom: innerHeight,
+        }
+        return top >= box.top - 1 && bottom <= box.bottom + 1
+      })
+    for (const [size, text] of [
+      [[320, 568], 32],
+      [[390, 844], 32],
+      [[422, 195], 16],
+    ]) {
+      const where = `${size} ${text}`
+      for (const state of ["", "fail"]) {
+        const { page, button } = await open(`theme=light&page=settings&state=${state}`, size, text)
+        await button("New token").click()
+        await page.locator("#token-name").fill("Test")
+        const create = page.getByRole("button", { name: /^Create token/ })
+        await create.focus()
+        await page.keyboard.press("Enter")
+        if (state) {
+          await page.getByRole("alert").waitFor()
+          assert.ok(await seen(create), `${where} retry`)
+        } else {
+          const title = page.getByRole("heading", { name: "Sign in with your new token" })
+          await title.waitFor()
+          assert.ok(await seen(title), `${where} next`)
+        }
+      }
+    }
+    // Errors on the page behind a link, down to their last line.
+    for (const options of [
+      "state=offline&item=c9f3hm8rza",
+      "item=nope",
+      "state=maintenance&item=nope",
+    ])
+      for (const [size, text] of [
+        [[390, 320], 16],
+        [[568, 320], 32],
+      ]) {
+        const { page } = await open(`theme=light&page=read&${options}`, size, text)
+        await page.waitForTimeout(150)
+        await page.keyboard.press("End")
+        await page.waitForTimeout(150)
+        const low = await page.evaluate(() =>
+          Math.max(
+            ...[
+              ...document.querySelectorAll("main button, main [data-slot=empty-description]"),
+            ].map((e) => e.getBoundingClientRect().bottom),
+          ),
+        )
+        assert.ok(low <= size[1], `${options} ${size} ${low}`)
+      }
   },
 
   async "links in a sentence have a clear line for the keyboard"() {

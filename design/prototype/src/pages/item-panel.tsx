@@ -350,7 +350,11 @@ export function ItemPanel({ work, back, change, remove }: Props) {
     })
 
   return (
-    <article ref={pane} className="@container h-full overflow-auto [scrollbar-width:thin]">
+    <article
+      ref={pane}
+      data-scroll
+      className="@container h-full overflow-auto [scrollbar-width:thin]"
+    >
       <header className="sticky [@media(height<32rem)]:static top-0 z-10 border-b bg-background px-4 two:px-6">
         <div className="mx-auto flex min-h-14 max-w-[46rem] @6xl:max-w-[60rem] flex-wrap items-center gap-x-2 gap-y-2 py-3 two:gap-x-4">
           {back}
@@ -486,7 +490,8 @@ export function ItemPanel({ work, back, change, remove }: Props) {
               </time>
               {shown === "draft" && !lost && (
                 <span className="hidden @md:inline">
-                  <span className="fact">{" · "}</span>Only you can see this
+                  <span className="fact">{" · "}</span>Only you
+                  <span className="hidden @min-[32rem]:inline"> can see this</span>
                 </span>
               )}
             </span>
