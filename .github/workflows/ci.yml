@@ -26,6 +26,35 @@ jobs:
       - run: pnpm check
       - run: pnpm build
 
+  # The oldest Node.js that the released CLI promises to run on.
+  cli:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.19.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter keepstuff test
+
+  # A change to the CLI reaches nobody without a changeset. See docs/releasing.md.
+  changeset:
+    if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'changeset-release/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm changeset status --since "origin/$GITHUB_BASE_REF"
+
   browsers:
     runs-on: ubuntu-latest
     steps:

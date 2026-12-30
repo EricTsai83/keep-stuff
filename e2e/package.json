@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "pnpm --filter @keepstuff/cli build && playwright test",
+    "test": "pnpm --filter keepstuff build && playwright test",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
