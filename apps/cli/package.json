@@ -1,23 +1,48 @@
 {
-  "name": "@keepstuff/cli",
+  "name": "keepstuff",
   "version": "0.1.0",
-  "private": true,
+  "description": "Publish, share and update AI-made web pages on your own KeepStuff",
+  "keywords": [
+    "ai",
+    "agent",
+    "html",
+    "publish",
+    "share",
+    "self-hosted",
+    "cloudflare"
+  ],
+  "homepage": "https://github.com/EricTsai83/keepstuff#readme",
+  "bugs": "https://github.com/EricTsai83/keepstuff/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/EricTsai83/keepstuff.git",
+    "directory": "apps/cli"
+  },
   "type": "module",
   "bin": {
     "keepstuff": "dist/keepstuff.js"
   },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
-    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --loader:.md=text --outfile=dist/keepstuff.js && chmod +x dist/keepstuff.js",
+    "build": "node build.ts",
+    "prepack": "pnpm run build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
-  "dependencies": {
+  "devDependencies": {
     "@effect/platform-node": "4.2.2",
     "@keepstuff/core": "workspace:*",
     "effect": "4.2.2",
+    "esbuild": "^0.28.2",
     "parse5": "^8.1.1"
-  },
-  "devDependencies": {
-    "esbuild": "^0.28.2"
   }
 }

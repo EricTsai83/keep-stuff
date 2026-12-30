@@ -113,11 +113,14 @@ pnpm release        # 更新資料庫並部署兩個 Worker
 
 ## 5. 安裝 CLI 與 Agent Skill
 
+需要 Node.js 22.19 以上。
+
 ```sh
-pnpm --filter @keepstuff/cli build
-ln -s "$PWD/apps/cli/dist/keepstuff.js" /usr/local/bin/keepstuff
+npm install --global keepstuff
 keepstuff login --url https://ks.ericts.com
 ```
+
+**用 [Vite+](https://viteplus.dev) 管理 Node.js 時，把本節的 `npm install --global` 都換成 `vp install --global`。** 用 npm 安裝不會報錯，但指令不會出現在 PATH。`pnpm cli:install` 會自動選擇，不必更換。
 
 token 在管理介面的 Settings 建立，並存入 macOS 鑰匙圈。其他系統存成只有自己能讀的檔案。CI 改用環境變數 `KEEPSTUFF_URL` 與 `KEEPSTUFF_TOKEN`。
 
@@ -128,11 +131,13 @@ keepstuff skill install                             # 電腦上的 Claude Code �
 keepstuff skill install --dir ~/.cursor/skills      # 其他 Agent 的 skills 資料夾
 ```
 
-更新時在 `main` 執行：
+更新時先部署網站，再執行：
 
 ```sh
-git pull && pnpm install && pnpm --filter @keepstuff/cli build && keepstuff skill install
+npm install --global keepstuff@latest && keepstuff skill install
 ```
+
+要使用還沒發布的修改，在 repo 執行 `pnpm install && pnpm cli:install`。它會取代已安裝的版本，再次安裝 `keepstuff@latest` 就會換回來。見[發布 CLI](releasing.md)。
 
 - 有 `~/.claude` 就裝到 `~/.claude/skills`，有 `~/.codex` 就裝到 `~/.agents/skills`。後者也有其他 Agent 會讀。
 - 用 `--dir` 裝過的資料夾記在 `~/.config/keepstuff/skills.json`，之後不帶 `--dir` 執行也會一起更新。不想再更新就刪除裡面的 `keepstuff` 資料夾。
