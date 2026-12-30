@@ -1,0 +1,31 @@
+# Working on KeepStuff
+
+`pnpm check` runs lint, types and tests. Run it before you hand over a change.
+
+## Changesets
+
+The website is deployed from `main`, but people get the CLI from npm. A change to the CLI reaches them only if a changeset announces it, so add one in the same pull request.
+
+The CLI is more than `apps/cli`. It also contains the skill in `skills/keepstuff` and the parts of `packages/core` that it uses. To find out whether your change needs a changeset, commit it and run:
+
+```sh
+node scripts/check-changeset.ts origin/main
+```
+
+If it does, write `.changeset/<two-or-three-words>.md` yourself, because `pnpm changeset` asks questions:
+
+```md
+---
+"keepstuff": patch
+---
+
+`keepstuff list` no longer stops at 100 pages.
+```
+
+- Say in one or two sentences what is different for someone who uses the CLI, not how it was done.
+- `patch` fixes something and `minor` adds something. Before `1.0`, `minor` is also for what breaks a command or its JSON output. Ask the user before you break anything, and never choose `major` yourself.
+- Write one for each change that users notice, not one for each commit. If the pull request already has one, update it.
+- If users would not notice the change, run `pnpm changeset --empty` instead.
+- Never change the version or `CHANGELOG.md` by hand, and never publish or merge the "Release the CLI" pull request unless the user asks.
+
+Older CLIs keep using `/api/v1`. Read [與舊版相容](docs/releasing.md#與舊版相容) before you change it.

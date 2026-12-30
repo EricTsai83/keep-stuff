@@ -8,16 +8,25 @@ import { text } from "node:stream/consumers";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import manifest from "../package.json" with { type: "json" };
 
-/** Runs the command that users get, because how it reads its arguments is a promise to scripts. */
+/**
+ * Runs the command that users get, installed from the package that a release would publish. How it
+ * reads its arguments is a promise to scripts.
+ */
 
 const root = join(import.meta.dirname, "..");
 let folder: string;
+let command: string;
 let server: Server;
 let requests: string[] = [];
 
 beforeAll(async () => {
-  execFileSync("pnpm", ["run", "build"], { cwd: root, stdio: "ignore" });
   folder = await mkdtemp(join(tmpdir(), "keepstuff-command-"));
+  execFileSync("pnpm", ["pack", "--pack-destination", folder], { cwd: root, stdio: "ignore" });
+  const archive = join(folder, `keepstuff-${manifest.version}.tgz`);
+  const target = ["--global", "--prefix", join(folder, "installed")];
+  // Offline, because it must not need anything that is not in the package.
+  execFileSync("npm", ["install", "--offline", ...target, archive], { stdio: "ignore" });
+  command = join(folder, "installed/bin/keepstuff");
   await writeFile(join(folder, "index.html"), "<!doctype html><title>Page</title>");
   server = createServer((request, response) => {
     requests.push(`${request.method} ${request.url?.replace("/api/v1", "")}`);
@@ -32,7 +41,7 @@ afterAll(() => server.close());
 
 const urlOf = (port = (server.address() as AddressInfo).port) => `http://localhost:${port}`;
 function start(...args: string[]) {
-  const child = spawn(process.execPath, [join(root, "dist/keepstuff.js"), ...args], {
+  const child = spawn(process.execPath, [command, ...args], {
     cwd: folder,
     env: {
       ...process.env,
