@@ -1,4 +1,11 @@
-import { Forbidden, ItemDeleted, NotFound, type Visibility } from "@keepstuff/core";
+import {
+  type ExpectedSharing,
+  Forbidden,
+  ItemDeleted,
+  NotFound,
+  VersionConflict,
+  type Visibility,
+} from "@keepstuff/core";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -50,6 +57,17 @@ export const getItemState = Effect.fn("getItemState")(function* (actor: Actor, i
   const item = yield* findItemState(actor, itemId);
   return item ?? (yield* new NotFound({ message: `"${itemId}" does not exist` }));
 });
+
+/** Whether nothing was decided about sharing since the author looked. */
+export const isAsSeen = (item: ItemState, seen: ExpectedSharing) =>
+  item.sharing_revision === seen.revision && item.visibility === seen.visibility;
+
+/** Not UNAVAILABLE, which asks for the same request again. That would undo the later decision. */
+export const overtaken = (item: ItemState) =>
+  new VersionConflict({
+    message: "The sharing was changed in the meantime. Check it first",
+    details: { currentVersion: item.latest_version },
+  });
 
 /**
  * A write that failed may have lost a race. This explains it if the state shows why, and passes on

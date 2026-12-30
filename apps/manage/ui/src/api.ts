@@ -91,6 +91,11 @@ async function request<T>(
   throw new ApiError(code, failure?.error?.message);
 }
 
+const sharingOf = ({ sharingRevision, visibility }: ItemSummary) => ({
+  revision: sharingRevision,
+  visibility,
+});
+
 export const api = {
   /** The whole library. The order by ID stays the same while items change, so none is skipped. */
   listItems: async (signal: AbortSignal) => {
@@ -107,11 +112,7 @@ export const api = {
   getItem: (id: string) => request<ItemDetail>("GET", `/items/${id}`),
   createPreview: (id: string, target: PreviewTarget) =>
     request<{ url: string; expiresAt: string }>("POST", `/items/${id}/previews`, target),
-  share: (
-    id: string,
-    visibility: Visibility,
-    { latestVersion, visibility: before, sharingRevision }: ItemSummary,
-  ) =>
+  share: (id: string, visibility: Visibility, seen: ItemSummary) =>
     request<ShareResult>(
       "PUT",
       `/items/${id}/sharing`,
@@ -119,12 +120,15 @@ export const api = {
         ? { visibility }
         : {
             visibility,
-            expectedVersion: latestVersion,
-            expectedSharing: { revision: sharingRevision, visibility: before },
+            expectedVersion: seen.latestVersion,
+            expectedSharing: sharingOf(seen),
           },
     ),
-  restoreVersion: (id: string, version: number, expectedVersion: number) =>
-    request<PublishResult>("POST", `/items/${id}/versions/${version}/restore`, { expectedVersion }),
+  restoreVersion: (id: string, version: number, seen: ItemSummary) =>
+    request<PublishResult>("POST", `/items/${id}/versions/${version}/restore`, {
+      expectedVersion: seen.latestVersion,
+      expectedSharing: sharingOf(seen),
+    }),
   deleteItem: (id: string, expectedVersion: number, expectedDraftRevision: number) =>
     request<{ ok: true }>("DELETE", `/items/${id}`, { expectedVersion, expectedDraftRevision }),
   listTokens: () => request<{ tokens: ApiTokenSummary[] }>("GET", "/tokens"),

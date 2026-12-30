@@ -210,7 +210,7 @@ test("what somebody types in the preview stays theirs", async ({ page, cli, word
 
 test("Tab leads out of a page that wants the focus back", async ({ page, cli, writePage }) => {
   const field =
-    '<input aria-label="Needed"><script>const field = document.querySelector("input"); field.onblur = () => setTimeout(() => field.focus(), 120)</script>';
+    '<input aria-label="Needed"><script>const field = document.querySelector("input"); field.onblur = () => { field.focus(); setTimeout(() => field.focus(), 120) }</script>';
   const { id } = await cli.create(await writePage("必填", field));
   await page.goto(`/artifact/${id}`);
   const needed = panel(page).frameLocator("iframe").getByLabel("Needed");
@@ -347,6 +347,122 @@ test("an answer from before never says that a shared page is private", async ({
     await expect(row).toContainText("Public");
     expect(count).toBeGreaterThan(1);
   }
+});
+
+test("a drawing in the preview stays until its owner asks for the new version", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  // It keeps the press to itself, so the focus stays outside.
+  const drawing =
+    '<canvas style="background:#888"></canvas><output>0</output><script>document.querySelector("canvas").onpointerdown = (event) => { event.preventDefault(); document.querySelector("output").textContent++ }; document.querySelector("canvas").onmousedown = (event) => event.preventDefault()</script>';
+  const { id } = await cli.create(await writePage("畫一", drawing));
+  await page.goto(`/artifact/${id}`);
+  const work = panel(page).frameLocator("iframe");
+  await expect(work.locator("canvas")).toBeVisible();
+  await page.getByRole("searchbox", { name: "Search your library" }).click();
+  await page.keyboard.press("Tab");
+  await work.locator("canvas").click();
+  await expect(work.locator("output")).toHaveText("1");
+  await work.locator("output").click(); // Now it has the focus, but not by a key.
+  await expect(panel(page).locator("iframe")).toBeFocused();
+  await expect(panel(page).locator("iframe")).not.toHaveCSS("outline-style", "solid");
+
+  await shareWith(page, "Link only");
+  await cli.publish(id, await writePage("畫二"), 1);
+  await answer(page, "Share by link");
+  await expect(question(page)).toContainText("starts over");
+  // By its place, as the page behind a question has no roles.
+  const behind = page.locator("[data-part=preview]").frameLocator("iframe");
+  await expect(behind.locator("output")).toHaveText("1");
+  await answer(page, "Show the latest");
+  await expect(preview(page)).toHaveText("畫二");
+  await expect(panel(page).getByRole("button", { name: "Update" })).toHaveCount(0);
+});
+
+test("what was changed is shown, also when nothing can be asked for afterwards", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  const { id } = await cli.create(await writePage("斷線"));
+  await page.goto(`/artifact/${id}`);
+  await shareWith(page, "Shown in the public list");
+  await expect(question(page)).toBeVisible();
+  let isDown = true;
+  const down = { status: 503, contentType: "application/json", body: "{}" };
+  await page.route(/\/admin\/api\/items(\?|\/[^/]+$)/, (route) =>
+    isDown ? route.fulfill(down) : route.fallback(),
+  );
+  await answer(page, "Make public");
+  await expect(question(page)).toHaveCount(0, { timeout: 15_000 });
+  const visibility = panel(page).getByRole("combobox", { name: "Who can view" });
+  await expect(visibility).toContainText("Public");
+  await expect(page.locator(`[data-item="${id}"]`)).toContainText("Public");
+  isDown = false;
+});
+
+test("a list that cannot be loaded is not called empty", async ({ page, cli, writePage }) => {
+  const { id } = await cli.create(await writePage("單獨"));
+  let isDown = true;
+  const down = { status: 503, contentType: "application/json", body: "{}" };
+  await page.route(/\/admin\/api\/items\?/, (route) =>
+    isDown ? route.fulfill(down) : route.fallback(),
+  );
+  await page.goto(`/artifact/${id}`);
+  await expect(preview(page)).toHaveText("單獨");
+  const side = page.getByRole("region", { name: "Items" });
+  await expect(side).toContainText("can’t be reached", { timeout: 15_000 });
+  await expect(side).not.toContainText("empty");
+  isDown = false;
+  await side.getByRole("button", { name: "Try again" }).click();
+  await expect(page.locator(`[data-item="${id}"]`)).toBeVisible();
+});
+
+test("a version is not restored for readers that nobody knew of", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  const { id } = await cli.create(await writePage("舊"));
+  await cli.publish(id, await writePage("新"), 1);
+  await page.goto(`/artifact/${id}`);
+  await panel(page).getByRole("button", { name: "Actions for v1" }).click();
+  await page.getByRole("menuitem", { name: "Restore…" }).click();
+  await expect(question(page)).toBeVisible();
+  await cli.share(id, "public", 2);
+  await answer(page, "Publish as v3");
+  await expect(question(page)).toContainText("Nothing was changed");
+  expect((await cli.run("history", id)).latestVersion).toBe(2);
+});
+
+test("nobody types into a preview that is not to be seen yet", async ({ page, cli, writePage }) => {
+  const { id } = await cli.create(
+    await writePage(
+      "慢",
+      '<input aria-label="Name"><script>const late = new Image(); late.src = "late.png"; document.body.append(late)</script>',
+    ),
+  );
+  let load = () => {};
+  const late = new Promise<void>((resolve) => {
+    load = resolve;
+  });
+  await page.route(/late\.png/, async (route) => {
+    await late;
+    await route.fulfill({ status: 404 });
+  });
+  await page.goto(`/artifact/${id}`);
+  const name = panel(page).frameLocator("iframe").getByLabel("Name");
+  await expect(name).toBeAttached();
+  await panel(page).getByRole("button", { name: "More actions" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(panel(page).getByRole("combobox", { name: "Who can view" })).toBeFocused();
+  load();
+  await expect(name).toBeVisible();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.type("x");
+  await expect(name).toHaveValue("x");
 });
 
 test("sharing waits until it can say which older versions would be open", async ({

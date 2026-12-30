@@ -20,7 +20,7 @@ import {
   targetOf,
   titleOf,
 } from "../library.ts";
-import { useItem, useMaintenance } from "../queries.ts";
+import { together, useCatchUp, useItem, useListed, useMaintenance } from "../queries.ts";
 import { go, type Shown, useRoute } from "../route.ts";
 
 /**
@@ -30,17 +30,22 @@ import { go, type Shown, useRoute } from "../route.ts";
  */
 export function Reader({ id }: { id: string }) {
   const { version } = useRoute();
-  const { data, error, refetch } = useItem(id);
+  const detailed = useItem(id);
+  const { data, error, refetch } = detailed;
+  const { item, versions = [], itemBehind } = together(useListed(id), data);
+  useCatchUp(itemBehind, detailed);
   const closed = useMaintenance();
   const known =
-    data &&
+    item &&
     (version === "draft"
-      ? draftAt(data)
-      : version === null || data.versions.some((one) => one.version === version));
+      ? draftAt(item)
+      : version === null ||
+        version === item.latestVersion ||
+        versions.some((one) => one.version === version));
   // Once it is open it stays, also when the draft it shows is published or thrown away meanwhile.
   const [opened, setOpened] = useState<string | null>(null);
   const asked = String(version);
-  const isOpen = !!data && (!!known || opened === asked);
+  const isOpen = !!data && !!item && (!!known || opened === asked);
   useEffect(() => {
     if (isOpen) setOpened(asked);
     else if (data || error) document.title = "Page not available · KeepStuff";
@@ -57,7 +62,7 @@ export function Reader({ id }: { id: string }) {
       </Alone>
     );
   }
-  if (isOpen) return <Opened key={asked} item={data} versions={data.versions} />;
+  if (isOpen) return <Opened key={asked} item={item} versions={versions} />;
   if (!data && !error) {
     return (
       <div role="status" aria-label="Loading" className="fixed inset-0 bg-background">
@@ -111,7 +116,8 @@ const facts = (item: ItemSummary, versions: readonly VersionSummary[], shown: Sh
   at:
     shown === "draft"
       ? draftAt(item)
-      : (versions.find((one) => one.version === shown)?.publishedAt ?? null),
+      : (versions.find((one) => one.version === shown)?.publishedAt ??
+        (shown === item.latestVersion ? item.publishedAt : null)),
 });
 
 function Opened({ item, versions }: OpenedProps) {

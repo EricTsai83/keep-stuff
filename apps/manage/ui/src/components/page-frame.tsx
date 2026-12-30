@@ -94,6 +94,13 @@ export function Thumbnail({ item, className }: { item: ItemSummary; className?: 
   );
 }
 
+/** Also a page in a page. */
+function isInside(source: MessageEventSource | null, frame: HTMLIFrameElement) {
+  let page = source as Window | null;
+  while (page && page !== frame.contentWindow && page !== page.parent) page = page.parent;
+  return !!page && page === frame.contentWindow;
+}
+
 type PageProps = {
   id: string;
   target: PreviewTarget;
@@ -150,6 +157,11 @@ export function Page({
     };
     addEventListener("keydown", see, { capture: true, signal });
     addEventListener("pointerdown", see, { capture: true, signal });
+    // The Tab key led somewhere else. A press in the frame, which nobody hears out here, may follow.
+    const land = ({ target }: Event) => {
+      if (target !== frame.current) tabbed = false;
+    };
+    addEventListener("focusin", land, { signal });
     addEventListener("focus", () => setMarked(false), { signal });
     const look = () =>
       // Only then does the browser say where the focus went.
@@ -162,6 +174,14 @@ export function Page({
         tabbed = false;
       });
     addEventListener("blur", look, { signal });
+    // Some pages keep a press to themselves, and the focus then stays out here. See calm.ts.
+    const press = ({ source, data }: MessageEvent) => {
+      const element = frame.current;
+      if (data !== "keepstuff:pressed" || !element || !isInside(source, element)) return;
+      used.current = element.getAttribute("src") ?? "";
+      use.current?.();
+    };
+    addEventListener("message", press, { signal });
     return () => listening.abort();
   }, []);
   const isOther = held.name !== name;
@@ -178,11 +198,12 @@ export function Page({
     if (calm || first.current === held.url) return;
     if (document.activeElement === document.body) frame.current?.focus();
   };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only when there is another address.
+  // Not before it can be seen.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when there is another page.
   useEffect(() => {
     first.current ||= held.url;
-    land();
-  }, [held.url]);
+    if (ready === held.url) land();
+  }, [held.url, ready]);
 
   if (isOther) return !url && error ? failed(error, refetch) : wait;
   return (
@@ -208,10 +229,9 @@ export function Page({
         title={title}
         sandbox={WORK_SANDBOX}
         referrerPolicy="no-referrer"
-        onLoad={() => {
-          setReady(held.url);
-          land(); // Firefox takes the focus away again when it starts to load.
-        }}
+        onLoad={() => setReady(held.url)}
+        // Nobody should type where they cannot see it.
+        inert={ready !== held.url}
         // Not `hidden`, as some pages measure themselves while they load.
         className={cn(
           className,

@@ -18,6 +18,7 @@ import {
   publishVersion,
   restoreVersion,
   saveDraft,
+  setSharing,
 } from "./promised.ts";
 
 useDatabase();
@@ -117,6 +118,13 @@ it("restores an old version as a new one", async () => {
   // Sending the same restore twice is a retry, not a second version.
   expect(await restoreVersion(store, actor, "rollback", 1, 2)).toMatchObject({ version: 3 });
   await expectCode(restoreVersion(store, actor, "rollback", 1, 1), "VERSION_CONFLICT");
+
+  // Whoever was told that nobody else can see it has to hear about the readers first.
+  const seen = { revision: 0, visibility: "private" } as const;
+  await setSharing(store, actor, "rollback", { visibility: "public", expectedVersion: 3 });
+  await expectCode(restoreVersion(store, actor, "rollback", 2, 3, seen), "VERSION_CONFLICT");
+  const now = { revision: 1, visibility: "public" } as const;
+  expect(await restoreVersion(store, actor, "rollback", 2, 3, now)).toMatchObject({ version: 4 });
 });
 
 it("saves drafts with their own conflict check, then publishes the reviewed one", async () => {

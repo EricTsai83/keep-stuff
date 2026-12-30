@@ -3,7 +3,7 @@ import { cn } from "cn";
 import { api } from "../api.ts";
 import type { Question } from "../components/confirm.tsx";
 import { draftAt, inline, isShared, moment, VISIBILITY } from "../library.ts";
-import { refresh } from "../queries.ts";
+import { restored, shared } from "../queries.ts";
 
 /** What to ask, and what to do after a yes. Where the focus goes is up to the page that asks. */
 type Asked = Pick<Question, "title" | "body" | "confirm" | "busy" | "danger" | "act">;
@@ -32,8 +32,7 @@ export function restoreQuestion(item: ItemSummary, old: VersionSummary, isUsed: 
     confirm: `Publish as v${next}`,
     busy: "Publishing…",
     act: async () => {
-      await api.restoreVersion(item.id, old.version, latestVersion);
-      await refresh();
+      await restored(old, await api.restoreVersion(item.id, old.version, item));
     },
   };
 }
@@ -57,8 +56,7 @@ export function unshareQuestion(item: ItemSummary): Asked {
     busy: "Stopping…",
     danger: true,
     act: async () => {
-      await api.share(item.id, "private", item);
-      await refresh();
+      await shared(await api.share(item.id, "private", item));
     },
   };
 }
@@ -109,7 +107,7 @@ export function shareQuestion(
     busy: "Sharing…",
     act: async () => {
       const result = await api.share(item.id, next, item);
-      await refresh();
+      await shared(result);
       done(result);
     },
   };

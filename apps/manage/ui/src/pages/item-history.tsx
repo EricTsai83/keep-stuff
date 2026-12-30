@@ -11,7 +11,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu.tsx";
-import { draftAt, exact, moment } from "../library.ts";
+import { draftAt, exact, isShared, moment } from "../library.ts";
 import { useMaintenance } from "../queries.ts";
 import type { Shown } from "../route.ts";
 
@@ -57,7 +57,8 @@ export function History({ item, versions, shown, pick, restore }: HistoryProps) 
             pick={() => pick(number)}
             at={at}
             menu={
-              (versionUrl || number !== item.latestVersion) && (
+              // Also while its new link is still on the way.
+              (isShared(item) || number !== item.latestVersion) && (
                 <DropdownMenu>
                   <DropdownMenuTrigger
                     render={

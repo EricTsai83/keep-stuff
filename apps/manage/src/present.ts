@@ -59,6 +59,7 @@ export class Presenter {
       ok: true,
       id: itemId,
       visibility: sharing.visibility,
+      sharingRevision: sharing.sharingRevision,
       shareUrl,
       versionUrl,
       manageUrl: this.manageUrl(itemId),

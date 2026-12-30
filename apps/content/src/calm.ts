@@ -10,7 +10,11 @@ export type Calm = "calm" | "still";
  * can neither be prevented nor given back in every browser. So such a page gets this script, with
  * which it can move the focus as long as it has it or somebody presses something in it, and not take
  * it. Nothing `inert` can get the focus, so everything is, for as long as a call lasts that would
- * move it. A dialog has to be that itself. A picture stays that way.
+ * move it. A dialog has to be that itself. A picture stays that way. While the focus goes, Firefox
+ * still says that the page has it, so whoever wants it back then has to wait a moment.
+ *
+ * It also tells the page around it about a press, which may leave the focus out there. Then nothing
+ * else would show that somebody is working in it.
  *
  * Not covered: frames inside the page, and unless it is a picture, a page that goes to the name of a
  * field in itself or in another one of its files. Nothing can get in between there.
@@ -21,8 +25,11 @@ const still=()=>{const root=document.documentElement;if(root)root.inert=true};
 ${mode === "still" ? "still();new MutationObserver(still).observe(document,{childList:true});" : ""}
 let pressed=-1e3;
 for(const type of["pointerdown","mousedown","pointerup","mouseup","touchend","click"])
-addEventListener(type,event=>{if(event.isTrusted)pressed=performance.now()},true);
-addEventListener("blur",()=>pressed=-1e3);
+addEventListener(type,event=>{if(!event.isTrusted)return;pressed=performance.now();
+if(type==="pointerdown"&&top!==window)top.postMessage("keepstuff:pressed","*")},true);
+let leaving=false;
+addEventListener("blur",event=>{if(event.target===window)pressed=-1e3;
+else if(!event.relatedTarget){leaving=true;setTimeout(()=>leaving=false)}},true);
 const may=()=>document.hasFocus()||performance.now()-pressed<1000;
 const guard=(on,names,part)=>{for(const name of names){const was=on.prototype[name];
 if(was)on.prototype[name]=function(...all){
@@ -32,7 +39,8 @@ const quiet=[document.documentElement,...document.querySelectorAll("dialog"),thi
 for(const[one]of quiet)one.inert=true;
 try{return was.apply(this,all)}finally{for(const[one,before]of quiet)one.inert=before}}}};
 for(const one of[HTMLElement,SVGElement,MathMLElement])one.prototype.focus=(was=>function(...all){
-if(may())was.apply(this,all)})(one.prototype.focus);
+const act=()=>{if(may())was.apply(this,all)};
+if(leaving)setTimeout(act);else act()})(one.prototype.focus);
 guard(HTMLElement,["showPopover","togglePopover"]);
 const active="label,form,a,area,[popovertarget],[commandfor]";
 guard(HTMLElement,["click"],active);guard(EventTarget,["dispatchEvent"],active);

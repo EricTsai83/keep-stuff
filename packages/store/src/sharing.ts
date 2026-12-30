@@ -16,7 +16,7 @@ import {
   type SharingDecision,
   tryJournal,
 } from "./journal.ts";
-import { type Actor, getItemState, type ItemState } from "./state.ts";
+import { type Actor, getItemState, type ItemState, isAsSeen, overtaken } from "./state.ts";
 
 /**
  * Changes who can see an item. Sharing requires the version the author reviewed, that nothing
@@ -34,9 +34,7 @@ export const setSharing = Effect.fn("setSharing")(function* (
   const before = yield* getItemState(actor, itemId);
   const seen = input.visibility === "private" ? undefined : input.expectedSharing;
   // The write below only counts as long as this is still so.
-  const isSeen =
-    seen?.revision === before.sharing_revision && seen.visibility === before.visibility;
-  if (seen && !isSeen && visibility !== before.visibility) {
+  if (seen && !isAsSeen(before, seen) && visibility !== before.visibility) {
     return yield* overtaken(before);
   }
   let written = yield* changeSharing(actor, itemId, input, before);
@@ -77,6 +75,7 @@ export const setSharing = Effect.fn("setSharing")(function* (
   }
   return {
     visibility: item.visibility,
+    sharingRevision: item.sharing_revision,
     shareKey: item.public_id,
     latestVersion: item.latest_version,
     journalPending: !journaled,
@@ -87,12 +86,6 @@ const isPending = (item: ItemState) => item.sharing_revision > item.sharing_jour
 /** The number alone can also stay or go down, when the journal turns out to be ahead of D1. */
 const isLaterDecision = (item: ItemState, before: ItemState) =>
   item.sharing_revision > before.sharing_revision || !isSameAccess(item, before);
-/** Not UNAVAILABLE, which asks for the same request again. That would undo the later decision. */
-const overtaken = (item: ItemState) =>
-  new VersionConflict({
-    message: "The sharing was changed in the meantime. Check it first",
-    details: { currentVersion: item.latest_version },
-  });
 
 /**
  * A withdrawal always counts, also of what is private already. After D1 was restored, the journal

@@ -133,8 +133,14 @@ describe("fixed versions", () => {
     expect(folder.headers.get("Location")).toBe(`/calm${own}`);
     const policy = (await get(`/calm${own}`)).headers.get("Content-Security-Policy");
     expect(policy).toContain(`img-src ${ORIGIN}/calm${own} `);
-    const manifest = await get(`/calm${own}manifest.json`);
-    expect(manifest.headers.get("X-Robots-Tag")).toBe("noindex");
+    const indexed = `/a/${await share("calm", "public")}/v/1/manifest.json`;
+    for (const [way, tag] of Object.entries({
+      "": null,
+      "/calm": "noindex",
+      "/still": "noindex",
+    })) {
+      expect((await get(way + indexed)).headers.get("X-Robots-Tag"), way).toBe(tag);
+    }
   });
 
   it("resolves folders and encoded names", async () => {

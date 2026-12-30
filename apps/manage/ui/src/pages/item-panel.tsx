@@ -62,8 +62,9 @@ import {
 
 type Props = {
   item: ItemSummary;
-  /** Not there yet, or the reason why not. */
   versions: readonly VersionSummary[] | undefined;
+  /** All of them are there. If not, `failure` may say why. */
+  isComplete: boolean;
   failure: Error | null;
   retry: () => void;
   back: ReactNode;
@@ -84,7 +85,16 @@ function embedCode(url: string, title: string): string {
   return `<iframe src="${url}" title="${safeTitle}" loading="lazy" sandbox="${WORK_SANDBOX}" referrerpolicy="no-referrer" style="width:100%;height:640px;border:0"></iframe>`;
 }
 
-export function ItemPanel({ item, versions, failure, retry, back, remove, onTitle }: Props) {
+export function ItemPanel({
+  item,
+  versions,
+  isComplete,
+  failure,
+  retry,
+  back,
+  remove,
+  onTitle,
+}: Props) {
   // Follows new versions until the owner picks one.
   const { version } = useRoute();
   const draft = draftAt(item);
@@ -96,7 +106,7 @@ export function ItemPanel({ item, versions, failure, retry, back, remove, onTitl
     shown === latest ||
     (shown === "draft" ? draft : versions?.some((one) => one.version === shown));
   /** Asked for by its address, but never there or not any more. */
-  const gone = !known && (shown === "draft" || !!versions);
+  const gone = !known && (shown === "draft" || isComplete);
   const setPicked = (next: Shown | null) =>
     go({ item: item.id, version: next === latest ? null : next, detail: true }, "replace");
   const bar = useRef<HTMLElement>(null);
@@ -209,7 +219,6 @@ export function ItemPanel({ item, versions, failure, retry, back, remove, onTitl
         toast.success(`v${number} restored as v${latestVersion + 1}`);
       },
       after: land,
-      afterLatest: showLatest,
     });
   };
 
@@ -228,7 +237,7 @@ export function ItemPanel({ item, versions, failure, retry, back, remove, onTitl
       });
     }
     // Only the full list says what else would be open to others.
-    if (!versions) return;
+    if (!versions || !isComplete) return;
     const done = ({ shareUrl }: ShareResult) => {
       const copyLink = {
         // The button at the top may be copying an older version.
@@ -249,7 +258,6 @@ export function ItemPanel({ item, versions, failure, retry, back, remove, onTitl
       ...shareQuestion(item, versions, next, done),
       rest,
       refresh,
-      afterLatest: showLatest,
     });
   };
 
@@ -258,7 +266,6 @@ export function ItemPanel({ item, versions, failure, retry, back, remove, onTitl
       ...deleteQuestion(item),
       rest,
       refresh,
-      afterLatest: showLatest,
       done: () => {
         remove();
         toast.success(`Deleted: “${item.title}”`);
@@ -320,7 +327,7 @@ export function ItemPanel({ item, versions, failure, retry, back, remove, onTitl
                 </DropdownMenuTrigger>
               </Hint>
               <DropdownMenuContent align="end" className="w-56">
-                {versions?.[0]?.versionUrl && (
+                {isComplete && versions?.[0]?.versionUrl && (
                   <DropdownMenuItem
                     onClick={() =>
                       copy(embedCode(versions[0]?.versionUrl ?? "", item.title), "Embed code")
@@ -525,7 +532,7 @@ export function ItemPanel({ item, versions, failure, retry, back, remove, onTitl
                   <SelectItem
                     key={value}
                     value={value}
-                    disabled={value !== "private" && (frozen || !versions)}
+                    disabled={value !== "private" && (frozen || !isComplete)}
                     className="py-1.5"
                   >
                     <span className="flex gap-2">
@@ -547,7 +554,7 @@ export function ItemPanel({ item, versions, failure, retry, back, remove, onTitl
                   : "You can share it once it is published. Ask your agent to publish this draft."}
             </p>
           </section>
-          {versions ? (
+          {versions && isComplete ? (
             <History
               item={item}
               versions={versions}
@@ -579,6 +586,7 @@ export function ItemPanel({ item, versions, failure, retry, back, remove, onTitl
       <Confirm
         question={question}
         close={() => setQuestion(null)}
+        showLatest={showLatest}
         latestNote={
           isCostly && "The page in the preview starts over then, without what you did there."
         }

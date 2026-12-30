@@ -37,7 +37,7 @@ import {
   touched,
   VISIBILITY,
 } from "../library.ts";
-import { forget, isNewer, newest, useItem, useItems, useMaintenance } from "../queries.ts";
+import { forget, together, useCatchUp, useItem, useItems, useMaintenance } from "../queries.ts";
 import { closeItem, go, useRoute } from "../route.ts";
 import { FirstSteps } from "./first-steps.tsx";
 import { ItemPanel } from "./item-panel.tsx";
@@ -85,20 +85,6 @@ function focusItem(item: HTMLElement) {
 let left: string | null = null;
 /** The page was opened from the list, not with the button. */
 let fromRow = false;
-
-/** Asks again for what is older than `known`, but only once, as it may stay that way. */
-function useCatchUp(
-  known: ItemSummary | false,
-  { isFetching, refetch }: { isFetching: boolean; refetch: () => unknown },
-) {
-  const state = known && `${known.id} ${known.updatedAt} ${known.sharingRevision}`;
-  const asked = useRef<typeof state>(false);
-  useEffect(() => {
-    if (!state || isFetching || asked.current === state) return;
-    asked.current = state;
-    refetch();
-  }, [state, isFetching, refetch]);
-}
 
 export function Library() {
   const { item: id, detail, version } = useRoute();
@@ -159,18 +145,12 @@ export function Library() {
   const openId = id ?? found[0]?.id ?? null;
   const summary = all.find((item) => item.id === openId);
   const detailed = useItem(openId);
-  const selected = isGone(detailed.error) ? undefined : newest(summary, detailed.data);
-  // The list may know a version that the history doesn't have yet, or that its links have changed.
-  // Sharing then has to wait: the question says what else would be open to others.
-  const isBehind =
-    !!selected &&
-    !!detailed.data &&
-    (detailed.data.latestVersion !== selected.latestVersion ||
-      detailed.data.sharingRevision !== selected.sharingRevision);
-  const versions = isBehind ? undefined : detailed.data?.versions;
-  useCatchUp(isBehind && selected, detailed);
-  // The other way round, the row would go on saying who could see the item before.
-  useCatchUp(!!summary && !!selected && isNewer(selected, summary) && selected, items);
+  const known = together(summary, detailed.data);
+  const { versions, isComplete } = known;
+  const selected = isGone(detailed.error) ? undefined : known.item;
+  useCatchUp(selected && known.itemBehind, detailed);
+  // Or the row would go on saying who could see the item before.
+  useCatchUp(selected && known.listBehind, items);
   const listed = found.some((item) => item.id === openId);
   /** Which item was seen in the list as it is now. */
   const seenHere = useRef<string | null>(null);
@@ -347,6 +327,8 @@ export function Library() {
     );
 
   const loading = items.isPending;
+  /** Nothing is known about the others, so the list is not empty. */
+  const failed = !items.data && items.error;
   return (
     <Shell hideHeader={detail} self={shell}>
       <main
@@ -440,8 +422,8 @@ export function Library() {
                 role="status"
                 className="ml-auto shrink-0 px-2.5 text-[0.8125rem] whitespace-nowrap text-muted-foreground tabular-nums"
               >
-                {!loading && (narrowed ? `${found.length} of ${all.length}` : all.length)}
-                <span className="sr-only"> items</span>
+                {items.data && (narrowed ? `${found.length} of ${all.length}` : all.length)}
+                {items.data && <span className="sr-only"> items</span>}
               </span>
             </div>
           </div>
@@ -452,7 +434,7 @@ export function Library() {
             onKeyDown={move}
             className="min-h-0 flex-1 scroll-py-1 overflow-auto px-2 pt-1 pb-3 tight:flex-none tight:overflow-visible [scrollbar-width:thin]"
           >
-            {selected && !listed && !loading && (
+            {selected && !listed && items.data && (
               <p className="px-2 pb-2 text-[0.8125rem] text-muted-foreground max-two:hidden">
                 The open item isn’t in this list.
               </p>
@@ -467,6 +449,8 @@ export function Library() {
             )}
             {loading ? (
               <ListPlaceholder view={view} />
+            ) : failed ? (
+              <Failure error={failed} retry={() => items.refetch()} />
             ) : all.length === 0 ? (
               <Message
                 icon={<FileX />}
@@ -614,6 +598,7 @@ export function Library() {
               key={selected.id}
               item={selected}
               versions={versions}
+              isComplete={isComplete}
               failure={detailed.error}
               retry={() => detailed.refetch()}
               onTitle={setHeading}

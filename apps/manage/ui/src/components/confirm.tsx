@@ -30,19 +30,21 @@ export type Question = {
   after?: () => void;
   /** Where to go when the button that asked is gone. */
   rest?: () => HTMLElement | null | undefined;
-  /** The same as `after`, for whoever wants to see what is new after `refresh`. */
-  afterLatest?: () => void;
 };
+
+const soon = () => new Promise((resolve) => setTimeout(resolve, 2000));
 
 type ConfirmProps = {
   question: Question | null;
   close: () => void;
-  /** What looking at the latest would cost. */
+  /** For whoever wants to see what is new after `refresh`, as it is known then. */
+  showLatest?: () => void;
+  /** What that would cost. */
   latestNote?: string | false;
 };
 
 /** Asks before anything that others see or that cannot be undone. Closing it changes nothing. */
-export function Confirm({ question, close, latestNote }: ConfirmProps) {
+export function Confirm({ question, close, showLatest, latestNote }: ConfirmProps) {
   // Keeps the words in place while the dialog fades out.
   const [last, setLast] = useState(question);
   const [busy, setBusy] = useState(false);
@@ -93,8 +95,8 @@ export function Confirm({ question, close, latestNote }: ConfirmProps) {
       }, 200);
     } catch (failure) {
       // First, so that nobody decides about what is out of date, and the question can say what it
-      // would cost to go on.
-      if (isConflict(failure)) await question?.refresh?.();
+      // would cost to go on. An outage must not hold it up.
+      if (isConflict(failure)) await Promise.race([question?.refresh?.(), soon()]);
       setError(failure as Error);
     } finally {
       setBusy(false);
@@ -155,7 +157,7 @@ export function Confirm({ question, close, latestNote }: ConfirmProps) {
               <AlertDialogAction
                 onClick={() => {
                   close();
-                  goOn(last?.afterLatest);
+                  goOn(showLatest);
                 }}
               >
                 Show the latest

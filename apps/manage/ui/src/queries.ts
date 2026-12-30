@@ -3,8 +3,12 @@ import {
   type ItemSummary,
   PREVIEW_LIFETIME_SECONDS,
   type PreviewTarget,
+  type PublishResult,
+  type ShareResult,
+  type VersionSummary,
 } from "@keepstuff/core";
-import { QueryClient, useQuery } from "@tanstack/react-query";
+import { QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { ApiError, api } from "./api.ts";
 
 export const queryClient = new QueryClient({
@@ -18,8 +22,14 @@ export const queryClient = new QueryClient({
   },
 });
 
-export const useItems = () =>
-  useQuery({ queryKey: ["items"], queryFn: ({ signal }) => api.listItems(signal) });
+const ITEMS = queryOptions({
+  queryKey: ["items"],
+  queryFn: ({ signal }) => api.listItems(signal),
+});
+export const useItems = () => useQuery(ITEMS);
+/** What the list said about an item, without asking for the whole library. */
+export const useListed = (id: string) =>
+  useQuery({ ...ITEMS, enabled: false }).data?.find((item) => item.id === id);
 
 export const useItem = (id: string | null) =>
   useQuery({
@@ -79,11 +89,11 @@ export function forget(id: string) {
 const isShareNewer = (one: ItemSummary, other: ItemSummary) =>
   (one.sharingRevision ?? 0) > (other.sharingRevision ?? 0);
 /** Whether `one` says something that `other` does not know yet. */
-export const isNewer = (one: ItemSummary, other: ItemSummary) =>
+const isNewer = (one: ItemSummary, other: ItemSummary) =>
   one.updatedAt > other.updatedAt || isShareNewer(one, other);
 
 /** The list and the item are fetched on their own, so either can be the newer one. */
-export function newest(summary: ItemSummary | undefined, detail: ItemDetail | undefined) {
+function newest(summary: ItemSummary | undefined, detail: ItemDetail | undefined) {
   if (!summary || !detail) return detail ?? summary;
   const latest = summary.updatedAt > detail.updatedAt ? summary : detail;
   // Sharing does not count as an update of the page. It has a number of its own.
@@ -91,4 +101,73 @@ export function newest(summary: ItemSummary | undefined, detail: ItemDetail | un
     ? summary
     : detail;
   return { ...latest, visibility, sharingRevision, shareUrl };
+}
+
+/** Everything that is known about an item, and what is behind and has to be asked for again. */
+export function together(summary: ItemSummary | undefined, detail: ItemDetail | undefined) {
+  const item = newest(summary, detail);
+  const isOutdated = !!detail && !!item && detail.sharingRevision !== item.sharingRevision;
+  /** Without versions that are only in the list so far. */
+  const isComplete = !!detail && detail.latestVersion === item?.latestVersion;
+  return {
+    item,
+    // A version stays what it is, but its link may not work any more.
+    versions: isOutdated
+      ? detail.versions.map((version) => ({ ...version, versionUrl: null }))
+      : detail?.versions,
+    isComplete,
+    itemBehind: !!detail && (!isComplete || isOutdated) && item,
+    listBehind: !!summary && !!item && isNewer(item, summary) && item,
+  };
+}
+
+/** Asks again for what is older than `known`, but only once, as it may stay that way. */
+export function useCatchUp(
+  known: ItemSummary | false | undefined,
+  { isFetching, refetch }: { isFetching: boolean; refetch: () => unknown },
+) {
+  const state = known && `${known.id} ${known.updatedAt} ${known.sharingRevision}`;
+  const asked = useRef<typeof state>(false);
+  useEffect(() => {
+    if (!state || isFetching || asked.current === state) return;
+    asked.current = state;
+    refetch();
+  }, [state, isFetching, refetch]);
+}
+
+/** Writes down what a change has brought. Asking for it afterwards may fail. */
+function settle(id: string, known: Partial<ItemSummary>, versions: ItemDetail["versions"] | null) {
+  queryClient.setQueryData<ItemSummary[]>(["items"], (all) =>
+    all?.map((item) => (item.id === id ? { ...item, ...known } : item)),
+  );
+  queryClient.setQueryData<ItemDetail>(
+    ["item", id],
+    (item) => item && { ...item, ...known, versions: versions ?? item.versions },
+  );
+}
+
+const versionsOf = (id: string) =>
+  queryClient.getQueryData<ItemDetail>(["item", id])?.versions ?? null;
+
+export async function shared(result: ShareResult) {
+  const { id, visibility, shareUrl, sharingRevision, versionUrl } = result;
+  // The links of the others come with the next answer.
+  const versions = versionsOf(id)?.map((one, i) => ({ ...one, versionUrl: i ? null : versionUrl }));
+  settle(id, { visibility, shareUrl, sharingRevision }, versions ?? null);
+  await refresh();
+}
+
+export async function restored(old: VersionSummary, result: PublishResult) {
+  const { id, version, publishedAt, versionUrl } = result;
+  const { title } = old;
+  const versions = versionsOf(id);
+  settle(
+    id,
+    {
+      ...{ title, publishedAt, latestVersion: version, updatedAt: publishedAt },
+      ...{ hasUnpublishedChanges: false, draft: undefined },
+    },
+    versions && [{ ...old, version, publishedAt, versionUrl }, ...versions],
+  );
+  await refresh();
 }

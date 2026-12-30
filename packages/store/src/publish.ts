@@ -1,5 +1,6 @@
 import {
   DraftConflict,
+  type ExpectedSharing,
   fingerprint,
   type PublishInput,
   VersionConflict,
@@ -11,7 +12,15 @@ import { getDraftContent, insertItem } from "./drafts.ts";
 import { assertFilesReady, fileRows, filesParameter } from "./files.ts";
 import { getVersion } from "./items.ts";
 import { journalVersion, tryJournal } from "./journal.ts";
-import { type Actor, explainFailure, findItemState, getItemState, now } from "./state.ts";
+import {
+  type Actor,
+  explainFailure,
+  findItemState,
+  getItemState,
+  isAsSeen,
+  now,
+  overtaken,
+} from "./state.ts";
 
 export type PublishedVersion = { version: number; publishedAt: string; journalPending: boolean };
 
@@ -38,10 +47,12 @@ export const restoreVersion = Effect.fn("restoreVersion")(function* (
   itemId: string,
   version: number,
   expectedVersion: number,
+  expectedSharing: ExpectedSharing | null = null,
 ) {
   yield* getItemState(actor, itemId);
   const { title, summary, tags, files } = yield* getVersion(actor, itemId, version);
-  return yield* publishContent(actor, itemId, expectedVersion, { title, summary, tags, files });
+  const content = { title, summary, tags, files };
+  return yield* publishContent(actor, itemId, expectedVersion, content, null, expectedSharing);
 });
 
 const publishContent = Effect.fn("publishContent")(function* (
@@ -50,6 +61,7 @@ const publishContent = Effect.fn("publishContent")(function* (
   expectedVersion: number,
   content: VersionContent,
   draftRevision: number | null = null,
+  expectedSharing: ExpectedSharing | null = null,
 ) {
   const version = expectedVersion + 1;
   const contentFingerprint = yield* fingerprint(content);
@@ -80,6 +92,7 @@ const publishContent = Effect.fn("publishContent")(function* (
         details: { currentRevision: item?.draft_revision ?? 0 },
       });
     }
+    if (item && expectedSharing && !isAsSeen(item, expectedSharing)) return yield* overtaken(item);
     yield* assertFilesReady(content.files);
     return null;
   });
@@ -98,7 +111,8 @@ const publishContent = Effect.fn("publishContent")(function* (
        VALUES (?1, ?2, (SELECT workspace_id FROM items
                         WHERE id = ?1 AND workspace_id = ?3 AND deleted_at IS NULL
                           AND latest_version = ?2 - 1
-                          AND (?4 IS NULL OR draft_revision = ?4)),
+                          AND (?4 IS NULL OR draft_revision = ?4)
+                          AND (?11 IS NULL OR (sharing_revision = ?11 AND visibility = ?12))),
                ?5, ?6, ?7, ?8, ?9, ?10)`,
       itemId,
       version,
@@ -110,6 +124,8 @@ const publishContent = Effect.fn("publishContent")(function* (
       contentFingerprint,
       actor.name,
       publishedAt,
+      expectedSharing?.revision ?? null,
+      expectedSharing?.visibility ?? null,
     ],
     [
       `INSERT INTO version_files (item_id, version, kind, path, sha256, media_type)

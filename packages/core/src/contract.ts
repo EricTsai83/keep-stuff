@@ -121,6 +121,8 @@ export const PublishInput = Schema.Union([
   Schema.Struct({ expectedVersion: Counter, content: VersionContent }),
   Schema.Struct({ expectedVersion: Counter, draftRevision: Position }),
 ]);
+/** The last decision about sharing that the author knew of. */
+const ExpectedSharing = Schema.Struct({ revision: Counter, visibility: VisibilitySchema });
 export const ShareInput = Schema.Union([
   Schema.Struct({ visibility: Schema.Literal("private") }),
   Schema.Struct({
@@ -129,10 +131,7 @@ export const ShareInput = Schema.Union([
       message: `must be one of ${VISIBILITIES.join(", ")}`,
     }),
     expectedVersion: Position,
-    /** The last decision about sharing when that was reviewed. */
-    expectedSharing: Schema.optional(
-      Schema.Struct({ revision: Counter, visibility: VisibilitySchema }),
-    ),
+    expectedSharing: Schema.optional(ExpectedSharing),
   }),
 ]);
 export const DeleteItemInput = Schema.Struct({
@@ -140,7 +139,11 @@ export const DeleteItemInput = Schema.Struct({
   expectedDraftRevision: Counter,
 });
 export const WithdrawItemInput = Schema.Struct({ itemId: ItemId });
-export const RestoreVersionInput = Schema.Struct({ expectedVersion: Position });
+export const RestoreVersionInput = Schema.Struct({
+  expectedVersion: Position,
+  /** Whoever can see the item sees the restored version at once. */
+  expectedSharing: Schema.optional(ExpectedSharing),
+});
 export const CreatePreviewInput = Schema.Struct({
   type: Schema.Literals(["version", "draft"]),
   number: Position,
@@ -181,6 +184,7 @@ export type FileRef = typeof FileRef.Type;
 export type VersionContent = typeof VersionContent.Type;
 export type SaveDraftInput = typeof SaveDraftInput.Type;
 export type PublishInput = typeof PublishInput.Type;
+export type ExpectedSharing = typeof ExpectedSharing.Type;
 export type ShareInput = typeof ShareInput.Type;
 export type DeleteItemInput = typeof DeleteItemInput.Type;
 export type ListItemsInput = typeof ListItemsInput.Type;
@@ -341,6 +345,7 @@ export const ShareResult = Schema.Struct({
   ok: Ok,
   id: Schema.String,
   visibility: VisibilitySchema,
+  sharingRevision: Schema.optional(Schema.Int),
   shareUrl: NullableString,
   versionUrl: NullableString,
   manageUrl: Schema.String,
