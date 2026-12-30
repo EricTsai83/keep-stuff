@@ -282,6 +282,7 @@ keepstuff skill install                               # 安裝或更新 Agent Sk
 - 不代為執行專案的安裝或建置指令。框架專案先由作者或 Agent 建置，再把成品作為輸入。
 - `--json` 的結果寫到 stdout，進度寫到 stderr，失敗時回傳非零退出碼。輸出不含憑證。
 - Skill 編譯在 CLI 裡，兩者一起更新。安裝的檔案由 CLI 管理，更新時直接取代。CLI 偵測 Claude Code 與 Codex，並記住另外指定的資料夾，一次更新全部。不做成 plugin，因為 plugin 與 CLI 分開更新，版本會對不上。過期時只提醒，由使用者決定何時更新。
+- CLI 發布到 npm，與網站分開更新。`/api/v1` 因此只做相容的改變，並且先部署網站，再發布 CLI。依賴全部打包進單一檔案，安裝時不會帶入其他 package。規則見[發布 CLI](releasing.md)。
 - **CLI 與 token API 不提供刪除功能。**
 
 已用連結分享的作品發布 v2 後，回傳以下資訊：

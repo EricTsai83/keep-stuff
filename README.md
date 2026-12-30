@@ -33,7 +33,7 @@ pnpm dev
 KeepStuff is at <http://localhost:8788>. Create a token under Settings, then publish an HTML file of your own from a second terminal:
 
 ```sh
-pnpm --filter @keepstuff/cli build
+pnpm --filter keepstuff build
 apps/cli/dist/keepstuff.js login --url http://localhost:8788
 apps/cli/dist/keepstuff.js publish ./page.html
 ```
@@ -68,7 +68,7 @@ Two Cloudflare Workers share a D1 database and an R2 bucket. One host name serve
 | `packages/store` | All database and bucket access: versions, sharing, deletion, journal, rebuild    |
 | `apps/content`   | Read-only Worker for share pages, the public list and author-made pages          |
 | `apps/manage`    | API, management UI and scheduled work                                            |
-| `apps/cli`       | The `keepstuff` command                                                          |
+| `apps/cli`       | The `keepstuff` command, [released on npm](docs/releasing.md)                    |
 | `e2e`            | Browser tests in Chromium, Firefox and WebKit                                    |
 
 [System design](docs/system-design.md) (in Chinese) explains the decisions behind it.
