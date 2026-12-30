@@ -167,7 +167,7 @@ keepstuff export --out ~/Backups/keepstuff
 | R2 或整個帳號遺失           | B．重新部署後匯入異地備份 |
 | 管理介面顯示有檔案遺失      | C．匯入異地備份補回檔案   |
 
-管理介面顯示 backup records are waiting 時，先等它完成再還原，否則已停止分享或刪除的作品可能重新出現。
+管理介面的 Settings 顯示 backup records are waiting 時，先等它完成再還原，否則已停止分享或刪除的作品可能重新出現。
 
 **A．還原資料庫**
 

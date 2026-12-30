@@ -90,8 +90,9 @@ function offer(version) {
   // In place of the date, so that the page below never moves.
   notice.textContent = `v${version.version} is out. Updating restarts the page.`;
   notice.title = notice.textContent;
-  byId("copy-label").textContent = "Copy latest link";
   updateButton.hidden = false;
+  // It is about to become invisible.
+  if (document.activeElement === byId("fixed")) updateButton.focus();
 }
 
 /** Readers choose when to switch, because switching resets whatever they were doing. */
@@ -108,8 +109,8 @@ function showNewest() {
   localizeTimes();
   byId("fixed").setAttribute("href", newest.url);
   byId("fixed").title = `Open v${newest.version} only`;
-  byId("copy-label").textContent = "Copy link";
-  notice.replaceChildren();
+  notice.textContent = "";
+  notice.title = "";
   updateButton.hidden = true;
   // The button that was pressed is gone.
   showWork(newest.url).focus();
@@ -131,9 +132,8 @@ function showWork(url) {
 function withdraw() {
   withdrawn = true;
   byId("work").remove();
-  byId("facts").remove();
   copyButton.remove();
-  notice.parentElement?.remove();
+  document.querySelector(".state")?.remove();
   const strong = document.createElement("strong");
   strong.textContent = "This page isn’t available";
   const gone = byId("gone");

@@ -149,10 +149,11 @@ export function Library() {
   const fits = (item: ItemSummary) => FILTERS[filter]?.(item) && matches(item, text);
   const compare = ORDERS[order];
   const found = all.filter(fits).sort(compare);
-  // The first one, and still that one when something newer comes in above it.
+  // The first one, and still that one when something newer comes in above it, or when a new version
+  // does not fit the search any more.
   const asked = [filter, order, text].join();
   const [first, setFirst] = useState({ asked, id: "" });
-  if (!found.some((item) => item.id === first.id) || first.asked !== asked) {
+  if (!all.some((item) => item.id === first.id) || first.asked !== asked) {
     const next = found[0]?.id ?? "";
     if (first.id !== next || first.asked !== asked) setFirst({ asked, id: next });
   }

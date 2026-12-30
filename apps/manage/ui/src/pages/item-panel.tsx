@@ -17,6 +17,7 @@ import { Confirm, type Question } from "../components/confirm.tsx";
 import { CopyButton, copy } from "../components/copy.tsx";
 import { Hint } from "../components/hint.tsx";
 import { RetryButton } from "../components/message.tsx";
+import { Swap } from "../components/news.tsx";
 import { Page } from "../components/page-frame.tsx";
 import { usePlace } from "../components/place.ts";
 import { Line } from "../components/placeholder.tsx";
@@ -195,19 +196,32 @@ export function ItemPanel({
   const lost = gone && !isBehind;
   const seen = isBehind ? held : now;
   const [again, setAgain] = useState<(() => void) | null>(null);
-  /** What the bar says instead, and offers. It is always there, so nothing below or above moves. */
+  /** Both take away the button that was pressed. */
+  const inBar = (label: string, act: () => void) => (
+    <Button
+      size="sm"
+      onClick={() => {
+        act();
+        bar.current?.focus();
+      }}
+    >
+      {label}
+    </Button>
+  );
+  /** What the bar says instead. */
   const news = frozen
     ? null
     : isBehind
       ? {
           text: newsOf(gone ? latest : shown),
-          label: "Update",
-          act: () => {
+          button: inBar("Update", () => {
             if (gone) setPicked(null);
             setHeld(null);
-          },
+          }),
         }
-      : again && !lost && { text: LATE, label: "Reload", act: again };
+      : again && !lost
+        ? { text: LATE, button: inBar("Reload", again) }
+        : null;
   useEffect(() => onTitle(seen.title), [onTitle, seen.title]);
   /** An older draft is not in the history any more. The one that is there would open the new one. */
   const marked = isBehind && seen.shown === "draft" ? null : seen.shown;
@@ -434,15 +448,13 @@ export function ItemPanel({
             tabIndex={-1}
             className={cn(
               // As high as with buttons, so nothing below moves when they come and go.
-              "flex min-h-[calc(2.5rem+1px)] flex-wrap items-center gap-x-2 border-t max-two:min-h-[calc(3.25rem+1px)] pointer-coarse:min-h-[calc(3.25rem+1px)] px-3 py-1.5 text-[0.8125rem] outline-none focus-visible:rounded-b-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+              "flex min-h-[calc(2.5rem+1px)] items-center border-t max-two:min-h-[calc(3.25rem+1px)] pointer-coarse:min-h-[calc(3.25rem+1px)] py-1.5 pr-1 pl-3 text-[0.8125rem] outline-none focus-visible:rounded-b-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
               shown === latest && !news ? "bg-side text-muted-foreground" : "bg-accent",
             )}
           >
-            <span role="status" className={cn(news && "min-w-0 flex-1 truncate")}>
-              {news ? (
-                <span title={news.text}>{news.text}</span>
-              ) : (
-                <>
+            <Swap news={news} className="flex-1">
+              <div className="flex flex-wrap items-center gap-x-2">
+                <span role="status">
                   <span
                     className={cn("font-medium text-foreground", seen.shown !== "draft" && "fact")}
                   >
@@ -473,50 +485,40 @@ export function ItemPanel({
                       <span className="hidden @min-[32rem]:inline"> can see this</span>
                     </span>
                   )}
-                </>
-              )}
-            </span>
-            <span className="-mr-2 ml-auto flex @md:gap-1 max-[14rem]:flex-wrap max-[14rem]:justify-end">
-              {news ? (
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    news.act();
-                    bar.current?.focus();
-                  }}
-                >
-                  {news.label}
-                </Button>
-              ) : shown !== latest ? (
-                <>
-                  {shown !== "draft" && !lost && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={frozen || !versions}
-                      onClick={() => restore(shown)}
-                    >
-                      Restore…
+                </span>
+                <span className="ml-auto flex @md:gap-1 max-[14rem]:flex-wrap max-[14rem]:justify-end">
+                  {shown !== latest ? (
+                    <>
+                      {shown !== "draft" && !lost && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={frozen || !versions}
+                          onClick={() => restore(shown)}
+                        >
+                          Restore…
+                        </Button>
+                      )}
+                      <Button variant="ghost" size="sm" onClick={() => pickInBar(null)}>
+                        Back to {nameOf(latest)}
+                      </Button>
+                    </>
+                  ) : fixed && shared ? (
+                    // Asked for by its number, so the buttons above lead to this version for good.
+                    <Button variant="ghost" size="sm" onClick={() => pickInBar(null)}>
+                      Use main link
                     </Button>
+                  ) : (
+                    latestVersion > 0 &&
+                    draft && (
+                      <Button variant="ghost" size="sm" onClick={() => pickInBar("draft")}>
+                        View draft
+                      </Button>
+                    )
                   )}
-                  <Button variant="ghost" size="sm" onClick={() => pickInBar(null)}>
-                    Back to {nameOf(latest)}
-                  </Button>
-                </>
-              ) : fixed && shared ? (
-                // Asked for by its number, so the buttons above lead to this version for good.
-                <Button variant="ghost" size="sm" onClick={() => pickInBar(null)}>
-                  Use main link
-                </Button>
-              ) : (
-                latestVersion > 0 &&
-                draft && (
-                  <Button variant="ghost" size="sm" onClick={() => pickInBar("draft")}>
-                    View draft
-                  </Button>
-                )
-              )}
-            </span>
+                </span>
+              </div>
+            </Swap>
           </figcaption>
         </figure>
 

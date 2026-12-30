@@ -107,7 +107,7 @@ type PageProps = {
   className?: string;
   /** Shown next to other things, whose focus it may not take while it loads. */
   calm?: boolean;
-  /** From now on it can be seen. */
+  /** From now on it can be seen. On a phone it may load behind the list. */
   onShow?: () => void;
   /** Somebody pressed something in there. */
   onPress?: () => void;
@@ -139,6 +139,8 @@ export function Page({
   const name = `${id} ${target.type} ${target.number}`;
   const [held, setHeld] = useState({ name: "", url: "" });
   const [ready, setReady] = useState("");
+  /** Could be seen, so it stays. */
+  const [seen, setSeen] = useState("");
   const frame = useRef<HTMLIFrameElement>(null);
   const pressed = useRef(onPress);
   useEffect(() => {
@@ -178,14 +180,27 @@ export function Page({
     return () => listening.abort();
   }, []);
   const isOther = held.name !== name;
-  const isLate = !isOther && !!url && url !== held.url;
+  const isLate = !isOther && !!url && url !== held.url && seen === held.url;
   const renew = () => url && setHeld({ name, url });
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when there is another address.
   useEffect(() => onLate?.(isLate ? renew : null), [isLate, url]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when there is another address.
   useEffect(() => {
-    if (isOther) renew();
+    if (isOther || seen !== held.url) renew();
   }, [name, url]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when there is another page.
+  useEffect(() => {
+    // Another address may be on its way for one that was waiting out of sight for long.
+    if (!frame.current || ready !== held.url || url !== held.url) return;
+    const watch = new ResizeObserver(([entry]) => {
+      if (!entry?.contentRect.width) return;
+      watch.disconnect();
+      setSeen(held.url);
+      onShow?.();
+    });
+    watch.observe(frame.current);
+    return () => watch.disconnect();
+  }, [held.url, ready, url]);
 
   // What had the focus was the button that asked for this, or the page before.
   const first = useRef("");
@@ -211,10 +226,7 @@ export function Page({
         title={title}
         sandbox={WORK_SANDBOX}
         referrerPolicy="no-referrer"
-        onLoad={() => {
-          setReady(held.url);
-          onShow?.();
-        }}
+        onLoad={() => setReady(held.url)}
         // Nobody should type where they cannot see it.
         inert={ready !== held.url}
         // Not `hidden`, as some pages measure themselves while they load.

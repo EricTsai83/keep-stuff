@@ -67,8 +67,8 @@ export function problemsOf(status: SystemStatus | undefined): Problem[] {
   if (pendingRecords > 0) {
     const them = pendingRecords === 1 ? "it is" : "they are";
     problems.push({
+      // Only in the settings, where a restore begins. Each publication waits for a moment, too.
       name: "pending",
-      everywhere: true,
       title: `${count(pendingRecords, "backup record is", "backup records are")} waiting.`,
       text: `KeepStuff tries again every hour. Don’t restore the database until ${them} done.`,
     });
