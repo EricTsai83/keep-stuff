@@ -1,5 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
-import { CONTENT_ORIGIN, SITE_ORIGIN } from "./addresses.ts";
+import { SITE_ORIGIN } from "./addresses.ts";
 
 export default defineConfig({
   testDir: "tests",
@@ -34,7 +34,8 @@ export default defineConfig({
   ],
   webServer: {
     command: "node server.ts",
-    url: `${CONTENT_ORIGIN}/_keepstuff/site.css`, // The last one to start.
+    // The content host starts last, and this is what the site gets from it.
+    url: `${SITE_ORIGIN}/_keepstuff/site.css`,
     ignoreHTTPSErrors: true,
     timeout: 90_000,
     gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },

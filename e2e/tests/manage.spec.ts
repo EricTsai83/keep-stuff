@@ -202,32 +202,39 @@ test("what is published or saved meanwhile does not take a page away", async ({
 });
 
 /** Long enough for a new address of a preview, and for asking what is new. */
-const later = async (...pages: [Page, ...Page[]]) => {
-  await pages[0].waitForTimeout(1100); // An address made in the same second is the same one.
-  await pages[0].clock.fastForward("56:00"); // All pages of a context share the clock.
-  const look = () => {
+const later = async (page: Page) => {
+  await page.waitForTimeout(1100); // An address made in the same second is the same one.
+  await page.clock.fastForward("56:00");
+  await page.evaluate(() => {
     document.dispatchEvent(new Event("visibilitychange"));
     window.dispatchEvent(new Event("visibilitychange"));
-  };
-  await Promise.all(pages.map((page) => page.evaluate(look)));
+  });
 };
 /** Where the management site asks for the address of a page. */
 const PREVIEWS = /\/api\/.*preview/;
 const whole = (page: Page) => page.locator("[data-part=preview] iframe, main > iframe, #work");
 const update = (page: Page) => page.getByRole("button", { name: "Update", exact: true });
 
-test("a page that somebody reads stays where it is", async ({ page, cli, word, writePage }) => {
-  const long = '<p style="height:200rem"></p>';
-  const { id } = await cli.create(await writePage(`${word} 一`, long));
-  const { shareUrl } = await cli.share(id, "link");
-  await page.clock.install();
-  let version = 1;
-  for (const place of ["/", `/artifact/${id}`, `/artifact/${id}/read`, shareUrl]) {
-    await page.goto(place);
-    if (place === "/") await page.getByRole("searchbox").fill(word);
+for (const place of ["the list", "the panel", "full size", "the share link"])
+  test(`a page that somebody reads stays where it is, ${place}`, async ({
+    page,
+    cli,
+    word,
+    writePage,
+  }) => {
+    const long = '<p style="height:200rem"></p>';
+    const { id } = await cli.create(await writePage(`${word} 一`, long));
+    const { shareUrl } = await cli.share(id, "link");
+    const isListed = place === "the list";
+    await page.clock.install();
+    if (isListed) {
+      await page.goto("/");
+      await find(page, word);
+    } else if (place === "the share link") await page.goto(shareUrl);
+    else await page.goto(`/artifact/${id}${place === "full size" ? "/read" : ""}`);
     const frame = whole(page);
     const work = frame.contentFrame();
-    await expect(work.getByRole("heading")).toHaveText(version === 1 ? `${word} 一` : `${version}`);
+    await expect(work.getByRole("heading")).toHaveText(`${word} 一`);
     await expect(frame).toHaveCSS("opacity", "1");
     await page.evaluate(() => document.fonts.ready);
     // Without a press, as somebody does who only reads.
@@ -235,33 +242,30 @@ test("a page that somebody reads stays where it is", async ({ page, cli, word, w
     await root.evaluate((html) => html.scrollTo(0, 300));
     const box = await frame.boundingBox();
 
-    if (place !== shareUrl) {
+    if (place !== "the share link") {
       await later(page);
       await expect(page.getByText("Open for a while")).toBeVisible();
-      expect(await frame.boundingBox(), place).toEqual(box);
+      expect(await frame.boundingBox()).toEqual(box);
     }
-    if (place === "/") {
+    if (isListed) {
       await cli.create(await writePage(`${word} 新來的`));
       await later(page);
       await expect(rows(page)).toHaveCount(2);
     }
     // It does not fit what was searched for any more.
-    const next = await writePage(`${version + 1}`, long);
-    const names = ["--title", `${version + 1}`, "--expected-version", String(version)];
-    await cli.run("publish", next, "--id", id, ...names);
-    version++;
+    const names = ["--id", id, "--title", "二", "--expected-version", "1"];
+    await cli.run("publish", await writePage("二", long), ...names);
     await later(page);
-    const news = page.getByText(`v${version} is out`);
+    const news = page.getByText("v2 is out");
     await expect(news).toBeVisible();
-    expect(await frame.boundingBox(), place).toEqual(box);
-    expect(await root.evaluate((html) => html.scrollTop), place).toBe(300);
+    expect(await frame.boundingBox()).toEqual(box);
+    expect(await root.evaluate((html) => html.scrollTop)).toBe(300);
     await update(page).click();
-    await expect(work.getByRole("heading")).toHaveText(`${version}`);
+    await expect(work.getByRole("heading")).toHaveText("二");
     await expect(news).toHaveCount(0);
-    await expect(page.getByTitle(`v${version} is out`)).toHaveCount(0);
-    expect(await frame.boundingBox(), place).toEqual(box);
-  }
-});
+    await expect(page.getByTitle("v2 is out")).toHaveCount(0);
+    expect(await frame.boundingBox()).toEqual(box);
+  });
 
 /** A place where it is about noon, so that "today" stays that while the clock runs ahead. */
 const noon = 12 - new Date().getUTCHours();
@@ -278,39 +282,45 @@ for (const [title, place] of TITLES.flatMap((title) =>
   }) => {
     const { id } = await cli.create(await writePage(title));
     const { shareUrl } = await cli.share(id, "link");
-    const context = await browser.newContext({ timezoneId: NOON });
-    await context.clock.install();
-    const open = await Promise.all(
-      [188, 200, 320, 375, 480, 700, 1000].map(async (width) => {
-        const page = await context.newPage();
-        await page.setViewportSize({ width, height: 800 });
-        await page.goto(place === "shared" ? shareUrl : `/artifact/${id}${place}`);
-        await expect(whole(page)).toHaveCSS("opacity", "1");
-        // It comes last, and may take a row of its own.
-        await expect(page.getByRole("button", { name: /^Copy/ }).first()).toBeVisible();
-        await page.evaluate(() => document.fonts.ready);
-        return { page, width, box: await whole(page).boundingBox() };
-      }),
-    );
+    const page = await browser.newPage({ timezoneId: NOON });
+    await page.clock.install();
+    await page.goto(place === "shared" ? shareUrl : `/artifact/${id}${place}`);
+    await expect(whole(page)).toHaveCSS("opacity", "1");
+    // It comes last, and may take a row of its own.
+    await expect(page.getByRole("button", { name: /^Copy/ }).first()).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const widths = [188, 200, 320, 375, 480, 700, 1000];
+    const boxAt = async (width: number) => {
+      await page.setViewportSize({ width, height: 800 });
+      // The buttons take a moment to get their size.
+      await page.evaluate(async () => {
+        await new Promise((done) => requestAnimationFrame(done));
+        const moving = document.getAnimations().filter((one) => one instanceof CSSTransition);
+        await Promise.all(moving.map(({ finished }) => finished.catch(() => {})));
+      });
+      return whole(page).boundingBox();
+    };
+    const before = new Map<number, Awaited<ReturnType<typeof boxAt>>>();
+    for (const width of widths) before.set(width, await boxAt(width));
+
     await cli.publish(id, await writePage(title), 1);
-    const [first, ...others] = open.map(({ page }) => page);
-    if (first) await later(first, ...others);
-    for (const { page, width, box } of open) {
+    await later(page);
+    const isFixed = place.endsWith("1");
+    const news = page.getByText(isFixed ? "Open for a while" : "v2 is out");
+    const button = page.getByRole("button", { name: isFixed ? "Reload" : "Update", exact: true });
+    await expect(button).toBeVisible();
+    for (const width of widths) {
       const at = `at ${width}`;
-      const isFixed = place.endsWith("1");
-      const news = page.getByText(isFixed ? "Open for a while" : "v2 is out");
-      await expect(news, at).toBeVisible();
-      expect(await whole(page).boundingBox(), at).toEqual(box);
+      expect(await boxAt(width), at).toEqual(before.get(width));
       expect((await news.boundingBox())?.width, at).toBeGreaterThan(width < 300 ? 40 : 150);
       // Neither cut off nor over the next button.
-      const button = page.getByRole("button", { name: isFixed ? "Reload" : "Update", exact: true });
       const press = await button.boundingBox();
       const other = await page.getByRole("button", { name: /^Copy/ }).first().boundingBox();
       if (!press || !other) throw new Error("There is no button.");
       const isBeside = Math.abs(other.y - press.y) < 20 && other.x > press.x;
       expect(press.x + press.width, at).toBeLessThanOrEqual(isBeside ? other.x : width);
     }
-    await context.close();
+    await page.close();
   });
 
 test("the bar below a preview keeps the focus when it says something else", async ({
