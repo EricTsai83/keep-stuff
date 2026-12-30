@@ -72,7 +72,9 @@ export function Explore({ description, items, initialQuery, onQuery }: Props) {
               to="/explore/"
               search={{}}
               replace
-              onClick={() => {
+              onClick={(event) => {
+                // Those open it somewhere else, and this page stays as it is.
+                if (event.metaKey || event.ctrlKey || event.shiftKey) return;
                 setQuery("");
                 search.current?.focus();
               }}

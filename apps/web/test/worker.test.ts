@@ -132,6 +132,11 @@ it("has the page behind a share link ready before any script runs", async () => 
   expect(page).toContain("2026-05-04 03:02 UTC");
   expect(page).not.toContain(" style=");
 
+  expect(response.headers.has("X-Robots-Tag")).toBe(false);
+  const linked = await get("/a/linked?sk=key");
+  expect(linked.headers.get("X-Robots-Tag")).toBe("noindex");
+  await linked.text();
+
   // Links from before the key moved to the query, and with a slash that does not belong there.
   for (const path of ["/a/older/", "/a/older", "/a/lesson/"]) {
     const { status, headers } = await get(path);

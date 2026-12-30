@@ -131,10 +131,14 @@ test("the page behind a share link does not wait for the look of what is around 
 }) => {
   const { id } = await cli.create(await writePage("先載入"));
   const { shareUrl, versionUrl } = await cli.share(id, "link");
-  await page.route("**/_keepstuff/*.css", () => {});
+  let waiting = 0;
+  await page.route("**/_keepstuff/**/*.css", () => {
+    waiting++;
+  });
   const asked = page.waitForRequest(versionUrl);
   await page.goto(shareUrl, { waitUntil: "commit" });
   await asked;
+  expect(waiting).toBeGreaterThan(0);
 });
 
 test("a page in a background tab does not check for updates", async ({ page, cli, writePage }) => {

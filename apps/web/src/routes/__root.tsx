@@ -10,7 +10,6 @@ export const Route = createRootRoute({
       { title: "KeepStuff" },
     ],
     links: [
-      { rel: "stylesheet", href: styles },
       {
         rel: "preload",
         href: "/_keepstuff/geist.woff2",
@@ -32,6 +31,9 @@ function Document() {
       <head>
         {/* Before the first paint, so that a chosen theme never flashes. */}
         <script src="/_keepstuff/theme.js" />
+        {/* After it, or the script would wait for the styles, and the page behind a share link with it.
+            In `links` above, the router would let React put them first. */}
+        <link rel="stylesheet" href={styles} />
         <HeadContent />
       </head>
       <body>

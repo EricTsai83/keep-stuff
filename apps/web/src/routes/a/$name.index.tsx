@@ -19,17 +19,18 @@ export const Route = createFileRoute("/a/$name/")({
   },
   // What is new is offered, and never taken for what somebody is looking at.
   staleTime: Number.POSITIVE_INFINITY,
+  headers: ({ loaderData }) =>
+    loaderData?.data?.visibility === "link" ? { "X-Robots-Tag": "noindex" } : undefined,
   head: ({ loaderData }) => {
     const page = loaderData?.data;
     if (!page) return {};
-    const { title, summary, visibility, shareUrl, manifestUrl } = page;
+    const { title, summary, shareUrl, manifestUrl } = page;
     return {
       meta: [
         { title },
         { name: "description", content: summary },
         { property: "og:title", content: title },
         { property: "og:description", content: summary },
-        ...(visibility === "public" ? [] : [{ name: "robots", content: "noindex" }]),
       ],
       links: [
         { rel: "canonical", href: shareUrl },

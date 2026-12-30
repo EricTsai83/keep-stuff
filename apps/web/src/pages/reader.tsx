@@ -29,8 +29,7 @@ import { together, useCatchUp, useItem, useListed, useMaintenance } from "../que
 
 /**
  * A page at its full size, for what only the owner can open: private pages, drafts and older
- * versions. It looks like the page that readers get from a share link. See share-page.ts in the
- * content Worker.
+ * versions. It looks like the page that readers get from a share link. See share.tsx.
  */
 export function Reader({ id, version }: { id: string; version: Shown | null }) {
   const detailed = useItem(id);

@@ -22,6 +22,10 @@ export default {
     const { id, title, summary, publishedAt, version, tags, ...urls } = item;
     const lesson = { id, title, summary, publishedAt, version, visibility: "public", ...urls };
     if (/^\/a\/(lesson|older)\/latest\.json$/.test(path)) return Response.json(lesson);
+    if (path === "/a/linked/latest.json") {
+      const shareUrl = "https://site.example/a/linked?sk=key";
+      return Response.json({ ...lesson, visibility: "link", shareUrl });
+    }
     if (path.endsWith("/latest.json")) return new Response(null, { status: 404 });
     const who = request.headers.get("Cf-Access-Jwt-Assertion");
     const isRefused = path === "/admin/api/session" && who !== "owner";
