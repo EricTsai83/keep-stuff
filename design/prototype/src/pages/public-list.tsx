@@ -109,6 +109,12 @@ export function PublicList({ works, query, setQuery }: Props) {
                 </span>
                 <span className="mt-0.5 block">
                   <Line className="w-4/5" />
+                  {/* The first summary is long enough for a second line. */}
+                  {i === 0 && (
+                    <span className="min-[26rem]:max-two:hidden">
+                      <Line className="w-2/5" />
+                    </span>
+                  )}
                 </span>
                 <span className="mt-2 block">
                   <Line small className="w-1/2" />

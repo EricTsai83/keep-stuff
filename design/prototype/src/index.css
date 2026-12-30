@@ -5,6 +5,13 @@
 @import "./styles.css";
 
 @custom-variant dark (&:is([data-theme=dark] *));
+/* Hardly any room, as with text twice as large on a phone: what else stays in place scrolls along. */
+@custom-variant tight {
+  @media (width < 18rem) or (height < 22rem) {
+    @slot;
+  }
+}
+@custom-variant flat (@media (height < 14rem));
 
 @theme static {
   /* For the parts of shadcn/ui that ask for it. */
@@ -76,6 +83,12 @@
   .title-page {
     @apply text-3xl font-semibold tracking-[-0.035em];
   }
+  /* Links in a sentence. Those that look like buttons or cards have their own line. */
+  a:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
   h1[tabindex] {
     outline: none;
   }
@@ -142,6 +155,8 @@
     max-width: 100%;
     height: auto;
     white-space: normal;
+    /* Between words, as "anywhere" makes them narrower than their longest one. */
+    overflow-wrap: break-word;
   }
 }
 

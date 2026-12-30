@@ -93,7 +93,7 @@ export function Reader({ work, change }: Props) {
       ? { text: shareUrl(work), label: held === null ? "Copy link" : "Copy latest link" }
       : { text: versionUrl(work, shown), label: `Copy v${shown} link` }
   return (
-    <div className="fixed inset-0 flex flex-col bg-background">
+    <div className="fixed inset-0 flex flex-col bg-background tight:overflow-auto">
       <header className="flex min-h-12 shrink-0 items-center gap-3 border-b px-4 py-2 max-[30rem]:flex-wrap max-[30rem]:gap-y-1">
         <span className="block w-6 overflow-hidden">
           <Logo />
@@ -103,24 +103,25 @@ export function Reader({ work, change }: Props) {
             {title}
           </h1>
           {/* Where that is too long, "Only you" goes to a line of its own. */}
-          <p className="text-[0.8125rem] text-muted-foreground max-[18rem]:shrink min-[18rem]:*:whitespace-nowrap two:shrink-0 two:whitespace-nowrap">
+          <p className="text-[0.8125rem] text-muted-foreground max-two:pt-1 max-two:pb-2 max-[18rem]:shrink min-[18rem]:*:whitespace-nowrap two:shrink-0 two:whitespace-nowrap">
             <span className="fact">
               {number !== null && version === null && !alone ? (
                 // The way to what is on the screen now, whatever is published later.
                 <a
                   {...linkTo({ page: "read", item: work.id, version: number })}
                   title={`Link to v${number} only`}
-                  className="group -my-3 inline-block py-3"
+                  // The room for a finger is beside and below it, as the title is above.
+                  className="group relative outline-none after:absolute after:-inset-x-1 after:-top-1.5 after:-bottom-[1.125rem] two:after:-inset-y-2"
                 >
                   <span className="sr-only">Open </span>
-                  <span className="text-foreground underline decoration-foreground/30 underline-offset-3 group-hover:decoration-current">
+                  <span className="text-foreground rounded-[2px] underline decoration-foreground/30 underline-offset-3 outline-offset-2 outline-ring group-hover:decoration-current group-focus-visible:outline-2">
                     v{number}
                   </span>
                   {when}
                 </a>
               ) : (
                 <>
-                  {number === null ? "Draft" : `v${number}`}
+                  {number === null ? <span className="font-sans">Draft</span> : `v${number}`}
                   {when}
                 </>
               )}
@@ -138,14 +139,8 @@ export function Reader({ work, change }: Props) {
         </div>
         <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1">
           {number !== null && work.visibility !== "Private" && (
-            <>
-              <span className="max-two:hidden">
-                <CopyButton {...link} />
-              </span>
-              <span className="two:hidden">
-                <CopyButton icon {...link} />
-              </span>
-            </>
+            // In words on phones too, as there are two links while a newer version waits.
+            <CopyButton {...link} className="max-[24rem]:[&_svg]:hidden" />
           )}
           <ButtonLink
             variant="ghost"
@@ -159,8 +154,11 @@ export function Reader({ work, change }: Props) {
         </div>
       </header>
       {held !== null && version === null && (
-        <div role="status" className="flex items-center gap-3 border-b bg-accent px-4 py-1.5">
-          <p>
+        <div
+          role="status"
+          className="flex shrink-0 flex-wrap items-center gap-x-3 border-b bg-accent px-4 py-1.5"
+        >
+          <p className="flex-1 basis-36">
             <span className="font-medium">v{newest} is out</span>, published {inline(NOW)}. Updating
             starts the page over.
           </p>
@@ -177,8 +175,8 @@ export function Reader({ work, change }: Props) {
         </div>
       )}
       {version !== null && number !== null && number < newest && (
-        <div className="flex items-center gap-3 border-b bg-accent px-4 py-1.5">
-          <p>This is an older version.</p>
+        <div className="flex shrink-0 flex-wrap items-center gap-x-3 border-b bg-accent px-4 py-1.5">
+          <p className="flex-1 basis-36">This is an older version.</p>
           <span className="ml-auto" onClickCapture={update}>
             <ButtonLink
               variant="ghost"
@@ -190,7 +188,11 @@ export function Reader({ work, change }: Props) {
           </span>
         </div>
       )}
-      <main ref={main} tabIndex={-1} className="min-h-0 flex-1 overflow-auto bg-side outline-none">
+      <main
+        ref={main}
+        tabIndex={-1}
+        className="min-h-0 flex-1 overflow-auto bg-side outline-none tight:min-h-full tight:flex-none tight:overflow-visible"
+      >
         {scenario("loading") ? (
           <div role="status" aria-label="Loading" className="mx-auto max-w-[1200px]">
             <Skeleton className="aspect-[8/5] w-full rounded-none" />

@@ -18,7 +18,8 @@ async function pool(size, all, work) {
   return results
 }
 
-async function open(options, [width, height] = [1360, 850]) {
+/** `text` is the size set in the browser, where 16 is usual. */
+async function open(options, [width, height] = [1360, 850], text = 16) {
   const context = await browser.newContext({
     viewport: { width, height },
     permissions: ["clipboard-read", "clipboard-write"],
@@ -36,6 +37,12 @@ async function open(options, [width, height] = [1360, 850]) {
     if (["error", "warning"].includes(message.type())) problems.push(message.text())
   })
   await page.goto(`${url}#${options}`)
+  if (text !== 16) {
+    const session = await context.newCDPSession(page)
+    await session.send("Page.enable")
+    await session.send("Page.setFontSizes", { fontSizes: { standard: text } })
+    await page.reload()
+  }
   const button = (name) => page.getByRole("button", { name, exact: true })
   return {
     page,
@@ -1662,6 +1669,121 @@ const checks = {
     await copied()
     await page.getByRole("link", { name: "Open v9" }).click()
     await copied()
+    // The library says so, and has the way out of it.
+    await page.getByRole("link", { name: "Manage" }).click()
+    await button("Use main link").click()
+    await button("Copy link").waitFor()
+    assert.equal(await button("Use main link").count(), 0)
+  },
+
+  async "what has the focus is in view where there is hardly any room"() {
+    const seen = (page) =>
+      page.evaluate(async () => {
+        await new Promise((done) => setTimeout(done, 250))
+        const part = document.activeElement
+        const { top, left, width, height } = part.getBoundingClientRect()
+        // Its first line, as a card may be higher than all the room there is.
+        const [x, y] = [left + width / 2, Math.max(top, 0) + Math.min(height / 2, 16)]
+        const hit = document.elementFromPoint(x, y)
+        return part.contains(hit) || !!hit?.contains(part)
+      })
+    for (const [size, text] of [
+      [[844, 390], 32],
+      [[422, 195], 16],
+      [[320, 568], 32],
+    ])
+      for (const view of ["list", "grid"]) {
+        const where = `${size} ${text} ${view}`
+        const { page } = await open(`theme=light&state=behind,damaged&view=${view}`, size, text)
+        await page.keyboard.press("/")
+        await page.keyboard.type("css")
+        await page.keyboard.press("Enter")
+        assert.ok(await seen(page), where)
+      }
+    for (const [size, text] of [
+      [[390, 844], 32],
+      [[320, 568], 32],
+      [[844, 260], 16],
+      [[512, 384], 16],
+      [[720, 450], 16],
+    ]) {
+      const where = `${size} ${text}`
+      const { page, button } = await open("theme=light&page=settings", size, text)
+      await button("New token").click()
+      assert.ok(await seen(page), `${where} name`)
+      for (const name of ["Change sharing", "Import a backup"]) {
+        await page.getByRole("checkbox", { name }).focus()
+        await page.keyboard.press("Space")
+        assert.ok(await seen(page), `${where} ${name}`)
+      }
+      // The summary below has a line more now, which must not cover the note.
+      const clear = await page.evaluate(() => {
+        const line = document.activeElement.closest("[data-slot=field]").getBoundingClientRect()
+        const summary = document.querySelector("#token-can")?.getBoundingClientRect()
+        return line.bottom <= (summary?.top ?? innerHeight)
+      })
+      assert.ok(clear, `${where} note`)
+      await page.locator("#token-name").fill("Test")
+      await button("Create token").click()
+      await page.locator("[data-token]").waitFor()
+      await page.keyboard.press("Escape")
+      assert.ok(await seen(page), `${where} copy`)
+    }
+  },
+
+  async "a newer version leaves room for the page that is open"() {
+    for (const options of ["state=update", "version=2"]) {
+      const at = `theme=light&page=read&item=c9f3hm8rza&${options}`
+      const { page } = await open(at, [320, 568], 32)
+      const picture = page.locator("main img")
+      await picture.scrollIntoViewIfNeeded()
+      const { y, height } = await picture.boundingBox()
+      assert.ok(height > 150 && y >= 0 && y + height <= 569, `${options} ${y} ${height}`)
+    }
+    // On a phone too, the button says which of the two links it copies.
+    const { page, button, pasted } = await open(
+      "theme=light&page=read&item=c9f3hm8rza&state=update",
+      [390, 844],
+    )
+    assert.equal(
+      await button("Copy latest link")
+        .innerText()
+        .then((t) => t.split("\n")[0]),
+      "Copy latest link",
+    )
+    await button("Copy latest link").click()
+    assert.doesNotMatch(await pasted(), /\/v\d+$/)
+    await page.getByRole("link", { name: /^Open v5/ }).click()
+    await button("Copy v5 link").click()
+    assert.match(await pasted(), /\/v5$/)
+  },
+
+  async "links in a sentence have a clear line for the keyboard"() {
+    for (const [options, name] of [
+      ["page=read&item=c9f3hm8rza", /^Open v5/],
+      ["state=damaged", "TCP handshake, animated"],
+    ]) {
+      const { page } = await open(`theme=light&${options}`)
+      const link = page.getByRole("link", { name })
+      const at = await link.evaluate((e) => {
+        document.querySelector("button")?.focus()
+        e.focus({ focusVisible: true })
+        const lines = [e, ...e.querySelectorAll("*")].map((part) => getComputedStyle(part))
+        return lines
+          .filter((s) => s.outlineStyle === "solid" && s.outlineWidth === "2px")
+          .map((s) => s.outlineColor)
+      })
+      assert.deepEqual(at, ["rgb(27, 78, 216)"], options)
+    }
+  },
+
+  async "on phones the library stays at its top when it is rearranged"() {
+    const { page } = await open("theme=light&view=grid", [390, 844], 32)
+    const top = () => page.evaluate(() => document.querySelector("[data-part=side]").scrollTop)
+    for (const view of ["List", "Thumbnails"]) {
+      await page.getByRole("button", { name: view, exact: true }).click()
+      assert.equal(await top(), 0, view)
+    }
   },
 
   async "a mark inside a word leaves the word whole"() {
@@ -2146,7 +2268,17 @@ const checks = {
         const { page } = await open(`theme=light&${options}`, [390, 844])
         const small = await page.evaluate(() =>
           [...document.querySelectorAll("button, a, [role=combobox]")]
-            .map((e) => ({ box: e.getBoundingClientRect(), name: e.ariaLabel || e.textContent }))
+            .map((e) => {
+              const { width, height } = e.getBoundingClientRect()
+              // Some links reach further than what is seen of them.
+              const more = getComputedStyle(e, "::after")
+              const reach = more.position === "absolute" ? more : {}
+              const box = {
+                width: Math.max(width, parseFloat(reach.width) || 0),
+                height: Math.max(height, parseFloat(reach.height) || 0),
+              }
+              return { box, name: e.ariaLabel || e.textContent }
+            })
             .filter(({ box }) => box.width && (box.height < 40 || box.width < 40))
             .map(({ box, name }) => `${name}: ${box.width} x ${box.height}`),
         )

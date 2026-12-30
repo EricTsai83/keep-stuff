@@ -73,7 +73,7 @@ export function Header() {
       size="sm"
       to={to}
       current={page === to.page}
-      className="text-muted-foreground aria-[current]:bg-accent aria-[current]:text-foreground max-two:px-2"
+      className="text-muted-foreground hover:bg-hover aria-[current]:bg-accent aria-[current]:text-foreground max-two:px-2"
     >
       {name}
       {name === "Settings" && attention && (

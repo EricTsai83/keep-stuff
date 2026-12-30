@@ -146,7 +146,7 @@ function Tokens({ tokens, setTokens }: TokensProps) {
                 <Line small className="w-64 max-w-[80%]" />
                 {/* On phones, most lists of permissions need a second line. */}
                 {i < 2 && (
-                  <span className="two:hidden">
+                  <span className="min-[32rem]:hidden">
                     <Line small className="w-32" />
                   </span>
                 )}
@@ -167,14 +167,13 @@ function Tokens({ tokens, setTokens }: TokensProps) {
             >
               <div className="min-w-0 flex-1">
                 <p className="font-medium break-words">{token.name}</p>
-                <p className="mt-0.5 text-[0.8125rem] text-muted-foreground">
+                <p className="mt-0.5 text-[0.8125rem] leading-[1.1875rem] text-muted-foreground">
                   {token.scopes.map((scope) => SCOPES[scope].name).join(", ")}
-                  {" · "}
-                  {token.used ? (
-                    <span className="fact leading-none!">Last used {inline(token.used)}</span>
-                  ) : (
-                    "Not used yet"
-                  )}
+                  <span className="fact leading-none!">
+                    {" · "}
+                    {token.used && <>Last used {inline(token.used)}</>}
+                  </span>
+                  {!token.used && "Not used yet"}
                 </p>
               </div>
               <Button
@@ -294,6 +293,7 @@ function NewToken({ open, close, names, add }: NewTokenProps) {
     if (!asked) return
     const button = document.querySelector<HTMLElement>("[data-token] button")
     button?.focus({ preventScroll: true })
+    document.querySelector("[data-warning]")?.scrollIntoView({ block: "nearest" })
     button?.scrollIntoView({ block: "nearest" })
   }, [asked])
   // On a low screen some of the permissions are out of view, and most are on from the start.
@@ -322,10 +322,13 @@ function NewToken({ open, close, names, add }: NewTokenProps) {
         else setProblem({ name: "", scopes: "", send: "" })
       }}
     >
-      <DialogContent showCloseButton={!secret} className="flex flex-col overflow-hidden">
+      <DialogContent
+        showCloseButton={!secret}
+        className="flex flex-col overflow-hidden tight:overflow-y-auto"
+      >
         {secret ? (
           <>
-            <Scroller className="flex flex-col gap-4 *:shrink-0">
+            <Scroller whole className="flex flex-col gap-4 *:shrink-0">
               <DialogHeader>
                 <DialogTitle>Sign in with your new token</DialogTitle>
                 <DialogDescription>
@@ -348,7 +351,7 @@ function NewToken({ open, close, names, add }: NewTokenProps) {
                       text={secret}
                       label={copied ? "Copy again" : "Copy token"}
                       main={!copied}
-                      className="scroll-my-2 self-start"
+                      className="scroll-my-2 self-start max-[14rem]:[&_svg]:hidden"
                       onCopied={() => setCopied(true)}
                     />
                   </div>
@@ -357,7 +360,7 @@ function NewToken({ open, close, names, add }: NewTokenProps) {
             </Scroller>
             {asked > 0 && (
               // Keeps its height, so that the button above stays where it was pressed.
-              <p role="alert" className="grid *:[grid-area:1/1]">
+              <p role="alert" data-warning className="grid shrink-0 *:[grid-area:1/1]">
                 <span className={copied ? "invisible" : "text-destructive"}>
                   Have you saved the token? You can’t see it again after closing this.
                 </span>
@@ -373,9 +376,9 @@ function NewToken({ open, close, names, add }: NewTokenProps) {
             </DialogFooter>
           </>
         ) : (
-          <form onSubmit={submit} noValidate className="flex min-h-0 flex-col gap-4">
+          <form onSubmit={submit} noValidate className="flex min-h-0 flex-col gap-4 tight:shrink-0">
             {/* The buttons and what went wrong stay in view while this scrolls. */}
-            <Scroller onLong={setLong} className="flex flex-col gap-5 *:shrink-0">
+            <Scroller whole onLong={setLong} className="flex flex-col gap-5 *:shrink-0">
               <DialogHeader>
                 <DialogTitle>New access token</DialogTitle>
                 <DialogDescription>For one agent or device.</DialogDescription>
@@ -494,6 +497,10 @@ function System({ works }: { works: Work[] }) {
         {loading && (
           <div role="status" aria-label="Loading" className="border-b px-4 py-3">
             <Line className="w-72 max-w-full" />
+            {/* Where the sentence that follows needs a second line. */}
+            <span className="min-[26rem]:hidden">
+              <Line className="w-32" />
+            </span>
           </div>
         )}
         {all.length === 0 && !loading && (
@@ -517,9 +524,11 @@ function System({ works }: { works: Work[] }) {
         ))}
         <dl className="grid gap-x-10 px-4 py-2 two:grid-cols-2">
           {facts.map(([name, value]) => (
-            <div key={name} className="flex items-baseline justify-between gap-4 py-1.5">
+            <div key={name} className="flex min-h-8.5 items-baseline justify-between gap-4 py-1.5">
               <dt className="text-muted-foreground">{name}</dt>
-              <dd className="fact">{loading ? <Line className="w-20" /> : value}</dd>
+              <dd className={cn("fact", loading && "self-center")}>
+                {loading ? <Line className="w-20" /> : value}
+              </dd>
             </div>
           ))}
         </dl>

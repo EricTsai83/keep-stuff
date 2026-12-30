@@ -250,21 +250,26 @@ export function ItemPanel({ work, back, change, remove }: Props) {
                     <ul
                       tabIndex={older.length > 4 ? 0 : undefined}
                       aria-label="Older versions"
-                      className="max-h-28 overflow-auto max-[14rem]:max-h-none rounded-lg border px-3 py-1.5 text-[0.8125rem]"
+                      className={cn(
+                        "rounded-lg border px-3 py-1.5 text-[0.8125rem]",
+                        // A few are shown in full, and scroll with the rest of the question.
+                        older.length > 4 &&
+                          "max-h-28 overflow-auto max-[26rem]:max-h-40 tight:max-h-none",
+                      )}
                     >
                       {older.map((v) => (
                         <li
                           key={v.number}
-                          className="flex gap-3 py-0.5 max-[18rem]:flex-wrap max-[18rem]:gap-x-2 max-[18rem]:gap-y-0"
+                          className="flex gap-3 py-0.5 max-[26rem]:flex-wrap max-[26rem]:gap-x-2 max-[26rem]:gap-y-0"
                         >
                           <span className="fact w-6 shrink-0 text-foreground">v{v.number}</span>
                           <span
-                            className="min-w-0 flex-1 truncate max-[18rem]:order-first max-[18rem]:basis-full max-[18rem]:whitespace-normal"
+                            className="min-w-0 flex-1 truncate max-[26rem]:order-first max-[26rem]:basis-full max-[26rem]:whitespace-normal"
                             title={v.title}
                           >
                             {v.title}
                           </span>
-                          <span className="fact shrink-0 max-[18rem]:shrink">{moment(v.at)}</span>
+                          <span className="fact shrink-0 max-[26rem]:shrink">{moment(v.at)}</span>
                         </li>
                       ))}
                     </ul>
@@ -453,7 +458,9 @@ export function ItemPanel({ work, back, change, remove }: Props) {
             )}
           >
             <span role="status">
-              <span className="fact font-medium text-foreground">{name(shown)}</span>
+              <span className={cn("font-medium text-foreground", shown !== "draft" && "fact")}>
+                {name(shown)}
+              </span>
               <span className="fact">{" · "}</span>
               {/* The history below has the exact time, so a narrow bar can stay on one line. */}
               {lost && "Not available"}
@@ -471,7 +478,9 @@ export function ItemPanel({ work, back, change, remove }: Props) {
                 <span className="@min-[22.5rem]:hidden">{day(at)}</span>
               </time>
               {shown === "draft" && !lost && (
-                <span className="hidden @md:inline">{" · "}Only you can see this</span>
+                <span className="hidden @md:inline">
+                  <span className="fact">{" · "}</span>Only you can see this
+                </span>
               )}
             </span>
             <span className="-mr-2 ml-auto flex @md:gap-1 max-[14rem]:flex-wrap max-[14rem]:justify-end">
@@ -491,6 +500,11 @@ export function ItemPanel({ work, back, change, remove }: Props) {
                     Back to {name(latest)}
                   </Button>
                 </>
+              ) : fixed && shared ? (
+                // Asked for by its number, so the buttons above lead to this version for good.
+                <Button variant="ghost" size="sm" onClick={() => pickInBar(null)}>
+                  Use main link
+                </Button>
               ) : (
                 work.version &&
                 work.draft && (
@@ -587,16 +601,15 @@ function Facts({ work }: { work: Work }) {
         {work.visibility}
         {work.version && (
           <>
-            {" · "}
             <span className="fact">
-              v{work.version} · Published {inline(work.publishedAt!)}
+              {" · "}v{work.version} · Published {inline(work.publishedAt!)}
             </span>
           </>
         )}
       </span>
       {work.draft && (
         <span>
-          Draft · <span className="fact">Saved {inline(work.draft)}</span>
+          Draft<span className="fact"> · Saved {inline(work.draft)}</span>
         </span>
       )}
       <span className="fact text-muted-foreground">{work.id}</span>

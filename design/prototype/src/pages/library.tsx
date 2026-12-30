@@ -51,6 +51,13 @@ const ORDERS: Record<string, (a: Work, b: Work) => number> = {
   Title: (a, b) => a.title.localeCompare(b.title),
 }
 
+/** From its top, where an item is higher than all the room there is. */
+function focusItem(item: HTMLElement) {
+  item.focus()
+  if (item.offsetHeight > item.closest("[data-part=side]")!.clientHeight)
+    item.scrollIntoView({ block: "start" })
+}
+
 /** Which other page was shown since. */
 let left: string | null = null
 /** The reader was opened from the list, not with the button. */
@@ -186,6 +193,9 @@ export function Library({ works, change, look, setLook, hasToken }: Props) {
   useEffect(() => {
     if (seen.current === arranged) return
     seen.current = ""
+    // Nothing is marked as open where the item covers the list, and the tools may scroll with it.
+    if (!list.current || NARROW.matches) return
+    if (getComputedStyle(list.current).overflowY === "visible") return
     list.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" })
   }, [arranged])
 
@@ -218,7 +228,7 @@ export function Library({ works, change, look, setLook, hasToken }: Props) {
     const short = event.key === "ArrowDown" && rowOf(at) < rowOf(items.length - 1)
     const to = items[next] ?? (short ? items.at(-1) : null)
     if (!to) return
-    to.focus()
+    focusItem(to)
     chosen.current = !NARROW.matches
     go({ item: to.dataset.item, detail }, "replace")
   }
@@ -258,7 +268,7 @@ export function Library({ works, change, look, setLook, hasToken }: Props) {
           data-part="side"
           className={cn(
             // With text twice as large, the tools would leave no room for the list if they stayed.
-            "@container flex min-h-0 flex-col bg-side max-[18rem]:overflow-auto",
+            "@container flex min-h-0 flex-col bg-side tight:overflow-auto",
             detail && "max-two:hidden",
           )}
         >
@@ -271,7 +281,7 @@ export function Library({ works, change, look, setLook, hasToken }: Props) {
               onLeave={() => {
                 const first = list.current?.querySelector<HTMLElement>("[data-item]")
                 if (!first) return
-                first.focus()
+                focusItem(first)
                 go({ item: first.dataset.item }, "replace")
               }}
               className="w-0 flex-1 max-[18rem]:basis-full @3xl:max-w-72"
@@ -311,7 +321,7 @@ export function Library({ works, change, look, setLook, hasToken }: Props) {
                   <DropdownMenuRadioItem key={name} value={name} closeOnClick>
                     {name}
                     <span className="ml-auto text-muted-foreground tabular-nums">
-                      {works.filter(fits).length}
+                      {works.filter((work) => fits(work) && matches(work, text)).length}
                     </span>
                   </DropdownMenuRadioItem>
                 ))}
@@ -340,7 +350,7 @@ export function Library({ works, change, look, setLook, hasToken }: Props) {
           <div
             ref={list}
             onKeyDown={move}
-            className="min-h-0 flex-1 scroll-py-1 overflow-auto px-2 pt-1 pb-3 max-[18rem]:flex-none max-[18rem]:overflow-visible [scrollbar-width:thin]"
+            className="min-h-0 flex-1 scroll-py-1 overflow-auto px-2 pt-1 pb-3 tight:flex-none tight:overflow-visible [scrollbar-width:thin]"
           >
             {selected && !listed && !loading && (
               <p className="px-2 pb-2 text-[0.8125rem] text-muted-foreground max-two:hidden">
@@ -427,7 +437,7 @@ export function Library({ works, change, look, setLook, hasToken }: Props) {
                       {view === "grid" ? (
                         <Picture
                           work={work}
-                          className="aspect-[8/5] w-full rounded-md border two:group-aria-[current]:outline-2 two:group-aria-[current]:outline-foreground"
+                          className="aspect-[8/5] w-full rounded-md border flat:aspect-[3/1] two:group-aria-[current]:outline-2 two:group-aria-[current]:outline-foreground"
                         />
                       ) : (
                         <Picture
@@ -643,20 +653,24 @@ function Placeholders({ view }: { view: "list" | "grid" }) {
         {Array.from({ length: 8 }, (_, i) =>
           view === "grid" ? (
             <div key={i} className="flex flex-col gap-2 p-2">
-              <Skeleton className="aspect-[8/5] w-full rounded-md" />
+              <Skeleton className="aspect-[8/5] w-full rounded-md flat:aspect-[3/1]" />
               <div className="flex flex-col gap-0.5 px-0.5">
-                <Line className="w-3/4" />
-                {/* In narrow columns most titles need a second line. */}
-                <span className="@lg:hidden">
-                  <Line className="w-2/5" />
-                </span>
-                <Line small className="w-1/2" />
-                {/* The newest is often a draft, which has more to say. */}
-                {i === 0 && (
+                <span>
+                  <Line className="w-3/4" />
+                  {/* In narrow columns most titles need a second line. */}
                   <span className="@lg:hidden">
-                    <Line small className="w-2/5" />
+                    <Line className="w-2/5" />
                   </span>
-                )}
+                </span>
+                <span>
+                  <Line small className="w-1/2" />
+                  {/* The newest is often a draft, which has more to say. */}
+                  {i === 0 && (
+                    <span className="@lg:hidden">
+                      <Line small className="w-2/5" />
+                    </span>
+                  )}
+                </span>
               </div>
             </div>
           ) : (

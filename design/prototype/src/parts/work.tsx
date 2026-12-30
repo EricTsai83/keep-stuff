@@ -52,7 +52,7 @@ export function State({ work, narrow, query }: { work: Work; narrow?: boolean; q
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-2 whitespace-nowrap text-[0.8125rem] text-muted-foreground">
       <span className="flex items-center gap-1">
-        <Icon className="size-3.5" />
+        <Icon className="relative -top-px size-3.5" />
         <span>
           <Marked text={work.visibility} query={query} />
         </span>
