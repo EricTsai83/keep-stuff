@@ -66,6 +66,7 @@ Two Cloudflare Workers share a D1 database and an R2 bucket. One host name serve
 | ---------------- | -------------------------------------------------------------------------------- |
 | `packages/core`  | Rules both sides agree on: input schemas, limits, IDs, fingerprints, page policy |
 | `packages/store` | All database and bucket access: versions, sharing, deletion, journal, rebuild    |
+| `packages/theme` | What every page looks like: colours, typefaces, logo                              |
 | `apps/content`   | Read-only Worker for share pages, the public list and author-made pages          |
 | `apps/manage`    | API, management UI and scheduled work                                            |
 | `apps/cli`       | The `keepstuff` command, [released on npm](docs/releasing.md)                    |

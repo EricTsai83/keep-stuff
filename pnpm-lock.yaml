@@ -53,6 +53,9 @@ importers:
       '@keepstuff/store':
         specifier: workspace:*
         version: link:../../packages/store
+      '@keepstuff/theme':
+        specifier: workspace:*
+        version: link:../../packages/theme
       effect:
         specifier: 4.2.2
         version: 4.2.2
@@ -91,6 +94,9 @@ importers:
       '@cloudflare/workers-types':
         specifier: ^5.20261223.1
         version: 5.20261223.1
+      '@keepstuff/theme':
+        specifier: workspace:*
+        version: link:../../packages/theme
       '@tailwindcss/vite':
         specifier: 4.3.5
         version: 4.3.5(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
@@ -176,6 +182,8 @@ importers:
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  packages/theme: {}
 
 packages:
 

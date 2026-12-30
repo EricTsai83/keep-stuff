@@ -1,15 +1,9 @@
 import { type ItemSummary, type PreviewTarget, WORK_SANDBOX } from "@keepstuff/core";
+import { addThumbnail, calmly, HEIGHT, onTrouble, WIDTH } from "@keepstuff/theme/thumbnails.js";
 import { cn } from "cn";
 import { FileText } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import {
-  addThumbnail,
-  calmly,
-  HEIGHT,
-  onTrouble,
-  WIDTH,
-} from "../../../../content/public/_keepstuff/thumbnails.js";
 import { isUnauthorized } from "../api.ts";
 import { latestOf, targetOf } from "../library.ts";
 import { refresh, renewPreview, useMaintenance, usePreview } from "../queries.ts";

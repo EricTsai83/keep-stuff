@@ -1,0 +1,12 @@
+{
+  "name": "@keepstuff/theme",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./public/_keepstuff/*"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  }
+}

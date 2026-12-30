@@ -84,4 +84,4 @@ export function matches(item: ItemSummary, query: string): boolean {
 
 // ── Times ────────────────────────────────────────────────────────────────────────────────────
 // The same as on the public pages, which get this file as it is.
-export { day, exact, inline, moment } from "../../../content/public/_keepstuff/time.js";
+export { day, exact, inline, moment } from "@keepstuff/theme/time.js";
