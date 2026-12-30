@@ -576,10 +576,10 @@ test("the picture of a draft that was replaced shows the new one", async ({
     await route.continue();
   });
   await page.clock.install();
-  await page.goto("/");
   const listed = page
     .waitForRequest("**/_keepstuff/replaced.js")
     .then(() => page.waitForResponse("**/admin/api/items?*"));
+  await page.goto("/");
   await find(page, word);
   // The page in the picture says so, and the list is asked for again.
   await listed;
