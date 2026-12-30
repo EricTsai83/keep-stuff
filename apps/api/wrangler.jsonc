@@ -1,6 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   // The top level runs locally. `env.production` below is what gets deployed.
+  // From when it also showed the management UI. Its secrets, schedule and builds belong to the name.
   "name": "keepstuff-manage",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-17",

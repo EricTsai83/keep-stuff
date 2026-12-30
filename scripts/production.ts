@@ -13,7 +13,7 @@ const PLACEHOLDERS = {
 };
 
 /** In deployment order: the website asks the other two, so they have to know the answers first. */
-export const APPS = ["content", "manage", "web"] as const;
+export const APPS = ["content", "api", "web"] as const;
 export type AppName = (typeof APPS)[number];
 
 /** The production settings of an app, as text. The files are JSON with comments. */
@@ -38,7 +38,7 @@ export async function requireOpenSite(): Promise<void> {
 }
 
 const originOf = (name: "SITE_ORIGIN" | "CONTENT_ORIGIN") =>
-  new RegExp(`"${name}": "([^"]+)"`).exec(productionSettings("manage"))?.[1];
+  new RegExp(`"${name}": "([^"]+)"`).exec(productionSettings("api"))?.[1];
 
 const PROBES_PER_ROUND = 3;
 const QUIET_MS = 60_000;
@@ -138,7 +138,7 @@ function queryDatabase(sql: string): unknown[] {
     "--command",
     sql,
   ];
-  const cwd = join(root, "apps/manage");
+  const cwd = join(root, "apps/api");
   const { status, stdout } = spawnSync(join(cwd, "node_modules/.bin/wrangler"), args, {
     cwd,
     encoding: "utf8",

@@ -31,7 +31,7 @@ const mode = isAutomatic ? ["--keep-vars"] : ["--var", `MAINTENANCE:${values.mai
 requireSettings();
 if (isAutomatic) await requireOpenSite();
 run("web", "vite", ["build"]);
-run("manage", "wrangler", ["d1", "migrations", "apply", "DB", "--remote", ...production]);
+run("api", "wrangler", ["d1", "migrations", "apply", "DB", "--remote", ...production]);
 if (isAutomatic)
   await requireOpenSite(); // Someone may have closed it during the build.
 else if (values.maintenance) forgetRuns();

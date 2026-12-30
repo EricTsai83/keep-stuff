@@ -7,7 +7,7 @@ const state = join(import.meta.dirname, "../.wrangler/state");
 prepareWorkers(state);
 stopTogether([
   startWorker("content", { state, port: 8787 }),
-  startWorker("manage", { state, port: 8789 }),
+  startWorker("api", { state, port: 8789 }),
   startWebsite({ state, port: 8788 }),
 ]);
 console.log("\nKeepStuff: http://localhost:8788\n");

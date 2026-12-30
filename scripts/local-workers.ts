@@ -6,7 +6,7 @@ import { join } from "node:path";
 const root = join(import.meta.dirname, "..");
 const folders = {
   content: join(root, "apps/content"),
-  manage: join(root, "apps/manage"),
+  api: join(root, "apps/api"),
   web: join(root, "apps/web"),
 };
 type WorkerName = keyof typeof folders;
@@ -24,13 +24,13 @@ type WorkerOptions = {
 
 /** Creates the local secrets and databases. */
 export function prepareWorkers(...states: string[]): void {
-  for (const folder of [folders.content, folders.manage]) {
+  for (const folder of [folders.content, folders.api]) {
     const secrets = join(folder, ".dev.vars");
     if (!existsSync(secrets)) copyFileSync(`${secrets}.example`, secrets);
   }
   for (const state of states) {
     run(
-      "manage",
+      "api",
       "wrangler",
       "d1",
       "migrations",
@@ -74,7 +74,7 @@ export function startWorker(name: WorkerName, options: WorkerOptions): ChildProc
   args.push("--inspector-port", `${port + 1000}`);
   if (https) args.push("--local-protocol", "https", "--upstream-protocol", "https");
   // Stands in for Cloudflare Access. Must match OWNER_EMAIL in .dev.vars.
-  if (name === "manage") args.push("--var", "DEV_USER_EMAIL:owner@example.com");
+  if (name === "api") args.push("--var", "DEV_USER_EMAIL:owner@example.com");
   for (const [key, value] of Object.entries(variables)) args.push("--var", `${key}:${value}`);
   return start(name, "wrangler", args, state);
 }

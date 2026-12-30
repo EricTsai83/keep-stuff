@@ -33,7 +33,7 @@ D1 與 R2 由下一節的指令建立，不必另外申請。
 
 ```sh
 pnpm install
-cd apps/manage
+cd apps/api
 pnpm wrangler login
 pnpm wrangler d1 create keepstuff --location apac
 pnpm wrangler r2 bucket create keepstuff --location apac
@@ -83,12 +83,12 @@ pnpm wrangler r2 bucket create keepstuff --location apac
 
 ## 4. 填入設定並部署
 
-編輯 `apps/content`、`apps/manage` 與 `apps/web` 的 `wrangler.jsonc` 裡的 `env.production`。**目前填的是 `ks.ericts.com` 的正式設定，部署自己的網站時，下表每一項都要換成自己的值：**
+編輯 `apps/content`、`apps/api` 與 `apps/web` 的 `wrangler.jsonc` 裡的 `env.production`。**目前填的是 `ks.ericts.com` 的正式設定，部署自己的網站時，下表每一項都要換成自己的值：**
 
 | 欄位                               | 內容                                              |
 | ---------------------------------- | ------------------------------------------------- |
-| `database_id`                      | 建立 D1 時顯示的 ID，`content` 與 `manage` 相同   |
-| `routes[].pattern`                 | 各自的主機名稱，不含 `https://`。`manage` 的兩項保留後面的路徑 |
+| `database_id`                      | 建立 D1 時顯示的 ID，`content` 與 `api` 相同      |
+| `routes[].pattern`                 | 各自的主機名稱，不含 `https://`。`api` 的兩項保留後面的路徑 |
 | `routes[].zone_name`               | 主機名稱所屬的網域，例如 `ericts.com`             |
 | `CONTENT_ORIGIN`、`SITE_ORIGIN`    | 各自的完整網址，含 `https://`，結尾無斜線         |
 | `ACCESS_TEAM_DOMAIN`、`ACCESS_AUD` | 第 3 節記下的值                                   |
@@ -181,7 +181,7 @@ keepstuff export --out ~/Backups/keepstuff
 **A．還原資料庫**
 
 1. `pnpm release --maintenance`，讀者會看到 503，所有寫入停止。部署後，舊版本還會繼續回應約半分鐘，所以指令會等到 API 與內容 Worker 連續一分鐘都確定關閉才結束。**看到 `Closed.` 之前不要還原**，否則已停止分享的作品可能短暫公開。維護期間自動部署會拒絕執行，不會讓網站提早開放。D1 已遺失時這個指令會失敗，先做第 2 步。每日清理在 19:30 UTC（台灣時間 03:30）開始，實際時間可能稍晚，最多執行 15 分鐘，關閉網站後不會再開始新的清理。在 19:30 到 21:00 之間關閉網站時，從關閉起等 15 分鐘再還原，否則還原點若剛好在清理途中，清理會以為自己仍可繼續。
-2. 在 `apps/manage` 執行 `pnpm wrangler d1 time-travel restore DB --env production --timestamp=<時間>`。Cloudflare 會選擇指定時間之前的還原點，可能早好幾分鐘。這段差距裡已發布的版本、分享與刪除會由第 4 步補回，草稿則會遺失。若 D1 已遺失，改為建立新的 D1 並更新 `database_id`。
+2. 在 `apps/api` 執行 `pnpm wrangler d1 time-travel restore DB --env production --timestamp=<時間>`。Cloudflare 會選擇指定時間之前的還原點，可能早好幾分鐘。這段差距裡已發布的版本、分享與刪除會由第 4 步補回，草稿則會遺失。若 D1 已遺失，改為建立新的 D1 並更新 `database_id`。
 3. **再執行一次 `pnpm release --maintenance`**，補上還原時間點之後的資料表變更。少了這一步，Settings 可能無法顯示系統狀態。
 4. 開啟管理介面的 Settings，按 Start rebuild。它會依序套用 token 撤銷、刪除、版本與分享紀錄，再檢查檔案。
 5. 顯示 no files are missing 後，依「重新開放前的檢查」確認，再執行 `pnpm release`。缺少檔案時先做 C。草稿不在備份紀錄內，重建不會提示缺少。D1 曾經遺失時，也要在開放前依 C 匯入異地備份，否則草稿的檔案之後會被清理。
@@ -204,7 +204,7 @@ keepstuff export --out ~/Backups/keepstuff
 
 3. 確認頁面上方沒有 The database is older than the backup records 或 files are missing 的警告。
 
-**重建停在無法讀取的紀錄時**，畫面會顯示 `Journal record journal/… is not readable`。略過它可能讓已撤回的內容重新出現，所以要由你決定。在 `apps/manage` 執行：
+**重建停在無法讀取的紀錄時**，畫面會顯示 `Journal record journal/… is not readable`。略過它可能讓已撤回的內容重新出現，所以要由你決定。在 `apps/api` 執行：
 
 1. 取回並保留一份：`pnpm wrangler r2 object get keepstuff/<紀錄> --remote --file damaged.json`。內容只是格式有誤時，修正後用 `r2 object put` 寫回，再重建一次。
 2. 無法修正時，依類別處理，再重建一次：
@@ -225,7 +225,7 @@ keepstuff export --out ~/Backups/keepstuff
    - `journal/versions/`：用 `pnpm wrangler r2 object delete keepstuff/<紀錄> --remote` 刪除。少掉的那一版可從異地備份匯入。
    - `journal/sharing/`：用相同指令刪除。可見範圍會以前一筆紀錄為準，**可能比你最後的決定更公開**。重建完成後、重新開放前，先到管理介面檢查這件作品，不確定就改為 Private。維護期間可以停止分享，但不能分享。
 
-**重建列出版本衝突時**，代表還原後、重建前，同一個版本號已用於新內容。資料庫中的新內容會保留，舊內容從衝突的版本起都不加入，只剩備份紀錄與檔案。這件作品的可見範圍只會縮小，不會因舊紀錄而開放給更多人。在 `apps/manage` 執行，`<版本>` 補零到 8 位，例如 `00000002`：
+**重建列出版本衝突時**，代表還原後、重建前，同一個版本號已用於新內容。資料庫中的新內容會保留，舊內容從衝突的版本起都不加入，只剩備份紀錄與檔案。這件作品的可見範圍只會縮小，不會因舊紀錄而開放給更多人。在 `apps/api` 執行，`<版本>` 補零到 8 位，例如 `00000002`：
 
 1. 取回舊紀錄：`pnpm wrangler r2 object get keepstuff/journal/versions/<ID>/<版本>.json --remote --file old.json`。
 2. 要留下舊內容時，依 `files` 的 `r2Key` 用相同指令逐一取回檔案，再以 `keepstuff publish` 發布成新版本。

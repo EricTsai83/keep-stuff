@@ -22,8 +22,8 @@ const site = { CONTENT_ORIGIN, SITE_ORIGIN };
 const restoring = { CONTENT_ORIGIN, SITE_ORIGIN: RESTORE_ORIGIN };
 // Browsers and the CLI only know the website, which passes on what is for the API.
 const installations = [
-  startWorker("manage", { state: main, port: 8886, https: true, variables: site }),
-  startWorker("manage", {
+  startWorker("api", { state: main, port: 8886, https: true, variables: site }),
+  startWorker("api", {
     state: restore,
     port: 8885,
     https: true,
