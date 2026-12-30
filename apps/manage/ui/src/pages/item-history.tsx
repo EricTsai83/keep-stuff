@@ -32,18 +32,17 @@ type HistoryProps = {
 };
 
 export function History({ item, versions, shown, pick, restore }: HistoryProps) {
-  const [all, setAll] = useState(opened === item.id);
+  // What is there does not go away again when there is one more.
+  const [all, setAll] = useState(opened === item.id || versions.length <= FEW + 1);
   const target = useRef<HTMLElement>(null);
   const asking = useRef(false);
   const list = useRef<HTMLOListElement>(null);
   const closed = useMaintenance();
   const draft = draftAt(item);
-  const hidden = versions.length > FEW + 1 && !all;
   const picked = versions.findIndex(({ version }) => version === shown);
-  const rows = hidden && picked < FEW ? versions.slice(0, FEW) : versions;
+  const rows = !all && picked < FEW ? versions.slice(0, FEW) : versions;
   return (
-    <section className="min-w-0">
-      <h3 className="mb-1.5 font-medium">Versions</h3>
+    <>
       <ol ref={list} className="-mx-2 flex flex-col">
         {draft && (
           <Row active={shown === "draft"} pick={() => pick("draft")} at={draft}>
@@ -150,7 +149,7 @@ export function History({ item, versions, shown, pick, restore }: HistoryProps) 
           Show {versions.length - rows.length} older versions
         </Button>
       )}
-    </section>
+    </>
   );
 }
 

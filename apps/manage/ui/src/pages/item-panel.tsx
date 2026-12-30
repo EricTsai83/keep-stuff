@@ -597,18 +597,20 @@ export function ItemPanel({
                   : "You can share it once it is published. Ask your agent to publish this draft."}
             </p>
           </section>
-          {versions && isComplete ? (
-            <History
-              item={item}
-              versions={versions}
-              shown={marked}
-              pick={pickInHistory}
-              restore={restore}
-            />
-          ) : (
-            <section className="min-w-0">
-              <h3 className="mb-1.5 font-medium">Versions</h3>
-              {failure ? (
+          {/* Also while newer ones are on their way, so that nothing moves. */}
+          <section className="min-w-0">
+            <h3 className="mb-1.5 font-medium">Versions</h3>
+            {versions && (
+              <History
+                item={item}
+                versions={versions}
+                shown={marked}
+                pick={pickInHistory}
+                restore={restore}
+              />
+            )}
+            {!isComplete &&
+              (failure ? (
                 <p role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="text-muted-foreground">
                     {isUnauthorized(failure)
@@ -618,12 +620,13 @@ export function ItemPanel({
                   <RetryButton error={failure} retry={retry} size="sm" />
                 </p>
               ) : (
-                <div role="status" aria-label="Loading" className="flex h-9 items-center">
-                  <Line className="w-48" />
-                </div>
-              )}
-            </section>
-          )}
+                !versions && (
+                  <div role="status" aria-label="Loading" className="flex h-9 items-center">
+                    <Line className="w-48" />
+                  </div>
+                )
+              ))}
+          </section>
         </div>
       </div>
       <Confirm

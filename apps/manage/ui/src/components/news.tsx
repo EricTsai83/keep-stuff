@@ -1,12 +1,12 @@
 import { cn } from "cn";
-import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import { useFocused } from "./focused.ts";
 
 export type News = { text: string; button: ReactNode };
 
 /**
- * Says something in the place of what stands there. That only becomes invisible and still takes up
- * its room, so nothing moves.
+ * Says something in the place of what stands there. That only becomes invisible and stays as it was,
+ * so it takes up the same room and nothing moves.
  */
 export function Swap({
   news,
@@ -18,15 +18,16 @@ export function Swap({
   children: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  const isNews = !!news;
+  const before = useRef(children);
+  useEffect(() => {
+    if (!news) before.current = children;
+  });
   const [focused, watching] = useFocused(box);
-  // What had the focus may have become invisible, or have gone at the same moment.
+  // What had the focus may have become invisible, or have given way to another button.
   useLayoutEffect(() => {
-    if (!isNews || !focused()) return;
-    box.current
-      ?.querySelector<HTMLElement>("[data-news] :is(button, a)")
-      ?.focus({ preventScroll: true });
-  }, [isNews, focused]);
+    const button = box.current?.querySelector<HTMLElement>("[data-news] :is(button, a)");
+    if (button && focused()) button.focus({ preventScroll: true });
+  });
   return (
     <div
       ref={box}
@@ -40,7 +41,7 @@ export function Swap({
         </span>
         {news && <span className="shrink-0">{news.button}</span>}
       </div>
-      <div className={cn("min-w-0", news && "invisible")}>{children}</div>
+      <div className={cn("min-w-0", news && "invisible")}>{news ? before.current : children}</div>
     </div>
   );
 }

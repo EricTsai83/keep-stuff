@@ -2,6 +2,7 @@ import { type ItemSummary, type PreviewTarget, WORK_SANDBOX } from "@keepstuff/c
 import { cn } from "cn";
 import { FileText } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import {
   addThumbnail,
   calmly,
@@ -135,7 +136,7 @@ export function Page({
   wait,
   failed,
 }: PageProps) {
-  const { url, last, error, refetch } = usePreview(id, target, { on: true });
+  const { url, last, fresh, error, refetch } = usePreview(id, target, { on: true });
   const name = `${id} ${target.type} ${target.number}`;
   const [held, setHeld] = useState({ name: "", url: "" });
   const [ready, setReady] = useState("");
@@ -182,12 +183,17 @@ export function Page({
   const isOther = held.name !== name;
   // Also while the next address is on its way, so that what offers it does not come and go.
   const isLate = !isOther && !!last && last !== held.url && seen === held.url;
-  const show = (url: string | undefined) => url && setHeld({ name, url });
+  const renew = async () => {
+    // The page stays until there is one that works, unless another was picked meanwhile.
+    const url = await fresh();
+    if (url) setHeld((held) => (held.name === name ? { name, url } : held));
+    else toast.error("The page couldn’t be loaded. Try again.");
+  };
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when there is another address.
-  useEffect(() => onLate?.(isLate ? () => show(last) : null), [isLate, last]);
+  useEffect(() => onLate?.(isLate ? renew : null), [isLate, last]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when there is another address.
   useEffect(() => {
-    if (isOther || seen !== held.url) show(url);
+    if (url && (isOther || seen !== held.url)) setHeld({ name, url });
   }, [name, url]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when there is another page, or this one is back.
   useEffect(() => {

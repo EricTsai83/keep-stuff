@@ -7,17 +7,18 @@ import {
   type RestoreResult,
   type ShareResult,
 } from "@keepstuff/core";
-import { QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
+import { onlineManager, QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { ApiError, api } from "./api.ts";
+
+/** Only that is worth another try. Every other answer would be the same. */
+const isOutage = (error: unknown) => !(error instanceof ApiError && error.code !== "UNAVAILABLE");
 
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 10_000,
-      // Only an outage is worth another try. Every other answer would be the same.
-      retry: (failures, error) =>
-        failures < 2 && !(error instanceof ApiError && error.code !== "UNAVAILABLE"),
+      retry: (failures, error) => failures < 2 && isOutage(error),
     },
   },
 });
@@ -53,21 +54,30 @@ export const useMaintenance = () => useSystem().data?.maintenance ?? false;
 
 /** Get a new address shortly before the current one expires. */
 const PREVIEW_MS = (PREVIEW_LIFETIME_SECONDS - 5 * 60) * 1000;
-/** If that failed, the page on screen is about to be cut off, so it is worth asking again soon. */
+/** In an outage, as the page on screen is about to be cut off. */
 const PREVIEW_AGAIN_MS = 60_000;
 
 /** The address of a version or draft that only works for a while, and needs no sign-in. */
 export function usePreview(id: string, target: PreviewTarget, options: { on: boolean }) {
-  const { data, isStale, isFetching, ...rest } = useQuery({
+  const { data, isStale, ...rest } = useQuery({
     queryKey: ["preview", id, target.type, target.number],
     queryFn: () => api.createPreview(id, target),
     enabled: options.on,
     staleTime: PREVIEW_MS,
     refetchInterval: ({ state }) =>
-      state.data && state.status === "error" ? PREVIEW_AGAIN_MS : PREVIEW_MS,
+      state.data && state.error && isOutage(state.error) ? PREVIEW_AGAIN_MS : PREVIEW_MS,
   });
-  // One from long ago may not work any more, so it is not worth a try while another is on its way.
-  return { ...rest, last: data?.url, url: isStale && isFetching ? undefined : data?.url };
+  // One from long ago may not work any more, so it is not worth a try while another is on its way,
+  // or if there is none.
+  const isDoubtful = isStale && (rest.fetchStatus !== "idle" || rest.isError);
+  /** One that works for sure, which may have to be asked for. Without a connection there is none. */
+  const fresh = async () => {
+    if (data && Date.now() - rest.dataUpdatedAt < PREVIEW_MS) return data.url;
+    if (!onlineManager.isOnline()) return undefined;
+    const next = await rest.refetch({ cancelRefetch: false });
+    return next.isSuccess ? next.data.url : undefined;
+  };
+  return { ...rest, last: data?.url, url: isDoubtful ? undefined : data?.url, fresh };
 }
 
 /** Asks again. An answer that is still on its way may be from before the change, so it is not used. */
