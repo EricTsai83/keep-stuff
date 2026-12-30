@@ -150,7 +150,7 @@ describe("fixed versions", () => {
     );
   });
 
-  it("revalidates without reading the file again", async () => {
+  it("sends nothing again that a browser still has", async () => {
     const etag = (await get("/a/lesson/v/1/")).headers.get("ETag") ?? "";
     for (const value of [etag, `W/${etag}`, `"x", ${etag}`]) {
       const response = await get("/a/lesson/v/1/", { headers: { "If-None-Match": value } });
@@ -323,7 +323,7 @@ describe("what readers cannot see", () => {
     "/a/lesson/v/0/",
     "/a/lesson/v/1/%E0%A4%A",
     "/a/lesson/v/1/..%2f..%2fsecret",
-    "/a/LESSON/",
+    "/a/LESSON/v/1/",
     "/journal/versions/lesson/00000001.json",
     "/blobs/x",
     "/admin",

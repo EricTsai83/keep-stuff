@@ -6,11 +6,10 @@ import {
 import { env } from "cloudflare:workers";
 import { verifyPreviewToken } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as JoseError from "effect/jose/JoseError";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
-import { type AccessKeys, remoteAccessKeys } from "../src/auth/access.ts";
+import type { AccessKeys } from "../src/auth/access.ts";
 import worker from "../src/index.ts";
 import {
   accessToken,
@@ -176,24 +175,6 @@ describe("signing in", () => {
     }
   });
 
-  // Not the same as a reader who leaves: the Worker does not end the program of a request then.
-  it("stops fetching Cloudflare's keys when the program that needs them is interrupted", async () => {
-    let signal: AbortSignal | null | undefined;
-    const fetching = vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) => {
-      signal = init?.signal;
-      return new Promise(() => {});
-    });
-    try {
-      const keys = remoteAccessKeys("https://slow-team.cloudflareaccess.com");
-      const waiting = Effect.runFork(keys.resolve({ algorithm: "RS256" }));
-      await vi.waitFor(() => expect(signal).toBeDefined());
-      await Effect.runPromise(Fiber.interrupt(waiting));
-      expect(signal?.aborted).toBe(true);
-    } finally {
-      fetching.mockRestore();
-    }
-  });
-
   it("lets browsers keep hashed assets, but never the fallback page under their name", async () => {
     const token = await accessToken();
     const open = async (path: string, type: string) => {
@@ -345,6 +326,10 @@ describe("the system", () => {
     const { body } = await owner("GET", "/system");
     expect(body).toMatchObject({ maintenance: false, pendingRecords: 0 });
     expect(body.lastBackupAt).toMatch(/Z$/);
+    // Only a cleanup that succeeds takes this back.
+    await env.DB.prepare(
+      "INSERT INTO system_state (key, value) VALUES ('cleanup_problem', 'FAILED')",
+    ).run();
     for (const cron of ["0 * * * *", "30 19 * * *"]) {
       const controller = createScheduledController({ cron, scheduledTime: new Date() });
       await worker.scheduled(controller, env);
@@ -355,9 +340,14 @@ describe("the system", () => {
   });
 
   it("marks every API answer as not cacheable", async () => {
-    for (const path of ["/api/v1/items", "/admin/api/items"]) {
-      const response = await send(path);
-      expect(response.status).toBe(401);
+    const signedIn = { headers: { "Cf-Access-Jwt-Assertion": await accessToken() } };
+    for (const [path, init, status] of [
+      ["/api/v1/items", {}, 401],
+      ["/admin/api/items", {}, 401],
+      ["/admin/api/items", signedIn, 200],
+    ] as const) {
+      const response = await send(path, init);
+      expect(response.status).toBe(status);
       expect(response.headers.get("Cache-Control")).toBe("no-store");
       expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
     }

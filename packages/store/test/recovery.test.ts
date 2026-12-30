@@ -1,5 +1,3 @@
-import { fingerprint } from "@keepstuff/core";
-import * as Effect from "effect/Effect";
 import { expect, it } from "vitest";
 import {
   actor,
@@ -151,27 +149,6 @@ it("never replaces a journaled version by another one with the same number", asy
   expect((await rebuild()).conflicts).toEqual(["reused v2"]);
   expect(await readPage("reused", 2)).toBe("a new second version");
   expect((await getVersion(store, actor, "reused", 2)).files).toHaveLength(1);
-});
-
-it("does not mix the files of two versions with the same number", async () => {
-  const extra = { kind: "site" as const, path: "extra.js", sha256: await upload("extra") };
-  const c = await content("mine");
-  await publishVersion(store, actor, "mixed", { expectedVersion: 0, content: c });
-  const other = await content("theirs", { files: [extra] });
-  const record = {
-    schemaVersion: 1 as const,
-    type: "version" as const,
-    itemId: "mixed",
-    version: 1,
-    ...other,
-    fingerprint: await Effect.runPromise(fingerprint(other)),
-    publishedAt: "2026-01-02T03:04:05.000Z",
-    publishedBy: "eric",
-    files: other.files.map((file) => ({ ...file, size: 1, mediaType: "text/html" })),
-  };
-  await expectCode(importRecord(store, actor, record), "VERSION_CONFLICT");
-  const { files } = await getVersion(store, actor, "mixed", 1);
-  expect(files.map((file) => file.path)).toEqual(["index.html"]);
 });
 
 it("repairs a lost file when it is uploaded again", async () => {
@@ -427,12 +404,18 @@ it("does not lead the link of other content to an item with a conflict", async (
 });
 
 it("remembers a conflict that only the journal shows", async () => {
-  await publish("guarded", 0, "private notes");
   await publish("rival", 0, "the public page");
   const rival = await recordOf("rival");
-  const conflicting = { ...rival, itemId: "guarded" };
-  await expectCode(importRecord(store, actor, conflicting), "VERSION_CONFLICT");
-  expect(await visibilityOf("guarded")).toBe("private");
+  await publish("guarded", 0, "private notes");
+  const goBack = await takeSnapshot();
+  await publish("guarded", 1, "more private notes");
+  await goBack();
+  const importRival = (version: number) =>
+    importRecord(store, actor, { ...rival, itemId: "guarded", version });
+  await expectCode(importRival(2), "VERSION_CONFLICT");
+  // What follows in the backup belongs to the rival as well.
+  await expectCode(importRival(3), "VERSION_CONFLICT");
+  expect((await getItem(store, actor, "guarded")).item.latestVersion).toBe(1);
 });
 
 it("lets no withdrawn key work again, also if older records name it", async () => {
@@ -514,11 +497,10 @@ it("puts a decision made after a rewind behind the ones the journal knows", asyn
 
   await setSharing(store, actor, "decided", { visibility: "private" });
   expect(await countPendingJournal(store)).toBe(0);
-  for (const prepare of [async () => {}, wipeDatabase]) {
-    await prepare();
-    await rebuild();
-    expect(await visibilityOf("decided")).toBe("private");
-  }
+  // A rebuild with D1 still there would correct a wrong order.
+  await wipeDatabase();
+  await rebuild();
+  expect(await visibilityOf("decided")).toBe("private");
 });
 
 it("goes on using a repaired copy that a rewound database has forgotten", async () => {

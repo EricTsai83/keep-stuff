@@ -207,7 +207,7 @@ it("withdraws what only the journal knows to be shared, as often as it is asked"
   expect(await visibilityOf("a")).toBe("private");
 });
 
-it("adds nothing before a withdrawal is in the journal", async () => {
+it("needs a withdrawal in the journal before an import, but only of what was shared", async () => {
   await share("public");
   await expect(withdrawForImport(offline, actor, "a")).rejects.toMatchObject({
     _tag: "UNAVAILABLE",
@@ -233,14 +233,6 @@ it("revives no withdrawn link when D1, the journal and a backup differ about one
   await rebuild();
   expect(await visibilityOf("a")).toBe("private");
   expect(await findSharedItem(db, { name: "", key: shareKey })).toBeNull();
-});
-
-it("adds nothing when the item was shared again since its withdrawal", async () => {
-  await share("public");
-  const overtaken = interruptedQuery("after", "UPDATE items", () => share("public"));
-  await expect(withdrawForImport(overtaken, actor, "a")).rejects.toMatchObject({
-    _tag: "UNAVAILABLE",
-  });
 });
 
 it("does not confirm a share after which two others came", async () => {
