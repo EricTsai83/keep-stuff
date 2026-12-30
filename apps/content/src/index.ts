@@ -73,7 +73,7 @@ async function answer(request: Request, env: Env, context: ExecutionContext): Pr
 type Answer = Effect.Effect<Response | null, unknown, Store>;
 
 /**
- * The management Worker passes on the site's public pages. Splitting by host name keeps author-made
+ * The website passes on the site's public pages. Splitting by host name keeps author-made
  * files off the host where the owner is signed in. Any other address, plain HTTP included, gets
  * nothing.
  */

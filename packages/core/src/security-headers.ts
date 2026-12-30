@@ -56,11 +56,14 @@ export function workHeaders(mediaType: string, policy: WorkPolicy): Headers {
 /** Who may frame a shared version: the share page around it, and any site that embeds it. */
 export const sharedFrameAncestors = (siteOrigin: string) => `${siteOrigin} ${ANY_HTTPS_SITE}`;
 
+/** Scripts in the page itself run only with the nonce, which is new for every answer. */
+const ownScripts = (nonce?: string) => `script-src 'self'${nonce ? ` 'nonce-${nonce}'` : ""}`;
+
 /** Policy for KeepStuff's own public pages: share pages, the public list and error pages. */
-export function sitePolicy(contentOrigin: string): string {
+export function sitePolicy(contentOrigin: string, nonce?: string): string {
   return [
     "default-src 'none'",
-    "script-src 'self'",
+    ownScripts(nonce),
     "style-src 'self'",
     "font-src 'self'",
     "img-src 'self'",
@@ -73,10 +76,10 @@ export function sitePolicy(contentOrigin: string): string {
 }
 
 /** Policy for the management UI. Only previews from the content domain may be framed in it. */
-export function managePolicy(contentOrigin: string): string {
+export function managePolicy(contentOrigin: string, nonce: string): string {
   return [
     "default-src 'none'",
-    "script-src 'self'",
+    ownScripts(nonce),
     "style-src 'self'",
     "font-src 'self'",
     "img-src 'self' data:",

@@ -2,6 +2,12 @@
 
 `pnpm check` runs lint, types and tests. Run it before you hand over a change.
 
+## Website, API and CLI
+
+People reach every feature in two ways: the website (`apps/web`) and the CLI, which agents use by following `skills/keepstuff/SKILL.md`. When you add or change a feature, look at all three, and say in the pull request if one stays behind on purpose.
+
+The API is defined once, in `packages/core/src/api.ts`. It is deployed before the website, so what you change there has to work with the previous website too.
+
 ## Changesets
 
 The website is deployed from `main`, but people get the CLI from npm. A change to the CLI reaches them only if a changeset announces it, so add one in the same pull request.

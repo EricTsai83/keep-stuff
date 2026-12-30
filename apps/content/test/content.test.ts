@@ -25,7 +25,7 @@ const inStore = <A, E>(operation: Effect.Effect<A, E, Store>) =>
   Effect.runPromise(Effect.provide(operation, storeLayer(env)));
 /** The content host, with author-made pages. */
 const get = fetchFrom(ORIGIN);
-/** The site, as the management Worker passes it on. */
+/** The site, as the website passes it on. */
 const getSite = fetchFrom(SITE);
 
 async function upload(text: string) {

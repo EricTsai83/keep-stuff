@@ -19,10 +19,6 @@ export default defineConfig({
           OWNER_EMAIL: "owner@example.com",
           MAINTENANCE: "false",
         },
-        serviceBindings: {
-          ASSETS: () => new Response("<title>UI</title>"),
-          PUBLIC_PAGES: (request) => new Response(`public ${new URL(request.url).pathname}`),
-        },
       },
     })),
   ],

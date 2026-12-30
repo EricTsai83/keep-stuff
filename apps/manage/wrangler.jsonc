@@ -4,16 +4,9 @@
   "name": "keepstuff-manage",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-17",
-  // Only the custom domain sits behind Cloudflare Access. Other addresses would bypass it.
+  // Only the host name of the website sits behind Cloudflare Access. Others would bypass it.
   "workers_dev": false,
   "preview_urls": false,
-  "assets": {
-    "directory": "./dist/ui",
-    "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    // The Worker checks the sign-in before it hands out anything.
-    "run_worker_first": true
-  },
   "d1_databases": [
     {
       "binding": "DB",
@@ -23,8 +16,6 @@
     }
   ],
   "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "keepstuff" }],
-  // Renders the share pages and the public list.
-  "services": [{ "binding": "PUBLIC_PAGES", "service": "keepstuff-content" }],
   "vars": {
     "CONTENT_ORIGIN": "http://localhost:8787",
     "SITE_ORIGIN": "http://localhost:8788",
@@ -44,7 +35,12 @@
   "env": {
     "production": {
       "name": "keepstuff-manage",
-      "routes": [{ "pattern": "ks.ericts.com", "custom_domain": true }],
+      // These come here directly, past the website that has the rest of the host name. So the CLI
+      // works while the website does not.
+      "routes": [
+        { "pattern": "ks.ericts.com/api/*", "zone_name": "ericts.com" },
+        { "pattern": "ks.ericts.com/admin/api/*", "zone_name": "ericts.com" }
+      ],
       "d1_databases": [
         {
           "binding": "DB",
@@ -54,7 +50,6 @@
         }
       ],
       "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "keepstuff" }],
-      "services": [{ "binding": "PUBLIC_PAGES", "service": "keepstuff-content" }],
       "vars": {
         "CONTENT_ORIGIN": "https://ksusercontent.ericts.com",
         "SITE_ORIGIN": "https://ks.ericts.com",

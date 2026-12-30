@@ -1,4 +1,4 @@
-// Updates the production database and deploys both Workers.
+// Updates the production database and deploys the Workers.
 //
 //   pnpm release                     normal operation. Opens a closed site only after a rebuild
 //   pnpm release --maintenance       closes the installation, for restoring a backup
@@ -30,7 +30,7 @@ const mode = isAutomatic ? ["--keep-vars"] : ["--var", `MAINTENANCE:${values.mai
 
 requireSettings();
 if (isAutomatic) await requireOpenSite();
-run("manage", "vite", ["build"]);
+run("web", "vite", ["build"]);
 run("manage", "wrangler", ["d1", "migrations", "apply", "DB", "--remote", ...production]);
 if (isAutomatic)
   await requireOpenSite(); // Someone may have closed it during the build.
@@ -43,7 +43,8 @@ else {
   }
 }
 for (const app of APPS) {
-  run(app, "wrangler", ["deploy", ...production, ...mode]);
+  // The website has no data to close, and its build knows the environment.
+  run(app, "wrangler", ["deploy", ...(app === "web" ? [] : [...production, ...mode])]);
 }
 if (values.maintenance) {
   await waitUntilClosed();

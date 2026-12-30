@@ -48,35 +48,26 @@ describe("signing in", () => {
     expect((await withToken(await accessToken({ email: "other@example.com" }))).status).toBe(403);
   });
 
-  it("protects the UI itself and stays closed when Access is not configured", async () => {
-    expect((await send("/")).status).toBe(401);
-    const page = await withToken(await accessToken(), "/artifact/lesson");
-    expect(page.status).toBe(200);
-    expect(page.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
-    expect(page.headers.get("Content-Security-Policy")).toContain(
-      "frame-src https://pages.example",
-    );
-    const unset = { ACCESS_AUD: "" };
-    expect((await withToken(await accessToken(), "/", unset)).status).toBe(401);
+  it("tells the website who is signed in, and stays closed when Access is not configured", async () => {
+    const session = async (overrides = {}) =>
+      (await withToken(await accessToken(), "/admin/api/session", overrides)).status;
+    expect(await session()).toBe(200);
+    expect((await send("/admin/api/session")).status).toBe(401);
+    expect(await session({ ACCESS_AUD: "" })).toBe(401);
   });
 
-  it("opens only the public pages to everyone", async () => {
-    for (const path of ["/a/x-1/", "/a/x-1/versions.json", "/explore/", "/_keepstuff/site.css"]) {
-      expect(await (await send(path)).text()).toBe(`public ${path}`);
-    }
-    // Everything else needs a sign-in, however close it looks.
+  it("has nothing but the two APIs, whoever asks", async () => {
     for (const path of [
       "/",
-      "/ab/x",
-      "/explorer",
-      "/A/x/",
-      "/items/x",
-      "/artifact/x",
-      "/assets/index.js",
+      "/a/x-1/",
+      "/explore/",
+      "/api",
+      "/api/v2/items",
+      "/admin",
+      "/Api/v1",
     ]) {
-      expect((await send(path)).status, path).toBe(401);
+      expect((await withToken(await accessToken(), path)).status, path).toBe(404);
     }
-    expect((await send("/a/x-1/", { method: "POST" })).status).toBe(401);
   });
 
   it("answers plain HTTP only with a redirect", async () => {
@@ -86,7 +77,9 @@ describe("signing in", () => {
       expect(response.status).toBe(308);
       expect(response.headers.get("Location")).toBe(ORIGIN + path);
     }
-    expect((await send("/explore/")).headers.get("Strict-Transport-Security")).toMatch(/max-age/);
+    expect((await send("/api/v1/items")).headers.get("Strict-Transport-Security")).toMatch(
+      /max-age/,
+    );
   });
 
   it("reports an outage of the sign-in keys as one, and still lets nobody in", async () => {
@@ -173,19 +166,6 @@ describe("signing in", () => {
     } finally {
       fetching.mockRestore();
     }
-  });
-
-  it("lets browsers keep hashed assets, but never the fallback page under their name", async () => {
-    const token = await accessToken();
-    const open = async (path: string, type: string) => {
-      const answer = async () => new Response("x", { headers: { "Content-Type": type } });
-      const assets = { ASSETS: { fetch: answer } as never };
-      const response = await withToken(token, path, assets);
-      return response.headers.get("Cache-Control") ?? "";
-    };
-    expect(await open("/assets/index-a1b2.js", "text/javascript")).toContain("immutable");
-    expect(await open("/assets/index-gone.js", "text/html; charset=utf-8")).not.toContain("immu");
-    expect(await open("/", "text/html")).not.toContain("immutable");
   });
 
   it("honours the development sign-in on localhost only", async () => {

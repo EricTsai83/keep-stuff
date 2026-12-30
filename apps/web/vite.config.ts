@@ -1,4 +1,6 @@
+import { cloudflare } from "@cloudflare/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
+import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
@@ -17,7 +19,17 @@ const sonnerWithoutStyles: Plugin = {
 };
 
 export default defineConfig({
-  root: "ui",
-  plugins: [react(), tailwindcss(), sonnerWithoutStyles],
-  build: { outDir: "../dist/ui", emptyOutDir: true, assetsInlineLimit: 0 },
+  plugins: [
+    cloudflare({ viteEnvironment: { name: "ssr" } }),
+    tanstackStart(),
+    react(),
+    tailwindcss(),
+    sonnerWithoutStyles,
+  ],
+  publicDir: "../../packages/theme/public",
+  build: {
+    // Cloudflare Access lets everyone read this folder. See docs/operations.md.
+    assetsDir: "_keepstuff/assets",
+    assetsInlineLimit: 0,
+  },
 });

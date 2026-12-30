@@ -86,7 +86,7 @@ async function request<T>(
   if (isSignedOut) throw new ApiError("UNAUTHORIZED");
   if (response.ok) return response.json();
   // Something on the way may have answered, in its own words.
-  const failure: Partial<ErrorBody> | null = await response.json().catch(() => null);
+  const failure = (await response.json().catch(() => null)) as Partial<ErrorBody> | null;
   const code = failure?.error?.code ?? (response.status >= 500 ? "UNAVAILABLE" : "INTERNAL");
   throw new ApiError(code, failure?.error?.message);
 }

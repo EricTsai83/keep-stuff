@@ -12,8 +12,8 @@ const PLACEHOLDERS = {
   '"ACCESS_AUD": ""': "the Access AUD tag",
 };
 
-/** In deployment order: the management Worker refers to the content Worker. */
-export const APPS = ["content", "manage"] as const;
+/** In deployment order: the website asks the other two, so they have to know the answers first. */
+export const APPS = ["content", "manage", "web"] as const;
 export type AppName = (typeof APPS)[number];
 
 /** The production settings of an app, as text. The files are JSON with comments. */
@@ -50,10 +50,10 @@ const LONGEST_GAP_MS = 20_000;
  * was measured. One that is open would show what a restore brings back, and accept changes to it.
  */
 export async function waitUntilClosed(): Promise<void> {
-  console.log("\nWaiting until every copy of both Workers is closed. This takes a minute or more.");
+  console.log("\nWaiting until every copy of the Workers is closed. This takes a minute or more.");
   const [site, content] = [originOf("SITE_ORIGIN"), originOf("CONTENT_ORIGIN")];
-  // Only the management Worker answers the first one. The others are answers of the content Worker:
-  // passed on, and its own.
+  // The API Worker answers the first one. The others are answers of the content Worker: passed on by
+  // the website, and its own. The website has no data, so it has nothing to close.
   const urls = [`${site}/api/v1/items`, `${site}/explore/index.json`, `${content}/`];
   const started = Date.now();
   let problem = "";
@@ -97,7 +97,7 @@ const findOpen = (url: string) =>
 
 type SiteAnswer = { items?: unknown; error?: { code?: string } } | null;
 
-/** Closed also if only one of the two Workers is, and open only if both answer as they should. */
+/** Closed also if only one of the Workers is, and open only if all answer as they should. */
 export async function readSiteState(): Promise<"open" | "closed" | { problem: string }> {
   const ask = async (path: string) => {
     try {
@@ -113,8 +113,8 @@ export async function readSiteState(): Promise<"open" | "closed" | { problem: st
       return { isClosed: false, body: null, status: 0, result: String(error) };
     }
   };
-  // The content Worker answers the first one. The management Worker answers the second, which it
-  // refuses for lack of a token.
+  // The content Worker answers the first one, through the website. The API Worker answers the
+  // second, which it refuses for lack of a token.
   const [index, api] = await Promise.all([ask("/explore/index.json"), ask("/api/v1/items")]);
   if (index.isClosed || api.isClosed) return "closed";
   if (index.status !== 200 || !index.body?.items)
@@ -196,8 +196,10 @@ export function requireSettings(): void {
 export function run(app: AppName, tool: "vite" | "wrangler", args: string[], input?: string): void {
   const cwd = join(root, "apps", app);
   // Workers Builds makes Wrangler deploy everything under the name of the one Worker it is connected
-  // to. A release covers both Workers, so that would replace one with the code of the other.
-  const { WRANGLER_CI_OVERRIDE_NAME, WRANGLER_CI_MATCH_TAG, ...env } = process.env;
+  // to. A release covers all Workers, so that would replace one with the code of the other.
+  const { WRANGLER_CI_OVERRIDE_NAME, WRANGLER_CI_MATCH_TAG, ...inherited } = process.env;
+  // For the build of the website, which is for one environment.
+  const env = { ...inherited, CLOUDFLARE_ENV: "production" };
   const { status } = spawnSync(join(cwd, "node_modules/.bin", tool), args, {
     cwd,
     env,

@@ -32,6 +32,7 @@ import { answer, changeSharing, done, readHandlers } from "./library.ts";
 const management = HttpApiBuilder.group(OwnerApi, "management", (handlers) =>
   handlers.handleAll({
     ...readHandlers,
+    getSession: () => Effect.succeed(done),
     // The owner may hide what a restore brought back before anyone can see it, but not share.
     setSharing: ({ params, payload }) =>
       answer(

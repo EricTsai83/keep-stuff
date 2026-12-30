@@ -8,7 +8,7 @@ import { useProblems } from "./health.tsx";
 import { Hint } from "./hint.tsx";
 import { Button } from "./ui/button.tsx";
 
-/** The content Worker serves them, as the public pages show the logo as well. */
+/** From packages/theme, as the public pages show the logo as well. */
 const LOGO = { light: "/_keepstuff/logo-light.svg", dark: "/_keepstuff/logo-dark.svg" };
 
 /** Narrow screens only have room for the symbol, which is the left end of the logo. */

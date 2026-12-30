@@ -39,14 +39,14 @@ export function useClearFocus() {
     const soon = () => requestAnimationFrame(() => clearAll());
     addEventListener("focusin", soon);
     // Somebody who scrolls decides about the place, so only the message can go.
-    let still = 0;
+    let still: ReturnType<typeof setTimeout> | undefined;
     const scrolled = () => {
       clearTimeout(still);
       still = setTimeout(() => clearAll(false), 120);
     };
     addEventListener("scroll", scrolled, true);
     // A new message slides in first, and only then is where it stays.
-    let timer = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const watch = new MutationObserver((changes) => {
       if (!changes.some(({ addedNodes }) => addedNodes.length > 0)) return;
       clearTimeout(timer);

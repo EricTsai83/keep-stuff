@@ -56,19 +56,22 @@ The agent looks it up, downloads it, edits it and publishes a new version. The s
 
 See [Deployment, backup and restore](docs/operations.md) (in Chinese) for the services you need, the setup, and how to back up and restore. The CLI is on npm: `npm install --global keepstuff`.
 
-The `env.production` settings in `apps/content/wrangler.jsonc` and `apps/manage/wrangler.jsonc` belong to the author's site. Replace the host names, database ID and Cloudflare Access values with your own before you deploy. `pnpm release` does not notice if you forget.
+The `env.production` settings in the `wrangler.jsonc` of `apps/content`, `apps/manage` and `apps/web` belong to the author's site. Replace the host names, database ID and Cloudflare Access values with your own before you deploy. `pnpm release` does not notice if you forget.
 
 ## How it is built
 
-Two Cloudflare Workers share a D1 database and an R2 bucket. One host name serves KeepStuff itself: the management UI, the API and the share links. Author-made pages live on a second host name and come from a Worker that cannot write.
+Three Cloudflare Workers, split by what they may do. One shows the website, built with TanStack Start, and has no data of its own. One is the API, and the only one that writes to the D1 database and the R2 bucket. One only reads, and serves everything for readers.
+
+One host name is KeepStuff itself: the management UI, the API and the share links. Author-made pages live on a second one.
 
 | Path             | What it does                                                                     |
 | ---------------- | -------------------------------------------------------------------------------- |
 | `packages/core`  | Rules both sides agree on: input schemas, limits, IDs, fingerprints, page policy |
 | `packages/store` | All database and bucket access: versions, sharing, deletion, journal, rebuild    |
 | `packages/theme` | What every page looks like: colours, typefaces, logo                              |
+| `apps/web`       | The website: the management UI, and the way to everything else on its host name   |
+| `apps/manage`    | The API for the website and the CLI, and scheduled work                          |
 | `apps/content`   | Read-only Worker for share pages, the public list and author-made pages          |
-| `apps/manage`    | API, management UI and scheduled work                                            |
 | `apps/cli`       | The `keepstuff` command, [released on npm](docs/releasing.md)                    |
 | `e2e`            | Browser tests in Chromium and WebKit                                             |
 

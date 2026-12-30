@@ -58,7 +58,7 @@ import {
 } from "./errors.ts";
 
 /**
- * The HTTP API as data. The management Worker implements it, and the CLI derives its client from
+ * The HTTP API as data. The API Worker implements it, and the CLI derives its client from
  * it, so the two cannot disagree about a path, an input or an answer.
  */
 
@@ -246,6 +246,10 @@ export class OwnerApi extends HttpApi.make("keepstuff-owner")
   .add(
     HttpApiGroup.make("management", { topLevel: true })
       .add(
+        // Whether the owner is signed in. The website asks before it shows one of their pages.
+        HttpApiEndpoint.get("getSession", "/session", { success: Done }).annotateMerge(
+          owner("open"),
+        ),
         listItems,
         getItem,
         getVersion,

@@ -3,7 +3,6 @@
 @import "tw-animate-css";
 /* What the library would add to the page itself, which the page's policy forbids. */
 @import "sonner/dist/styles.css";
-/* Part of this bundle, so that the interface also works while the content Worker does not. */
 @import "@keepstuff/theme/theme.css";
 
 /* From shadcn/ui, for the states of its components. */

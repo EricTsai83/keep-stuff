@@ -1,0 +1,6 @@
+/_keepstuff/*
+  X-Content-Type-Options: nosniff
+
+# The website's own files, whose names change with their content.
+/_keepstuff/assets/*
+  Cache-Control: public, max-age=31536000, immutable

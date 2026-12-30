@@ -1,4 +1,5 @@
 import { CSPProvider } from "@base-ui/react/csp-provider";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { FileX } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { ButtonLink } from "./components/button-link.tsx";
@@ -14,7 +15,19 @@ import { TooltipProvider } from "./components/ui/tooltip.tsx";
 import { Library } from "./pages/library.tsx";
 import { Reader } from "./pages/reader.tsx";
 import { Settings } from "./pages/settings.tsx";
+import { queryClient } from "./queries.ts";
 import { useRoute } from "./route.ts";
+import { startTheme } from "./theme.ts";
+
+startTheme();
+
+// Only the owner gets this far. Share pages look for the mark to offer the owner a way back here.
+// See site.js in packages/theme.
+try {
+  localStorage.setItem("keepstuff-owner", "1");
+} catch {
+  // Storage is blocked. Share pages then look the way readers see them.
+}
 
 export function App() {
   const { page, item, version, detail } = useRoute();
@@ -42,14 +55,16 @@ export function App() {
   return (
     // The page's policy allows no styles but those in its own file. See styles.css.
     <CSPProvider disableStyleElements>
-      <TooltipProvider>
-        {page === "library" && <Library />}
-        {page === "settings" && <Settings />}
-        {page === "read" && item && <Reader key={item} id={item} />}
-        {page === "unknown" && <Unknown />}
-        <CopyByHand />
-        <Toaster position="bottom-left" />
-      </TooltipProvider>
+      <QueryClientProvider client={queryClient}>
+        <TooltipProvider>
+          {page === "library" && <Library />}
+          {page === "settings" && <Settings />}
+          {page === "read" && item && <Reader key={item} id={item} />}
+          {page === "unknown" && <Unknown />}
+          <CopyByHand />
+          <Toaster position="bottom-left" />
+        </TooltipProvider>
+      </QueryClientProvider>
     </CSPProvider>
   );
 }

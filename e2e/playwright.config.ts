@@ -34,7 +34,7 @@ export default defineConfig({
   webServer: {
     command: "node server.ts",
     // The content host starts last, and this is what the site gets from it.
-    url: `${SITE_ORIGIN}/_keepstuff/site.css`,
+    url: `${SITE_ORIGIN}/explore/index.json`,
     ignoreHTTPSErrors: true,
     timeout: 90_000,
     gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },

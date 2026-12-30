@@ -1,0 +1,40 @@
+{
+  "name": "@keepstuff/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "CLOUDFLARE_ENV=production vite build && wrangler deploy --dry-run",
+    "test": "vite build && vitest run",
+    "typecheck": "tsc --noEmit",
+    "types": "wrangler types --include-runtime=false --strict-vars=false"
+  },
+  "dependencies": {
+    "@base-ui/react": "1.10.0",
+    "@keepstuff/core": "workspace:*",
+    "@keepstuff/theme": "workspace:*",
+    "@tanstack/react-query": "^5.109.0",
+    "@tanstack/react-router": "^1.172.1",
+    "@tanstack/react-start": "^1.170.3",
+    "class-variance-authority": "0.7.1",
+    "cn": "0.5.2",
+    "lucide-react": "1.96.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sonner": "2.0.8"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.72.4",
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "tailwindcss": "4.3.5",
+    "tw-animate-css": "1.5.0",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
+  }
+}

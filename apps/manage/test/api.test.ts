@@ -313,22 +313,6 @@ describe("outages and logs", () => {
     expect((await upload("undefined is not a function")).status).toBe(500);
   });
 
-  it("gives readers a 503 when the content Worker cannot be reached", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const error = new TypeError("Could not fetch https://keepstuff.example/a/x-1/");
-      const unreachable = { fetch: () => Promise.reject(error) };
-      const response = await send("/a/x-1/", {}, { PUBLIC_PAGES: unreachable as never });
-      expect(response.status).toBe(503);
-      expect(response.headers.get("Cache-Control")).toBe("no-store");
-      expect(log.mock.calls).toEqual([
-        [{ event: "public_pages_failed", error: "TypeError", isTransient: expect.any(Boolean) }],
-      ]);
-    } finally {
-      log.mockRestore();
-    }
-  });
-
   it("keeps uploads out of the log, however their address is written", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
@@ -542,11 +526,6 @@ describe("maintenance mode", () => {
       (await send("/api/v1/items", {}, overrides)).headers.has("X-KeepStuff-Maintenance");
     expect(await isMarked(closed)).toBe(true);
     expect(await isMarked()).toBe(false);
-
-    // The other Worker may still be open, and then this one must not speak for it.
-    const pages = { fetch: async () => new Response("open") } as never;
-    const passedOn = await send("/explore/", {}, { ...closed, PUBLIC_PAGES: pages });
-    expect(passedOn.headers.has("X-KeepStuff-Maintenance")).toBe(false);
   });
 
   it("lets nobody back up a database that is being restored", async () => {

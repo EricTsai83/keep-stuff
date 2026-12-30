@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 
 type Theme = "light" | "dark";
 
-/** Shared with the public pages, which follow the same choice. See theme.js in the content Worker. */
+/** Shared with the public pages, which follow the same choice. See theme.js in packages/theme. */
 const KEY = "keepstuff-theme";
 const system = matchMedia("(prefers-color-scheme: dark)");
 const listeners = new Set<() => void>();

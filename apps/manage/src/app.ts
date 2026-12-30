@@ -6,7 +6,6 @@ import {
   InvalidInput,
   isAppError,
   MAINTENANCE_HEADER,
-  managePolicy,
   NotFound,
   toErrorBody,
   Unavailable,
@@ -41,14 +40,10 @@ import { ownerApi } from "./routes/owner-api.ts";
 
 /** Large enough for the file list of a full version. Files themselves are streamed. */
 const JSON_LIMIT = ByteSize.bytes(1_000_000);
-/** Open to everyone. Cloudflare Access must let the same paths through. See docs/operations.md. */
-const PUBLIC_PATHS = ["/a", "/explore", "/_keepstuff"];
 const UPLOAD_PATH = /^\/api\/v1\/blobs\/[^/]+$/;
 /** The path of a file inside a version or draft, with slashes of its own. */
 const FILE_PATH = /^(\/api\/v1\/items\/[^/]+\/(?:versions\/[^/]+|draft)\/files\/[^/]+\/)(.+)$/;
 const RETRY_AFTER_SECONDS = "2";
-/** Vite puts a hash of the content in these names. */
-const HASHED_ASSET = /^\/assets\/.+\.(?:js|css|svg|png|woff2)$/;
 
 type Visit = {
   readonly request: Request;
@@ -83,9 +78,8 @@ const respond = Effect.fn("respond")(function* (visit: Visit, accessKeys: Access
   const response = request.method === "HEAD" ? new Response(null, answer) : answer;
   response.headers.set("X-Content-Type-Options", "nosniff");
   response.headers.set("Referrer-Policy", "no-referrer");
-  // `pnpm release --maintenance` waits until no copy of this Worker answers without it. The public
-  // pages come from the other Worker, which says so itself.
-  if (inMaintenance(env) && !isPublicPage(visit)) response.headers.set(MAINTENANCE_HEADER, "true");
+  // `pnpm release --maintenance` waits until no copy of this Worker answers without it.
+  if (inMaintenance(env)) response.headers.set(MAINTENANCE_HEADER, "true");
   if (env.SITE_ORIGIN.startsWith("https:")) {
     response.headers.set("Strict-Transport-Security", "max-age=31536000");
   }
@@ -94,16 +88,10 @@ const respond = Effect.fn("respond")(function* (visit: Visit, accessKeys: Access
 
 const isUnder = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
 const isRead = ({ method }: Request) => method === "GET" || method === "HEAD";
-const isPublicPage = ({ request, path }: Visit) =>
-  isRead(request) && PUBLIC_PATHS.some((folder) => isUnder(path, folder));
 
-/** Decides who may come in, from the most public address to the most private one. */
+/** Decides who may come in. */
 const route = Effect.fn("route")(function* (visit: Visit, accessKeys: AccessKeys) {
   const { request, path, env, context } = visit;
-  if (isPublicPage(visit)) {
-    return yield* publicPage(visit);
-  }
-
   if (isUnder(path, "/api/v1")) {
     const authenticate = Effect.gen(function* () {
       const session = yield* requireToken(request, env);
@@ -115,57 +103,15 @@ const route = Effect.fn("route")(function* (visit: Visit, accessKeys: AccessKeys
     });
     return yield* callApi(visit, agentRoutes, authenticate);
   }
-  if (isUnder(path, "/api")) return yield* notFound;
-
-  // Everything below, including the UI's own files, needs the owner's sign-in.
-  const authenticate = authenticateOwner(request, env, accessKeys);
   if (isUnder(path, "/admin/api")) {
+    const authenticate = authenticateOwner(request, env, accessKeys);
     return yield* callApi(visit, ownerRoutes, authenticate, requireSameOrigin(request));
   }
-  yield* authenticate;
-  if (isUnder(path, "/admin") || !isRead(request)) return yield* notFound;
-  return yield* asset(visit);
+  return yield* notFound;
 });
 
 const NO_ENDPOINT = new NotFound({ message: "This endpoint does not exist" });
 const notFound = Effect.fail(NO_ENDPOINT);
-
-/**
- * Share pages and the public list. A Worker that can only read renders them, so nothing that
- * readers can reach runs with write access.
- */
-const publicPage = ({ request, env }: Visit) =>
-  Effect.tryPromise(async () => copyOf(await env.PUBLIC_PAGES.fetch(request))).pipe(
-    Effect.catch(({ cause }) => {
-      // The message may name the address, and a share link must stay out of the logs.
-      const error = cause instanceof Error ? cause.name : typeof cause;
-      const isTransient = isTransientFailure(cause);
-      console.error({ event: "public_pages_failed", error, isTransient });
-      // Open share pages keep their content on a 503 and ask again later.
-      const headers = { "Cache-Control": "no-store", "Retry-After": RETRY_AFTER_SECONDS };
-      return Effect.succeed(
-        new Response("This can’t be opened right now. Please try again in a moment.", {
-          status: 503,
-          headers,
-        }),
-      );
-    }),
-  );
-
-/** A file of the management UI. */
-const asset = Effect.fn("asset")(function* ({ request, path, env }: Visit) {
-  const response = copyOf(yield* Effect.promise(() => env.ASSETS.fetch(request)));
-  response.headers.set("Content-Security-Policy", managePolicy(env.CONTENT_ORIGIN));
-  // An unknown path answers with the UI's HTML, which must not be kept under an asset's name.
-  const isHtml = response.headers.get("Content-Type")?.startsWith("text/html") ?? true;
-  if (response.ok && HASHED_ASSET.test(path) && !isHtml) {
-    response.headers.set("Cache-Control", "private, max-age=31536000, immutable");
-  }
-  return response;
-});
-
-/** The headers of a fetched response cannot be changed. */
-const copyOf = (response: Response) => new Response(response.body, response);
 
 // ── The two APIs ─────────────────────────────────────────────────────────────────────────────
 
@@ -290,9 +236,7 @@ const failed = ({ path }: Visit, cause: Cause.Cause<unknown>) =>
     const error = Cause.squash(cause);
     const failure = toAppError(error);
     if (failure !== error || failure._tag === "INTERNAL") {
-      // A share link is what grants access to its page, so links stay out of the logs.
-      const loggable = path.startsWith("/a/") ? "/a/" : path;
-      const details = { path: loggable, code: failure._tag, error: Cause.pretty(cause) };
+      const details = { path, code: failure._tag, error: Cause.pretty(cause) };
       console.error({ event: "request_failed", ...details });
     }
     const headers = new Headers({ "Cache-Control": "no-store" });

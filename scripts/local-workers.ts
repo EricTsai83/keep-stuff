@@ -1,10 +1,15 @@
-// Starts the two Workers on this computer. Used by `pnpm dev` and by the browser tests.
+// Starts the three Workers on this computer. Used by `pnpm dev` and by the browser tests.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 
 const root = join(import.meta.dirname, "..");
-const folders = { content: join(root, "apps/content"), manage: join(root, "apps/manage") };
+const folders = {
+  content: join(root, "apps/content"),
+  manage: join(root, "apps/manage"),
+  web: join(root, "apps/web"),
+};
+type WorkerName = keyof typeof folders;
 
 /** Runs the installed tool directly, so stopping it does not leave a wrapper's child behind. */
 const tool = (folder: string, name: string) => join(folder, "node_modules/.bin", name);
@@ -17,14 +22,15 @@ type WorkerOptions = {
   variables?: Record<string, string>;
 };
 
-/** Creates the local secrets and database, and builds the management UI. */
+/** Creates the local secrets and databases. */
 export function prepareWorkers(...states: string[]): void {
-  for (const folder of Object.values(folders)) {
+  for (const folder of [folders.content, folders.manage]) {
     const secrets = join(folder, ".dev.vars");
     if (!existsSync(secrets)) copyFileSync(`${secrets}.example`, secrets);
   }
   for (const state of states) {
     run(
+      "manage",
       "wrangler",
       "d1",
       "migrations",
@@ -37,56 +43,59 @@ export function prepareWorkers(...states: string[]): void {
       state,
     );
   }
-  run("vite", "build");
 }
 
-function run(name: string, ...args: string[]): void {
+export const buildWebsite = () => run("web", "vite", "build");
+
+function run(worker: WorkerName, name: string, ...args: string[]): void {
   const env = { ...process.env, CI: "1", WRANGLER_HIDE_BANNER: "true" }; // CI skips the questions.
-  const { status } = spawnSync(tool(folders.manage, name), args, {
-    cwd: folders.manage,
+  const { status } = spawnSync(tool(folders[worker], name), args, {
+    cwd: folders[worker],
     stdio: "inherit",
     env,
   });
   if (status !== 0) process.exit(status ?? 1);
 }
 
-export function startWorker(name: keyof typeof folders, options: WorkerOptions): ChildProcess {
+export function startWorker(name: WorkerName, options: WorkerOptions): ChildProcess {
   const { state, port, https = false, variables = {} } = options;
   const args = [
     "dev",
-    "--env",
-    "",
+    // The build of the website is for one environment already.
+    ...(name === "web" ? [] : ["--env", ""]),
     "--persist-to",
-    state,
+    // It has no data, and two that start in the same folder at once lock each other out.
+    name === "web" ? join(state, "web") : state,
     "--ip",
     "127.0.0.1",
     "--port",
     `${port}`,
   ];
   args.push("--inspector-port", `${port + 1000}`);
-  if (https) args.push("--local-protocol", "https");
+  if (https) args.push("--local-protocol", "https", "--upstream-protocol", "https");
   // Stands in for Cloudflare Access. Must match OWNER_EMAIL in .dev.vars.
   if (name === "manage") args.push("--var", "DEV_USER_EMAIL:owner@example.com");
   for (const [key, value] of Object.entries(variables)) args.push("--var", `${key}:${value}`);
+  return start(name, "wrangler", args, state);
+}
+
+function start(name: WorkerName, command: string, args: string[], state: string): ChildProcess {
   const env = {
     ...process.env,
     WRANGLER_HIDE_BANNER: "true",
     // How Workers find each other. A folder per state keeps other sessions out.
-    WRANGLER_REGISTRY_PATH: join(state, "registry"),
+    CLOUDFLARE_DEV_REGISTRY_PATH: join(state, "registry"),
   };
-  return spawn(tool(folders[name], "wrangler"), args, {
+  return spawn(tool(folders[name], command), args, {
     cwd: folders[name],
     stdio: ["ignore", "inherit", "inherit"],
     env,
   });
 }
 
-export function watchUi(): ChildProcess {
-  return spawn(tool(folders.manage, "vite"), ["build", "--watch"], {
-    cwd: folders.manage,
-    stdio: "ignore",
-  });
-}
+/** The website from its source: what is changed there is on the screen right away. */
+export const startWebsite = ({ state, port }: { state: string; port: number }) =>
+  start("web", "vite", ["dev", "--port", `${port}`, "--strictPort"], state);
 
 /** Ends every process, and this one, as soon as one ends or this one is stopped. */
 export function stopTogether(processes: ChildProcess[]): void {
