@@ -19,8 +19,8 @@ import {
 import { type Actor, getItemState, type ItemState } from "./state.ts";
 
 /**
- * Changes who can see an item. Sharing requires the version the author reviewed, and that the
- * decision before is in the journal, also if fewer people can see the item then. Going private
+ * Changes who can see an item. Sharing requires the version the author reviewed, who could see
+ * it then if the author says so, and that the decision before is in the journal, also if fewer people can see the item then. Going private
  * requires neither, so nothing can get in the way of a withdrawal.
  */
 export const setSharing = Effect.fn("setSharing")(function* (
@@ -31,6 +31,11 @@ export const setSharing = Effect.fn("setSharing")(function* (
   const { visibility } = input;
   const expectedVersion = input.visibility === "private" ? null : input.expectedVersion;
   const before = yield* getItemState(actor, itemId);
+  const seen = input.visibility === "private" ? undefined : input.expectedVisibility;
+  // The write below only counts as long as this is still so.
+  if (seen && seen !== before.visibility && visibility !== before.visibility) {
+    return yield* overtaken(before);
+  }
   let written = yield* changeSharing(actor, itemId, input, before);
   if (!written && before.visibility !== visibility && isPending(before)) {
     // The journal tells whether D1 went back in time, but only as long as a single decision is

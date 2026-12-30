@@ -38,6 +38,18 @@ const visibilityOf = async (itemId: string) =>
   (await getItem(store, actor, itemId)).item.visibility;
 const share = (visibility: "link" | "public", expectedVersion = 1, to = store) =>
   setSharing(to, actor, "a", { visibility, expectedVersion });
+
+it("shares nothing for an author who saw another decision than the last one", async () => {
+  const toLink = { visibility: "link", expectedVersion: 1, expectedVisibility: "public" } as const;
+  await share("public");
+  await setSharing(store, actor, "a", { visibility: "private" });
+  await expect(setSharing(store, actor, "a", toLink)).rejects.toMatchObject({
+    _tag: "VERSION_CONFLICT",
+  });
+  expect(await visibilityOf("a")).toBe("private");
+  await share("public");
+  expect(await setSharing(store, actor, "a", toLink)).toMatchObject({ visibility: "link" });
+});
 const withdraw = (itemId = "a", to = store) =>
   setSharing(to, actor, itemId, { visibility: "private" });
 async function savedDecision() {

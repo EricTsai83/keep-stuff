@@ -129,6 +129,8 @@ export const ShareInput = Schema.Union([
       message: `must be one of ${VISIBILITIES.join(", ")}`,
     }),
     expectedVersion: Position,
+    /** Who could see it when that was reviewed. */
+    expectedVisibility: Schema.optional(VisibilitySchema),
   }),
 ]);
 export const DeleteItemInput = Schema.Struct({

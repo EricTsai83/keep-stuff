@@ -104,11 +104,17 @@ export function problemsOf(status: SystemStatus | undefined): Problem[] {
   return problems;
 }
 
+export const useSignedOut = () => useSyncExternalStore(onSignIn, isSignedOut);
+
 export function useProblems(): Problem[] {
   const problems = problemsOf(useSystem().data);
-  const signedOut = useSyncExternalStore(onSignIn, isSignedOut);
+  const signedOut = useSignedOut();
   // As long as there is nothing else to see, that is what the page itself says.
-  if (!signedOut || !queryClient.getQueryData(["items"])) return problems;
+  const hasSome = queryClient
+    .getQueryCache()
+    .getAll()
+    .some(({ state }) => state.data !== undefined);
+  if (!signedOut || !hasSome) return problems;
   const again = (
     <>
       <button type="button" onClick={() => location.reload()} className={LINK}>

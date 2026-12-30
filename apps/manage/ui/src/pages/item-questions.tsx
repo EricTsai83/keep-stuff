@@ -56,7 +56,7 @@ export function unshareQuestion(item: ItemSummary): Asked {
     busy: "Stopping…",
     danger: true,
     act: async () => {
-      await api.share(item.id, "private", item.latestVersion);
+      await api.share(item.id, "private", item);
       await refresh();
     },
   };
@@ -107,7 +107,7 @@ export function shareQuestion(
     confirm: isPublic ? "Make public" : "Share by link",
     busy: "Sharing…",
     act: async () => {
-      const result = await api.share(item.id, next, latestVersion);
+      const result = await api.share(item.id, next, item);
       await refresh();
       done(result);
     },

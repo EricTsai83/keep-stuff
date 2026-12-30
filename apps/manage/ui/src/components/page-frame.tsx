@@ -3,7 +3,12 @@ import { cn } from "cn";
 import { FileText } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { focusLater, neverFocus } from "../../../../content/public/_keepstuff/focus.js";
-import { addThumbnail, HEIGHT, WIDTH } from "../../../../content/public/_keepstuff/thumbnails.js";
+import {
+  addThumbnail,
+  HEIGHT,
+  onTrouble,
+  WIDTH,
+} from "../../../../content/public/_keepstuff/thumbnails.js";
 import { latestOf, targetOf } from "../library.ts";
 import { useMaintenance, usePreview } from "../queries.ts";
 import { Button } from "./ui/button.tsx";
@@ -46,6 +51,15 @@ export function Thumbnail({ item, className }: { item: ItemSummary; className?: 
     if (failed) turn.current?.failed();
   }, [failed]);
 
+  const attach = useCallback((frame: HTMLIFrameElement) => {
+    const calm = neverFocus(frame);
+    const hear = onTrouble(frame, () => turn.current?.failed());
+    return () => {
+      calm();
+      hear();
+    };
+  }, []);
+
   return (
     <span
       ref={box}
@@ -56,7 +70,7 @@ export function Thumbnail({ item, className }: { item: ItemSummary; className?: 
     >
       {on && url && !closed && (
         <iframe
-          ref={neverFocus}
+          ref={attach}
           key={url}
           src={url}
           title="Thumbnail"
@@ -89,6 +103,8 @@ type PageProps = {
   calm?: boolean;
   /** What to show while the page loads, or when it cannot be loaded. */
   wait: ReactNode;
+  /** There is something newer already, and what is shown may not exist any more. */
+  isOld?: boolean;
   failed: (error: Error, retry: () => void) => ReactNode;
 };
 
@@ -96,7 +112,7 @@ type PageProps = {
  * A version or draft at its full size, in which everything works. Its address expires, but loading
  * it again would throw away what somebody did in there. So the page stays until they say so.
  */
-export function Page({ id, target, title, className, calm, wait, failed }: PageProps) {
+export function Page({ id, target, title, className, calm, wait, isOld, failed }: PageProps) {
   const { url, error, refetch } = usePreview(id, target, { on: true });
   const name = `${id} ${target.type} ${target.number}`;
   const [held, setHeld] = useState({ name: "", url: "" });
@@ -137,7 +153,7 @@ export function Page({ id, target, title, className, calm, wait, failed }: PageP
   if (isOther) return !url && error ? failed(error, refetch) : wait;
   return (
     <>
-      {isLate && (
+      {isLate && !isOld && (
         <Bar text="This page has been open for a while, so its links may not work any more.">
           <Button size="sm" onClick={renew}>
             Load it again

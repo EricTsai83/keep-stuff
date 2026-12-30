@@ -31,27 +31,63 @@ const PATIENCE_MS = 8000;
  * @type {Set<Thumbnail>}
  */
 const all = new Set();
-const count = (/** @type {Thumbnail["state"]} */ state) =>
-  [...all].filter((one) => one.state === state).length;
-
-function plan() {
-  makeRoom();
-  for (const one of all) {
-    if (count("loading") >= AT_ONCE || count("loading") + count("ready") >= limit()) break;
-    if (!one.visible || one.state !== "waiting") continue;
-    one.state = "loading";
-    one.show(true);
-    setTimeout(() => finish(one), PATIENCE_MS);
+/** Which one is in an element, for a single observer: a long list would otherwise need as many. */
+const inside = new WeakMap();
+const watch = new IntersectionObserver((entries) => {
+  for (const { target, isIntersecting } of entries) {
+    /** @type {Thumbnail | undefined} */
+    const one = inside.get(target);
+    if (!one || !all.has(one)) continue;
+    one.visible = isIntersecting;
+    if (!one.visible) continue;
+    all.delete(one);
+    all.add(one);
   }
-  makeRoom();
+  planSoon();
+});
+NARROW.addEventListener("change", () => planSoon());
+
+let isPlanned = false;
+/** Once for everything that changes at the same moment, as every plan goes through all of them. */
+function planSoon() {
+  if (isPlanned) return;
+  isPlanned = true;
+  queueMicrotask(() => {
+    isPlanned = false;
+    plan();
+  });
 }
 
-function makeRoom() {
-  for (const one of all) {
-    if (count("loading") + count("ready") <= most()) break;
-    if (one.visible || one.state === "waiting" || one.state === "failed") continue;
+function plan() {
+  const open = [...all].filter(({ state }) => state === "loading" || state === "ready");
+  let loading = open.filter(({ state }) => state === "loading").length;
+  let count = open.length;
+  const close = (/** @type {Thumbnail} */ one) => {
+    if (one.state === "loading") loading--;
+    count--;
     one.state = "waiting";
     one.show(false);
+  };
+  for (const one of open) {
+    if (count <= most()) break;
+    if (!one.visible) close(one);
+  }
+  // The window became smaller, and there is less room for those in sight as well.
+  for (const one of open.toReversed()) {
+    if (count <= limit()) break;
+    if (one.state !== "waiting") close(one);
+  }
+  for (const one of all) {
+    if (loading >= AT_ONCE || count >= limit()) break;
+    if (!one.visible || one.state !== "waiting") continue;
+    // One that is out of sight makes room for it.
+    const other = count >= most() && open.find((each) => !each.visible && each.state !== "waiting");
+    if (other) close(other);
+    one.state = "loading";
+    one.show(true);
+    loading++;
+    count++;
+    setTimeout(() => finish(one), PATIENCE_MS);
   }
 }
 
@@ -60,13 +96,14 @@ const RETRY_MS = 15_000;
 
 /** @param {Thumbnail} one */
 function fail(one) {
+  if (one.state !== "loading" && one.state !== "ready") return;
   one.state = "failed";
   one.show(false);
-  plan();
+  planSoon();
   setTimeout(() => {
     if (one.state !== "failed") return;
     one.state = "waiting";
-    plan();
+    planSoon();
   }, RETRY_MS);
 }
 
@@ -74,7 +111,7 @@ function fail(one) {
 function finish(one) {
   if (one.state !== "loading") return;
   one.state = "ready";
-  plan();
+  planSoon();
 }
 
 /**
@@ -86,22 +123,29 @@ export function addThumbnail(element, show) {
   /** @type {Thumbnail} */
   const one = { visible: false, state: "waiting", show };
   all.add(one);
-  const watch = new IntersectionObserver((entries) => {
-    one.visible = entries.at(-1)?.isIntersecting ?? false;
-    if (one.visible) {
-      all.delete(one);
-      all.add(one);
-    }
-    plan();
-  });
+  inside.set(element, one);
   watch.observe(element);
   return {
     loaded: () => finish(one),
     failed: () => fail(one),
     remove: () => {
-      watch.disconnect();
+      watch.unobserve(element);
       all.delete(one);
-      plan();
+      planSoon();
     },
   };
+}
+
+/**
+ * Nobody outside can tell a page from an answer that there is none right now, so that answer says
+ * so itself. See later.js.
+ * @param {HTMLIFrameElement} frame
+ * @param {() => void} act
+ */
+export function onTrouble(frame, act) {
+  const listen = (/** @type {MessageEvent} */ { source, data }) => {
+    if (source === frame.contentWindow && data === "keepstuff:later") act();
+  };
+  addEventListener("message", listen);
+  return () => removeEventListener("message", listen);
 }

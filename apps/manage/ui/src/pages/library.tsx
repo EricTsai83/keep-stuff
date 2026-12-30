@@ -1,6 +1,6 @@
 import type { ItemSummary } from "@keepstuff/core";
 import { cn } from "cn";
-import { ChevronDown, ChevronLeft, LayoutGrid, List, SearchX } from "lucide-react";
+import { ChevronDown, ChevronLeft, FileX, LayoutGrid, List, SearchX } from "lucide-react";
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -451,6 +451,12 @@ export function Library() {
             )}
             {loading ? (
               <ListPlaceholder view={view} />
+            ) : all.length === 0 ? (
+              <Message
+                icon={<FileX />}
+                title="Your library is empty"
+                text="The next page your agent saves appears here."
+              />
             ) : found.length === 0 ? (
               <Message
                 icon={<SearchX />}

@@ -107,11 +107,17 @@ export const api = {
   getItem: (id: string) => request<ItemDetail>("GET", `/items/${id}`),
   createPreview: (id: string, target: PreviewTarget) =>
     request<{ url: string; expiresAt: string }>("POST", `/items/${id}/previews`, target),
-  share: (id: string, visibility: Visibility, expectedVersion: number) =>
+  share: (
+    id: string,
+    visibility: Visibility,
+    { latestVersion, visibility: before }: Pick<ItemSummary, "latestVersion" | "visibility">,
+  ) =>
     request<ShareResult>(
       "PUT",
       `/items/${id}/sharing`,
-      visibility === "private" ? { visibility } : { visibility, expectedVersion },
+      visibility === "private"
+        ? { visibility }
+        : { visibility, expectedVersion: latestVersion, expectedVisibility: before },
     ),
   restoreVersion: (id: string, version: number, expectedVersion: number) =>
     request<PublishResult>("POST", `/items/${id}/versions/${version}/restore`, { expectedVersion }),

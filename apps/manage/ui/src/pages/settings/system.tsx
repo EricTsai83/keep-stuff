@@ -1,7 +1,7 @@
 import { cn } from "cn";
 import { CircleCheck, TriangleAlert } from "lucide-react";
 import { Command } from "../../components/copy.tsx";
-import { problemsOf } from "../../components/health.tsx";
+import { useProblems } from "../../components/health.tsx";
 import { Failure } from "../../components/message.tsx";
 import { Line } from "../../components/placeholder.tsx";
 import { moment } from "../../library.ts";
@@ -20,7 +20,7 @@ const at = (iso: string | null) => (iso ? moment(iso) : "Not yet");
 export function System() {
   const { data, error, refetch } = useSystem();
   const loading = !data;
-  const all = problemsOf(data);
+  const all = useProblems();
   // The urgent ones are already at the top of the page.
   const problems = all.filter(({ everywhere }) => !everywhere);
   const facts = [

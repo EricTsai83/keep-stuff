@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, SITE_ORIGIN, test } from "../support/keepstuff.ts";
+import { CONTENT_ORIGIN, expect, SITE_ORIGIN, test } from "../support/keepstuff.ts";
 
 const TIME = /(Today|Yesterday), \d{2}:\d{2}/;
 const rows = (page: Page) => page.locator("[data-item]");
@@ -166,6 +166,8 @@ test("what is published or saved meanwhile does not take a page away", async ({
   await save("草稿三", 1);
   await later();
   await expect(page.getByText("The draft was saved again")).toBeVisible();
+  // The one that is shown cannot be loaded any more.
+  await expect(page.getByRole("button", { name: "Load it again" })).toHaveCount(0);
   await expect(work.getByLabel("Notes")).toHaveValue("half done");
   await page.getByRole("button", { name: "Update" }).click();
   await expect(work.getByRole("heading")).toHaveText("草稿三");
@@ -194,6 +196,25 @@ test("sharing waits until it can say which older versions would be open", async 
   await expect(question(page)).toContainText("this older version");
 });
 
+test("a question that was open for too long cannot undo a withdrawal", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  const { id } = await cli.create(await writePage("收回"));
+  await cli.share(id, "public");
+  await page.goto(`/artifact/${id}`);
+  await shareWith(page, "Link only");
+  await expect(question(page)).toBeVisible();
+  await cli.share(id, "private");
+  await answer(page, "Share by link");
+  await expect(question(page)).toContainText("Nothing was changed");
+  await answer(page, "Show the latest");
+  const visibility = panel(page).getByRole("combobox", { name: "Who can view" });
+  await expect(visibility).toContainText("Private");
+  expect((await cli.run("history", id)).visibility).toBe("private");
+});
+
 test("words that only the draft has find the item", async ({ page, cli, word, writePage }) => {
   const { id } = await cli.create(await writePage("已發布"));
   await cli.run(
@@ -218,7 +239,8 @@ test("a page that takes the focus later does not interrupt typing", async ({
   const search = page.getByRole("searchbox", { name: "Search your library" });
   await expect(page.locator(`[data-item="${id}"]`)).toBeVisible();
   await page.locator(`[data-item="${id}"]`).click();
-  // Tab was the last key before the field had the focus.
+  // The pointer stays where the preview will be, and Tab was the last key before the field.
+  await panel(page).locator("iframe").hover();
   await page.keyboard.press("Shift+Tab");
   await search.focus();
   await expect(preview(page)).toHaveText("搶焦點");
@@ -300,11 +322,32 @@ test("an expired sign-in is called that, and thumbnails come back after an outag
     await expect(picture).toBeAttached({ timeout: 500 });
   }).toPass({ timeout: 10_000 });
 
+  // The address can also work while the page itself does not.
+  const pages = /\/p\//;
+  await page.route(pages, (route) =>
+    route.fulfill({
+      status: 503,
+      contentType: "text/html",
+      body: `<script src="${CONTENT_ORIGIN}/_keepstuff/later.js"></script>`,
+    }),
+  );
+  await page.reload();
+  await page.waitForTimeout(1000);
+  await expect(picture).toHaveCount(0);
+  await page.unroute(pages);
+  await expect(async () => {
+    await page.clock.fastForward("00:16");
+    await expect(picture).toBeAttached({ timeout: 500 });
+  }).toPass({ timeout: 10_000 });
+
   await page.route(/\/admin\/api\//, (route) => route.fulfill({ status: 401, body: "Sign in" }));
   await page.locator(`[data-item="${first}"]`).click();
   await expect(page.getByText("Your sign-in has expired.").first()).toBeVisible();
   await expect(panel(page).getByRole("button", { name: "Sign in again" }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Reload the page" })).toBeVisible();
+  await page.getByRole("link", { name: "Settings" }).click();
+  await expect(page.getByRole("button", { name: "Reload the page" })).toBeVisible();
+  await expect(page.getByText("Everything is working")).toHaveCount(0);
 });
 
 test("what was deleted elsewhere does not stay in the list", async ({ page, cli, writePage }) => {

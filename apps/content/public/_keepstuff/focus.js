@@ -10,7 +10,7 @@ const guarded = new Map();
 let last = null;
 /** Tab was pressed, and has not led to anything on this page. So it led into a frame. */
 let isLeaving = false;
-let typedAt = Number.NEGATIVE_INFINITY;
+let pressedAt = Number.NEGATIVE_INFINITY;
 
 const listen = { capture: true };
 addEventListener(
@@ -33,9 +33,9 @@ addEventListener(
 );
 addEventListener(
   "keydown",
-  ({ key, target }) => {
+  ({ key }) => {
     isLeaving = key === "Tab";
-    if (target instanceof HTMLInputElement) typedAt = performance.now();
+    pressedAt = performance.now();
   },
   listen,
 );
@@ -86,6 +86,8 @@ export const neverFocus = (frame) => guard(frame);
 const PATIENCE_MS = 1000;
 /** Somebody who stops for a moment is still typing. */
 const TYPING_MS = 5000;
+/** From the keys to the mouse, for somebody who left the pointer on the page. */
+const REACH_MS = 1000;
 
 /**
  * For a page that people work with: it may have the focus once it is there, or when they go there
@@ -97,9 +99,16 @@ export function focusLater(frame) {
   frame.addEventListener("load", () => {
     until = performance.now() + PATIENCE_MS;
   });
+  let enteredAt = Number.NEGATIVE_INFINITY;
+  frame.addEventListener("pointerenter", () => {
+    enteredAt = performance.now();
+  });
   return guard(frame, () => {
     const now = performance.now();
-    const isTyping = last instanceof HTMLInputElement && now - typedAt < TYPING_MS;
-    return (now < until || isTyping) && !isLeaving && !frame.matches(":hover");
+    const quiet = now - pressedAt;
+    const isTyping = last instanceof HTMLInputElement && quiet < TYPING_MS;
+    // The pointer may also just have been left there. A press in the frame is not told outside.
+    const isPointing = frame.matches(":hover") && (enteredAt > pressedAt || quiet > REACH_MS);
+    return (now < until || isTyping) && !isLeaving && !isPointing;
   });
 }

@@ -67,7 +67,8 @@ const hasPopup = () =>
   ].some((element) => element.closest("[data-open]"));
 /**
  * The page in a preview has a history of its own, which the browser mixes with this one: one step
- * back may only move inside that page. The Navigation API counts the steps of this page alone.
+ * back may only move inside that page. The Navigation API counts the steps of this page alone. The
+ * browser's own "back" button does not, and nobody outside a frame is told that it moved.
  */
 const steps = "navigation" in window ? window.navigation : null;
 /** This entry, for a way back that does not count steps. */

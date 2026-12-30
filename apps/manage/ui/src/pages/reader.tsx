@@ -5,6 +5,7 @@ import { isGone } from "../api.ts";
 import { ButtonLink } from "../components/button-link.tsx";
 import { CopyButton } from "../components/copy.tsx";
 import { Logo, ThemeButton } from "../components/header.tsx";
+import { useSignedOut } from "../components/health.tsx";
 import { Failure, Message } from "../components/message.tsx";
 import { Bar, Page } from "../components/page-frame.tsx";
 import { Button } from "../components/ui/button.tsx";
@@ -115,6 +116,7 @@ const facts = (item: ItemSummary, versions: readonly VersionSummary[], shown: Sh
 
 function Opened({ item, versions }: OpenedProps) {
   const { version } = useRoute();
+  const signedOut = useSignedOut();
   const latest = latestOf(item);
   // What is published or saved meanwhile must not take away what somebody is working with.
   const [held, setHeld] = useState(() => facts(item, versions, version ?? latest));
@@ -194,6 +196,13 @@ function Opened({ item, versions }: OpenedProps) {
           <ThemeButton />
         </div>
       </header>
+      {signedOut && (
+        <Bar text="Your sign-in has expired. This page stays as it is.">
+          <ButtonLink variant="outline" size="sm" to="/" apart>
+            Sign in again
+          </ButtonLink>
+        </Bar>
+      )}
       {isOld && (
         <Bar text="This is an older version.">
           <ButtonLink
@@ -226,6 +235,7 @@ function Opened({ item, versions }: OpenedProps) {
         <Page
           id={item.id}
           target={target}
+          isOld={next !== null}
           title={title}
           className="min-h-0 w-full flex-1"
           wait={<Skeleton className="absolute inset-0 rounded-none" />}

@@ -24,6 +24,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import { type ServeOptions, serveFile } from "./files.ts";
 import { homePage } from "./home-page.ts";
+import { html } from "./html.ts";
 import { indexDocument, jsonResponse, manifestDocument, versionsDocument } from "./json.ts";
 import { messagePage } from "./page.ts";
 import { type ContentRoute, parseContentRoute, parseSiteRoute, type SiteRoute } from "./routes.ts";
@@ -191,7 +192,8 @@ const unavailable = (origins: Origins) =>
   });
 
 function later(origins: Origins, message: Parameters<typeof messagePage>[2]): Response {
-  const response = messagePage(origins, 503, message);
+  const head = html`<script src="/_keepstuff/later.js"></script>`;
+  const response = messagePage(origins, 503, message, head);
   response.headers.set("Retry-After", "30");
   return response;
 }

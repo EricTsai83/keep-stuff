@@ -67,12 +67,17 @@ ${siteActions("/")}
 
 type Message = { icon: IconName; title: string; text: string };
 
-export function messagePage(origins: Origins, status: number, message: Message): Response {
+export function messagePage(
+  origins: Origins,
+  status: number,
+  message: Message,
+  head?: SafeHtml,
+): Response {
   const body = html`<body class="alone">
 ${siteHeader}
 <main><div class="message">${icon(message.icon)}<h1>${message.title}</h1><p>${message.text}</p></div></main>
 </body>`;
-  return pageResponse(origins, { title: message.title, body, status, noindex: true });
+  return pageResponse(origins, { title: message.title, head, body, status, noindex: true });
 }
 
 /** Shows UTC until time.js replaces it with the reader's local time. */
