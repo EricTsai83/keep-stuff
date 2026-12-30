@@ -102,7 +102,7 @@ test("a share link works without the script that puts the page in its place", as
     '<p style="height:3000px"></p><h2 id="price">Price</h2><p style="height:3000px"></p>';
   const { id } = await cli.create(await writePage("一", body));
   const { shareUrl } = await cli.share(id, "link");
-  await page.route("**/_keepstuff/jump.js", (route) => route.fulfill({ status: 503 }));
+  await page.route("**/_keepstuff/theme.js", (route) => route.fulfill({ status: 503 }));
   await page.clock.install();
   await page.goto(`${shareUrl}#price`);
   const frame = page.frameLocator("#work");

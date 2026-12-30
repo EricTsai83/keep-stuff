@@ -25,7 +25,6 @@ export function pageResponse(origins: Origins, page: Page): Response {
 <meta property="og:description" content="${description}">
 <meta name="color-scheme" content="light dark">
 <script src="/_keepstuff/theme.js"></script>
-${head}
 <link rel="icon" href="/_keepstuff/favicon.ico" sizes="32x32">
 <link rel="icon" href="/_keepstuff/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/_keepstuff/theme.css">
@@ -33,6 +32,7 @@ ${head}
 <link rel="preload" href="/_keepstuff/geist.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="modulepreload" href="/_keepstuff/time.js">
 <script type="module" src="/_keepstuff/site.js"></script>
+${head}
 </head>
 ${body}
 </html>

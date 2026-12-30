@@ -21,8 +21,10 @@ let newest;
 let withdrawn = false;
 let checking = false;
 
-// Still there if jump.js did not arrive.
-const template = document.querySelector("template");
+// Still there if theme.js did not arrive.
+const template = /** @type {HTMLTemplateElement | null} */ (
+  document.querySelector(".share > template")
+);
 if (template) {
   const work = /** @type {HTMLIFrameElement} */ (template.content.firstElementChild);
   work.src += location.hash;
