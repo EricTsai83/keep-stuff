@@ -1054,6 +1054,35 @@ test.describe("on a phone", () => {
     await expect(page).toHaveURL(`${SITE_ORIGIN}/`);
   });
 
+  test("a page that moves by itself does not use up the way back", async ({
+    page,
+    cli,
+    writePage,
+  }) => {
+    const restless =
+      '<a href="#link">x</a><output>0</output><script>let count = 0; setInterval(() => { document.querySelector("output").textContent = ++count; if (count % 2) document.querySelector("a").click(); else history.pushState(null, "", "#" + count) }, 300)</script>';
+    const { id: other } = await cli.create(await writePage("自己會動", restless));
+    const { id } = await cli.create(await writePage("看這一頁"));
+    await page.goto("/");
+    const picture = page.locator(`[data-item="${other}"] iframe`).contentFrame().locator("output");
+    const moves = async (output = picture) => Number(await output.innerText());
+    await expect(picture).not.toHaveText("0"); // It loads only while it can be seen.
+    await page.locator(`[data-item="${id}"]`).click();
+    await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}`);
+    const before = await moves();
+    await expect.poll(() => moves()).toBeGreaterThan(before + 2);
+    await page.evaluate(() => history.back());
+    await expect(page).toHaveURL(`${SITE_ORIGIN}/`);
+
+    // Nor does it in the preview, as long as nobody has pressed anything in there.
+    await page.locator(`[data-item="${other}"]`).click();
+    await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${other}`);
+    const work = panel(page).frameLocator("iframe").locator("output");
+    await expect.poll(() => moves(work)).toBeGreaterThan(3);
+    await page.evaluate(() => history.back());
+    await expect(page).toHaveURL(`${SITE_ORIGIN}/`);
+  });
+
   test.describe("with a finger", () => {
     // Low enough for the panel to have something to scroll.
     test.use({ hasTouch: true, viewport: { width: 375, height: 400 } });
