@@ -1,55 +1,10 @@
 import { useMatch } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ChevronDown, Moon, Sun, TriangleAlert } from "lucide-react";
+import { ChevronDown, TriangleAlert } from "lucide-react";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { setTheme, useTheme } from "../theme.ts";
+import { Logo, ThemeButton } from "./brand.tsx";
 import { ButtonAnchor, ButtonLink } from "./button-link.tsx";
 import { useProblems } from "./health.tsx";
-import { Hint } from "./hint.tsx";
-import { Button } from "./ui/button.tsx";
-
-/** From packages/theme, as the public pages show the logo as well. */
-const LOGO = { light: "/_keepstuff/logo-light.svg", dark: "/_keepstuff/logo-dark.svg" };
-
-/** Narrow screens only have room for the symbol, which is the left end of the logo. */
-export function Logo({ short = false }: { short?: boolean }) {
-  const theme = useTheme();
-  return (
-    <span
-      className={
-        short
-          ? "block w-6 shrink-0 overflow-hidden two:w-28"
-          : "block w-28 shrink-0 overflow-hidden max-[18rem]:w-6"
-      }
-    >
-      <picture>
-        <source
-          media="(forced-colors: active) and (prefers-color-scheme: light)"
-          srcSet={LOGO.light}
-        />
-        <source
-          media="(forced-colors: active) and (prefers-color-scheme: dark)"
-          srcSet={LOGO.dark}
-        />
-        <img src={LOGO[theme]} alt="KeepStuff" className="h-[1.625rem] w-28 max-w-none" />
-      </picture>
-    </span>
-  );
-}
-
-/** Follows the system until it is used for the first time. */
-export function ThemeButton() {
-  const theme = useTheme();
-  const next = theme === "dark" ? "light" : "dark";
-  const label = `Switch to ${next} mode`;
-  return (
-    <Hint label={label}>
-      <Button variant="ghost" size="icon" aria-label={label} onClick={() => setTheme(next)}>
-        {theme === "dark" ? <Moon /> : <Sun />}
-      </Button>
-    </Hint>
-  );
-}
 
 export function Header() {
   const inLibrary = !!useMatch({ from: "/_owner/_library", shouldThrow: false });

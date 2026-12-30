@@ -1,8 +1,8 @@
 import { cn } from "cn";
 import { CircleCheck, TriangleAlert } from "lucide-react";
 import { Command } from "../../components/copy.tsx";
+import { Failure } from "../../components/failure.tsx";
 import { useProblems } from "../../components/health.tsx";
-import { Failure } from "../../components/message.tsx";
 import { Line } from "../../components/placeholder.tsx";
 import { moment } from "../../library.ts";
 import { useSystem } from "../../queries.ts";

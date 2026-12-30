@@ -177,7 +177,7 @@ describe("fixed versions", () => {
 
   it("answers HEAD without a body, also when there is nothing to see", async () => {
     for (const [url, status, overrides] of [
-      [`${SITE}/explore/`, 200, {}],
+      [`${SITE}/explore/index.json`, 200, {}],
       [`${ORIGIN}/a/nothing/v/1/`, 404, {}],
       [`${ORIGIN}/a/lesson/v/1/`, 503, { MAINTENANCE: "true" }],
     ] as const) {
@@ -224,9 +224,7 @@ describe("share links", () => {
   it("escapes titles", async () => {
     await publish("escape", 0, { "index.html": "x" }, `"><script>alert(1)</script>`);
     await share("escape", "public");
-    for (const path of ["/a/escape", "/explore/"]) {
-      expect(await (await getSite(path)).text()).not.toContain("<script>alert");
-    }
+    expect(await (await getSite("/a/escape")).text()).not.toContain("<script>alert");
   });
 
   it("asks for the key, and never says that only the key is missing", async () => {
@@ -262,16 +260,10 @@ describe("lists", () => {
     await publish("hidden-link", 0, { "index.html": "x" });
     const key = await share("hidden-link", "link");
     await publish("hidden-private", 0, { "index.html": "x" });
-    const [index, home] = await Promise.all(
-      ["/explore/index.json", "/explore/"].map(async (path) => (await getSite(path)).text()),
-    );
-    expect(JSON.parse(index ?? "").items.map((item: { id: string }) => item.id)).toContain(
-      "lesson",
-    );
-    for (const text of [index, home]) {
-      expect(text).not.toContain(key);
-      expect(text).not.toContain("hidden-");
-    }
+    const text = await (await getSite("/explore/index.json")).text();
+    expect(JSON.parse(text).items.map((item: { id: string }) => item.id)).toContain("lesson");
+    expect(text).not.toContain(key);
+    expect(text).not.toContain("hidden-");
   });
 
   it("describes a version without its source files", async () => {
@@ -341,7 +333,7 @@ describe("what readers cannot see", () => {
       expect((await get(path)).status, path).toBe(200);
       expect((await getSite(path)).status, path).toBe(404);
     }
-    for (const path of ["/a/lesson", "/a/lesson/versions.json", "/explore/"]) {
+    for (const path of ["/a/lesson", "/a/lesson/versions.json", "/explore/index.json"]) {
       expect((await getSite(path)).status, path).toBe(200);
       expect((await get(path)).status, path).toBe(404);
     }
@@ -479,7 +471,7 @@ describe("addresses", () => {
     expect(plain.headers.get("Location")).toBe(`${ORIGIN}/a/lesson/v/1/?x=1`);
     // The site's own name over HTTP used to count as "not the site", and got author-made files.
     for (const origin of ["http://site.example", "https://other.example"]) {
-      for (const path of ["/a/lesson/v/1/", "/a/lesson/", "/explore/"]) {
+      for (const path of ["/a/lesson/v/1/", "/a/lesson/", "/explore/index.json"]) {
         expect((await fetchFrom(origin)(path)).status, origin + path).toBe(404);
       }
     }

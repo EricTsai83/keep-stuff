@@ -1,9 +1,26 @@
 import { createRouter } from "@tanstack/react-router";
 import { createIsomorphicFn, getGlobalStartContext } from "@tanstack/react-start";
+import { NotFound, Unavailable } from "./pages/problems.tsx";
 import { routeTree } from "./routeTree.gen.ts";
 
 /** Only the server writes scripts into the page. See server.ts. */
 const getNonce = createIsomorphicFn().server(() => getGlobalStartContext()?.nonce);
 
+/** Plain words. The router's own way puts a number that is meant as text into quotes. */
+const parseSearch = (search: string) => Object.fromEntries(new URLSearchParams(search));
+const stringifySearch = (search: Record<string, unknown>) => {
+  const given = Object.entries(search).filter(([, value]) => value !== undefined);
+  const text = new URLSearchParams(given.map(([name, value]) => [name, String(value)])).toString();
+  return text && `?${text}`;
+};
+
 export const getRouter = () =>
-  createRouter({ routeTree, trailingSlash: "preserve", ssr: { nonce: getNonce() } });
+  createRouter({
+    routeTree,
+    trailingSlash: "preserve",
+    parseSearch,
+    stringifySearch,
+    ssr: { nonce: getNonce() },
+    defaultNotFoundComponent: NotFound,
+    defaultErrorComponent: () => <Unavailable outage="unavailable" />,
+  });

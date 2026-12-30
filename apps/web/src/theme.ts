@@ -2,56 +2,30 @@ import { useSyncExternalStore } from "react";
 
 type Theme = "light" | "dark";
 
-/** Shared with the public pages, which follow the same choice. See theme.js in packages/theme. */
-const KEY = "keepstuff-theme";
-const system = matchMedia("(prefers-color-scheme: dark)");
-const listeners = new Set<() => void>();
-/** Null until somebody uses the button: then the system decides. */
-let chosen: Theme | null = null;
+/**
+ * theme.js in packages/theme decides which one it is, before anything is painted, and writes it on
+ * the page. It also follows the system, and another tab.
+ */
+const read = () => (document.documentElement.dataset.theme === "dark" ? "dark" : "light");
 
-const shown = (): Theme => chosen ?? (system.matches ? "dark" : "light");
+const subscribe = (listener: () => void) => {
+  const watch = new MutationObserver(listener);
+  watch.observe(document.documentElement, { attributeFilter: ["data-theme"] });
+  return () => watch.disconnect();
+};
 
-function apply() {
-  const page = document.documentElement;
-  page.classList.add("still");
-  page.dataset.theme = shown();
-  void page.offsetWidth;
-  page.classList.remove("still");
-  for (const listener of listeners) listener();
-}
-
-function read() {
-  try {
-    const saved = localStorage.getItem(KEY);
-    chosen = saved === "light" || saved === "dark" ? saved : null;
-  } catch {
-    // Storage is blocked: follow the system.
-  }
-  apply();
-}
+/** Null on the server, which does not know it. */
+export const useTheme = () => useSyncExternalStore<Theme | null>(subscribe, read, () => null);
 
 export function setTheme(next: Theme) {
-  chosen = next;
+  const page = document.documentElement;
+  page.classList.add("still");
+  page.dataset.theme = next;
+  void page.offsetWidth;
+  page.classList.remove("still");
   try {
-    localStorage.setItem(KEY, next);
+    localStorage.setItem("keepstuff-theme", next);
   } catch {
     // Storage is blocked. The choice then lasts until the page is closed.
   }
-  apply();
 }
-
-/** Runs before the first paint, so the page never starts in the wrong colours. */
-export function startTheme() {
-  system.addEventListener("change", apply);
-  // Another tab, or a public page that is left with the back button.
-  addEventListener("storage", read);
-  addEventListener("pageshow", read);
-  read();
-}
-
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-};
-
-export const useTheme = () => useSyncExternalStore(subscribe, shown);

@@ -11,12 +11,9 @@ import { NARROW } from "./components/screen.ts";
 import { Toaster } from "./components/ui/sonner.tsx";
 import { TooltipProvider } from "./components/ui/tooltip.tsx";
 import { queryClient } from "./queries.ts";
-import { startTheme } from "./theme.ts";
-
-startTheme();
 
 // Only the owner gets this far. Share pages look for the mark to offer the owner a way back here.
-// See site.js in packages/theme.
+// See public-frame.tsx.
 try {
   localStorage.setItem("keepstuff-owner", "1");
 } catch {

@@ -125,7 +125,7 @@ test("only public items appear in the public list, and search finds them", async
   await search.fill(word);
   const cards = page.getByRole("listitem");
   await expect(cards).toHaveCount(1);
-  await expect(page.locator("#count")).toHaveText("1 page");
+  await expect(page.getByRole("status")).toHaveText("1 page");
   // The page itself is the picture, and does not get in the way of the link.
   const picture = cards.locator("iframe");
   await expect(picture.contentFrame().getByRole("heading")).toHaveText(`公開 ${word}`);

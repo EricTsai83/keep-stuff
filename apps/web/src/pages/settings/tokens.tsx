@@ -4,7 +4,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { api } from "../../api.ts";
 import { Confirm, type Question } from "../../components/confirm.tsx";
-import { Failure } from "../../components/message.tsx";
+import { Failure } from "../../components/failure.tsx";
 import { Line } from "../../components/placeholder.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { inline, SCOPES } from "../../library.ts";

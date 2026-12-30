@@ -1,20 +1,26 @@
-import type {
-  ItemSummary,
-  PreviewTarget,
-  Scope,
-  VersionSummary,
-  Visibility,
+import {
+  type ItemSummary,
+  isItemId,
+  type PreviewTarget,
+  type Scope,
+  type VersionSummary,
+  type Visibility,
 } from "@keepstuff/core";
 import { Globe, Link2, Lock, type LucideIcon } from "lucide-react";
+
+/** The item that an address names, or false, which leaves the address to the page for unknown ones. */
+export const itemIn = ({ id }: { id: string }) => isItemId(id) && { id };
 
 /** A version of an item, by its number, or its draft. */
 export type Shown = number | "draft";
 
-/** Which one an address asks for. Without a version it is the latest. */
-export const shownIn = ({ version }: Record<string, unknown>): { version?: Shown } =>
-  version === "draft" || (Number.isSafeInteger(version) && Number(version) > 0)
-    ? { version: version as Shown }
-    : {};
+/** Which one an address asks for. Without a version, or with one that makes no sense, the latest. */
+export function shownIn({ version }: Record<string, unknown>): { version?: Shown | undefined } {
+  if (version === "draft") return { version };
+  const number = Number(version);
+  // Said in so many words, as the router would keep what it was asked for.
+  return { version: Number.isSafeInteger(number) && number > 0 ? number : undefined };
+}
 export const searchFor = (version: Shown | null) => (version === null ? {} : { version });
 
 export const VISIBILITY: Record<Visibility, { name: string; icon: LucideIcon; note: string }> = {
@@ -80,15 +86,19 @@ export const within = (text: string, query: string) =>
     .filter((word) => word && text.toLowerCase().includes(word));
 
 /** Every word has to appear somewhere, in any order, as in the search of the API. */
-export function matches(item: ItemSummary, query: string): boolean {
-  const { id, title, summary, tags, visibility, draft } = item;
-  const state = [VISIBILITY[visibility].name, draftAt(item) ? "draft" : ""];
-  const drafted = draft ? [draft.title, draft.summary, ...draft.tags] : [];
-  const text = [title, summary, ...tags, id, ...state, ...drafted].join(" ").toLowerCase();
+export function hasWords(texts: readonly string[], query: string): boolean {
+  const text = texts.join(" ").toLowerCase();
   return query
     .toLowerCase()
     .split(/\s+/)
     .every((word) => text.includes(word));
+}
+
+export function matches(item: ItemSummary, query: string): boolean {
+  const { id, title, summary, tags, visibility, draft } = item;
+  const state = [VISIBILITY[visibility].name, draftAt(item) ? "draft" : ""];
+  const drafted = draft ? [draft.title, draft.summary, ...draft.tags] : [];
+  return hasWords([title, summary, ...tags, id, ...state, ...drafted], query);
 }
 
 // ── Times ────────────────────────────────────────────────────────────────────────────────────

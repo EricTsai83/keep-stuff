@@ -1,12 +1,12 @@
 import { type ItemSummary, type PreviewTarget, WORK_SANDBOX } from "@keepstuff/core";
-import { addThumbnail, calmly, HEIGHT, onTrouble, WIDTH } from "@keepstuff/theme/thumbnails.js";
 import { cn } from "cn";
-import { FileText } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { isUnauthorized } from "../api.ts";
 import { latestOf, targetOf } from "../library.ts";
 import { refresh, renewPreview, useMaintenance, usePreview } from "../queries.ts";
+import { calmly, onTrouble } from "../thumbnails.ts";
+import { Picture, useTurn } from "./picture.tsx";
 
 const learned = new WeakSet<HTMLIFrameElement>();
 /** What replaced the draft in a frame. Only once, as the page in there can say so all the time. */
@@ -16,27 +16,9 @@ function learnOnce(frame: HTMLIFrameElement) {
   refresh();
 }
 
-/** The page of an item as a small picture, or a plain sheet while there is none. */
+/** The latest of an item as a small picture. */
 export function Thumbnail({ item, className }: { item: ItemSummary; className?: string }) {
-  const box = useRef<HTMLSpanElement>(null);
-  const [on, setOn] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  const [scale, setScale] = useState(0);
-  const turn = useRef<ReturnType<typeof addThumbnail>>(null);
-  useEffect(() => {
-    if (!box.current) return;
-    const element = box.current;
-    turn.current = addThumbnail(element, (next) => {
-      setOn(next);
-      if (!next) setLoaded(false);
-    });
-    const watch = new ResizeObserver(() => setScale(element.clientWidth / WIDTH));
-    watch.observe(element);
-    return () => {
-      watch.disconnect();
-      turn.current?.remove();
-    };
-  }, []);
+  const { box, turn, on } = useTurn();
   const closed = useMaintenance();
   const target = targetOf(item, latestOf(item));
   const preview = usePreview(item.id, target, { on: on && !closed });
@@ -50,55 +32,15 @@ export function Thumbnail({ item, className }: { item: ItemSummary; className?: 
   }, [on, fresh, name]);
   const url = held.name === name && held.url;
   const failed = on && !url && (isError || closed);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `turn` is always the same.
   useEffect(() => {
     if (!failed) return;
     // Asking again only helps after signing in. The window then has the focus again, which is enough.
     if (isUnauthorized(error)) turn.current?.loaded();
     else turn.current?.failed();
   }, [failed, error]);
-
-  const attach = useCallback(
-    (frame: HTMLIFrameElement) =>
-      onTrouble(frame, (isReplaced) => {
-        // By its next turn it may show the new one.
-        if (isReplaced) learnOnce(frame);
-        turn.current?.failed();
-      }),
-    [],
-  );
-
-  return (
-    <span
-      ref={box}
-      // Nothing in there can be pressed, read out, or take the focus.
-      inert
-      aria-hidden
-      className={cn("relative block overflow-hidden bg-background", className)}
-    >
-      {on && url && !closed && (
-        <iframe
-          ref={attach}
-          key={url}
-          src={calmly(url, true)}
-          title="Thumbnail"
-          tabIndex={-1}
-          sandbox="allow-scripts"
-          referrerPolicy="no-referrer"
-          onLoad={() => {
-            setLoaded(true);
-            turn.current?.loaded();
-          }}
-          className="absolute top-0 left-0 max-w-none origin-top-left border-0"
-          style={{ width: WIDTH, height: HEIGHT, transform: `scale(${scale})` }}
-        />
-      )}
-      {!loaded && (
-        <span className="absolute inset-0 grid place-items-center bg-muted text-muted-foreground">
-          <FileText className="size-[clamp(1rem,12%,2rem)]" strokeWidth={1.5} />
-        </span>
-      )}
-    </span>
-  );
+  const shown = on && !closed && url ? url : null;
+  return <Picture {...{ box, turn, className }} url={shown} onReplaced={learnOnce} />;
 }
 
 const RENEW_LIMIT_MS = 10_000;

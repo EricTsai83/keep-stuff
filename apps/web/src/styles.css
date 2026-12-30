@@ -138,6 +138,38 @@
   h1[tabindex] {
     outline: none;
   }
+  /* Both are in the page. Without scripts, and where colours are replaced, the system decides. */
+  [data-logo="dark"],
+  [data-theme="dark"] [data-logo="light"] {
+    display: none;
+  }
+  [data-theme="dark"] [data-logo="dark"] {
+    display: block;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme]) [data-logo="light"] {
+      display: none;
+    }
+    :root:not([data-theme]) [data-logo="dark"] {
+      display: block;
+    }
+  }
+  @media (forced-colors: active) and (prefers-color-scheme: light) {
+    [data-theme="dark"] [data-logo="light"] {
+      display: block;
+    }
+    [data-theme="dark"] [data-logo="dark"] {
+      display: none;
+    }
+  }
+  @media (forced-colors: active) and (prefers-color-scheme: dark) {
+    [data-theme="light"] [data-logo="light"] {
+      display: none;
+    }
+    [data-theme="light"] [data-logo="dark"] {
+      display: block;
+    }
+  }
   mark {
     @apply rounded-[3px] bg-brand/25 text-foreground;
   }

@@ -1,5 +1,12 @@
 import type { RouterHistory } from "@tanstack/react-router";
 
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    /** The item was opened from the list, which is one step back. */
+    fromList?: boolean;
+  }
+}
+
 /**
  * What "back" means here, beyond what the router does. The page in a preview has a history of its
  * own, which the browser mixes with this one: one step back may only move inside that page. The
@@ -59,11 +66,19 @@ export function closePopupsFirst(history: RouterHistory): () => void {
   return () => stop.abort();
 }
 
-/** Goes one step back if that is where this address was shown, and says whether it was. */
-export function stepBackTo(path: string): boolean {
-  const before = steps?.entries()[(steps.currentEntry?.index ?? 0) - 1];
-  if (!steps || !before?.url || new URL(before.url).pathname !== path) return false;
+/** How long a browser without the API may take for one step, before it is clear that nothing comes. */
+const PATIENCE_MS = 500;
+
+/** Goes one step back if that is where the list was, and does `otherwise` if it was not. */
+export function stepBackToList(otherwise: () => void) {
+  if (!window.history.state?.fromList) return otherwise();
   closing = true;
-  steps.back();
-  return true;
+  if (steps) return void steps.back();
+  window.history.back();
+  setTimeout(() => {
+    if (!closing) return;
+    // The step was one of the page in the preview.
+    closing = false;
+    otherwise();
+  }, PATIENCE_MS);
 }

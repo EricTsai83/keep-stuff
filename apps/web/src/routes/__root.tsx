@@ -30,7 +30,7 @@ function Document() {
     // The first script says which theme it is, before React knows about the page.
     <html lang="en" suppressHydrationWarning>
       <head>
-        {/* Before the first paint, so that a chosen theme never flashes. theme.ts takes over. */}
+        {/* Before the first paint, so that a chosen theme never flashes. */}
         <script src="/_keepstuff/theme.js" />
         <HeadContent />
       </head>

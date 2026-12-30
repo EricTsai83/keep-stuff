@@ -10,9 +10,10 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as OwnerRouteImport } from './routes/_owner'
-import { Route as OwnerSplatRouteImport } from './routes/_owner/$'
 import { Route as OwnerLibraryRouteImport } from './routes/_owner/_library'
 import { Route as OwnerSettingsRouteImport } from './routes/_owner/settings'
+import { Route as ExploreIndexRouteImport } from './routes/explore/index'
+import { Route as ExploreIndexDotjsonRouteImport } from './routes/explore/index[.]json'
 import { Route as OwnerLibraryIndexRouteImport } from './routes/_owner/_library/index'
 import { Route as OwnerItemsSplatRouteImport } from './routes/_owner/items.$'
 import { Route as OwnerLibraryArtifactIdRouteImport } from './routes/_owner/_library/artifact.$id'
@@ -22,11 +23,6 @@ const OwnerRoute = OwnerRouteImport.update({
   id: '/_owner',
   getParentRoute: () => rootRouteImport,
 } as any)
-const OwnerSplatRoute = OwnerSplatRouteImport.update({
-  id: '/$',
-  path: '/$',
-  getParentRoute: () => OwnerRoute,
-} as any)
 const OwnerLibraryRoute = OwnerLibraryRouteImport.update({
   id: '/_library',
   getParentRoute: () => OwnerRoute,
@@ -35,6 +31,16 @@ const OwnerSettingsRoute = OwnerSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
   getParentRoute: () => OwnerRoute,
+} as any)
+const ExploreIndexRoute = ExploreIndexRouteImport.update({
+  id: '/explore/',
+  path: '/explore/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ExploreIndexDotjsonRoute = ExploreIndexDotjsonRouteImport.update({
+  id: '/explore/index.json',
+  path: '/explore/index.json',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const OwnerLibraryIndexRoute = OwnerLibraryIndexRouteImport.update({
   id: '/',
@@ -59,16 +65,18 @@ const OwnerArtifactIdReadRoute = OwnerArtifactIdReadRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof OwnerLibraryIndexRoute
-  '/$': typeof OwnerSplatRoute
   '/settings': typeof OwnerSettingsRoute
+  '/explore/index.json': typeof ExploreIndexDotjsonRoute
+  '/explore/': typeof ExploreIndexRoute
   '/items/$': typeof OwnerItemsSplatRoute
   '/artifact/$id': typeof OwnerLibraryArtifactIdRoute
   '/artifact/$id/read': typeof OwnerArtifactIdReadRoute
 }
 export interface FileRoutesByTo {
   '/': typeof OwnerLibraryIndexRoute
-  '/$': typeof OwnerSplatRoute
   '/settings': typeof OwnerSettingsRoute
+  '/explore/index.json': typeof ExploreIndexDotjsonRoute
+  '/explore': typeof ExploreIndexRoute
   '/items/$': typeof OwnerItemsSplatRoute
   '/artifact/$id': typeof OwnerLibraryArtifactIdRoute
   '/artifact/$id/read': typeof OwnerArtifactIdReadRoute
@@ -76,9 +84,10 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_owner': typeof OwnerRouteWithChildren
-  '/_owner/$': typeof OwnerSplatRoute
   '/_owner/_library': typeof OwnerLibraryRouteWithChildren
   '/_owner/settings': typeof OwnerSettingsRoute
+  '/explore/index.json': typeof ExploreIndexDotjsonRoute
+  '/explore/': typeof ExploreIndexRoute
   '/_owner/items/$': typeof OwnerItemsSplatRoute
   '/_owner/_library/': typeof OwnerLibraryIndexRoute
   '/_owner/_library/artifact/$id': typeof OwnerLibraryArtifactIdRoute
@@ -88,25 +97,28 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/$'
     | '/settings'
+    | '/explore/index.json'
+    | '/explore/'
     | '/items/$'
     | '/artifact/$id'
     | '/artifact/$id/read'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/$'
     | '/settings'
+    | '/explore/index.json'
+    | '/explore'
     | '/items/$'
     | '/artifact/$id'
     | '/artifact/$id/read'
   id:
     | '__root__'
     | '/_owner'
-    | '/_owner/$'
     | '/_owner/_library'
     | '/_owner/settings'
+    | '/explore/index.json'
+    | '/explore/'
     | '/_owner/items/$'
     | '/_owner/_library/'
     | '/_owner/_library/artifact/$id'
@@ -115,6 +127,8 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   OwnerRoute: typeof OwnerRouteWithChildren
+  ExploreIndexDotjsonRoute: typeof ExploreIndexDotjsonRoute
+  ExploreIndexRoute: typeof ExploreIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -125,13 +139,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/'
       preLoaderRoute: typeof OwnerRouteImport
       parentRoute: typeof rootRouteImport
-    }
-    '/_owner/$': {
-      id: '/_owner/$'
-      path: '/$'
-      fullPath: '/$'
-      preLoaderRoute: typeof OwnerSplatRouteImport
-      parentRoute: typeof OwnerRoute
     }
     '/_owner/_library': {
       id: '/_owner/_library'
@@ -146,6 +153,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/settings'
       preLoaderRoute: typeof OwnerSettingsRouteImport
       parentRoute: typeof OwnerRoute
+    }
+    '/explore/': {
+      id: '/explore/'
+      path: '/explore'
+      fullPath: '/explore/'
+      preLoaderRoute: typeof ExploreIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/explore/index.json': {
+      id: '/explore/index.json'
+      path: '/explore/index.json'
+      fullPath: '/explore/index.json'
+      preLoaderRoute: typeof ExploreIndexDotjsonRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_owner/_library/': {
       id: '/_owner/_library/'
@@ -193,7 +214,6 @@ const OwnerLibraryRouteWithChildren = OwnerLibraryRoute._addFileChildren(
 )
 
 interface OwnerRouteChildren {
-  OwnerSplatRoute: typeof OwnerSplatRoute
   OwnerLibraryRoute: typeof OwnerLibraryRouteWithChildren
   OwnerSettingsRoute: typeof OwnerSettingsRoute
   OwnerItemsSplatRoute: typeof OwnerItemsSplatRoute
@@ -201,7 +221,6 @@ interface OwnerRouteChildren {
 }
 
 const OwnerRouteChildren: OwnerRouteChildren = {
-  OwnerSplatRoute: OwnerSplatRoute,
   OwnerLibraryRoute: OwnerLibraryRouteWithChildren,
   OwnerSettingsRoute: OwnerSettingsRoute,
   OwnerItemsSplatRoute: OwnerItemsSplatRoute,
@@ -212,6 +231,8 @@ const OwnerRouteWithChildren = OwnerRoute._addFileChildren(OwnerRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   OwnerRoute: OwnerRouteWithChildren,
+  ExploreIndexDotjsonRoute: ExploreIndexDotjsonRoute,
+  ExploreIndexRoute: ExploreIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

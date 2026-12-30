@@ -11,14 +11,16 @@ import {
   useState,
 } from "react";
 import { isGone } from "../api.ts";
-import { stepBackTo } from "../back.ts";
+import { stepBackToList } from "../back.ts";
+import { Failure } from "../components/failure.tsx";
 import { Hint } from "../components/hint.tsx";
-import { Failure, Message } from "../components/message.tsx";
+import { Message } from "../components/message.tsx";
 import { Thumbnail } from "../components/page-frame.tsx";
 import { land, scrollerOf, usePlace } from "../components/place.ts";
 import { ListPlaceholder, PanelPlaceholder } from "../components/placeholder.tsx";
+import { Reason, State } from "../components/reason.tsx";
 import { NARROW } from "../components/screen.ts";
-import { Marked, Reason, SearchField, State } from "../components/search.tsx";
+import { Marked, SearchField } from "../components/search.tsx";
 import { Shell } from "../components/shell.tsx";
 import { Button } from "../components/ui/button.tsx";
 import {
@@ -106,13 +108,18 @@ export function Library() {
   const last = useSelected();
   const id = address?.params.id ?? last;
   const open = (item: string, how: { replace: boolean }) =>
-    navigate({ to: "/artifact/$id", params: { id: item }, ...how });
+    navigate({
+      to: "/artifact/$id",
+      params: { id: item },
+      // Another one starts at its latest version.
+      search: searchFor(item === id ? version : null),
+      state: how.replace ? true : { fromList: true },
+      ...how,
+    });
   /** Shows it next to the list. On a narrow screen it would cover the list. */
   const show = (item: string) => (NARROW.matches ? select(item) : open(item, { replace: true }));
   /** Without leaving a second copy of the list behind. */
-  const close = () => {
-    if (!stepBackTo("/")) navigate({ to: "/", replace: true });
-  };
+  const close = () => stepBackToList(() => navigate({ to: "/", replace: true }));
   const items = useItems();
   const all = items.data ?? [];
   const closed = useMaintenance();
@@ -124,26 +131,6 @@ export function Library() {
   };
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const focus = (event: globalThis.KeyboardEvent) => {
-      const { target } = event;
-      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
-      if (
-        target instanceof HTMLInputElement ||
-        document.querySelector(
-          // Not one that is only fading out.
-          "[role$=dialog]:not([data-closed]),[role=menu]:not([data-closed]),[role=listbox]:not([data-closed])",
-        )
-      )
-        return;
-      event.preventDefault();
-      search.current?.focus();
-      search.current?.select();
-    };
-    addEventListener("keydown", focus);
-    return () => removeEventListener("keydown", focus);
-  }, []);
 
   // What somebody works with in the preview happens in a frame, which only takes the focus away.
   useEffect(() => {

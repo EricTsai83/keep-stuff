@@ -1,8 +1,24 @@
 // Stands in for the API and the content Worker, and answers with what it was asked. Only "owner" is
-// signed in.
+// signed in, and one item is public.
+const item = {
+  id: "lesson",
+  title: "<script>alert(1)</script>",
+  summary: "</script><script>alert(2)</script>",
+  tags: ["css"],
+  version: 3,
+  publishedAt: "2026-05-04T03:02:01.000Z",
+  shareUrl: "https://site.example/a/lesson",
+  versionUrl: "https://pages.example/a/lesson/v/3/",
+  manifestUrl: "https://pages.example/a/lesson/v/3/manifest.json",
+};
+
 export default {
-  fetch(request) {
+  fetch(request, env) {
+    if (env.CLOSED) {
+      return new Response(null, { status: 503, headers: { "X-KeepStuff-Maintenance": "true" } });
+    }
     const path = new URL(request.url).pathname;
+    if (path === "/explore/index.json") return Response.json({ items: [item] });
     const who = request.headers.get("Cf-Access-Jwt-Assertion");
     const isRefused = path === "/admin/api/session" && who !== "owner";
     return Response.json({ path, method: request.method, who }, { status: isRefused ? 401 : 200 });

@@ -4,14 +4,13 @@
  * moment, those that are out of sight make room for others, and a very large screen that shows
  * more than the limit keeps an empty sheet for the rest.
  *
- * The public list and the management UI use the same rules.
- *
- * @typedef {{
- *   visible: boolean,
- *   state: "waiting" | "loading" | "ready" | "failed",
- *   show: (on: boolean) => void,
- * }} Thumbnail
+ * The public list and the library use the same rules.
  */
+type Thumbnail = {
+  visible: boolean;
+  state: "waiting" | "loading" | "ready" | "failed";
+  show: (on: boolean) => void;
+};
 
 /** A window that most pages are made for. */
 export const WIDTH = 1280;
@@ -19,44 +18,44 @@ export const HEIGHT = 800;
 
 /**
  * The address of a page that is shown next to other things, and cannot take the focus from them. See
- * calm.ts.
- * @param {string} url
- * @param {boolean} [isPicture] Nobody can use it there anyway.
+ * calm.ts. Nobody can use a picture anyway.
  */
-export const calmly = (url, isPicture) => {
+export const calmly = (url: string, isPicture = false) => {
   const { origin, pathname } = new URL(url);
   return `${origin}/${isPicture ? "still" : "calm"}${pathname}`;
 };
 
-const NARROW = matchMedia("(width < 43.75rem)");
 const AT_ONCE = 3;
+const isNarrow = () => matchMedia("(width < 43.75rem)").matches;
 /** With those that are out of sight, which are there again at once on the way back. */
-const most = () => (NARROW.matches ? 10 : 24);
+const most = () => (isNarrow() ? 10 : 24);
 /** With all of them in sight. */
-const limit = () => (NARROW.matches ? 16 : 40);
+const limit = () => (isNarrow() ? 16 : 40);
 /** A page that never finishes loading must not hold up the others. */
 const PATIENCE_MS = 8000;
 
-/**
- * The one that was seen last comes last.
- * @type {Set<Thumbnail>}
- */
-const all = new Set();
+/** The one that was seen last comes last. */
+const all = new Set<Thumbnail>();
 /** Which one is in an element, for a single observer: a long list would otherwise need as many. */
-const inside = new WeakMap();
-const watch = new IntersectionObserver((entries) => {
-  for (const { target, isIntersecting } of entries) {
-    /** @type {Thumbnail | undefined} */
-    const one = inside.get(target);
-    if (!one || !all.has(one)) continue;
-    one.visible = isIntersecting;
-    if (!one.visible) continue;
-    all.delete(one);
-    all.add(one);
-  }
-  planSoon();
-});
-NARROW.addEventListener("change", () => planSoon());
+const inside = new WeakMap<Element, Thumbnail>();
+let watch: IntersectionObserver | null = null;
+/** Only in a browser, and not before there is one to watch. */
+function watching(): IntersectionObserver {
+  if (watch) return watch;
+  matchMedia("(width < 43.75rem)").addEventListener("change", planSoon);
+  watch = new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) {
+      const one = inside.get(target);
+      if (!one || !all.has(one)) continue;
+      one.visible = isIntersecting;
+      if (!one.visible) continue;
+      all.delete(one);
+      all.add(one);
+    }
+    planSoon();
+  });
+  return watch;
+}
 
 let isPlanned = false;
 /** Once for everything that changes at the same moment, as every plan goes through all of them. */
@@ -73,7 +72,7 @@ function plan() {
   const open = [...all].filter(({ state }) => state === "loading" || state === "ready");
   let loading = open.filter(({ state }) => state === "loading").length;
   let count = open.length;
-  const close = (/** @type {Thumbnail} */ one) => {
+  const close = (one: Thumbnail) => {
     if (one.state === "loading") loading--;
     count--;
     one.state = "waiting";
@@ -105,8 +104,7 @@ function plan() {
 /** Without a page to show, somebody else can have its turn. It gets another one later. */
 const RETRY_MS = 15_000;
 
-/** @param {Thumbnail} one */
-function fail(one) {
+function fail(one: Thumbnail) {
   if (one.state !== "loading" && one.state !== "ready") return;
   one.state = "failed";
   one.show(false);
@@ -118,29 +116,23 @@ function fail(one) {
   }, RETRY_MS);
 }
 
-/** @param {Thumbnail} one */
-function finish(one) {
+function finish(one: Thumbnail) {
   if (one.state !== "loading") return;
   one.state = "ready";
   planSoon();
 }
 
-/**
- * `show` says when the page may load, and when it has to go again.
- * @param {Element} element
- * @param {(on: boolean) => void} show
- */
-export function addThumbnail(element, show) {
-  /** @type {Thumbnail} */
-  const one = { visible: false, state: "waiting", show };
+/** `show` says when the page may load, and when it has to go again. */
+export function addThumbnail(element: Element, show: (on: boolean) => void) {
+  const one: Thumbnail = { visible: false, state: "waiting", show };
   all.add(one);
   inside.set(element, one);
-  watch.observe(element);
+  watching().observe(element);
   return {
     loaded: () => finish(one),
     failed: () => fail(one),
     remove: () => {
-      watch.unobserve(element);
+      watching().unobserve(element);
       all.delete(one);
       planSoon();
     },
@@ -150,11 +142,9 @@ export function addThumbnail(element, show) {
 /**
  * Nobody outside can tell a page from an answer that there is none right now, or that a draft was
  * replaced, so that answer says so itself. See later.js and replaced.js.
- * @param {HTMLIFrameElement} frame
- * @param {(isReplaced: boolean) => void} act
  */
-export function onTrouble(frame, act) {
-  const listen = (/** @type {MessageEvent} */ { source, data }) => {
+export function onTrouble(frame: HTMLIFrameElement, act: (isReplaced: boolean) => void) {
+  const listen = ({ source, data }: MessageEvent) => {
     if (source !== frame.contentWindow) return;
     if (data === "keepstuff:later" || data === "keepstuff:replaced")
       act(data === "keepstuff:replaced");

@@ -7,7 +7,7 @@ import { ask } from "./services.ts";
  * not. See its wrangler.jsonc. They only get here where there are no routes, as on this computer.
  */
 const API = ["/api", "/admin"];
-const PUBLIC_PAGES = ["/a", "/explore"];
+const PUBLIC_PAGES = ["/a"];
 
 const isUnder = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
 

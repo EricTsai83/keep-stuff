@@ -1,5 +1,5 @@
 /**
- * Before the path of a page that is shown next to other things, see `calmly` in thumbnails.js. All
+ * Before the path of a page that is shown next to other things, see `calmly` in the website’s thumbnails.ts. All
  * that the page leads to inside its own folder is there too. "still" is for a picture of it, which
  * nobody can use anyway.
  */

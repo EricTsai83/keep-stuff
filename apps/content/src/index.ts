@@ -24,7 +24,6 @@ import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import { type ServeOptions, serveFile } from "./files.ts";
-import { homePage } from "./home-page.ts";
 import { html } from "./html.ts";
 import { indexDocument, jsonResponse, manifestDocument, versionsDocument } from "./json.ts";
 import { messagePage } from "./page.ts";
@@ -93,8 +92,6 @@ const handleSite = Effect.fnUntraced(function* (
   switch (route?.type) {
     case undefined:
       return null;
-    case "home":
-      return homePage(origins, yield* listPublicItems());
     case "index":
       return yield* jsonResponse(request, indexDocument(origins, yield* listPublicItems()));
     case "share": {

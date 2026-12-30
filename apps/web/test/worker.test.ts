@@ -3,22 +3,25 @@ import { createTestHarness } from "wrangler";
 
 /** The finished Worker, next to one that stands in for the two it asks. */
 const SITE = "https://site.example";
-const server = createTestHarness({
-  root: import.meta.dirname,
-  workers: [
-    {
-      configPath: "../dist/server/wrangler.json",
-      vars: { SITE_ORIGIN: SITE, CONTENT_ORIGIN: "https://pages.example" },
-      bindingOverrides: { API: "others", CONTENT: "others" },
-    },
-    { config: { name: "others", main: "others.js", compatibility_date: "2026-12-17" } },
-  ],
-});
-beforeAll(() => server.listen());
-afterAll(() => server.close());
+const start = (vars: Record<string, string>) =>
+  createTestHarness({
+    root: import.meta.dirname,
+    workers: [
+      {
+        configPath: "../dist/server/wrangler.json",
+        vars: { SITE_ORIGIN: SITE, CONTENT_ORIGIN: "https://pages.example" },
+        bindingOverrides: { API: "others", CONTENT: "others" },
+      },
+      { config: { name: "others", main: "others.js", compatibility_date: "2026-12-17", vars } },
+    ],
+  });
+const server = start({});
+const closed = start({ CLOSED: "true" });
+beforeAll(() => Promise.all([server.listen(), closed.listen()]));
+afterAll(() => Promise.all([server.close(), closed.close()]));
 
-const get = (path: string, who?: string, method = "GET") =>
-  server.getWorker().fetch(new URL(path, SITE).href, {
+const get = (path: string, who?: string, method = "GET", from = server) =>
+  from.getWorker().fetch(new URL(path, SITE).href, {
     method,
     redirect: "manual",
     headers: who ? { "Cf-Access-Jwt-Assertion": who } : {},
@@ -88,8 +91,40 @@ it("runs only the scripts that it has written into the page itself", async () =>
   for (const tag of inline) expect(tag).toContain(`nonce="${nonceOf(one.policy)}"`);
 });
 
+it("lists what is public before any script runs, and never as markup", async () => {
+  const response = await get("/explore/");
+  expect(response.status).toBe(200);
+  expect(response.headers.get("Cache-Control")).toBe("no-cache");
+  expect(response.headers.get("Content-Security-Policy")).toContain("frame-ancestors https:");
+  const page = await response.text();
+  expect(page).toContain("&lt;script&gt;alert(1)");
+  expect(page).not.toMatch(/<script>alert/);
+  expect(page).toContain('href="https://site.example/a/lesson"');
+  expect(page).toContain("2026-05-04 03:02 UTC");
+  // The page's policy refuses them.
+  expect(page).not.toContain(" style=");
+
+  expect(await (await get("/explore/?q=CSS")).text()).toContain('href="https://site.example/a/');
+  const none = await (await get("/explore/?q=2026")).text();
+  expect(none).toContain("Nothing found for “2026”");
+  expect(none).not.toContain('href="https://site.example/a/');
+});
+
+it("tells an address that is wrong from one that cannot be shown right now", async () => {
+  const missing = await get("/nothing/here");
+  expect(missing.status).toBe(404);
+  expect(missing.headers.get("Cache-Control")).toBe("no-store");
+  expect(await missing.text()).toContain("Page not found");
+
+  const later = await get("/explore/", undefined, "GET", closed);
+  expect(later.status).toBe(503);
+  expect(later.headers.get("Retry-After")).toBe("30");
+  expect(later.headers.get("Cache-Control")).toBe("no-store");
+  expect(await later.text()).toContain("Closed for maintenance");
+});
+
 it("passes on what belongs to the other Workers", async () => {
-  for (const path of ["/api/v1/items", "/admin/api/items", "/api", "/a/x-1/", "/explore/"]) {
+  for (const path of ["/api/v1/items", "/admin/api/items", "/api", "/a/x-1/"]) {
     const answer = await get(path, undefined, "DELETE");
     expect(await answer.json()).toEqual({ path, method: "DELETE", who: null });
   }
