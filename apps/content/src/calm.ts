@@ -1,36 +1,79 @@
-/** For a page that is shown next to other things. See `calmly` in thumbnails.js. */
-export const CALM_PARAMETER = "calm";
+/**
+ * Before the path of a page that is shown next to other things, see `calmly` in thumbnails.js. All
+ * that the page leads to inside its own folder is there too. "still" is for a picture of it, which
+ * nobody can use anyway.
+ */
+export type Calm = "calm" | "still";
 
 /**
  * Browsers let a page in a frame take the focus from whoever is typing next to it. From outside that
  * can neither be prevented nor given back in every browser. So such a page gets this script, with
- * which it can move the focus as long as it has it, and not take it. `inert` keeps a dialog that
- * opens from doing the same.
+ * which it can move the focus as long as it has it or somebody presses something in it, and not take
+ * it. Nothing `inert` can get the focus, so everything is, for as long as a call lasts that would
+ * move it. A dialog has to be that itself. A picture stays that way.
+ *
+ * Not covered: frames inside the page, and unless it is a picture, a page that sets `location.hash`
+ * to the name of a field. Nothing can get in between there.
  */
-const SCRIPT = `<script>{
-const guard=(on,name,before)=>{const was=on[name];on[name]=function(...all){
-if(document.hasFocus())return was.apply(this,all);return before?.(this,()=>was.apply(this,all))}};
-for(const of of[HTMLElement,SVGElement,MathMLElement])guard(of.prototype,"focus");
-guard(window,"focus");
-for(const name of["show","showModal"])guard(HTMLDialogElement.prototype,name,(dialog,open)=>{
-const{inert}=dialog;dialog.inert=true;try{open()}finally{dialog.inert=inert}});
+const script = (mode: Calm) =>
+  `<script>{
+const root=document.documentElement;root.inert=${mode === "still"};
+let pressed=-1e3;
+for(const type of["pointerdown","mousedown","pointerup","mouseup","touchend","click","keydown"])
+addEventListener(type,event=>{if(event.isTrusted)pressed=performance.now()},true);
+const may=()=>document.hasFocus()||performance.now()-pressed<300;
+const guard=(on,names,part)=>{for(const name of names){const was=on.prototype[name];
+if(was)on.prototype[name]=function(...all){
+if(may()||part&&!(this.closest?.(part)&&(all[0]?.type??"click")==="click"))return was.apply(this,all);
+const quiet=[root,...document.querySelectorAll("dialog"),this].map(one=>[one,one.inert]);
+for(const[one]of quiet)one.inert=true;
+try{return was.apply(this,all)}finally{for(const[one,before]of quiet)one.inert=before}}}};
+for(const one of[HTMLElement,SVGElement,MathMLElement])one.prototype.focus=(was=>function(...all){
+if(may())was.apply(this,all)})(one.prototype.focus);
+guard(HTMLElement,["showPopover","togglePopover"]);
+const active="label,form,a,[popovertarget],[commandfor]";
+guard(HTMLElement,["click"],active);guard(EventTarget,["dispatchEvent"],active);
+guard(HTMLDialogElement,["show","showModal"]);
+guard(HTMLFormElement,["reportValidity","requestSubmit"]);
+for(const one of[HTMLInputElement,HTMLTextAreaElement,HTMLSelectElement])guard(one,["select","reportValidity"]);
+for(const name of["focus","find"]){const was=window[name];
+if(was)window[name]=(...all)=>may()&&was.apply(window,all)}
 document.currentScript.remove()}</script>`.replaceAll("\n", "");
 
-/** Another one when the script changes. */
-export const CALM_TAG = "calm-1";
+/** Another one when the script or its place changes. */
+export const CALM_TAG = "calm-2";
 
-/** What may come before a page's own elements. Without its first line, a page looks different. */
-const START = /^(?:\s|<!--[\s\S]*?-->)*(?:<!doctype[^>]*>)?/i;
-const START_BYTES = 1024;
+const BETWEEN = String.raw`(?:[\t\n\f\r ]|<\?[^>]*>|<!--(?:-?>|[\s\S]*?--!?>))*`;
+const tag = (name: string) => String.raw`(?:<${name}(?:[\s/](?:"[^"]*"|'[^']*'|[^"'>])*)?>)?`;
+/**
+ * What may come before the first thing in a page's head. A script in front of any of that would
+ * change the page: how it is laid out, or the attributes that its own `<head>` has.
+ */
+const START = new RegExp(
+  `^(?:\xEF\xBB\xBF)?${BETWEEN}(?:<!doctype[^>]*>)?${BETWEEN}${tag("html")}${BETWEEN}${tag("head")}`,
+  "i",
+);
+/** More of the same that has no end yet, or that is too odd to tell. */
+const UNSURE = /^(?:[\s\S]{0,5}$|<[!?]|<(?:html|head)(?:[\s/>]|$))/i;
+const UTF_16 = /^(?:\xFF\xFE|\xFE\xFF)/;
+const START_BYTES = 16 * 1024;
+
+/** Where the script can go without changing anything else, or null. Then the page is left alone. */
+function placeIn(bytes: Uint8Array): number | null {
+  // One byte is one character here, so a position is the same in both.
+  const head = Array.from(bytes.subarray(0, START_BYTES), (byte) => String.fromCharCode(byte));
+  const text = head.join("");
+  const at = START.exec(text)?.[0].length ?? 0;
+  return UTF_16.test(text) || UNSURE.test(text.slice(at)) ? null : at;
+}
 
 /** The same page with that script in front of everything of its own. */
-export function calm(page: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
+export function calm(page: ReadableStream<Uint8Array>, mode: Calm): ReadableStream<Uint8Array> {
   let start: Uint8Array | null = new Uint8Array();
   const open = (bytes: Uint8Array) => {
-    // One byte is one character here, so a position is the same in both.
-    const head = Array.from(bytes.subarray(0, START_BYTES), (byte) => String.fromCharCode(byte));
-    const at = START.exec(head.join("").replace(/^\u00EF\u00BB\u00BF/, "   "))?.[0].length ?? 0;
-    return [bytes.subarray(0, at), new TextEncoder().encode(SCRIPT), bytes.subarray(at)];
+    const at = placeIn(bytes);
+    if (at === null) return [bytes];
+    return [bytes.subarray(0, at), new TextEncoder().encode(script(mode)), bytes.subarray(at)];
   };
   return page.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({

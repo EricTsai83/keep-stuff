@@ -22,13 +22,12 @@ import {
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import { CALM_PARAMETER } from "./calm.ts";
 import { type ServeOptions, serveFile } from "./files.ts";
 import { homePage } from "./home-page.ts";
 import { html } from "./html.ts";
 import { indexDocument, jsonResponse, manifestDocument, versionsDocument } from "./json.ts";
 import { messagePage } from "./page.ts";
-import { type ContentRoute, parseContentRoute, parseSiteRoute, type SiteRoute } from "./routes.ts";
+import { parseContentRoute, parseSiteRoute, type SiteRoute, splitCalm } from "./routes.ts";
 import { sharePage } from "./share-page.ts";
 import { warmUp } from "./warm-up.ts";
 
@@ -80,10 +79,7 @@ type Answer = Effect.Effect<Response | null, unknown, Store>;
 function respond(request: Request, origins: Origins, env: Env, context: ExecutionContext): Answer {
   const url = new URL(request.url);
   if (url.origin === origins.site) return handleSite(parseSiteRoute(url), url, request, origins);
-  if (url.origin === origins.content) {
-    const isCalm = url.searchParams.has(CALM_PARAMETER);
-    return handleContent(parseContentRoute(url), isCalm, request, origins, env, context);
-  }
+  if (url.origin === origins.content) return handleContent(url, request, origins, env, context);
   return Effect.succeed(null);
 }
 
@@ -118,20 +114,21 @@ const handleSite = Effect.fnUntraced(function* (
 });
 
 const handleContent = Effect.fnUntraced(function* (
-  route: ContentRoute | null,
-  isCalm: boolean,
+  url: URL,
   request: Request,
   origins: Origins,
   env: Env,
   context: ExecutionContext,
 ) {
-  const serve = (file: PublicFile, options: Omit<ServeOptions, "isCalm">) =>
-    serveFile(request, context, file, { ...options, isCalm });
+  const { calm, prefix, page } = splitCalm(url);
+  const route = parseContentRoute(page);
+  const serve = (file: PublicFile, options: Omit<ServeOptions, "calm">) =>
+    serveFile(request, context, file, { ...options, calm });
   switch (route?.type) {
     case undefined:
       return null;
     case "redirect":
-      return redirect(route.location);
+      return redirect(prefix + route.location);
     case "manifest": {
       const manifest = yield* findSharedManifest({ name: route.name, key: null }, route.version);
       if (!manifest) return null;
@@ -143,10 +140,10 @@ const handleContent = Effect.fnUntraced(function* (
       const file = yield* findSharedFile(address, route.version, route.path);
       if (!file) return null;
       return yield* serve(file, {
-        baseUrl: origins.content + versionPath(route.name, route.version),
+        baseUrl: origins.content + prefix + versionPath(route.name, route.version),
         frameAncestors: sharedFrameAncestors(origins.site),
         cacheControl: "no-cache",
-        noindex: file.visibility !== "public",
+        noindex: file.visibility !== "public" || !!calm,
       });
     }
     case "preview": {
@@ -156,7 +153,7 @@ const handleContent = Effect.fnUntraced(function* (
       const file = yield* findPreviewFile(claims, route.path);
       if (!file) return null;
       return yield* serve(file, {
-        baseUrl: origins.content + previewPath(route.token),
+        baseUrl: origins.content + prefix + previewPath(route.token),
         frameAncestors: origins.site,
         cacheControl: "no-store",
         noindex: true,

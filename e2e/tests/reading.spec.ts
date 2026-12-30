@@ -132,6 +132,7 @@ test("only public items appear in the public list, and search finds them", async
   const picture = cards.locator("iframe");
   await expect(picture.contentFrame().getByRole("heading")).toHaveText(`公開 ${word}`);
   await expect(picture).toHaveCSS("pointer-events", "none");
+  await expect(picture).toHaveAttribute("src", /\/still\/a\//);
   await cards.click({ position: { x: 40, y: 40 } });
   await expect(page).toHaveURL(`${SITE_ORIGIN}/a/${id}`);
 
@@ -146,6 +147,38 @@ test("only public items appear in the public list, and search finds them", async
   await page.getByRole("button", { name: "Show all pages" }).click();
   await expect(search).toBeFocused();
   await expect(cards.filter({ hasText: word })).toHaveCount(1);
+});
+
+test("a page is laid out the same next to others as on its own", async ({ page, cli, folder }) => {
+  const pages = {
+    "index.html":
+      '<!doctype html>\n<html lang="en">\n<head data-mode="example"><title>x</title></head><body class="b"><h1>一</h1></body></html>',
+    "late.html": `<!--${"a".repeat(1050)}--><!doctype html><title>x</title><p>一`,
+    "bare.html": "<h1>一</h1>",
+    "old.html": '<?xml version="1.0"?><!doctype html><html><head/><p>一',
+  };
+  for (const [name, text] of Object.entries(pages)) await writeFile(join(folder, name), text);
+  await writeFile(
+    join(folder, "wide.html"),
+    Buffer.from("\uFEFF<!doctype html><h1>一</h1>", "utf16le"),
+  );
+  const { id } = await cli.create(folder);
+  const { versionUrl } = await cli.share(id, "link");
+  const { origin, pathname } = new URL(versionUrl);
+  const look = async (path: string) => {
+    await page.goto(origin + path);
+    return page.evaluate(() => {
+      document.documentElement.inert = false;
+      const { compatMode, characterSet, documentElement } = document;
+      return [compatMode, characterSet, documentElement.outerHTML];
+    });
+  };
+  for (const name of [...Object.keys(pages), "wide.html"]) {
+    const own = await look(pathname + name);
+    expect(own[2], name).toContain("一");
+    expect(await look(`/calm${pathname}${name}`), name).toEqual(own);
+    expect(await look(`/still${pathname}${name}`), name).toEqual(own);
+  }
 });
 
 test("the chosen theme is the same on every page, and lasts", async ({ page, cli, writePage }) => {

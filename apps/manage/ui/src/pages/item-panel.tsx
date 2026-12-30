@@ -70,6 +70,9 @@ type Props = {
   remove: () => void;
 };
 
+const isSame = (one: PreviewTarget, other: PreviewTarget) =>
+  one.type === other.type && one.number === other.number;
+
 /** Embeds a fixed version, so an article keeps showing what it was written about. */
 function embedCode(url: string, title: string): string {
   const safeTitle = title
@@ -144,7 +147,11 @@ export function ItemPanel({ item, versions, failure, retry, back, remove }: Prop
   /** From the history, which may be far below the preview. The focus goes along then. */
   const pickInHistory = (next: Shown | null) => {
     // The bar has to have its new words before it can be measured.
-    flushSync(() => setPicked(next));
+    flushSync(() => {
+      setPicked(next);
+      // The latest one is picked already when the page that somebody works in is behind it.
+      if (next !== seen.shown) setUsed(null);
+    });
     if (!reveal()) return null;
     bar.current?.focus({ preventScroll: true });
     return bar.current;
@@ -159,39 +166,42 @@ export function ItemPanel({ item, versions, failure, retry, back, remove }: Prop
   const title = titleOf(item, versions, shown);
   // What is published or saved meanwhile must not take away what somebody does in the preview.
   const target = targetOf(item, shown);
-  const [used, setUsed] = useState<{ shown: Shown; target: PreviewTarget; at: typeof at } | null>(
-    null,
-  );
+  const now = { shown, target, at, title };
+  const [used, setUsed] = useState<typeof now | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another one was asked for.
   useEffect(() => setUsed(null), [picked]);
-  const isBehind =
-    !!used && (gone || used.target.type !== target.type || used.target.number !== target.number);
+  const isBehind = !!used && (gone || !isSame(used.target, target));
   const lost = gone && !isBehind;
-  const seen = isBehind ? used : { shown, target, at };
+  const seen = isBehind ? used : now;
   /** The link that goes on showing the latest version, or the one that stays with this version. */
   const link = fixed ? showing?.versionUrl : item.shareUrl;
 
-  /** What someone else changed in the meantime. */
-  const update = () => {
-    refresh();
-    setPicked(null);
-    setUsed(null);
+  /** Only on request, as it starts a page over that somebody may be working in. */
+  const showLatest = () => {
+    flushSync(() => {
+      setPicked(null);
+      setUsed(null);
+    });
+    land();
   };
+  const newest = targetOf(item, latest);
+  const isCostly = !!used && !isSame(used.target, newest);
 
   const restore = (number: number) => {
     const old = versions?.find((one) => one.version === number);
     if (!old) return;
     setQuestion({
-      ...restoreQuestion(item, old),
+      ...restoreQuestion(item, old, !!used),
       rest,
-      refresh: update,
+      refresh,
       // Before the question goes, so that the page behind it already shows the new version.
       done: () => {
         setPicked(null);
+        setUsed(null);
         toast.success(`v${number} restored as v${latestVersion + 1}`);
       },
       after: land,
-      afterLatest: land,
+      afterLatest: showLatest,
     });
   };
 
@@ -201,7 +211,7 @@ export function ItemPanel({ item, versions, failure, retry, back, remove }: Prop
       return setQuestion({
         ...unshareQuestion(item),
         rest,
-        refresh: update,
+        refresh,
         done: () => {
           // There is no link any more that could stay with this version.
           if (picked === latest) setPicked(null);
@@ -230,8 +240,8 @@ export function ItemPanel({ item, versions, failure, retry, back, remove }: Prop
     setQuestion({
       ...shareQuestion(item, versions, next, done),
       rest,
-      refresh: update,
-      afterLatest: land,
+      refresh,
+      afterLatest: showLatest,
     });
   };
 
@@ -239,8 +249,8 @@ export function ItemPanel({ item, versions, failure, retry, back, remove }: Prop
     setQuestion({
       ...deleteQuestion(item),
       rest,
-      refresh: update,
-      afterLatest: land,
+      refresh,
+      afterLatest: showLatest,
       done: () => {
         remove();
         toast.success(`Deleted: “${item.title}”`);
@@ -259,10 +269,10 @@ export function ItemPanel({ item, versions, failure, retry, back, remove }: Prop
           <h2
             tabIndex={-1}
             data-heading
-            title={title}
+            title={seen.title}
             className="min-w-0 basis-full outline-none two:@min-[36rem]:flex-1 title break-words line-clamp-3 max-two:order-1 max-two:basis-full"
           >
-            {title}
+            {seen.title}
           </h2>
           {/* The width is that of the longest labels, so another version never wraps the title anew. */}
           <div
@@ -366,9 +376,9 @@ export function ItemPanel({ item, versions, failure, retry, back, remove }: Prop
                 id={item.id}
                 target={seen.target}
                 isOld={isBehind}
-                onUse={() => !isBehind && setUsed({ shown, target, at })}
+                onUse={() => !isBehind && setUsed(now)}
                 onRenew={() => bar.current?.focus()}
-                title={`Preview of ${title}`}
+                title={`Preview of ${seen.title}`}
                 className="block aspect-[8/5] w-full bg-background"
                 wait={<Skeleton className="aspect-[8/5] w-full rounded-none" />}
                 failed={(error, again) => (
@@ -533,7 +543,7 @@ export function ItemPanel({ item, versions, failure, retry, back, remove }: Prop
             <History
               item={item}
               versions={versions}
-              shown={shown}
+              shown={seen.shown}
               pick={pickInHistory}
               restore={restore}
             />
@@ -558,7 +568,13 @@ export function ItemPanel({ item, versions, failure, retry, back, remove }: Prop
           )}
         </div>
       </div>
-      <Confirm question={question} close={() => setQuestion(null)} />
+      <Confirm
+        question={question}
+        close={() => setQuestion(null)}
+        latestNote={
+          isCostly && "The page in the preview starts over then, without what you did there."
+        }
+      />
     </article>
   );
 }

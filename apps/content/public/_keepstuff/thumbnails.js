@@ -21,8 +21,12 @@ export const HEIGHT = 800;
  * The address of a page that is shown next to other things, and cannot take the focus from them. See
  * calm.ts.
  * @param {string} url
+ * @param {boolean} [isPicture] Nobody can use it there anyway.
  */
-export const calmly = (url) => `${url}?calm`;
+export const calmly = (url, isPicture) => {
+  const { origin, pathname } = new URL(url);
+  return `${origin}/${isPicture ? "still" : "calm"}${pathname}`;
+};
 
 const NARROW = matchMedia("(width < 43.75rem)");
 const AT_ONCE = 3;

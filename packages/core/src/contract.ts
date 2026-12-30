@@ -129,8 +129,10 @@ export const ShareInput = Schema.Union([
       message: `must be one of ${VISIBILITIES.join(", ")}`,
     }),
     expectedVersion: Position,
-    /** Who could see it when that was reviewed. */
-    expectedVisibility: Schema.optional(VisibilitySchema),
+    /** The last decision about sharing when that was reviewed. */
+    expectedSharing: Schema.optional(
+      Schema.Struct({ revision: Counter, visibility: VisibilitySchema }),
+    ),
   }),
 ]);
 export const DeleteItemInput = Schema.Struct({
@@ -249,6 +251,8 @@ const Ok = Schema.Literal(true);
 const itemSummary = {
   id: Schema.String,
   visibility: VisibilitySchema,
+  /** Goes up with every decision about sharing. */
+  sharingRevision: Schema.optional(Schema.Int),
   latestVersion: Schema.Int,
   draftRevision: Schema.Int,
   title: Schema.String,

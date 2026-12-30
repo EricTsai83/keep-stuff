@@ -132,7 +132,7 @@ function addPicture(box) {
       next.classList.add("ready");
       turn.loaded();
     });
-    next.src = calmly(box.dataset.page ?? "");
+    next.src = calmly(box.dataset.page ?? "", true);
     frame = next;
     release = onTrouble(next, () => turn.failed());
     resize();

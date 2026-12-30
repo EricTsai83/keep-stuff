@@ -95,29 +95,39 @@ describe("fixed versions", () => {
     const whole = `<!doctype html><title>x</title>${"字".repeat(2000)}`;
     const files = {
       "index.html": whole,
-      "bare.html": "<p>x",
+      "bare.html": "<header>x</header>",
       "bom.html": `\uFEFF<!-- a --> ${whole}`,
+      "head.html": `<!--${"a".repeat(5000)}--><!doctype html>\n<html lang="en"><!-- b --><head data-a="x > y"><title>x</title>`,
     };
-    await publish("calm", 0, { ...files, "a.css": "x" });
-    const key = await share("calm", "link");
+    // Nothing goes into a page whose start says too little. It would look different.
+    const left = {
+      "long.html": `<!--${"a".repeat(20_000)}--><!doctype html><title>x</title>`,
+      "odd.html": '<html data-a="><p>some text',
+    };
+    await publish("calm", 0, { ...files, ...left, "a.css": "x" });
+    const own = `/a/${await share("calm", "link")}/v/1/`;
     const read = async (path: string) =>
-      new TextDecoder("utf-8", { ignoreBOM: true }).decode(
-        await (await get(`/a/${key}/v/1/${path}`)).arrayBuffer(),
-      );
+      new TextDecoder("utf-8", { ignoreBOM: true }).decode(await (await get(path)).arrayBuffer());
     const script = /<script>.*?<\/script>/;
     for (const [path, content] of Object.entries(files)) {
-      const page = await read(`${path}?calm`);
+      const page = await read(`/calm${own}${path}`);
       expect(page.replace(script, ""), path).toBe(content);
-      expect(page.search(script), path).toBe(
-        content.includes("<!doctype html>") ? content.indexOf("<title>") : 0,
-      );
+      expect(page.search(script), path).toBe(Math.max(content.indexOf("<title>"), 0));
     }
-    expect(await read("")).toBe(whole);
-    expect(await read("a.css?calm")).toBe("x");
+    for (const [path, content] of Object.entries(left)) {
+      expect(await read(`/still${own}${path}`), path).toBe(content);
+    }
+    expect(await read(own)).toBe(whole);
+    expect(await read(`/calm${own}a.css`)).toBe("x");
     const etags = await Promise.all(
-      ["", "?calm"].map(async (query) => (await get(`/a/${key}/v/1/${query}`)).headers.get("ETag")),
+      ["", "/calm", "/still"].map(async (way) => (await get(way + own)).headers.get("ETag")),
     );
-    expect(etags[0]).not.toBe(etags[1]);
+    expect(new Set(etags).size).toBe(3);
+    // What the page leads to, and what it may load, is there too.
+    const folder = await get(`/calm${own.slice(0, -1)}`, { redirect: "manual" });
+    expect(folder.headers.get("Location")).toBe(`/calm${own}`);
+    const policy = (await get(`/calm${own}`)).headers.get("Content-Security-Policy");
+    expect(policy).toContain(`img-src ${ORIGIN}/calm${own} `);
   });
 
   it("resolves folders and encoded names", async () => {

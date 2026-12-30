@@ -72,7 +72,7 @@ export function Thumbnail({ item, className }: { item: ItemSummary; className?: 
         <iframe
           ref={attach}
           key={url}
-          src={calmly(url)}
+          src={calmly(url, true)}
           title="Thumbnail"
           tabIndex={-1}
           sandbox="allow-scripts"
@@ -161,11 +161,15 @@ export function Page({
 
   // What had the focus was the button that asked for this, or the page before.
   const first = useRef("");
-  useEffect(() => {
-    first.current ||= held.url;
+  const land = () => {
     if (calm || first.current === held.url) return;
     if (document.activeElement === document.body) frame.current?.focus();
-  }, [held.url, calm]);
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when there is another address.
+  useEffect(() => {
+    first.current ||= held.url;
+    land();
+  }, [held.url]);
 
   if (isOther) return !url && error ? failed(error, refetch) : wait;
   return (
@@ -191,7 +195,10 @@ export function Page({
         title={title}
         sandbox={WORK_SANDBOX}
         referrerPolicy="no-referrer"
-        onLoad={() => setReady(held.url)}
+        onLoad={() => {
+          setReady(held.url);
+          land(); // Firefox takes the focus away again when it starts to load.
+        }}
         // Not `hidden`, as some pages measure themselves while they load.
         className={cn(className, ready !== held.url && "pointer-events-none absolute opacity-0")}
       />

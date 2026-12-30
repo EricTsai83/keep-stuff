@@ -16,6 +16,7 @@ export type LibraryItem = {
   id: string;
   shareKey: string | null;
   visibility: Visibility;
+  sharingRevision: number;
   latestVersion: number;
   draftRevision: number;
   title: string;
@@ -41,6 +42,7 @@ type ItemRow = {
   id: string;
   public_id: string | null;
   visibility: Visibility;
+  sharing_revision: number;
   latest_version: number;
   draft_revision: number;
   title: string;
@@ -58,7 +60,8 @@ type ItemRow = {
 
 /** An item shows its latest version's details, or its draft's while nothing is published. */
 const ITEMS = `
-  SELECT i.id, i.public_id, i.visibility, i.latest_version, i.draft_revision, i.updated_at,
+  SELECT i.id, i.public_id, i.visibility, i.sharing_revision, i.latest_version, i.draft_revision,
+         i.updated_at,
          COALESCE(v.title, d.title) AS title, COALESCE(v.summary, d.summary) AS summary,
          COALESCE(v.tags, d.tags) AS tags, v.published_at, d.updated_at AS draft_updated_at,
          d.fingerprint AS draft_fingerprint,
@@ -74,6 +77,7 @@ const toItem = (row: ItemRow): LibraryItem => ({
   id: row.id,
   shareKey: row.public_id,
   visibility: row.visibility,
+  sharingRevision: row.sharing_revision,
   latestVersion: row.latest_version,
   draftRevision: row.draft_revision,
   title: row.title,

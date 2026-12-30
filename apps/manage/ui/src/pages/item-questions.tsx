@@ -8,7 +8,7 @@ import { refresh } from "../queries.ts";
 /** What to ask, and what to do after a yes. Where the focus goes is up to the page that asks. */
 type Asked = Pick<Question, "title" | "body" | "confirm" | "busy" | "danger" | "act">;
 
-export function restoreQuestion(item: ItemSummary, old: VersionSummary): Asked {
+export function restoreQuestion(item: ItemSummary, old: VersionSummary, isUsed: boolean): Asked {
   const { latestVersion, title } = item;
   const next = latestVersion + 1;
   return {
@@ -26,6 +26,7 @@ export function restoreQuestion(item: ItemSummary, old: VersionSummary): Asked {
         {isShared(item) && (
           <p>This page is shared, so readers see the restored version right away.</p>
         )}
+        {isUsed && <p>The page in the preview starts over then, without what you did there.</p>}
       </>
     ),
     confirm: `Publish as v${next}`,

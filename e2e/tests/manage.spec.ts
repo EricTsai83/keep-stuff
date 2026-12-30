@@ -160,6 +160,12 @@ test("what is published or saved meanwhile does not take a page away", async ({
   await expect(work.getByRole("heading")).toHaveText("第二版");
   await expect(page.locator("iframe")).toBeFocused();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("第二版");
+  await later();
+  await page.getByRole("button", { name: "Load it again" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("open for a while")).toHaveCount(0);
+  await expect(work.getByRole("heading")).toHaveText("第二版");
+  await expect(page.locator("iframe")).toBeFocused();
 
   await save("草稿二", 0);
   await page.goto(`/artifact/${id}/read?version=draft`);
@@ -202,6 +208,61 @@ test("what somebody types in the preview stays theirs", async ({ page, cli, word
   await expect(preview(page)).toHaveText("筆記二");
 });
 
+test("a page in the preview gets the keyboard when it is pressed, and shows what is restored", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  const game =
+    '<canvas tabindex="0" style="background:#888"></canvas><output></output><script>const canvas = document.querySelector("canvas"); canvas.onmousedown = (event) => { event.preventDefault(); canvas.focus() }; onkeydown = ({ key }) => { document.querySelector("output").textContent += key }</script>';
+  const { id } = await cli.create(await writePage("舊遊戲"));
+  await cli.publish(id, await writePage("遊戲", game), 1);
+  await page.goto(`/artifact/${id}`);
+  const work = panel(page).frameLocator("iframe");
+  await work.locator("canvas").click();
+  await page.keyboard.type("wasd");
+  await expect(work.locator("output")).toHaveText("wasd");
+
+  await panel(page).getByRole("button", { name: "Actions for v1" }).click();
+  await page.getByRole("menuitem", { name: "Restore…" }).click();
+  await expect(question(page)).toContainText("The page in the preview starts over");
+  await answer(page, "Publish as v3");
+  await expect(preview(page)).toHaveText("舊遊戲");
+  await expect(panel(page).getByRole("status").filter({ hasText: "v3" })).toBeVisible();
+  await expect(panel(page).getByRole("button", { name: "Update" })).toHaveCount(0);
+});
+
+test("a question that comes too late does not take away what somebody typed", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  const notes = '<textarea aria-label="Notes"></textarea>';
+  const { id } = await cli.create(await writePage("筆記一", notes));
+  await page.goto(`/artifact/${id}`);
+  const field = panel(page).frameLocator("iframe").getByLabel("Notes");
+  await expect(field).toBeVisible();
+  await panel(page).getByRole("button", { name: "More actions" }).focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("notes");
+  await shareWith(page, "Link only");
+  const next = await writePage("筆記二");
+  await cli.run("publish", next, "--id", id, "--expected-version", "1", "--title", "筆記二");
+  await answer(page, "Share by link");
+  await expect(question(page)).toContainText("Nothing was changed");
+  await expect(question(page)).toContainText("starts over");
+  await question(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(field).toHaveValue("notes");
+
+  // Everything else says that this is the older one, and leads to the newer one.
+  const row = (name: string) => panel(page).getByRole("listitem").filter({ hasText: name });
+  await expect(row("v1").getByRole("button").first()).toHaveAttribute("aria-pressed", "true");
+  await expect(panel(page).locator("iframe")).toHaveAttribute("title", "Preview of 筆記一");
+  await row("v2").getByRole("button").first().click();
+  await expect(preview(page)).toHaveText("筆記二");
+  await expect(row("v2").getByRole("button").first()).toHaveAttribute("aria-pressed", "true");
+});
+
 test("sharing waits until it can say which older versions would be open", async ({
   page,
   cli,
@@ -231,12 +292,13 @@ test("a question that was open for too long cannot undo a withdrawal", async ({
   writePage,
 }) => {
   const { id } = await cli.create(await writePage("收回"));
-  await cli.share(id, "public");
   await page.goto(`/artifact/${id}`);
-  await shareWith(page, "Link only");
+  await shareWith(page, "Shown in the public list");
   await expect(question(page)).toBeVisible();
+  // It ends as it was, but that was decided later.
+  await cli.share(id, "link");
   await cli.share(id, "private");
-  await answer(page, "Share by link");
+  await answer(page, "Make public");
   await expect(question(page)).toContainText("Nothing was changed");
   await answer(page, "Show the latest");
   const visibility = panel(page).getByRole("combobox", { name: "Who can view" });
@@ -262,7 +324,7 @@ test("a page that takes the focus later does not interrupt typing", async ({
   writePage,
 }) => {
   const greedy =
-    '<input><script>for (const ms of [650, 1600, 2500]) setTimeout(() => document.querySelector("input").focus(), ms)</script>';
+    '<input value="abc" id="field"><label for="field">x</label><a href="#field">x</a><script>const field = document.querySelector("input"); for (const [ms, take] of [[650, () => field.focus()], [1200, () => field.select()], [1600, () => document.querySelector("label").click()], [2100, () => document.querySelector("a").click()], [2500, () => field.select()]]) setTimeout(take, ms)</script>';
   const { id } = await cli.create(await writePage("搶焦點", greedy));
   await page.goto("/");
   const search = page.getByRole("searchbox", { name: "Search your library" });

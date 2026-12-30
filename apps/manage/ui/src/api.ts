@@ -110,14 +110,18 @@ export const api = {
   share: (
     id: string,
     visibility: Visibility,
-    { latestVersion, visibility: before }: Pick<ItemSummary, "latestVersion" | "visibility">,
+    { latestVersion, visibility: before, sharingRevision }: ItemSummary,
   ) =>
     request<ShareResult>(
       "PUT",
       `/items/${id}/sharing`,
       visibility === "private"
         ? { visibility }
-        : { visibility, expectedVersion: latestVersion, expectedVisibility: before },
+        : {
+            visibility,
+            expectedVersion: latestVersion,
+            expectedSharing: { revision: sharingRevision, visibility: before },
+          },
     ),
   restoreVersion: (id: string, version: number, expectedVersion: number) =>
     request<PublishResult>("POST", `/items/${id}/versions/${version}/restore`, { expectedVersion }),

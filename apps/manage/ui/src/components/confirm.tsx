@@ -24,18 +24,25 @@ export type Question = {
   /** Sends the change, and waits until the page shows it. */
   act: () => Promise<unknown>;
   done?: () => void;
-  /** Fetches what someone else changed in the meantime. */
+  /** Fetches what someone else changed in the meantime. What is being worked on has to stay. */
   refresh?: () => void;
   /** Once the question is gone and the focus is free to go elsewhere. */
   after?: () => void;
   /** Where to go when the button that asked is gone. */
   rest?: () => HTMLElement | null | undefined;
-  /** The same as `after`, after `refresh`, when there is something new to look at. */
+  /** The same as `after`, for whoever wants to see what is new after `refresh`. */
   afterLatest?: () => void;
 };
 
+type ConfirmProps = {
+  question: Question | null;
+  close: () => void;
+  /** What looking at the latest would cost. */
+  latestNote?: string | false;
+};
+
 /** Asks before anything that others see or that cannot be undone. Closing it changes nothing. */
-export function Confirm({ question, close }: { question: Question | null; close: () => void }) {
+export function Confirm({ question, close, latestNote }: ConfirmProps) {
   // Keeps the words in place while the dialog fades out.
   const [last, setLast] = useState(question);
   const [busy, setBusy] = useState(false);
@@ -132,6 +139,7 @@ export function Confirm({ question, close }: { question: Question | null; close:
           </AlertDialogTitle>
           <AlertDialogDescription render={<div />} className="flex flex-col gap-2.5 text-pretty">
             {conflict ? <p>{conflict.message}</p> : last?.body}
+            {conflict && latestNote && <p>{latestNote}</p>}
           </AlertDialogDescription>
         </Scroller>
         {error && !conflict && (

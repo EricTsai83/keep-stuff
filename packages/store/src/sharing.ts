@@ -19,9 +19,10 @@ import {
 import { type Actor, getItemState, type ItemState } from "./state.ts";
 
 /**
- * Changes who can see an item. Sharing requires the version the author reviewed, who could see
- * it then if the author says so, and that the decision before is in the journal, also if fewer people can see the item then. Going private
- * requires neither, so nothing can get in the way of a withdrawal.
+ * Changes who can see an item. Sharing requires the version the author reviewed, that nothing
+ * was decided about sharing since then if the author says what they saw, and that the decision
+ * before is in the journal, also if fewer people can see the item then. Going private requires none
+ * of that, so nothing can get in the way of a withdrawal.
  */
 export const setSharing = Effect.fn("setSharing")(function* (
   actor: Actor,
@@ -31,9 +32,11 @@ export const setSharing = Effect.fn("setSharing")(function* (
   const { visibility } = input;
   const expectedVersion = input.visibility === "private" ? null : input.expectedVersion;
   const before = yield* getItemState(actor, itemId);
-  const seen = input.visibility === "private" ? undefined : input.expectedVisibility;
+  const seen = input.visibility === "private" ? undefined : input.expectedSharing;
   // The write below only counts as long as this is still so.
-  if (seen && seen !== before.visibility && visibility !== before.visibility) {
+  const isSeen =
+    seen?.revision === before.sharing_revision && seen.visibility === before.visibility;
+  if (seen && !isSeen && visibility !== before.visibility) {
     return yield* overtaken(before);
   }
   let written = yield* changeSharing(actor, itemId, input, before);
