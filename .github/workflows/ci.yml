@@ -55,8 +55,37 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: node scripts/check-changeset.ts "origin/$GITHUB_BASE_REF"
 
-  browsers:
+  changes:
     runs-on: ubuntu-latest
+    outputs:
+      browsers: ${{ steps.files.outputs.browsers }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # Documents and pictures cannot change what a browser shows. If in doubt, the tests run. The
+      # agent skill is not among them, because it is built into the CLI.
+      - id: files
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          browsers=true
+          if files=$(git -c core.quotePath=false diff --name-only --no-renames "$BASE...HEAD") &&
+            [ -n "$files" ] &&
+            ! grep -qvE '^((\.changeset|docs|design|assets)/|((README|AGENTS|CLAUDE)\.md|LICENSE)$)' <<< "$files"; then
+            browsers=false
+          fi
+          echo "browsers=$browsers" | tee -a "$GITHUB_OUTPUT"
+
+  browsers:
+    name: browsers (${{ matrix.browser }})
+    needs: changes
+    if: needs.changes.outputs.browsers == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -65,10 +94,10 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @keepstuff/e2e exec playwright install --with-deps chromium webkit
-      - run: pnpm test:e2e
+      - run: pnpm --filter @keepstuff/e2e exec playwright install --with-deps ${{ matrix.browser }}
+      - run: pnpm test:e2e --project=${{ matrix.browser }}
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.browser }}
           path: e2e/playwright-report
