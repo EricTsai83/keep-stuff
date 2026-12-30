@@ -11,13 +11,17 @@ import { QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { ApiError, api } from "./api.ts";
 
+/** Only that is worth another try. Every other answer would be the same. */
+const isOutage = (error: unknown) => !(error instanceof ApiError && error.code !== "UNAVAILABLE");
+/** What was asked for is not there any more, and will not come back. */
+const isOver = (error: unknown) =>
+  error instanceof ApiError && ["NOT_FOUND", "ITEM_DELETED", "DRAFT_CONFLICT"].includes(error.code);
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 10_000,
-      // Only an outage is worth another try. Every other answer would be the same.
-      retry: (failures, error) =>
-        failures < 2 && !(error instanceof ApiError && error.code !== "UNAVAILABLE"),
+      retry: (failures, error) => failures < 2 && isOutage(error),
     },
   },
 });
@@ -53,18 +57,44 @@ export const useMaintenance = () => useSystem().data?.maintenance ?? false;
 
 /** Get a new address shortly before the current one expires. */
 const PREVIEW_MS = (PREVIEW_LIFETIME_SECONDS - 5 * 60) * 1000;
+/** In an outage, as the page on screen is about to be cut off. */
+const PREVIEW_AGAIN_MS = 60_000;
+
+const previewKey = (id: string, { type, number }: PreviewTarget) => ["preview", id, type, number];
 
 /** The address of a version or draft that only works for a while, and needs no sign-in. */
 export function usePreview(id: string, target: PreviewTarget, options: { on: boolean }) {
-  const { data, isStale, isFetching, ...rest } = useQuery({
-    queryKey: ["preview", id, target.type, target.number],
+  const { data, isStale, ...rest } = useQuery({
+    queryKey: previewKey(id, target),
     queryFn: () => api.createPreview(id, target),
     enabled: options.on,
     staleTime: PREVIEW_MS,
-    refetchInterval: PREVIEW_MS,
+    refetchOnWindowFocus: ({ state }) => !isOver(state.error),
+    refetchInterval: ({ state }) => {
+      if (isOver(state.error)) return false;
+      if (state.error) return state.data && isOutage(state.error) ? PREVIEW_AGAIN_MS : PREVIEW_MS;
+      // Counted from the last one, which `renewPreview` may have got in between.
+      const age = state.data ? Date.now() - state.dataUpdatedAt : 0;
+      return Math.max(PREVIEW_MS - age, 1000);
+    },
   });
-  // One from long ago may not work any more, so it is not worth a try while another is on its way.
-  return { ...rest, url: isStale && isFetching ? undefined : data?.url };
+  // One from long ago may not work any more, so it is not worth a try while another is on its way,
+  // or if there is none.
+  const isDoubtful = isStale && (rest.fetchStatus !== "idle" || rest.isError);
+  return { ...rest, last: data?.url, url: isDoubtful ? undefined : data?.url };
+}
+
+/**
+ * An address that works right now, or an error: there may be no connection, and a draft may have been
+ * replaced meanwhile.
+ */
+export async function renewPreview(id: string, target: PreviewTarget, signal: AbortSignal) {
+  const preview = await api.createPreview(id, target, signal);
+  signal.throwIfAborted();
+  const queryKey = previewKey(id, target);
+  await queryClient.cancelQueries({ queryKey });
+  queryClient.setQueryData(queryKey, preview);
+  return preview.url;
 }
 
 /** Asks again. An answer that is still on its way may be from before the change, so it is not used. */

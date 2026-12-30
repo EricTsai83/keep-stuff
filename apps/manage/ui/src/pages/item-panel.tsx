@@ -8,16 +8,18 @@ import {
 } from "@keepstuff/core";
 import { cn } from "cn";
 import { Code, Ellipsis, FileX, Fingerprint, Trash2, Wrench } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { isUnauthorized } from "../api.ts";
 import { ButtonLink } from "../components/button-link.tsx";
 import { Confirm, type Question } from "../components/confirm.tsx";
 import { CopyButton, copy } from "../components/copy.tsx";
+import { useFocused } from "../components/focused.ts";
 import { Hint } from "../components/hint.tsx";
 import { RetryButton } from "../components/message.tsx";
-import { Bar, Page } from "../components/page-frame.tsx";
+import { Swap } from "../components/news.tsx";
+import { Page } from "../components/page-frame.tsx";
 import { usePlace } from "../components/place.ts";
 import { Line } from "../components/placeholder.tsx";
 import { Badge } from "../components/ui/badge.tsx";
@@ -43,9 +45,11 @@ import {
   exact,
   inline,
   isShared,
+  LATE,
   latestOf,
   moment,
   nameOf,
+  newsOf,
   targetOf,
   titleOf,
   VISIBILITY,
@@ -120,6 +124,11 @@ export function ItemPanel({
   };
   const frozen = useMaintenance();
   const pane = useRef<HTMLElement>(null);
+  const [focused, watching] = useFocused(pane);
+  // What somebody else publishes or saves may take away the button that had the focus.
+  useLayoutEffect(() => {
+    if (focused()?.isConnected === false) bar.current?.focus({ preventScroll: true });
+  });
   const restored = usePlace(pane, "item", item.id);
   // Keeps whatever has the focus clear of the header, whose height depends on the title.
   useEffect(() => {
@@ -132,6 +141,21 @@ export function ItemPanel({
       box.style.scrollPaddingTop = `${covers ? head.offsetHeight + 16 : 16}px`;
     });
     watch.observe(head);
+    return () => watch.disconnect();
+  }, []);
+  const content = useRef<HTMLDivElement>(null);
+  // Never gets shorter again: below the preview there may soon be less than before, and with the end
+  // in view everything would then move down.
+  useEffect(() => {
+    const box = content.current;
+    if (!box) return;
+    let width = 0;
+    const watch = new ResizeObserver(() => {
+      if (box.offsetWidth !== width) box.style.minHeight = "";
+      width = box.offsetWidth;
+      box.style.minHeight = `${box.offsetHeight}px`;
+    });
+    watch.observe(box);
     return () => watch.disconnect();
   }, []);
   /** Brings the preview into view, and says whether that was needed. */
@@ -164,8 +188,8 @@ export function ItemPanel({
     // The bar has to have its new words before it can be measured.
     flushSync(() => {
       setPicked(next);
-      // The latest one is picked already when the page that somebody works in is behind it.
-      if (next !== marked) setUsed(null);
+      // The latest one is picked already when the page in the preview is behind it.
+      if (next !== marked) setHeld(null);
     });
     if (!reveal()) return null;
     bar.current?.focus({ preventScroll: true });
@@ -179,18 +203,46 @@ export function ItemPanel({
   const at =
     shown === "draft" ? draft : (showing?.publishedAt ?? (fixed ? null : item.publishedAt));
   const title = titleOf(item, versions, shown);
-  // What is published or saved meanwhile must not take away what somebody does in the preview.
+  // What is published or saved meanwhile must not take away what somebody reads or does in there.
   const target = targetOf(item, shown);
   const now = { shown, target, at, title };
-  const [used, setUsed] = useState<typeof now | null>(null);
-  /** Only when another page takes its place. Until then somebody may still be working in it. */
+  /** What the preview has shown since it could be seen. */
+  const [held, setHeld] = useState<typeof now | null>(null);
+  /** Only when another page takes its place. */
   const leaveFor = (next: PreviewTarget) =>
-    setUsed((used) => (used && isSame(used.target, next) ? used : null));
+    setHeld((held) => (held && isSame(held.target, next) ? held : null));
   // biome-ignore lint/correctness/useExhaustiveDependencies: another one was asked for.
   useEffect(() => leaveFor(target), [picked]);
-  const isBehind = !!used && (gone || !isSame(used.target, target));
+  const isBehind = !!held && (gone || !isSame(held.target, target));
   const lost = gone && !isBehind;
-  const seen = isBehind ? used : now;
+  const seen = isBehind ? held : now;
+  const [again, setAgain] = useState<(() => void) | null>(null);
+  /** Both take away the button that was pressed. */
+  const inBar = (label: string, act: () => void) => (
+    <Button
+      size="sm"
+      onClick={() => {
+        act();
+        bar.current?.focus();
+      }}
+    >
+      {label}
+    </Button>
+  );
+  /** What the bar says instead. */
+  const news = frozen
+    ? null
+    : isBehind
+      ? {
+          text: newsOf(gone ? latest : shown),
+          button: inBar("Update", () => {
+            if (gone) setPicked(null);
+            setHeld(null);
+          }),
+        }
+      : again && !lost
+        ? { text: LATE, button: inBar("Reload", again) }
+        : null;
   useEffect(() => onTitle(seen.title), [onTitle, seen.title]);
   /** An older draft is not in the history any more. The one that is there would open the new one. */
   const marked = isBehind && seen.shown === "draft" ? null : seen.shown;
@@ -201,29 +253,29 @@ export function ItemPanel({
   const about = question?.about;
   const isDraftNews =
     !!draft && about?.latestVersion === latestVersion && about.draftRevision !== item.draftRevision;
-  const news = isDraftNews ? "draft" : latest;
-  const newest = targetOf(item, news);
-  /** Only on request, as it starts a page over that somebody may be working in. */
+  const newer = isDraftNews ? "draft" : latest;
+  const newest = targetOf(item, newer);
+  /** Only on request, as the page in the preview starts over. */
   const showLatest = () => {
     flushSync(() => {
-      setPicked(news);
+      setPicked(newer);
       leaveFor(newest);
     });
     land();
   };
-  const isCostly = !!used && !isSame(used.target, newest);
+  const isCostly = !!held && !isSame(held.target, newest);
 
   const restore = (number: number) => {
     const old = versions?.find((one) => one.version === number);
     if (!old) return;
     setQuestion({
-      ...restoreQuestion(item, old, !!used),
+      ...restoreQuestion(item, old),
       rest,
       refresh,
       // Before the question goes, so that the page behind it already shows the new version.
       done: () => {
         setPicked(null);
-        setUsed(null);
+        setHeld(null);
         toast.success(`v${number} restored as v${latestVersion + 1}`);
       },
       after: land,
@@ -285,11 +337,15 @@ export function ItemPanel({
       },
     });
 
+  // Also as long as it cannot be pressed, so that the header keeps its height.
+  const open = `Open${picked === null ? "" : ` ${nameOf(shown).toLowerCase()}`}`;
+
   return (
     <article
       ref={pane}
+      {...watching}
       data-scroll
-      className="@container h-full overflow-auto [scrollbar-width:thin]"
+      className="@container h-full overflow-auto [scrollbar-gutter:stable] [scrollbar-width:thin]"
     >
       <header className="sticky [@media(height<32rem)]:static top-0 z-10 border-b bg-background px-4 two:px-6">
         <div className="mx-auto flex min-h-14 max-w-[46rem] @6xl:max-w-[60rem] flex-wrap items-center gap-x-2 gap-y-2 py-3 two:gap-x-4">
@@ -310,22 +366,19 @@ export function ItemPanel({
             )}
           >
             {frozen || gone ? (
-              <Button disabled>Open</Button>
+              <Button disabled>{open}</Button>
             ) : (
               // Shared pages open at the address that readers use, ready to be passed on.
               <ButtonLink
                 mark
                 to={(!fixed && item.shareUrl) || { page: "read", item: item.id, version: picked }}
               >
-                <span>
-                  Open
-                  {fixed && <> {nameOf(shown).toLowerCase()}</>}
-                </span>
+                {open}
               </ButtonLink>
             )}
             {link && !gone && (
               <CopyButton
-                key={shown}
+                key={link}
                 text={link}
                 label={fixed ? `Copy v${shown} link` : "Copy link"}
                 className={fixed ? "max-two:[&_svg]:hidden" : ""}
@@ -365,7 +418,10 @@ export function ItemPanel({
         </div>
       </header>
 
-      <div className="mx-auto flex max-w-[49rem] @6xl:max-w-[63rem] flex-col gap-6 p-4 two:p-6">
+      <div
+        ref={content}
+        className="mx-auto flex max-w-[49rem] @6xl:max-w-[63rem] flex-col gap-6 p-4 two:p-6"
+      >
         <figure data-part="stage" className="overflow-hidden rounded-lg border">
           {lost ? (
             <div className="grid aspect-[8/5] w-full place-content-center justify-items-center gap-2 bg-side p-4 text-center text-muted-foreground">
@@ -383,33 +439,13 @@ export function ItemPanel({
             </div>
           ) : (
             <div data-part="preview" className="relative">
-              {isBehind && (
-                <Bar
-                  text={`${shown === "draft" && !gone ? "The draft was saved again" : `v${latestVersion} is out`}. Updating starts the page over.`}
-                >
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      if (gone) setPicked(null);
-                      setUsed(null);
-                      bar.current?.focus();
-                    }}
-                  >
-                    Update
-                  </Button>
-                </Bar>
-              )}
               <Page
                 calm
                 id={item.id}
                 target={seen.target}
-                isOld={isBehind}
-                onUse={(isUsed) => {
-                  if (isUsed) onUse();
-                  if (!isUsed) setUsed(null);
-                  else if (!isBehind) setUsed(now);
-                }}
-                onRenew={() => bar.current?.focus()}
+                onShow={() => !isBehind && setHeld(now)}
+                onPress={onUse}
+                onLate={(renew) => setAgain(() => renew)}
                 title={`Preview of ${seen.title}`}
                 className="block aspect-[8/5] w-full bg-background"
                 wait={<Skeleton className="aspect-[8/5] w-full rounded-none" />}
@@ -437,69 +473,77 @@ export function ItemPanel({
             tabIndex={-1}
             className={cn(
               // As high as with buttons, so nothing below moves when they come and go.
-              "flex min-h-[calc(2.5rem+1px)] flex-wrap items-center gap-x-2 border-t max-two:min-h-[calc(3.25rem+1px)] pointer-coarse:min-h-[calc(3.25rem+1px)] px-3 py-1.5 text-[0.8125rem] outline-none focus-visible:rounded-b-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-              shown === latest ? "bg-side text-muted-foreground" : "bg-accent",
+              "flex min-h-[calc(2.5rem+1px)] items-center border-t max-two:min-h-[calc(3.25rem+1px)] pointer-coarse:min-h-[calc(3.25rem+1px)] py-1.5 pr-1 pl-3 text-[0.8125rem] outline-none focus-visible:rounded-b-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+              shown === latest && !news ? "bg-side text-muted-foreground" : "bg-accent",
             )}
           >
-            <span role="status">
-              <span className={cn("font-medium text-foreground", seen.shown !== "draft" && "fact")}>
-                {nameOf(seen.shown)}
-              </span>
-              <span className="fact">{" · "}</span>
-              {/* The history below has the exact time, so a narrow bar can stay on one line. */}
-              {lost && "Not available"}
-              {seen.shown === "draft" && !lost && <span className="@md:hidden">Only you</span>}
-              {seen.at && !lost && (
-                <time
-                  dateTime={seen.at}
-                  title={exact(seen.at)}
-                  className={cn("fact", seen.shown === "draft" && "hidden @md:inline")}
-                >
-                  <span className="hidden @md:inline">
-                    {seen.shown === "draft" ? "Saved" : "Published"} {inline(seen.at)}
+            <Swap news={news} className="flex-1">
+              <div className="flex flex-wrap items-center gap-x-2">
+                <span role="status">
+                  <span
+                    className={cn("font-medium text-foreground", seen.shown !== "draft" && "fact")}
+                  >
+                    {nameOf(seen.shown)}
                   </span>
-                  <span className="hidden @min-[22.5rem]:inline @md:hidden">{moment(seen.at)}</span>
-                  <span className="@min-[22.5rem]:hidden">{day(seen.at)}</span>
-                </time>
-              )}
-              {seen.shown === "draft" && !lost && (
-                <span className="hidden @md:inline">
-                  <span className="fact">{" · "}</span>Only you
-                  <span className="hidden @min-[32rem]:inline"> can see this</span>
-                </span>
-              )}
-            </span>
-            <span className="-mr-2 ml-auto flex @md:gap-1 max-[14rem]:flex-wrap max-[14rem]:justify-end">
-              {shown !== latest ? (
-                <>
-                  {shown !== "draft" && !lost && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={frozen || !versions}
-                      onClick={() => restore(shown)}
+                  <span className="fact">{" · "}</span>
+                  {/* The history below has the exact time, so a narrow bar can stay on one line. */}
+                  {lost && "Not available"}
+                  {seen.shown === "draft" && !lost && <span className="@md:hidden">Only you</span>}
+                  {seen.at && !lost && (
+                    <time
+                      dateTime={seen.at}
+                      title={exact(seen.at)}
+                      className={cn("fact", seen.shown === "draft" && "hidden @md:inline")}
                     >
-                      Restore…
-                    </Button>
+                      <span className="hidden @md:inline">
+                        {seen.shown === "draft" ? "Saved" : "Published"} {inline(seen.at)}
+                      </span>
+                      <span className="hidden @min-[22.5rem]:inline @md:hidden">
+                        {moment(seen.at)}
+                      </span>
+                      <span className="@min-[22.5rem]:hidden">{day(seen.at)}</span>
+                    </time>
                   )}
-                  <Button variant="ghost" size="sm" onClick={() => pickInBar(null)}>
-                    Back to {nameOf(latest)}
-                  </Button>
-                </>
-              ) : fixed && shared ? (
-                // Asked for by its number, so the buttons above lead to this version for good.
-                <Button variant="ghost" size="sm" onClick={() => pickInBar(null)}>
-                  Use main link
-                </Button>
-              ) : (
-                latestVersion > 0 &&
-                draft && (
-                  <Button variant="ghost" size="sm" onClick={() => pickInBar("draft")}>
-                    View draft
-                  </Button>
-                )
-              )}
-            </span>
+                  {seen.shown === "draft" && !lost && (
+                    <span className="hidden @md:inline">
+                      <span className="fact">{" · "}</span>Only you
+                      <span className="hidden @min-[32rem]:inline"> can see this</span>
+                    </span>
+                  )}
+                </span>
+                <span className="ml-auto flex @md:gap-1 max-[14rem]:flex-wrap max-[14rem]:justify-end">
+                  {shown !== latest ? (
+                    <>
+                      {shown !== "draft" && !lost && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={frozen || !versions}
+                          onClick={() => restore(shown)}
+                        >
+                          Restore…
+                        </Button>
+                      )}
+                      <Button variant="ghost" size="sm" onClick={() => pickInBar(null)}>
+                        Back to {nameOf(latest)}
+                      </Button>
+                    </>
+                  ) : fixed && shared ? (
+                    // Asked for by its number, so the buttons above lead to this version for good.
+                    <Button variant="ghost" size="sm" onClick={() => pickInBar(null)}>
+                      Use main link
+                    </Button>
+                  ) : (
+                    latestVersion > 0 &&
+                    draft && (
+                      <Button variant="ghost" size="sm" onClick={() => pickInBar("draft")}>
+                        View draft
+                      </Button>
+                    )
+                  )}
+                </span>
+              </div>
+            </Swap>
           </figcaption>
         </figure>
 
@@ -571,18 +615,20 @@ export function ItemPanel({
                   : "You can share it once it is published. Ask your agent to publish this draft."}
             </p>
           </section>
-          {versions && isComplete ? (
-            <History
-              item={item}
-              versions={versions}
-              shown={marked}
-              pick={pickInHistory}
-              restore={restore}
-            />
-          ) : (
-            <section className="min-w-0">
-              <h3 className="mb-1.5 font-medium">Versions</h3>
-              {failure ? (
+          {/* Also while newer ones are on their way, so that nothing moves. */}
+          <section className="min-w-0">
+            <h3 className="mb-1.5 font-medium">Versions</h3>
+            {versions && (
+              <History
+                item={item}
+                versions={versions}
+                shown={marked}
+                pick={pickInHistory}
+                restore={restore}
+              />
+            )}
+            {!isComplete &&
+              (failure ? (
                 <p role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="text-muted-foreground">
                     {isUnauthorized(failure)
@@ -592,21 +638,20 @@ export function ItemPanel({
                   <RetryButton error={failure} retry={retry} size="sm" />
                 </p>
               ) : (
-                <div role="status" aria-label="Loading" className="flex h-9 items-center">
-                  <Line className="w-48" />
-                </div>
-              )}
-            </section>
-          )}
+                !versions && (
+                  <div role="status" aria-label="Loading" className="flex h-9 items-center">
+                    <Line className="w-48" />
+                  </div>
+                )
+              ))}
+          </section>
         </div>
       </div>
       <Confirm
         question={question}
         close={() => setQuestion(null)}
         showLatest={showLatest}
-        latestNote={
-          isCostly && "The page in the preview starts over then, without what you did there."
-        }
+        latestNote={isCostly && "The page in the preview starts over then."}
       />
     </article>
   );

@@ -23,8 +23,9 @@ export function Shell({ children, hideHeader, self }: Props) {
       <div className={hideHeader ? "contents max-two:hidden" : "contents"}>
         <Header />
       </div>
-      <SystemNotice along={!hideHeader} />
+      <SystemNotice at="top" along={!hideHeader} />
       {children}
+      <SystemNotice at="bottom" along={!hideHeader} />
     </div>
   );
 }

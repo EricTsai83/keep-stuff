@@ -32,18 +32,19 @@ type HistoryProps = {
 };
 
 export function History({ item, versions, shown, pick, restore }: HistoryProps) {
-  const [all, setAll] = useState(opened === item.id);
+  /** The oldest one that is there. It does not go away again. */
+  const [oldest, setOldest] = useState(() =>
+    opened === item.id || versions.length <= FEW + 1 ? 0 : (versions[FEW - 1]?.version ?? 0),
+  );
   const target = useRef<HTMLElement>(null);
   const asking = useRef(false);
   const list = useRef<HTMLOListElement>(null);
   const closed = useMaintenance();
   const draft = draftAt(item);
-  const hidden = versions.length > FEW + 1 && !all;
-  const picked = versions.findIndex(({ version }) => version === shown);
-  const rows = hidden && picked < FEW ? versions.slice(0, FEW) : versions;
+  if (typeof shown === "number" && shown < oldest) setOldest(0);
+  const rows = versions.filter(({ version }) => version >= oldest);
   return (
-    <section className="min-w-0">
-      <h3 className="mb-1.5 font-medium">Versions</h3>
+    <>
       <ol ref={list} className="-mx-2 flex flex-col">
         {draft && (
           <Row active={shown === "draft"} pick={() => pick("draft")} at={draft}>
@@ -142,7 +143,7 @@ export function History({ item, versions, shown, pick, restore }: HistoryProps) 
           className="-ml-[calc(0.625rem+1px)] text-muted-foreground"
           onClick={() => {
             const next = list.current?.children.length ?? 0;
-            setAll(true);
+            setOldest(0);
             opened = item.id;
             setTimeout(() => list.current?.children[next]?.querySelector("button")?.focus());
           }}
@@ -150,7 +151,7 @@ export function History({ item, versions, shown, pick, restore }: HistoryProps) 
           Show {versions.length - rows.length} older versions
         </Button>
       )}
-    </section>
+    </>
   );
 }
 

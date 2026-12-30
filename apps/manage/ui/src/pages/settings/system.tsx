@@ -21,7 +21,7 @@ export function System() {
   const { data, error, refetch } = useSystem();
   const loading = !data;
   const all = useProblems();
-  // The urgent ones are already at the top of the page.
+  // The urgent ones are already on the page.
   const problems = all.filter(({ everywhere }) => !everywhere);
   const facts = [
     ["Items", data?.items],

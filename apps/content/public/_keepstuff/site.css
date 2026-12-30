@@ -276,7 +276,7 @@ dialog input {
 .bar .about {
   display: flex;
   flex: 1;
-  align-items: baseline;
+  align-items: center;
   gap: 0 0.75rem;
   min-width: 0;
 }
@@ -320,38 +320,38 @@ dialog input {
   border: 0;
 }
 
-/* There from the start, so that what it says later is read out. */
+/* What it says later takes the place of the date, which goes on taking up its room, so that the page
+   below never moves. It is there from the start, as it would not be read out otherwise. */
+.state {
+  display: grid;
+  flex-shrink: 0;
+  align-items: center;
+  max-width: 100%;
+}
+.state > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
 .news {
   display: flex;
-  flex-shrink: 0;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0 0.75rem;
-  padding: 0.375rem 1rem;
-  border-bottom: 1px solid var(--border);
-  background: var(--accent);
-}
-.news:has(:empty) {
-  padding: 0;
-  border: 0;
+  justify-content: space-between;
+  gap: 0.75rem;
 }
 #notice {
-  flex: 1 1 9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-#notice strong {
-  font-weight: 500;
+.state:has(#notice:not(:empty)) .fact {
+  visibility: hidden;
 }
-.withdrawn .news {
+#gone.message {
   flex: 1;
-  border: 0;
-  background: none;
-  text-align: center;
-}
-#notice.message > strong {
-  color: var(--foreground);
-}
-#notice.message {
   color: var(--muted-foreground);
+}
+#gone > strong {
+  color: var(--foreground);
 }
 
 /* ── The public list ───────────────────────────────────────────────────────────────────────── */
@@ -548,9 +548,21 @@ dialog input {
   }
 }
 @media (width < 43.75rem) {
+  .bar {
+    flex-wrap: wrap;
+  }
   .bar .about {
     flex-direction: column;
+    flex-basis: 100%;
+    order: 1;
+    align-items: stretch;
     padding-top: 0.375rem;
+  }
+  .bar .actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: 100%;
+    margin-left: auto;
   }
   .bar h1 {
     display: -webkit-box;
@@ -558,8 +570,11 @@ dialog input {
     -webkit-line-clamp: 2;
     white-space: normal;
   }
+  /* As high as the button that may come. */
+  .state {
+    min-height: 2.5rem;
+  }
   .bar .fact {
-    padding: 0.5rem 0;
     white-space: normal;
   }
   /* "Published today" becomes "Today". */
@@ -571,21 +586,6 @@ dialog input {
   }
   .bar time::first-letter {
     text-transform: uppercase;
-  }
-}
-@media (width < 30rem) {
-  .bar {
-    flex-wrap: wrap;
-  }
-  .bar .about {
-    flex-basis: 100%;
-    order: 1;
-  }
-  .bar .actions {
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    max-width: 100%;
-    margin-left: auto;
   }
 }
 /* Hardly any room, as with text twice as large on a phone: the bar scrolls along. */

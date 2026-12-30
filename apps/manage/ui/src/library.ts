@@ -48,6 +48,11 @@ export const targetOf = (item: Item, shown: Shown): PreviewTarget =>
 export const isShared = (item: Pick<ItemSummary, "visibility">) => item.visibility !== "private";
 export const nameOf = (shown: Shown) => (shown === "draft" ? "Draft" : `v${shown}`);
 
+/** Said where a page stays as it is until somebody asks for what is new. As short as on a phone. */
+export const newsOf = (next: Shown) =>
+  `${next === "draft" ? "New draft saved" : `v${next} is out`}. Updating restarts the page.`;
+export const LATE = "Open for a while, so links may not work.";
+
 /** Every version keeps the title it was published with, and a draft may have another one. */
 export const titleOf = (
   item: ItemSummary,

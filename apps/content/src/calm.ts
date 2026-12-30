@@ -15,10 +15,7 @@ export type Calm = "calm" | "still";
  * page's own `blur()`, which leads nowhere else.
  *
  * It also tells the page around it about a press, which may leave the focus out there. Then nothing
- * else would show that somebody is working in it. A finger may only scroll past. The browser then
- * takes over, and something around the finger scrolls: in here, which it tells too, or around the
- * page. If nothing does, something else has interrupted a drawing. The first finger speaks for all,
- * but it may be out there.
+ * else would show that somebody is working in it.
  *
  * All frames share one history with the page around them. Where a page goes by itself must not become
  * a step in there, or "back" would only undo that. So as long as nobody uses it, it replaces the step
@@ -32,16 +29,10 @@ const script = (mode: Calm) =>
   `<script>{
 const still=()=>{const root=document.documentElement;if(root)root.inert=true};
 ${mode === "still" ? "still();new MutationObserver(still).observe(document,{childList:true});" : ""}
-let pressed=-1e3,first=false,taken;
-const tell=what=>top!==window&&top.postMessage("keepstuff:"+what,"*");
+let pressed=-1e3;
 for(const type of["pointerdown","mousedown","pointerup","mouseup","touchend","click"])
 addEventListener(type,event=>{if(!event.isTrusted)return;pressed=performance.now();
-if(type==="pointerdown"&&(event.isPrimary||!first)){taken?.abort();tell("pressed")}
-if(event.isPrimary)first=type==="pointerdown"||first&&type!=="pointerup"},true);
-addEventListener("pointercancel",event=>{if(!event.isTrusted||!event.isPrimary)return;first=false;tell("taken");
-const mine=taken=new AbortController;setTimeout(()=>mine.abort(),500);
-for(const one of event.composedPath())one.addEventListener("scroll",()=>{mine.abort();tell("passed")},
-{passive:true,signal:mine.signal})},true);
+if(type==="pointerdown"&&top!==window)top.postMessage("keepstuff:pressed","*")},true);
 const isFirefox="mozInnerScreenX"in window;let leaving=false,byPage=false;
 addEventListener("blur",event=>{if(event.target===window)pressed=-1e3;
 else if(isFirefox&&!byPage&&!event.relatedTarget){leaving=true;setTimeout(()=>leaving=false)}},true);
@@ -76,7 +67,7 @@ event.preventDefault();location.replace(link.href)});
 document.currentScript.remove()}</script>`.replaceAll("\n", "");
 
 /** Another one when the script or its place changes. */
-export const CALM_TAG = "calm-7";
+export const CALM_TAG = "calm-8";
 
 const BETWEEN = String.raw`(?:[\t\n\f\r ]|<\?[^>]*>|<!--(?:-?>|[\s\S]*?--!?>))*`;
 const tag = (name: string) => String.raw`(?:<${name}(?:[\s/](?:"[^"]*"|'[^']*'|[^"'>])*)?>)?`;

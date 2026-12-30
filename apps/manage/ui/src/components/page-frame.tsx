@@ -2,6 +2,7 @@ import { type ItemSummary, type PreviewTarget, WORK_SANDBOX } from "@keepstuff/c
 import { cn } from "cn";
 import { FileText } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import {
   addThumbnail,
   calmly,
@@ -11,8 +12,7 @@ import {
 } from "../../../../content/public/_keepstuff/thumbnails.js";
 import { isUnauthorized } from "../api.ts";
 import { latestOf, targetOf } from "../library.ts";
-import { useMaintenance, usePreview } from "../queries.ts";
-import { Button } from "./ui/button.tsx";
+import { refresh, renewPreview, useMaintenance, usePreview } from "../queries.ts";
 
 /** The page of an item as a small picture, or a plain sheet while there is none. */
 export function Thumbnail({ item, className }: { item: ItemSummary; className?: string }) {
@@ -94,8 +94,7 @@ export function Thumbnail({ item, className }: { item: ItemSummary; className?: 
   );
 }
 
-/** A browser that takes a finger over to scroll does so at once, in ms. */
-const SOON = 500;
+const RENEW_LIMIT_MS = 10_000;
 
 /** Also a page in a page. */
 function isInside(source: MessageEventSource | null, frame: HTMLIFrameElement) {
@@ -111,20 +110,21 @@ type PageProps = {
   className?: string;
   /** Shown next to other things, whose focus it may not take while it loads. */
   calm?: boolean;
-  /** Somebody went in there, or only seemed to. */
-  onUse?: (isUsed: boolean) => void;
-  /** After it was loaded again, which leaves the focus nowhere. Otherwise the page gets it. */
-  onRenew?: () => void;
+  /** From now on it can be seen. On a phone it may load behind the list. */
+  onShow?: () => void;
+  /** Somebody pressed something in there. */
+  onPress?: () => void;
+  /** Its address has expired, and how to load it again. */
+  onLate?: (renew: (() => void) | null) => void;
   /** What to show while the page loads, or when it cannot be loaded. */
   wait: ReactNode;
-  /** There is something newer already, and what is shown may not exist any more. */
-  isOld?: boolean;
   failed: (error: Error, retry: () => void) => ReactNode;
 };
 
 /**
  * A version or draft at its full size, in which everything works. Its address expires, but loading
- * it again would throw away what somebody did in there. So the page stays until they say so.
+ * it again would throw away what somebody did in there, and the place where they were reading. So the
+ * page stays until they say so.
  */
 export function Page({
   id,
@@ -132,30 +132,22 @@ export function Page({
   title,
   className,
   calm,
-  onUse,
-  onRenew,
+  onShow,
+  onPress,
+  onLate,
   wait,
-  isOld,
   failed,
 }: PageProps) {
-  const { url, error, refetch } = usePreview(id, target, { on: true });
+  const { url, last, error, refetch } = usePreview(id, target, { on: true });
   const name = `${id} ${target.type} ${target.number}`;
   const [held, setHeld] = useState({ name: "", url: "" });
   const [ready, setReady] = useState("");
+  /** Could be seen, so it stays. */
+  const [seen, setSeen] = useState("");
   const frame = useRef<HTMLIFrameElement>(null);
-  /** Somebody was in there. */
-  const used = useRef("");
-  /** Only by the finger that is down now, which may turn out to scroll past. */
-  const isFirst = useRef(false);
-  const use = (isUsed: boolean) => {
-    const src = frame.current?.getAttribute("src") ?? "";
-    isFirst.current = isUsed && used.current !== src;
-    used.current = isUsed ? src : "";
-    onUse?.(isUsed);
-  };
-  const using = useRef(use);
+  const pressed = useRef(onPress);
   useEffect(() => {
-    using.current = use;
+    pressed.current = onPress;
   });
   /** The keyboard is in there. A page without fields would not show it, nor `:focus-visible`. */
   const [marked, setMarked] = useState(false);
@@ -177,55 +169,75 @@ export function Page({
     const look = () =>
       // Only then does the browser say where the focus went.
       setTimeout(() => {
-        const element = frame.current;
-        if (!element || document.activeElement !== element) return;
-        using.current(true);
-        isFirst.current = false;
+        if (!frame.current || document.activeElement !== frame.current) return;
         setMarked(tabbed);
         tabbed = false;
       });
     addEventListener("blur", look, { signal });
-    // A finger on the page that scrolls what is around it. The two are heard of in any order.
-    let taken = Number.NEGATIVE_INFINITY;
-    let scrolled = Number.NEGATIVE_INFINITY;
-    const begin = () => {
-      taken = scrolled = Number.NEGATIVE_INFINITY;
-    };
-    // Another finger out here scrolls for itself.
-    addEventListener("pointerdown", begin, { capture: true, signal });
-    const pass = () => {
-      if (isFirst.current && Math.abs(taken - scrolled) < SOON) using.current(false);
-    };
-    const scroll = ({ target }: Event) => {
-      if (!(target instanceof Node) || !target.contains(frame.current)) return;
-      scrolled = performance.now();
-      pass();
-    };
-    addEventListener("scroll", scroll, { capture: true, passive: true, signal });
     // Some pages keep a press to themselves, and the focus then stays out here. See calm.ts.
     const press = ({ source, data }: MessageEvent) => {
-      const element = frame.current;
-      if (!element || !isInside(source, element)) return;
-      if (data === "keepstuff:pressed") {
-        begin();
-        using.current(true);
-      }
-      if (data === "keepstuff:taken") {
-        taken = performance.now();
-        pass();
-      }
-      if (data === "keepstuff:passed" && isFirst.current) using.current(false);
+      if (data !== "keepstuff:pressed" || !frame.current) return;
+      if (isInside(source, frame.current)) pressed.current?.();
     };
     addEventListener("message", press, { signal });
     return () => listening.abort();
   }, []);
   const isOther = held.name !== name;
-  const isLate = !isOther && !!url && url !== held.url;
-  const renew = () => url && setHeld({ name, url });
+  // Also while the next address is on its way, so that what offers it does not come and go.
+  const isLate = !isOther && !!last && last !== held.url && seen === held.url;
+  const asking = useRef<AbortController>(null);
+  const renew = async () => {
+    if (asking.current) return;
+    const now = new AbortController();
+    asking.current = now;
+    // Whoever asked may go on working, so it must not happen much later.
+    const timer = setTimeout(() => now.abort(), RENEW_LIMIT_MS);
+    try {
+      const url = await renewPreview(id, target, now.signal);
+      if (asking.current === now) setHeld({ name, url });
+    } catch {
+      if (asking.current !== now) return;
+      toast.error("The page couldn’t be loaded. Try again.");
+      // There may be something newer to offer instead.
+      refresh();
+    } finally {
+      clearTimeout(timer);
+      if (asking.current === now) asking.current = null;
+    }
+  };
+  // It was about the page that was there then, also if the same one is opened again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when there is another page.
+  useEffect(
+    () => () => {
+      asking.current?.abort();
+      asking.current = null;
+    },
+    [held],
+  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when there is another address.
+  useEffect(() => onLate?.(isLate ? renew : null), [isLate, last]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when there is another address.
   useEffect(() => {
-    if (isOther || (calm && isLate && used.current !== frame.current?.getAttribute("src"))) renew();
+    if (isOther) {
+      // The frame is gone, so nothing is left of what it was, also if somebody comes back.
+      setHeld(url ? { name, url } : { name: "", url: "" });
+      setReady("");
+      setSeen("");
+    } else if (url && seen !== held.url) setHeld({ name, url });
   }, [name, url]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when there is another page.
+  useEffect(() => {
+    // Also while another address is on its way, as somebody may begin to type before it is there.
+    if (!frame.current || ready !== held.url) return;
+    const watch = new ResizeObserver(([entry]) => {
+      if (!entry?.contentRect.width) return;
+      watch.disconnect();
+      setSeen(held.url);
+      onShow?.();
+    });
+    watch.observe(frame.current);
+    return () => watch.disconnect();
+  }, [held.url, ready]);
 
   // What had the focus was the button that asked for this, or the page before.
   const first = useRef("");
@@ -243,19 +255,6 @@ export function Page({
   if (isOther) return !url && error ? failed(error, refetch) : wait;
   return (
     <>
-      {isLate && !isOld && (
-        <Bar text="This page has been open for a while, so its links may not work any more.">
-          <Button
-            size="sm"
-            onClick={() => {
-              renew();
-              onRenew?.();
-            }}
-          >
-            Load it again
-          </Button>
-        </Bar>
-      )}
       {ready !== held.url && wait}
       <iframe
         ref={frame}
@@ -276,18 +275,5 @@ export function Page({
         )}
       />
     </>
-  );
-}
-
-/** Something about the page below, and what can be done about it. */
-export function Bar({ text, children }: { text: string; children: ReactNode }) {
-  return (
-    <div
-      role="status"
-      className="flex shrink-0 flex-wrap items-center gap-x-3 border-b bg-accent px-4 py-1.5"
-    >
-      <p className="flex-1 basis-36">{text}</p>
-      <span className="ml-auto">{children}</span>
-    </div>
   );
 }

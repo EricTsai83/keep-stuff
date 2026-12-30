@@ -52,7 +52,10 @@ export class Cli {
   async publish(id: string, page: string, expectedVersion: number): Promise<Json> {
     const expectation = ["--expected-version", String(expectedVersion)];
     const result = await this.run("publish", page, "--id", id, ...expectation);
-    expect(result).toMatchObject({ ok: true, version: expectedVersion + 1 });
+    expect(result, JSON.stringify(result)).toMatchObject({
+      ok: true,
+      version: expectedVersion + 1,
+    });
     return result;
   }
 
