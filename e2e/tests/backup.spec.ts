@@ -60,8 +60,8 @@ test("a backup restores into an empty installation, and deleted items stay delet
 
   // Replaying the journal on top of the restored database changes nothing.
   await page.goto(`${RESTORE_ORIGIN}/settings`);
-  await page.getByRole("button", { name: "開始重建" }).click();
-  await expect(page.getByText("重建完成，所有檔案都在")).toBeVisible();
+  await page.getByRole("button", { name: "Start rebuild" }).click();
+  await expect(page.getByText(/^Finished: \d+ records, and no files are missing/)).toBeVisible();
   expect(await target.run("history", id)).toMatchObject({
     latestVersion: 2,
     visibility: "private",
@@ -115,8 +115,8 @@ test("both orders of import and interrupted exports stay private after a rebuild
   expect(await restore(tuesday, whole)).toMatchObject({ ok: true });
 
   await page.goto(`${RESTORE_ORIGIN}/settings`);
-  await page.getByRole("button", { name: "開始重建" }).click();
-  await expect(page.getByText("重建完成，所有檔案都在")).toBeVisible();
+  await page.getByRole("button", { name: "Start rebuild" }).click();
+  await expect(page.getByText(/^Finished: \d+ records, and no files are missing/)).toBeVisible();
   const shown = async (id: string) => {
     const { visibility, latestVersion } = await target.run("history", id);
     return `${visibility} v${latestVersion}`;

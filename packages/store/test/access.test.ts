@@ -214,3 +214,14 @@ it("authenticates API tokens until they are revoked", async () => {
   expect(await authenticateToken(store, token)).toBeNull();
   await expectCode(revokeToken(store, actor, summary.id), "NOT_FOUND");
 });
+
+it("gives no two working tokens names that look the same", async () => {
+  const create = (name: string) => createToken(store, actor, { name, scopes: ["read"] });
+  const { summary } = await create("Codex on MacBook");
+  for (const name of ["Codex on MacBook", "codex  ON macbook", "Codex on\u200b MacBook"]) {
+    await expectCode(create(name), "INVALID_INPUT");
+  }
+  await create("Codex on Mac mini");
+  await revokeToken(store, actor, summary.id);
+  await create("Codex on MacBook");
+});

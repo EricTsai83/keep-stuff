@@ -1,11 +1,14 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
-    <title>KeepStuff 管理</title>
+    <title>KeepStuff</title>
+    <!-- Before the first paint, so that a chosen theme never flashes. theme.ts takes over. -->
+    <script src="/_keepstuff/theme.js"></script>
     <!-- Served by the content Worker, which also uses them on the public pages. -->
+    <link rel="preload" href="/_keepstuff/geist.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="icon" href="/_keepstuff/favicon.ico" sizes="32x32" />
     <link rel="icon" href="/_keepstuff/icon.svg" type="image/svg+xml" />
   </head>

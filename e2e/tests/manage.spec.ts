@@ -1,6 +1,26 @@
+import type { Page } from "@playwright/test";
 import { expect, SITE_ORIGIN, test } from "../support/keepstuff.ts";
 
-const DATE_TIME = /\d{4}[-/]\d{2}[-/]\d{2} \d{2}:\d{2}/;
+const TIME = /(Today|Yesterday), \d{2}:\d{2}/;
+const rows = (page: Page) => page.locator("[data-item]");
+const panel = (page: Page) => page.getByRole("region", { name: "Selected item" });
+const preview = (page: Page) => panel(page).frameLocator("iframe").getByRole("heading");
+const question = (page: Page) => page.getByRole("alertdialog");
+const answer = (page: Page, name: string) =>
+  question(page).getByRole("button", { name, exact: true }).click();
+
+async function find(page: Page, word: string) {
+  await page.getByRole("searchbox", { name: "Search your library" }).fill(word);
+  await expect(rows(page)).toHaveCount(1);
+}
+async function shareWith(page: Page, name: string) {
+  await panel(page).getByRole("combobox", { name: "Who can view" }).click();
+  await page.getByRole("option", { name }).click();
+}
+async function askToDelete(page: Page) {
+  await panel(page).getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Delete…" }).click();
+}
 
 test("the author previews, shares, restores and deletes an item", async ({
   page,
@@ -14,70 +34,62 @@ test("the author previews, shares, restores and deletes an item", async ({
   await cli.run("save", await writePage(`${title} 草稿`), "--id", id, "--expected-revision", "0");
 
   await page.goto("/");
-  await page.getByLabel("搜尋").fill(word);
-  const row = page.getByRole("list", { name: "作品清單" }).getByRole("listitem");
-  await expect(row).toHaveCount(1);
-  await expect(row).toContainText("只有自己");
-  await expect(row).toContainText("v2");
-  await expect(row).toContainText("草稿");
-  await row.getByRole("link").click();
+  await find(page, word);
+  await expect(rows(page)).toContainText("Private");
+  await expect(rows(page)).toContainText("Draft");
+  await expect(rows(page).locator("mark")).toHaveText(word);
 
   // The preview works although nothing is shared yet.
-  const preview = page.frameLocator("iframe").getByRole("heading");
-  await expect(preview).toContainText("二");
-  await page.getByRole("button", { name: "改看草稿" }).click();
-  await expect(preview).toContainText("草稿");
-  const versions = page.getByRole("list").filter({ hasText: "目前版本" }).getByRole("listitem");
+  await expect(preview(page)).toContainText("二");
+  await panel(page).getByRole("button", { name: "View draft" }).click();
+  await expect(preview(page)).toContainText("草稿");
+  const versions = panel(page).getByRole("button", { name: /^v\d/ });
   await expect(versions).toHaveCount(2);
-  for (const version of await versions.all()) await expect(version).toContainText(DATE_TIME);
-  await versions.nth(1).getByRole("button", { name: "預覽" }).click();
-  await expect(preview).toContainText("一");
+  for (const version of await versions.all()) await expect(version).toContainText(TIME);
+  await versions.nth(1).click();
+  await expect(preview(page)).toContainText("一");
 
   // Choosing an option asks first. Cancelling changes nothing.
-  const dialog = page.getByRole("dialog");
-  await page.getByRole("radio", { name: "知道連結的人" }).check();
-  await expect(dialog).toContainText("v1");
-  await dialog.getByRole("button", { name: "取消" }).click();
-  await expect(page.getByRole("radio", { name: "只有自己" })).toBeChecked();
-  await page.getByRole("radio", { name: "知道連結的人" }).check();
-  await dialog.getByRole("button", { name: "確認分享" }).click();
-  const link = page.getByLabel("共同連結");
-  await expect(link).toHaveValue(/\/a\/\w{16}\?sk=\w{16}$/);
-  const shareUrl = await link.inputValue();
+  const visibility = panel(page).getByRole("combobox", { name: "Who can view" });
+  await shareWith(page, "Link only");
+  await expect(question(page)).toContainText("v1");
+  await answer(page, "Cancel");
+  await expect(visibility).toContainText("Private");
+  await shareWith(page, "Link only");
+  await answer(page, "Share by link");
+  await expect(visibility).toContainText("Link only");
+  const { shareUrl } = await cli.run("history", id);
+  expect(shareUrl).toMatch(/\/a\/\w{16}\?sk=\w{16}$/);
 
   const reader = await page.context().newPage();
   await reader.goto(shareUrl);
   await expect(reader.frameLocator("iframe").getByRole("heading")).toContainText("二");
 
-  await versions.nth(1).getByRole("button", { name: "還原此版本" }).click();
-  await dialog.getByRole("button", { name: "發布為 v3" }).click();
+  await panel(page).getByRole("button", { name: "Restore…" }).click();
+  await answer(page, "Publish as v3");
   await expect(versions).toHaveCount(3);
-  await expect(preview).toContainText("一");
+  await expect(preview(page)).toContainText("一");
   await reader.reload();
   await expect(reader.frameLocator("iframe").getByRole("heading")).toContainText("一");
 
-  // From the list, a shared item opens at the address readers use. The owner can go on from there.
-  await page.getByRole("link", { name: "作品", exact: true }).click();
-  await page.getByLabel("搜尋").fill(word);
-  await expect(row).toHaveCount(1);
-  // The list first shows what it knew before the item was shared, then the new state.
-  await expect(row).toContainText("知道連結的人");
-  await row.getByRole("link").click();
+  // A shared item opens at the address readers use. The owner can go on from there.
+  await panel(page).getByRole("link", { name: "Open", exact: true }).click();
   await expect(page).toHaveURL(shareUrl);
-  await page.getByRole("link", { name: "管理" }).click();
+  await page.getByRole("link", { name: "Manage" }).click();
   await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}`);
 
-  await page.getByRole("radio", { name: "只有自己" }).check();
-  await expect(dialog).toContainText("再次公開時，原本的公開網址也能使用");
-  await dialog.getByRole("button", { name: "取消" }).click();
+  await shareWith(page, "Private");
+  await expect(question(page)).toContainText("stop working right away");
+  await answer(page, "Cancel");
 
-  await page.getByRole("button", { name: "刪除作品…" }).click();
-  await expect(dialog).toContainText("刪除後無法自行復原");
-  await dialog.getByRole("button", { name: "取消" }).click();
+  await askToDelete(page);
+  await expect(question(page)).toContainText("You can’t undo this here");
+  await answer(page, "Cancel");
   expect((await reader.reload())?.status()).toBe(200);
-  await page.getByRole("button", { name: "刪除作品…" }).click();
-  await dialog.getByRole("button", { name: "刪除作品" }).click();
-  await expect(page).toHaveURL(`${SITE_ORIGIN}/`);
+  await askToDelete(page);
+  await answer(page, "Delete");
+  await expect(page.getByText(`Deleted: “${title} 一”`)).toBeVisible();
+  await expect(page.locator(`[data-item="${id}"]`)).toHaveCount(0);
   expect((await reader.reload())?.status()).toBe(404);
 });
 
@@ -89,34 +101,101 @@ test("deleting from an outdated page asks the author to look again", async ({
   const { id } = await cli.create(await writePage("舊畫面"));
   await page.goto(`/items/${id}`); // Its address until v0.6.
   await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}`);
-  await page.getByRole("button", { name: "刪除作品…" }).click();
+  await askToDelete(page);
   await cli.publish(id, await writePage("新內容"), 1);
-  const dialog = page.getByRole("dialog");
-  await dialog.getByRole("button", { name: "刪除作品" }).click();
-  await expect(dialog.getByRole("alert")).toContainText("剛才有更新");
-  await dialog.getByRole("button", { name: "取消" }).click();
-  await expect(page.frameLocator("iframe").getByRole("heading")).toHaveText("新內容");
+  await answer(page, "Delete");
+  await expect(question(page)).toContainText("Nothing was changed");
+  await answer(page, "Show the latest");
+  await expect(preview(page)).toHaveText("新內容");
+});
+
+test("a page opens on its own while nobody else may see it", async ({ page, cli, writePage }) => {
+  const { id } = await cli.create(await writePage("還沒分享"));
+  await page.goto(`/artifact/${id}`);
+  await panel(page).getByRole("link", { name: "Open", exact: true }).click();
+  await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}/read`);
+  await expect(page.frameLocator("iframe").getByRole("heading")).toHaveText("還沒分享");
+  await expect(page.getByText("Only you can see this")).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}`);
+  await expect(preview(page)).toHaveText("還沒分享");
+});
+
+test("a thumbnail is the page itself, and never takes the focus", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const greedy = '<input autofocus><script>document.querySelector("input").focus()</script>';
+  for (const name of ["甲", "乙"]) await cli.create(await writePage(`${name} ${word}`, greedy));
+  await page.goto("/");
+  const search = page.getByRole("searchbox", { name: "Search your library" });
+  await search.focus();
+  await expect(preview(page)).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(search).toBeFocused();
+  await page.keyboard.type(word);
+  await expect(rows(page)).toHaveCount(2);
+
+  await page.getByRole("button", { name: "Thumbnails" }).click();
+  const picture = (index: number) =>
+    rows(page).nth(index).locator("iframe").contentFrame().getByRole("heading");
+  await expect(picture(0)).toContainText("乙");
+  await expect(picture(1)).toContainText("甲");
+  await expect(preview(page)).toContainText("乙");
+
+  await rows(page)
+    .nth(1)
+    .click({ position: { x: 60, y: 60 } });
+  await expect(preview(page)).toContainText("甲");
+  await page.waitForTimeout(500);
+  await expect(rows(page).nth(1)).toBeFocused();
+  await page.reload();
+  await expect(rows(page).first().locator("iframe")).toBeAttached();
+  await expect(page.getByRole("button", { name: "Thumbnails" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
+test("a server that does not answer is never taken for an empty library", async ({ page }) => {
+  const api = /\/admin\/api\/items/;
+  await page.route(api, (route) => route.abort());
+  await page.goto("/");
+  await expect(page.getByText("KeepStuff can’t be reached")).toBeVisible();
+  await page.unroute(api);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText("KeepStuff can’t be reached")).toHaveCount(0);
 });
 
 test("a token is shown once and stops working when it is revoked", async ({ page, request }) => {
   const name = `測試 ${Date.now()}`;
   await page.goto("/settings");
-  await page.getByLabel("名稱").fill(name);
-  await page.getByRole("button", { name: "建立 token" }).click();
-  const token = await page.locator(".secret > code").innerText();
+  const dialog = page.getByRole("dialog");
+  const create = async () => {
+    await page.getByRole("button", { name: "New token" }).click();
+    await dialog.getByLabel("Name").fill(name);
+    await dialog.getByRole("button", { name: "Create token" }).click();
+  };
+  await create();
+  const token = await dialog.locator("[data-token] code").innerText();
   const list = () =>
     request.get("/api/v1/items", { headers: { Authorization: `Bearer ${token}` } });
   expect((await list()).status()).toBe(200);
 
-  await page.reload();
+  // Closing asks once more, as long as nobody has copied it.
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await dialog.getByRole("button", { name: "Close anyway" }).click();
+  await expect(dialog).toHaveCount(0);
   await expect(page.getByText(token)).toHaveCount(0);
-  await page
-    .getByRole("listitem")
-    .filter({ hasText: name })
-    .getByRole("button", { name: "撤銷" })
-    .click();
-  await page.getByRole("dialog").getByRole("button", { name: "撤銷" }).click();
-  await expect(page.getByText(name)).toHaveCount(0);
+  await create();
+  await expect(dialog).toContainText("Another token has this name");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+
+  await page.getByRole("button", { name: `Revoke ${name}` }).click();
+  await answer(page, "Revoke");
+  await expect(page.getByRole("button", { name: `Revoke ${name}` })).toHaveCount(0);
   expect((await list()).status()).toBe(401);
 });
 
@@ -133,24 +212,36 @@ test.describe("on a phone, in dark mode", () => {
 
   test("everything fits and works with the keyboard", async ({ page, cli, writePage }) => {
     const { id } = await cli.create(await writePage("很長的標題".repeat(12)));
-    for (const path of ["/", `/artifact/${id}`, "/settings"]) {
+    const { shareUrl } = await cli.share(id, "public");
+    for (const path of ["/", `/artifact/${id}`, "/settings", "/explore/", shareUrl]) {
       await page.goto(path);
-      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await expect(page.getByRole("heading").first()).toBeVisible();
       await page.waitForLoadState("networkidle");
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       );
       expect(overflow, path).toBe(0);
     }
-    await expect(page.locator("body")).toHaveCSS("background-color", "rgb(20, 24, 22)");
+    await expect(page.locator("body")).toHaveCSS("background-color", "rgb(10, 10, 10)");
 
-    await page.goto(`/artifact/${id}`);
-    const remove = page.getByRole("button", { name: "刪除作品…" });
-    await remove.focus();
+    // One of the two covers the other, and "back" closes what is on top.
+    await page.goto("/");
+    await page.locator(`[data-item="${id}"]`).click();
+    await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}`);
+    await expect(page.locator(`[data-item="${id}"]`)).toBeHidden();
+    const more = panel(page).getByRole("button", { name: "More actions" });
+    await more.focus();
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page.getByRole("menu")).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(remove).toBeFocused();
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(more).toBeFocused();
+    await askToDelete(page);
+    await expect(question(page)).toBeVisible();
+    await page.goBack();
+    await expect(question(page)).toHaveCount(0);
+    await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}`);
+    await page.goBack();
+    await expect(page.locator(`[data-item="${id}"]`)).toBeVisible();
   });
 });

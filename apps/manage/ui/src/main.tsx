@@ -1,23 +1,15 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { ApiError } from "./api.ts";
 import { App } from "./app.tsx";
+import { queryClient } from "./queries.ts";
+import { startTheme } from "./theme.ts";
 import "./styles.css";
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 10_000,
-      // Only an outage is worth another try. Every other answer would be the same.
-      retry: (failures, error) =>
-        failures < 2 && !(error instanceof ApiError && error.code !== "UNAVAILABLE"),
-    },
-  },
-});
+startTheme();
 
 // This UI is only ever served to the signed-in owner. Share pages look for the mark to offer the
-// owner a way back here. See share.js in the content Worker.
+// owner a way back here. See site.js in the content Worker.
 try {
   localStorage.setItem("keepstuff-owner", "1");
 } catch {

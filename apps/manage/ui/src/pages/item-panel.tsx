@@ -1,0 +1,526 @@
+import {
+  type ItemSummary,
+  type ShareResult,
+  type VersionSummary,
+  type Visibility,
+  WORK_SANDBOX,
+} from "@keepstuff/core";
+import { cn } from "cn";
+import { Code, Ellipsis, FileX, Fingerprint, RotateCw, Trash2, Wrench } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { toast } from "sonner";
+import { ButtonLink } from "../components/button-link.tsx";
+import { Confirm, type Question } from "../components/confirm.tsx";
+import { CopyButton, copy } from "../components/copy.tsx";
+import { Hint } from "../components/hint.tsx";
+import { Page } from "../components/page-frame.tsx";
+import { usePlace } from "../components/place.ts";
+import { Line } from "../components/placeholder.tsx";
+import { Badge } from "../components/ui/badge.tsx";
+import { Button } from "../components/ui/button.tsx";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu.tsx";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../components/ui/select.tsx";
+import { Skeleton } from "../components/ui/skeleton.tsx";
+import {
+  day,
+  draftAt,
+  exact,
+  inline,
+  isShared,
+  latestOf,
+  moment,
+  nameOf,
+  titleOf,
+  VISIBILITY,
+} from "../library.ts";
+import { refresh, useMaintenance } from "../queries.ts";
+import { go, type Shown, useRoute } from "../route.ts";
+import { History } from "./item-history.tsx";
+import {
+  deleteQuestion,
+  restoreQuestion,
+  shareQuestion,
+  unshareQuestion,
+} from "./item-questions.tsx";
+
+type Props = {
+  item: ItemSummary;
+  /** Not there yet, or the reason why not. */
+  versions: readonly VersionSummary[] | undefined;
+  failure: Error | null;
+  retry: () => void;
+  back: ReactNode;
+  remove: () => void;
+};
+
+/** Embeds a fixed version, so an article keeps showing what it was written about. */
+function embedCode(url: string, title: string): string {
+  const safeTitle = title
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;");
+  return `<iframe src="${url}" title="${safeTitle}" loading="lazy" sandbox="${WORK_SANDBOX}" referrerpolicy="no-referrer" style="width:100%;height:640px;border:0"></iframe>`;
+}
+
+export function ItemPanel({ item, versions, failure, retry, back, remove }: Props) {
+  // Follows new versions until the owner picks one.
+  const { version } = useRoute();
+  const draft = draftAt(item);
+  const { latestVersion, visibility } = item;
+  const picked = version;
+  const latest = latestOf(item);
+  const shown = picked ?? latest;
+  const known =
+    shown === latest ||
+    (shown === "draft" ? draft : versions?.some((one) => one.version === shown));
+  /** Asked for by its address, but never there or not any more. */
+  const lost = !known && (shown === "draft" || !!versions);
+  const setPicked = (next: Shown | null) =>
+    go({ item: item.id, version: next === latest ? null : next, detail: true }, "replace");
+  const bar = useRef<HTMLElement>(null);
+  /** For the buttons in the bar, which are replaced by others when they are used. */
+  const pickInBar = (next: Shown | null) => {
+    setPicked(next);
+    setTimeout(() => (bar.current?.querySelector<HTMLElement>("button") ?? bar.current)?.focus());
+  };
+  const frozen = useMaintenance();
+  const pane = useRef<HTMLElement>(null);
+  const restored = usePlace(pane, "item", item.id);
+  // Keeps whatever has the focus clear of the header, whose height depends on the title.
+  useEffect(() => {
+    const box = pane.current;
+    const head = box?.querySelector("header");
+    if (!box || !head) return;
+    const watch = new ResizeObserver(() => {
+      const covers = getComputedStyle(head).position === "sticky";
+      box.style.scrollPaddingBottom = "16px";
+      box.style.scrollPaddingTop = `${covers ? head.offsetHeight + 16 : 16}px`;
+    });
+    watch.observe(head);
+    return () => watch.disconnect();
+  }, []);
+  /** Brings the preview into view, and says whether that was needed. */
+  const reveal = () => {
+    const box = pane.current;
+    const line = bar.current;
+    if (!box || !line) return false;
+    const { top, bottom } = box.getBoundingClientRect();
+    const own = line.getBoundingClientRect();
+    const head = box.querySelector("header")?.getBoundingClientRect().bottom ?? top;
+    if (own.top >= Math.max(top, head) + 80 && own.bottom <= bottom) return false;
+    line.parentElement?.scrollIntoView({ block: "start" });
+    // On a low screen the bar matters more than the top of the page.
+    const below = line.getBoundingClientRect().bottom - bottom;
+    if (below > 0) box.scrollTop += below + 8;
+    return true;
+  };
+  const land = () => {
+    reveal();
+    bar.current?.focus({ preventScroll: true });
+  };
+  const rest = () => bar.current;
+  // The address may ask for a version, which should then be in view from the start.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when the item appears.
+  useEffect(() => {
+    if (version !== null && !restored.current) reveal();
+  }, []);
+  /** From the history, which may be far below the preview. The focus goes along then. */
+  const pickInHistory = (next: Shown | null) => {
+    // The bar has to have its new words before it can be measured.
+    flushSync(() => setPicked(next));
+    if (!reveal()) return null;
+    bar.current?.focus({ preventScroll: true });
+    return bar.current;
+  };
+  const [question, setQuestion] = useState<Question | null>(null);
+  /** Asked for by its number, also if that is the latest one: links then go on leading there. */
+  const fixed = picked !== null && !(picked === "draft" && latest === "draft");
+  const shared = isShared(item);
+  const showing = versions?.find((one) => one.version === shown);
+  const at =
+    shown === "draft" ? draft : (showing?.publishedAt ?? (fixed ? null : item.publishedAt));
+  const title = titleOf(item, versions, shown);
+  /** The link that goes on showing the latest version, or the one that stays with this version. */
+  const link = fixed ? showing?.versionUrl : item.shareUrl;
+
+  /** What someone else changed in the meantime. */
+  const update = () => {
+    refresh();
+    setPicked(null);
+  };
+
+  const restore = (number: number) => {
+    const old = versions?.find((one) => one.version === number);
+    if (!old) return;
+    setQuestion({
+      ...restoreQuestion(item, old),
+      rest,
+      refresh: update,
+      // Before the question goes, so that the page behind it already shows the new version.
+      done: () => {
+        setPicked(null);
+        toast.success(`v${number} restored as v${latestVersion + 1}`);
+      },
+      after: land,
+      afterLatest: land,
+    });
+  };
+
+  const share = (next: Visibility) => {
+    if (next === visibility) return;
+    if (next === "private") {
+      return setQuestion({
+        ...unshareQuestion(item),
+        rest,
+        done: () => {
+          // There is no link any more that could stay with this version.
+          if (picked === latest) setPicked(null);
+          toast.success(`Private now: “${item.title}”`);
+        },
+      });
+    }
+    // Only the full list says what else would be open to others.
+    if (!versions) return;
+    const done = ({ shareUrl }: ShareResult) => {
+      const copyLink = {
+        // The button at the top may be copying an older version.
+        label: !fixed ? "Copy link" : "Copy latest link",
+        onClick: () => {
+          // The message goes, and its button with it.
+          const place =
+            pane.current?.querySelector<HTMLElement>("[data-slot=select-trigger]") ??
+            document.querySelector<HTMLElement>("[data-item][aria-current], [data-heading], h1");
+          place?.focus({ preventScroll: true });
+          if (shareUrl) copy(shareUrl, "Link");
+        },
+      };
+      const text = `${next === "public" ? "Public" : "Shared by link"} now: “${item.title}”`;
+      toast.success(text, { action: copyLink });
+    };
+    setQuestion({
+      ...shareQuestion(item, versions, next, done),
+      rest,
+      refresh: update,
+      afterLatest: land,
+    });
+  };
+
+  const askDelete = () =>
+    setQuestion({
+      ...deleteQuestion(item),
+      rest,
+      refresh: update,
+      afterLatest: land,
+      done: () => {
+        remove();
+        toast.success(`Deleted: “${item.title}”`);
+      },
+    });
+
+  return (
+    <article
+      ref={pane}
+      data-scroll
+      className="@container h-full overflow-auto [scrollbar-width:thin]"
+    >
+      <header className="sticky [@media(height<32rem)]:static top-0 z-10 border-b bg-background px-4 two:px-6">
+        <div className="mx-auto flex min-h-14 max-w-[46rem] @6xl:max-w-[60rem] flex-wrap items-center gap-x-2 gap-y-2 py-3 two:gap-x-4">
+          {back}
+          <h2
+            tabIndex={-1}
+            data-heading
+            title={title}
+            className="min-w-0 basis-full outline-none two:@min-[36rem]:flex-1 title break-words line-clamp-3 max-two:order-1 max-two:basis-full"
+          >
+            {title}
+          </h2>
+          {/* The width is that of the longest labels, so another version never wraps the title anew. */}
+          <div
+            className={cn(
+              "flex max-w-full flex-wrap gap-2 max-two:shrink-0 two:@min-[36rem]:justify-end",
+              shared ? "two:@min-[36rem]:min-w-[16.5rem]" : "two:@min-[36rem]:min-w-32",
+            )}
+          >
+            {frozen || lost ? (
+              <Button disabled>Open</Button>
+            ) : (
+              // Shared pages open at the address that readers use, ready to be passed on.
+              <ButtonLink
+                mark
+                to={(!fixed && item.shareUrl) || { page: "read", item: item.id, version: picked }}
+              >
+                <span>
+                  Open
+                  {fixed && <> {nameOf(shown).toLowerCase()}</>}
+                </span>
+              </ButtonLink>
+            )}
+            {link && !lost && (
+              <CopyButton
+                key={shown}
+                text={link}
+                label={fixed ? `Copy v${shown} link` : "Copy link"}
+                className={fixed ? "max-two:[&_svg]:hidden" : ""}
+              />
+            )}
+            <DropdownMenu>
+              <Hint label="More actions">
+                <DropdownMenuTrigger
+                  render={<Button variant="outline" size="icon" aria-label="More actions" />}
+                >
+                  <Ellipsis />
+                </DropdownMenuTrigger>
+              </Hint>
+              <DropdownMenuContent align="end" className="w-56">
+                {versions?.[0]?.versionUrl && (
+                  <DropdownMenuItem
+                    onClick={() =>
+                      copy(embedCode(versions[0]?.versionUrl ?? "", item.title), "Embed code")
+                    }
+                  >
+                    <Code />
+                    Copy embed code for v{latestVersion}
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem onClick={() => copy(item.id, "ID")}>
+                  <Fingerprint />
+                  Copy ID
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem variant="destructive" disabled={frozen} onClick={askDelete}>
+                  <Trash2 />
+                  Delete…
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </div>
+      </header>
+
+      <div className="mx-auto flex max-w-[49rem] @6xl:max-w-[63rem] flex-col gap-6 p-4 two:p-6">
+        <figure data-part="stage" className="overflow-hidden rounded-lg border">
+          {lost ? (
+            <div className="grid aspect-[8/5] w-full place-content-center justify-items-center gap-2 bg-side p-4 text-center text-muted-foreground">
+              <FileX className="size-6" strokeWidth={1.5} />
+              <p>
+                {shown === "draft"
+                  ? "There is no draft of this page."
+                  : `This page has no v${shown}.`}
+              </p>
+            </div>
+          ) : frozen ? (
+            <div className="grid aspect-[8/5] w-full place-content-center justify-items-center gap-2 bg-side p-4 text-center text-muted-foreground">
+              <Wrench className="size-6" strokeWidth={1.5} />
+              <p>Previews work again after the maintenance.</p>
+            </div>
+          ) : (
+            <div data-part="preview" className="relative">
+              <Page
+                calm
+                item={item}
+                shown={shown}
+                title={`Preview of ${title}`}
+                className="block aspect-[8/5] w-full bg-background"
+                wait={<Skeleton className="aspect-[8/5] w-full rounded-none" />}
+                failed={(again) => (
+                  <div className="grid aspect-[8/5] w-full place-content-center justify-items-center gap-3 bg-side p-4 text-center">
+                    <p className="text-muted-foreground">The preview couldn’t be loaded.</p>
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        again();
+                        bar.current?.focus();
+                      }}
+                    >
+                      <RotateCw />
+                      Try again
+                    </Button>
+                  </div>
+                )}
+              />
+            </div>
+          )}
+          <figcaption
+            ref={bar}
+            tabIndex={-1}
+            className={cn(
+              // As high as with buttons, so nothing below moves when they come and go.
+              "flex min-h-[calc(2.5rem+1px)] flex-wrap items-center gap-x-2 border-t max-two:min-h-[calc(3.25rem+1px)] pointer-coarse:min-h-[calc(3.25rem+1px)] px-3 py-1.5 text-[0.8125rem] outline-none focus-visible:rounded-b-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+              shown === latest ? "bg-side text-muted-foreground" : "bg-accent",
+            )}
+          >
+            <span role="status">
+              <span className={cn("font-medium text-foreground", shown !== "draft" && "fact")}>
+                {nameOf(shown)}
+              </span>
+              <span className="fact">{" · "}</span>
+              {/* The history below has the exact time, so a narrow bar can stay on one line. */}
+              {lost && "Not available"}
+              {shown === "draft" && !lost && <span className="@md:hidden">Only you</span>}
+              {at && !lost && (
+                <time
+                  dateTime={at}
+                  title={exact(at)}
+                  className={cn("fact", shown === "draft" && "hidden @md:inline")}
+                >
+                  <span className="hidden @md:inline">
+                    {shown === "draft" ? "Saved" : "Published"} {inline(at)}
+                  </span>
+                  <span className="hidden @min-[22.5rem]:inline @md:hidden">{moment(at)}</span>
+                  <span className="@min-[22.5rem]:hidden">{day(at)}</span>
+                </time>
+              )}
+              {shown === "draft" && !lost && (
+                <span className="hidden @md:inline">
+                  <span className="fact">{" · "}</span>Only you
+                  <span className="hidden @min-[32rem]:inline"> can see this</span>
+                </span>
+              )}
+            </span>
+            <span className="-mr-2 ml-auto flex @md:gap-1 max-[14rem]:flex-wrap max-[14rem]:justify-end">
+              {shown !== latest ? (
+                <>
+                  {shown !== "draft" && !lost && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={frozen || !versions}
+                      onClick={() => restore(shown)}
+                    >
+                      Restore…
+                    </Button>
+                  )}
+                  <Button variant="ghost" size="sm" onClick={() => pickInBar(null)}>
+                    Back to {nameOf(latest)}
+                  </Button>
+                </>
+              ) : fixed && shared ? (
+                // Asked for by its number, so the buttons above lead to this version for good.
+                <Button variant="ghost" size="sm" onClick={() => pickInBar(null)}>
+                  Use main link
+                </Button>
+              ) : (
+                latestVersion > 0 &&
+                draft && (
+                  <Button variant="ghost" size="sm" onClick={() => pickInBar("draft")}>
+                    View draft
+                  </Button>
+                )
+              )}
+            </span>
+          </figcaption>
+        </figure>
+
+        {(item.summary || item.tags.length > 0) && (
+          <div className="flex flex-col gap-3">
+            {item.summary && <p className="max-w-prose leading-6">{item.summary}</p>}
+            {item.tags.length > 0 && (
+              <ul aria-label="Tags" className="flex flex-wrap gap-1.5">
+                {item.tags.map((tag) => (
+                  <li key={tag} className="max-w-full">
+                    <Badge
+                      variant="secondary"
+                      className="block max-w-full truncate rounded-md font-normal"
+                    >
+                      {tag}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        <div className="grid gap-x-10 gap-y-7 border-t pt-6 @2xl:grid-cols-2">
+          <section className="min-w-0">
+            <h3 className="mb-2.5 font-medium">Who can view</h3>
+            <Select
+              value={visibility}
+              onValueChange={(next) => next && share(next as Visibility)}
+              disabled={latestVersion === 0}
+            >
+              <SelectTrigger aria-label="Who can view" className="w-full">
+                <SelectValue>
+                  {(value: Visibility) => {
+                    const { icon: Icon, name } = VISIBILITY[value];
+                    return (
+                      <>
+                        <Icon className="text-muted-foreground" />
+                        {name}
+                      </>
+                    );
+                  }}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent alignItemWithTrigger={false} className="min-w-72">
+                {Object.entries(VISIBILITY).map(([value, { icon: Icon, name, note }]) => (
+                  <SelectItem
+                    key={value}
+                    value={value}
+                    disabled={value !== "private" && (frozen || !versions)}
+                    className="py-1.5"
+                  >
+                    <span className="flex gap-2">
+                      <Icon className="mt-0.5 text-muted-foreground" />
+                      <span className="flex flex-col">
+                        {name}
+                        <span className="text-[0.8125rem] text-muted-foreground">{note}</span>
+                      </span>
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="mt-2 text-[0.8125rem] text-muted-foreground">
+              {frozen
+                ? "During maintenance you can only stop sharing. Opening, restoring and deleting wait too."
+                : latestVersion > 0
+                  ? `${VISIBILITY[visibility].note}${shared ? " The main link always shows the latest version." : ""}`
+                  : "You can share it once it is published. Ask your agent to publish this draft."}
+            </p>
+          </section>
+          {versions ? (
+            <History
+              item={item}
+              versions={versions}
+              shown={shown}
+              pick={pickInHistory}
+              restore={restore}
+            />
+          ) : (
+            <section className="min-w-0">
+              <h3 className="mb-1.5 font-medium">Versions</h3>
+              {failure ? (
+                <p role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="text-muted-foreground">They couldn’t be loaded.</span>
+                  <Button variant="outline" size="sm" onClick={retry}>
+                    <RotateCw />
+                    Try again
+                  </Button>
+                </p>
+              ) : (
+                <div role="status" aria-label="Loading" className="flex h-9 items-center">
+                  <Line className="w-48" />
+                </div>
+              )}
+            </section>
+          )}
+        </div>
+      </div>
+      <Confirm question={question} close={() => setQuestion(null)} />
+    </article>
+  );
+}

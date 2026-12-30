@@ -357,7 +357,11 @@ describe("outages and logs", () => {
       await send("/admin/api/items/logged", { method: "DELETE", headers: foreign, body: "{}" });
       const writes = log.mock.calls.map(([entry]) => entry).filter((e) => e?.event === "write");
       expect(writes).toMatchObject([
-        { by: "token:read-write-publish", path: "/api/v1/items/logged/versions", status: 201 },
+        {
+          by: expect.stringMatching(/^token:read-write-publish /),
+          path: "/api/v1/items/logged/versions",
+          status: 201,
+        },
         { by: "owner", method: "PUT", path: "/admin/api/items/logged/sharing", status: 200 },
         { by: "owner", method: "DELETE", path: "/admin/api/items/logged", status: 403 },
       ]);

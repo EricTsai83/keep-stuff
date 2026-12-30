@@ -25,7 +25,7 @@ import * as Effect from "effect/Effect";
 import { type ServeOptions, serveFile } from "./files.ts";
 import { homePage } from "./home-page.ts";
 import { indexDocument, jsonResponse, manifestDocument, versionsDocument } from "./json.ts";
-import { errorPage } from "./page.ts";
+import { messagePage } from "./page.ts";
 import { type ContentRoute, parseContentRoute, parseSiteRoute, type SiteRoute } from "./routes.ts";
 import { sharePage } from "./share-page.ts";
 import { warmUp } from "./warm-up.ts";
@@ -43,7 +43,11 @@ async function answer(request: Request, env: Env, context: ExecutionContext): Pr
   }
   const origins = { site: env.SITE_ORIGIN, content: env.CONTENT_ORIGIN };
   if (env.MAINTENANCE === "true") {
-    const closed = unavailable(origins);
+    const closed = later(origins, {
+      icon: "wrench",
+      title: "Closed for maintenance",
+      text: "Links will work again afterwards.",
+    });
     closed.headers.set(MAINTENANCE_HEADER, "true");
     return closed;
   }
@@ -163,17 +167,22 @@ const redirect = (location: string) =>
   });
 
 /** The same answer whether a page never existed, is private, or was withdrawn. */
-function notFound(origins: Origins): Response {
-  return errorPage(
-    origins,
-    404,
-    "找不到這個頁面",
-    "連結可能不完整，或作者已停止分享。請向分享的人索取完整連結。",
-  );
-}
+const notFound = (origins: Origins) =>
+  messagePage(origins, 404, {
+    icon: "gone",
+    title: "This page isn’t available",
+    text: "The link may be incomplete, or the author stopped sharing it. Ask them for the full link.",
+  });
 
-function unavailable(origins: Origins): Response {
-  const response = errorPage(origins, 503, "暫時無法開啟", "服務正在恢復，請稍後再試。");
+const unavailable = (origins: Origins) =>
+  later(origins, {
+    icon: "wrench",
+    title: "This can’t be opened right now",
+    text: "Please try again in a moment.",
+  });
+
+function later(origins: Origins, message: Parameters<typeof messagePage>[2]): Response {
+  const response = messagePage(origins, 503, message);
   response.headers.set("Retry-After", "30");
   return response;
 }

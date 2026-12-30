@@ -11,6 +11,7 @@ export const LIMITS = {
   tags: 20,
   tagLength: 40,
   pageSize: 100,
+  tokenNameLength: 80,
 } as const;
 
 /** Kept out of `preview-token.ts`, so that the UI does not load what signs a token. */

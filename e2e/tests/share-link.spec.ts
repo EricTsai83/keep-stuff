@@ -2,9 +2,9 @@ import type { Page } from "@playwright/test";
 import { expect, SITE_ORIGIN, test } from "../support/keepstuff.ts";
 
 const work = (page: Page) => page.frameLocator("iframe").getByRole("heading");
-const notice = (page: Page) => page.getByRole("status");
-const update = (page: Page) => page.getByRole("button", { name: "更新" });
-const DATE_TIME = /\d{4}[-/]\d{2}[-/]\d{2} \d{2}:\d{2}/;
+const notice = (page: Page) => page.locator("#notice");
+const update = (page: Page) => page.getByRole("button", { name: "Update" });
+const TIME = /published (today|yesterday), \d{2}:\d{2}/;
 const nextCheck = (page: Page) => page.clock.fastForward(61_000);
 
 test("an open page offers a new version, and the reader decides when to switch", async ({
@@ -36,8 +36,8 @@ test("an open page offers a new version, and the reader decides when to switch",
 
   await cli.publish(id, await writePage("第二版"), 1);
   await nextCheck(page);
-  await expect(notice(page)).toContainText("有新版 v2");
-  await expect(notice(page)).toContainText(DATE_TIME);
+  await expect(notice(page)).toContainText("v2 is out");
+  await expect(notice(page)).toContainText(TIME);
   await expect(work(page)).toHaveText("第一版");
 
   await update(page).click();
@@ -92,7 +92,7 @@ test("an open page closes once sharing stops, and the old links stop working", a
 
   await cli.run("share", id, "--to", "private");
   await nextCheck(page);
-  await expect(notice(page)).toHaveText("作品已停止分享或刪除");
+  await expect(notice(page)).toContainText("This page isn’t available");
   await expect(page.locator("iframe")).toHaveCount(0);
 
   for (const url of [shareUrl, version.versionUrl]) {
@@ -120,7 +120,7 @@ test("the address a reader sees is the one to pass on, and it is useless without
   await friend.goto(page.url());
   await expect(work(friend)).toHaveText("轉傳");
   // Only the owner's browser offers the way to the management UI.
-  await expect(friend.getByRole("link", { name: "管理" })).toBeHidden();
+  await expect(friend.getByRole("link", { name: "Manage" })).toBeHidden();
   const incomplete = await friend.goto(page.url().replace(/\?.*/, ""));
   expect(incomplete?.status()).toBe(404);
   await friend.close();

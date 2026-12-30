@@ -3,6 +3,7 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vitest";
 import {
+  CreateTokenInput,
   createItemId,
   createShareKey,
   findPathCollision,
@@ -149,6 +150,15 @@ describe("input schemas", () => {
     const isValid = Schema.is(ShareInput);
     expect(isValid({ visibility: "public" })).toBe(false);
     expect(isValid({ visibility: "private" })).toBe(true);
+  });
+  it("names a token with something that can be seen", () => {
+    const isValid = Schema.is(CreateTokenInput);
+    const named = (name: string) => isValid({ name, scopes: ["read"] });
+    expect(named("備份 é")).toBe(true);
+    expect(named("n".repeat(80))).toBe(true);
+    for (const name of ["", "\u200b", "\u2800", "\u0301", "n".repeat(81)]) {
+      expect(named(name), JSON.stringify(name)).toBe(false);
+    }
   });
 });
 

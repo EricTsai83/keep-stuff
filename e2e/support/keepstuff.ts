@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -70,7 +71,7 @@ export async function createToken(
 ): Promise<string> {
   const response = await request.post(`${origin}/admin/api/tokens`, {
     headers: { Origin: origin, "X-KeepStuff": "1" },
-    data: { name: "e2e", scopes },
+    data: { name: `e2e ${randomUUID()}`, scopes },
   });
   expect(response.status()).toBe(201);
   return (await response.json()).token;
@@ -97,6 +98,27 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     },
     { scope: "worker" },
   ],
+
+  /** No test may make KeepStuff's own pages break the policy they are sent with. */
+  page: async ({ page, browserName }, use) => {
+    const violations: string[] = [];
+    await page.exposeBinding("reportViolation", (_source, violation: string) => {
+      violations.push(violation);
+    });
+    await page.addInitScript((site) => {
+      document.addEventListener("securitypolicyviolation", (event) => {
+        if (!event.documentURI.startsWith(site)) return;
+        const report = (window as unknown as { reportViolation: (text: string) => void })
+          .reportViolation;
+        report(`${event.violatedDirective} ${event.blockedURI} on ${event.documentURI}`);
+      });
+    }, SITE_ORIGIN);
+    await use(page);
+    // To take a screenshot in WebKit, Playwright adds a style of its own.
+    const own = (violation: string) =>
+      browserName === "webkit" && violation.startsWith("style-src-elem inline");
+    expect(violations.filter((violation) => !own(violation))).toEqual([]);
+  },
 
   // biome-ignore lint/correctness/noEmptyPattern: Playwright reads the fixture names from here
   word: async ({}, use, info) => {

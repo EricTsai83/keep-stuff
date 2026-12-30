@@ -4,8 +4,10 @@ import type {
   ErrorCode,
   ItemDetail,
   ItemPage,
+  ItemSummary,
   PreviewTarget,
   PublishResult,
+  RebuildStep,
   Scope,
   ShareResult,
   SystemStatus,
@@ -13,17 +15,17 @@ import type {
 } from "@keepstuff/core";
 
 const MESSAGES: Record<ErrorCode, string> = {
-  INVALID_INPUT: "輸入的內容不正確",
-  UNAUTHORIZED: "登入已過期，請重新整理頁面",
-  FORBIDDEN: "這個帳號沒有權限",
-  NOT_FOUND: "找不到這個項目",
-  VERSION_CONFLICT: "作品或分享設定剛才有更新，請確認後再決定",
-  DRAFT_CONFLICT: "草稿剛才有更新，請確認最新內容後再試一次",
-  MISSING_BLOB: "有檔案尚未上傳完成",
-  NOT_PUBLISHED: "要先發布一個版本才能分享",
-  ITEM_DELETED: "這件作品已經刪除",
-  UNAVAILABLE: "服務暫時無法使用，請稍後再試",
-  INTERNAL: "發生錯誤，請再試一次",
+  INVALID_INPUT: "Something in there isn’t valid.",
+  UNAUTHORIZED: "Your sign-in has expired. Reload the page to sign in again.",
+  FORBIDDEN: "This account isn’t allowed to do that.",
+  NOT_FOUND: "This doesn’t exist any more.",
+  VERSION_CONFLICT: "This page was changed while you were here. Look at it first, then decide.",
+  DRAFT_CONFLICT: "The draft was saved again while you were here. Look at it first, then decide.",
+  MISSING_BLOB: "Some files haven’t been uploaded yet.",
+  NOT_PUBLISHED: "Publish a version before you share it.",
+  ITEM_DELETED: "This page was deleted already.",
+  UNAVAILABLE: "KeepStuff can’t be reached. Try again.",
+  INTERNAL: "Something went wrong. Try again.",
 };
 
 export class ApiError extends Error {
@@ -37,6 +39,13 @@ export class ApiError extends Error {
     this.code = code;
   }
 }
+
+/** Someone else was faster. Trying again would decide about something nobody has seen. */
+export const isConflict = (error: unknown) =>
+  error instanceof ApiError &&
+  (error.code === "VERSION_CONFLICT" || error.code === "DRAFT_CONFLICT");
+export const isGone = (error: unknown) =>
+  error instanceof ApiError && (error.code === "NOT_FOUND" || error.code === "ITEM_DELETED");
 
 async function request<T>(
   method: string,
@@ -65,18 +74,18 @@ async function request<T>(
   throw new ApiError(code, failure?.error.message);
 }
 
-export type RebuildStep = {
-  phase: "revocations" | "deletions" | "versions" | "sharing" | "files";
-  processed: number;
-  missingFiles: string[];
-  conflicts: string[];
-  nextCursor: string | null;
-};
-
 export const api = {
-  listItems: (query: string, cursor: string | null, signal: AbortSignal) => {
-    const parameters = new URLSearchParams({ query, ...(cursor && { cursor }) });
-    return request<ItemPage>("GET", `/items?${parameters}`, undefined, signal);
+  /** The whole library. The order by ID stays the same while items change, so none is skipped. */
+  listItems: async (signal: AbortSignal) => {
+    const items: ItemSummary[] = [];
+    let cursor: string | null = null;
+    do {
+      const query = new URLSearchParams({ sort: "id", limit: "100", ...(cursor && { cursor }) });
+      const page: ItemPage = await request("GET", `/items?${query}`, undefined, signal);
+      items.push(...page.items);
+      cursor = page.nextCursor;
+    } while (cursor);
+    return items;
   },
   getItem: (id: string) => request<ItemDetail>("GET", `/items/${id}`),
   createPreview: (id: string, target: PreviewTarget) =>

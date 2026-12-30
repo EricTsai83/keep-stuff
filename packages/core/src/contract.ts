@@ -6,6 +6,7 @@ import { isItemId } from "./ids.ts";
 import { LIMITS } from "./limits.ts";
 import { siteMediaType } from "./media-types.ts";
 import { ENTRY_FILE, FILE_KINDS, findPathCollision, pathProblem } from "./paths.ts";
+import { tokenNameKey } from "./token-names.ts";
 
 // ── Building blocks ──────────────────────────────────────────────────────────────────────────
 
@@ -141,7 +142,9 @@ export const CreatePreviewInput = Schema.Struct({
   number: Position,
 });
 export const CreateTokenInput = Schema.Struct({
-  name: text(1, 80),
+  name: text(1, LIMITS.tokenNameLength).check(
+    Schema.makeFilter((name) => tokenNameKey(name) !== "" || "must have a visible character"),
+  ),
   scopes: normalized(
     Schema.Array(Schema.Literals(SCOPES)).check(
       Schema.makeFilter((scopes) => scopes.length > 0 || "must not be empty"),

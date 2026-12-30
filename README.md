@@ -21,7 +21,7 @@ pnpm install
 pnpm dev
 ```
 
-KeepStuff is at <http://localhost:8788>. Create a token under 設定, then:
+KeepStuff is at <http://localhost:8788>. Create a token under Settings, then:
 
 ```sh
 pnpm --filter @keepstuff/cli build

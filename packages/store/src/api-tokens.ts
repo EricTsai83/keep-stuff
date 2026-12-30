@@ -3,9 +3,11 @@ import {
   type CreatedToken,
   type CreateTokenInput,
   createApiToken,
+  InvalidInput,
   NotFound,
   type Scope,
   sha256Hex,
+  tokenNameKey,
 } from "@keepstuff/core";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -15,11 +17,18 @@ import { type Actor, now } from "./state.ts";
 
 const LAST_USED_PRECISION_MS = 60 * 60 * 1000;
 
-/** The token itself is returned once and only its hash is stored. */
+/**
+ * The token itself is returned once and only its hash is stored. Two requests at the same moment
+ * could still use one name, which only makes them harder to tell apart.
+ */
 export const createToken = Effect.fn("createToken")(function* (
   actor: Actor,
   { name, scopes }: CreateTokenInput,
 ) {
+  const key = tokenNameKey(name);
+  if ((yield* listTokens(actor)).some((other) => tokenNameKey(other.name) === key)) {
+    return yield* new InvalidInput({ message: "Another token has this name" });
+  }
   const token = createApiToken();
   const createdAt = yield* now;
   const summary = { id: crypto.randomUUID(), name, scopes, createdAt, lastUsedAt: null };
