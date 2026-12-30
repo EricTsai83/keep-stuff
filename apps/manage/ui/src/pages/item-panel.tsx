@@ -225,13 +225,18 @@ export function ItemPanel({
     });
   };
 
+  /** Without a link, nothing has to stay with this version. As it is then, not when asked. */
+  const unfix = useRef(() => {});
+  useEffect(() => {
+    unfix.current = () => picked === latest && setPicked(null);
+  });
+
   const share = (next: Visibility) => {
     if (next === visibility) return;
     if (next === "private") {
       return setQuestion({
         ...unshareQuestion(item, () => {
-          // There is no link any more that could stay with this version.
-          if (picked === latest) setPicked(null);
+          unfix.current();
           toast.success(`Private now: “${item.title}”`);
         }),
         rest,
@@ -393,9 +398,10 @@ export function ItemPanel({
                 id={item.id}
                 target={seen.target}
                 isOld={isBehind}
-                onUse={() => {
-                  onUse();
-                  if (!isBehind) setUsed(now);
+                onUse={(isUsed) => {
+                  if (isUsed) onUse();
+                  if (!isUsed) setUsed(null);
+                  else if (!isBehind) setUsed(now);
                 }}
                 onRenew={() => bar.current?.focus()}
                 title={`Preview of ${seen.title}`}

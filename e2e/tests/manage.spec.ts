@@ -452,6 +452,7 @@ test("a restored version is shown with all that belongs to it, also in an outage
     ...["publish", await writePage("後來"), "--id", id, "--expected-version", "1"],
     ...["--summary", "後來的摘要"],
   );
+  await cli.run("save", await writePage("草稿"), "--id", id, "--expected-revision", "0");
   await page.goto(`/artifact/${id}`);
   await expect(panel(page)).toContainText("後來的摘要");
   await panel(page).getByRole("button", { name: "Actions for v1" }).click();
@@ -464,6 +465,11 @@ test("a restored version is shown with all that belongs to it, also in an outage
   await expect(preview(page)).toHaveText("最早");
   await expect(panel(page)).toContainText("最早的摘要");
   await expect(panel(page).getByRole("button", { name: /^v\d/ })).toHaveCount(3);
+  // The draft has nothing to do with it.
+  await expect(panel(page).getByRole("button", { name: "View draft" })).toBeVisible();
+  await askToDelete(page);
+  await expect(question(page)).toContainText("All 3 versions and the draft");
+  await answer(page, "Cancel");
   // Everything that would be open to others is known.
   await shareWith(page, "Link only");
   await expect(question(page)).toContainText("Readers see v3");
@@ -484,6 +490,111 @@ test("a change is done when it is done, whatever else is still loading", async (
   await answer(page, "Share by link");
   await expect(question(page)).toHaveCount(0);
   await expect(page.locator(`[data-item="${id}"]`)).toContainText("Link only");
+});
+
+test("stopping to share keeps the version that somebody works in", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  const notes = '<textarea aria-label="Notes"></textarea>';
+  const { id } = await cli.create(await writePage("固定", notes));
+  await cli.share(id, "link");
+  await page.clock.install();
+  await page.goto(`/artifact/${id}?version=1`);
+  const field = panel(page).frameLocator("iframe").getByLabel("Notes");
+  await field.click();
+  await page.keyboard.type("notes");
+  await shareWith(page, "Private");
+  await expect(question(page)).toBeVisible();
+  await cli.publish(id, await writePage("更新"), 1);
+  const seen = page.waitForResponse(new RegExp(`/admin/api/items/${id}$`));
+  await page.clock.fastForward("01:00");
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await (await seen).finished();
+  await answer(page, "Stop sharing");
+  await expect(question(page)).toHaveCount(0);
+  await expect(panel(page).getByRole("button", { name: "Back to v2" })).toBeVisible();
+  await expect(field).toHaveValue("notes");
+});
+
+test("an answer from before a change is not taken for a new one", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  const { id } = await cli.create(await writePage("起初"));
+  const { id: other } = await cli.create(await writePage("要刪的"));
+  const held: (() => void)[] = [];
+  /** The first answer is read now, and arrives much later. */
+  const hold = async (address: RegExp) => {
+    let count = 0;
+    await page.route(address, async (route) => {
+      if (route.request().method() !== "GET" || ++count > 1) return route.fallback();
+      const response = await route.fetch();
+      await new Promise<void>((resolve) => held.push(resolve));
+      await route.fulfill({ response }).catch(() => {}); // Nobody may be waiting any more.
+    });
+  };
+  const release = () => {
+    for (const send of held.splice(0)) send();
+  };
+  await hold(new RegExp(`/admin/api/items/${id}$`));
+  await page.goto(`/artifact/${id}`);
+  await askToDelete(page);
+  await cli.publish(id, await writePage("更新過"), 1);
+  await expect.poll(() => held.length).toBe(1);
+  await answer(page, "Delete");
+  await expect(question(page)).toContainText("Nothing was changed");
+  release();
+  await answer(page, "Show the latest");
+  await expect(preview(page)).toHaveText("更新過");
+
+  await hold(/\/admin\/api\/items\?/);
+  await page.goto(`/artifact/${other}`);
+  await expect(preview(page)).toHaveText("要刪的");
+  await askToDelete(page);
+  await answer(page, "Delete");
+  await expect(question(page)).toHaveCount(0);
+  await expect(page.locator(`[data-item="${id}"]`)).toBeVisible();
+  release();
+  await page.waitForTimeout(300);
+  await expect(page.locator(`[data-item="${other}"]`)).toHaveCount(0);
+});
+
+test("without a connection nothing passes for the latest", async ({
+  page,
+  cli,
+  writePage,
+  context,
+}) => {
+  const { id } = await cli.create(await writePage("離線前"));
+  await page.goto(`/artifact/${id}`);
+  await expect(preview(page)).toHaveText("離線前");
+  await askToDelete(page);
+  await cli.publish(id, await writePage("離線後"), 1);
+  // It goes away together with the answer.
+  await page.route(new RegExp(`/admin/api/items/${id}$`), async (route) => {
+    if (route.request().method() !== "DELETE") return route.fallback();
+    const response = await route.fetch();
+    await route.fulfill({ response });
+    await context.setOffline(true);
+  });
+  await page.evaluate(() => {
+    const ask = window.fetch;
+    window.fetch = async (...all) => {
+      const answer = await ask(...all);
+      if (all[1]?.method === "DELETE") window.dispatchEvent(new Event("offline"));
+      return answer;
+    };
+  });
+  await answer(page, "Delete");
+  await expect(question(page)).toContainText("couldn’t be loaded");
+  await context.setOffline(false);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await answer(page, "Try again");
+  await answer(page, "Show the latest");
+  await expect(preview(page)).toHaveText("離線後");
 });
 
 test("a late answer does not hide what was decided after it", async ({ page, cli, writePage }) => {
@@ -537,6 +648,7 @@ test("the latest can be shown once it is there, and asked for again if it is not
   );
   await answer(page, "Delete");
   await expect(question(page)).toContainText("Nothing was changed");
+  await expect(question(page).getByRole("alert")).toBeVisible();
   await expect(question(page).getByRole("button", { name: "Loading…" })).toBeVisible();
   await expect(question(page)).toContainText("couldn’t be loaded", { timeout: 15_000 });
   isDown = false;
@@ -811,6 +923,13 @@ test("a token is shown once and stops working when it is revoked", async ({ page
     await dialog.getByLabel("Name").fill(name);
     await dialog.getByRole("button", { name: "Create token" }).click();
   };
+  await expect(page.getByRole("button", { name: "New token" })).toBeEnabled();
+  // It is in the list, also if that cannot be loaded again.
+  await page.route(/\/admin\/api\/tokens$/, (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({ status: 503, contentType: "application/json", body: "{}" })
+      : route.fallback(),
+  );
   await create();
   const token = await dialog.locator("[data-token] code").innerText();
   const list = () =>
@@ -822,6 +941,8 @@ test("a token is shown once and stops working when it is revoked", async ({ page
   await dialog.getByRole("button", { name: "Close anyway" }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByText(token)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: `Revoke ${name}`, exact: true })).toBeVisible();
+  await page.unroute(/\/admin\/api\/tokens$/);
   await create();
   await expect(dialog).toContainText("Another token has this name");
   await dialog.getByRole("button", { name: "Cancel" }).click();
@@ -928,12 +1049,11 @@ test.describe("on a phone, in dark mode", () => {
       const drawing = '<canvas style="background:#888;touch-action:none"></canvas>';
       const { id } = await cli.create(await writePage("滑過", drawing));
       const fingers = await page.context().newCDPSession(page);
-      const swipe = async (from: { x: number; y: number }) => {
-        const touch = (type: string, touchPoints: object[]) =>
-          fingers.send("Input.dispatchTouchEvent", { type, touchPoints } as never);
+      const touch = (type: string, touchPoints: object[]) =>
+        fingers.send("Input.dispatchTouchEvent", { type, touchPoints } as never);
+      const drag = async (from: { x: number; y: number }) => {
         await touch("touchStart", [from]);
         for (let y = 10; y <= 120; y += 10) await touch("touchMove", [{ ...from, y: from.y - y }]);
-        await touch("touchEnd", []);
       };
       const later = async () => {
         await page.waitForTimeout(500);
@@ -945,7 +1065,8 @@ test.describe("on a phone, in dark mode", () => {
       await expect(preview(page)).toHaveText("滑過");
       const box = await panel(page).locator("iframe").boundingBox();
       if (!box) throw new Error("There is no preview.");
-      await swipe({ x: box.x + box.width - 10, y: box.y + box.height - 10 });
+      await drag({ x: box.x + box.width - 10, y: box.y + box.height - 10 });
+      await touch("touchEnd", []);
       await cli.publish(id, await writePage("畫上", drawing), 1);
       await later();
       await expect(preview(page)).toHaveText("畫上");
@@ -954,10 +1075,12 @@ test.describe("on a phone, in dark mode", () => {
       await canvas.scrollIntoViewIfNeeded();
       const field = await canvas.boundingBox();
       if (!field) throw new Error("There is no canvas.");
-      await swipe({ x: field.x + 30, y: field.y + 125 });
+      // Also as long as the finger is down.
+      await drag({ x: field.x + 30, y: field.y + 125 });
       await cli.publish(id, await writePage("之後", drawing), 2);
       await later();
       await expect(panel(page).getByText("v3 is out")).toBeVisible();
+      await touch("touchEnd", []);
       await expect(preview(page)).toHaveText("畫上");
     });
   });

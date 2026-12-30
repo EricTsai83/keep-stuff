@@ -162,6 +162,39 @@ it("saves drafts with their own conflict check, then publishes the reviewed one"
   });
 });
 
+it("keeps a draft in sight until it is published or something new is", async () => {
+  const save = async (expectedRevision: number, html: string) =>
+    saveDraft(store, actor, "aside", {
+      ...{ expectedRevision, baseVersion: 2 },
+      content: await content(html),
+    });
+  const isOpen = async () => {
+    const { items } = await listItems(store, actor, { query: "aside", sort: "updated", limit: 50 });
+    const { item } = await getItem(store, actor, "aside");
+    expect(items[0]).toEqual(item);
+    return item.hasUnpublishedChanges;
+  };
+  await publish("aside", 0, "one");
+  await publish("aside", 1, "two");
+  await save(0, "work");
+  expect(await isOpen()).toBe(true);
+  // An old version comes back, which has nothing to do with the draft.
+  await restoreVersion(store, actor, "aside", 1, 2);
+  expect(await isOpen()).toBe(true);
+  await publishVersion(store, actor, "aside", { expectedVersion: 3, draftRevision: 1 });
+  expect(await isOpen()).toBe(false);
+  await restoreVersion(store, actor, "aside", 2, 4);
+  expect(await isOpen()).toBe(false);
+
+  await save(1, "more");
+  expect(await isOpen()).toBe(true);
+  await publish("aside", 5, "something else");
+  expect(await isOpen()).toBe(false);
+  // Something old that is saved again is meant to be published again.
+  await save(2, "one");
+  expect(await isOpen()).toBe(true);
+});
+
 it("lets one of several concurrent saves win", async () => {
   const contents = await Promise.all(["a", "b", "c"].map((html) => content(html)));
   const results = await Promise.allSettled(

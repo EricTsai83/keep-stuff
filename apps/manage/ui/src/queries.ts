@@ -67,18 +67,29 @@ export function usePreview(id: string, target: PreviewTarget, options: { on: boo
   return { ...rest, url: isStale && isFetching ? undefined : data?.url };
 }
 
+/** Asks again. An answer that is still on its way may be from before the change, so it is not used. */
+async function renew(name: string) {
+  const queryKey = [name];
+  // The others are asked again anyway, and would lose what was written into them since.
+  await queryClient.cancelQueries({ queryKey, predicate: ({ state }) => !state.data });
+  const asked = Date.now();
+  await queryClient.invalidateQueries({ queryKey });
+  // Without a connection nothing was asked, and that is no error.
+  return queryClient
+    .getQueryCache()
+    .findAll({ queryKey, type: "active" })
+    .every(({ state }) => state.status === "success" && state.dataUpdatedAt >= asked);
+}
+
 /**
  * After a change, and when someone else changed something. Previews stay: a version never changes,
  * and a new address would load the page again. Waits only for the open item, and returns whether it
- * could be loaded.
+ * is up to date now.
  */
-export async function refresh() {
-  const ask = (name: string) => queryClient.invalidateQueries({ queryKey: [name] });
-  ask("items");
-  ask("system");
-  await ask("item");
-  const open = queryClient.getQueryCache().findAll({ queryKey: ["item"], type: "active" });
-  return open.every(({ state }) => state.status !== "error");
+export function refresh() {
+  renew("items");
+  renew("system");
+  return renew("item");
 }
 
 /** The page is gone, so nothing should ask for it again. */
@@ -185,10 +196,13 @@ export function restored({ item }: RestoreResult) {
   refresh();
 }
 
-export function revoked(id: string) {
+const changeTokens = (change: (tokens: ApiTokenSummary[]) => ApiTokenSummary[]) => {
   queryClient.setQueryData<{ tokens: ApiTokenSummary[] }>(
     ["tokens"],
-    (all) => all && { tokens: all.tokens.filter((token) => token.id !== id) },
+    (all) => all && { tokens: change(all.tokens) },
   );
-  queryClient.invalidateQueries({ queryKey: ["tokens"] });
-}
+  return renewTokens();
+};
+export const renewTokens = () => renew("tokens");
+export const created = (token: ApiTokenSummary) => changeTokens((all) => [token, ...all]);
+export const revoked = (id: string) => changeTokens((all) => all.filter((one) => one.id !== id));

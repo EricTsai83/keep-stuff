@@ -108,8 +108,8 @@ type PageProps = {
   className?: string;
   /** Shown next to other things, whose focus it may not take while it loads. */
   calm?: boolean;
-  /** Somebody went in there. */
-  onUse?: () => void;
+  /** Somebody went in there, or only seemed to. */
+  onUse?: (isUsed: boolean) => void;
   /** After it was loaded again, which leaves the focus nowhere. Otherwise the page gets it. */
   onRenew?: () => void;
   /** What to show while the page loads, or when it cannot be loaded. */
@@ -142,9 +142,17 @@ export function Page({
   const frame = useRef<HTMLIFrameElement>(null);
   /** Somebody was in there. */
   const used = useRef("");
-  const use = useRef(onUse);
+  /** Only by the finger that is down now, which may turn out to scroll past. */
+  const isFirst = useRef(false);
+  const use = (isUsed: boolean) => {
+    const src = frame.current?.getAttribute("src") ?? "";
+    isFirst.current = isUsed && used.current !== src;
+    used.current = isUsed ? src : "";
+    onUse?.(isUsed);
+  };
+  const using = useRef(use);
   useEffect(() => {
-    use.current = onUse;
+    using.current = use;
   });
   /** The keyboard is in there. A page without fields would not show it, nor `:focus-visible`. */
   const [marked, setMarked] = useState(false);
@@ -168,8 +176,8 @@ export function Page({
       setTimeout(() => {
         const element = frame.current;
         if (!element || document.activeElement !== element) return;
-        used.current = element.getAttribute("src") ?? "";
-        use.current?.();
+        using.current(true);
+        isFirst.current = false;
         setMarked(tabbed);
         tabbed = false;
       });
@@ -177,9 +185,9 @@ export function Page({
     // Some pages keep a press to themselves, and the focus then stays out here. See calm.ts.
     const press = ({ source, data }: MessageEvent) => {
       const element = frame.current;
-      if (data !== "keepstuff:pressed" || !element || !isInside(source, element)) return;
-      used.current = element.getAttribute("src") ?? "";
-      use.current?.();
+      if (!element || !isInside(source, element)) return;
+      if (data === "keepstuff:pressed") using.current(true);
+      if (data === "keepstuff:passed" && isFirst.current) using.current(false);
     };
     addEventListener("message", press, { signal });
     return () => listening.abort();

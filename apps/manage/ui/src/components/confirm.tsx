@@ -149,7 +149,7 @@ export function Confirm({ question, close, showLatest, latestNote }: ConfirmProp
             {conflict ? "Nothing was changed" : last?.title}
           </AlertDialogTitle>
           <AlertDialogDescription render={<div />} className="flex flex-col gap-2.5 text-pretty">
-            {conflict ? <p>{conflict.message}</p> : last?.body}
+            {conflict ? <p role="alert">{conflict.message}</p> : last?.body}
             {conflict && latest === "ready" && latestNote && <p>{latestNote}</p>}
           </AlertDialogDescription>
         </Scroller>

@@ -8,7 +8,7 @@ import { Failure } from "../../components/message.tsx";
 import { Line } from "../../components/placeholder.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { inline, SCOPES } from "../../library.ts";
-import { revoked, useTokens } from "../../queries.ts";
+import { renewTokens, revoked, useTokens } from "../../queries.ts";
 import { NewToken } from "./new-token.tsx";
 import { Section } from "./section.tsx";
 
@@ -35,7 +35,7 @@ export function Tokens() {
         revoked(token.id);
       },
       done: () => toast.success(`Revoked: “${token.name}”`),
-      refresh: async () => !(await refetch()).isError,
+      refresh: renewTokens,
     });
   };
   return (

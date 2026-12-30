@@ -15,8 +15,7 @@ export type Calm = "calm" | "still";
  * page's own `blur()`, which leads nowhere else.
  *
  * It also tells the page around it about a press, which may leave the focus out there. Then nothing
- * else would show that somebody is working in it. A finger counts once it is lifted, as it may only
- * scroll past.
+ * else would show that somebody is working in it. A finger may only scroll past, which it tells too.
  *
  * Not covered: frames inside the page, and unless it is a picture, a page that goes to the name of a
  * field in itself or in another one of its files. Nothing can get in between there.
@@ -26,9 +25,11 @@ const script = (mode: Calm) =>
 const still=()=>{const root=document.documentElement;if(root)root.inert=true};
 ${mode === "still" ? "still();new MutationObserver(still).observe(document,{childList:true});" : ""}
 let pressed=-1e3;
+const tell=what=>top!==window&&top.postMessage("keepstuff:"+what,"*");
 for(const type of["pointerdown","mousedown","pointerup","mouseup","touchend","click"])
 addEventListener(type,event=>{if(!event.isTrusted)return;pressed=performance.now();
-if(type===(event.pointerType==="touch"?"pointerup":"pointerdown")&&top!==window)top.postMessage("keepstuff:pressed","*")},true);
+if(type==="pointerdown")tell("pressed")},true);
+addEventListener("pointercancel",event=>event.isTrusted&&tell("passed"),true);
 const isFirefox="mozInnerScreenX"in window;let leaving=false,own=false;
 addEventListener("blur",event=>{if(event.target===window)pressed=-1e3;
 else if(isFirefox&&!own&&!event.relatedTarget){leaving=true;setTimeout(()=>leaving=false)}},true);

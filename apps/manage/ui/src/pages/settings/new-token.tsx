@@ -27,7 +27,7 @@ import {
 } from "../../components/ui/field.tsx";
 import { Input } from "../../components/ui/input.tsx";
 import { SCOPE_ORDER, SCOPES } from "../../library.ts";
-import { queryClient } from "../../queries.ts";
+import { created, renewTokens } from "../../queries.ts";
 
 const TAKEN = `${TOKEN_NAME_TAKEN}. Choose one that tells them apart.`;
 const DEFAULTS: Scope[] = ["read", "write", "publish"];
@@ -82,15 +82,15 @@ export function NewToken({ open, close, names }: NewTokenProps) {
     if (missing.scopes) return document.querySelector<HTMLElement>("[role=checkbox]")?.focus();
     setBusy(true);
     try {
-      const { token } = await api.createToken(tidy, scopes);
+      const { token, summary } = await api.createToken(tidy, scopes);
       setSecret(token);
-      queryClient.invalidateQueries({ queryKey: ["tokens"] });
+      created(summary);
     } catch (error) {
       if (error instanceof ApiError && error.detail === TOKEN_NAME_TAKEN) {
         // Made somewhere else since this page was loaded.
         setProblem({ ...missing, name: TAKEN });
         document.getElementById("token-name")?.focus();
-        queryClient.invalidateQueries({ queryKey: ["tokens"] });
+        renewTokens();
       } else setProblem({ ...missing, send: (error as Error).message });
     } finally {
       setBusy(false);
