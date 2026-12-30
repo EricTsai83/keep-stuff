@@ -14,6 +14,14 @@ import { isUnauthorized } from "../api.ts";
 import { latestOf, targetOf } from "../library.ts";
 import { refresh, renewPreview, useMaintenance, usePreview } from "../queries.ts";
 
+const learned = new WeakSet<HTMLIFrameElement>();
+/** What replaced the draft in a frame. Only once, as the page in there can say so all the time. */
+function learnOnce(frame: HTMLIFrameElement) {
+  if (learned.has(frame)) return;
+  learned.add(frame);
+  refresh();
+}
+
 /** The page of an item as a small picture, or a plain sheet while there is none. */
 export function Thumbnail({ item, className }: { item: ItemSummary; className?: string }) {
   const box = useRef<HTMLSpanElement>(null);
@@ -56,7 +64,12 @@ export function Thumbnail({ item, className }: { item: ItemSummary; className?: 
   }, [failed, error]);
 
   const attach = useCallback(
-    (frame: HTMLIFrameElement) => onTrouble(frame, () => turn.current?.failed()),
+    (frame: HTMLIFrameElement) =>
+      onTrouble(frame, (isReplaced) => {
+        // By its next turn it may show the new one.
+        if (isReplaced) learnOnce(frame);
+        turn.current?.failed();
+      }),
     [],
   );
 
@@ -185,13 +198,7 @@ export function Page({
   // It may have been replaced since its address was made, and there is a newer one to offer instead.
   const attach = useCallback((element: HTMLIFrameElement) => {
     frame.current = element;
-    let isAsking = false;
-    const stop = onTrouble(element, async () => {
-      if (isAsking) return;
-      isAsking = true;
-      await refresh();
-      isAsking = false;
-    });
+    const stop = onTrouble(element, (isReplaced) => isReplaced && learnOnce(element));
     return () => {
       stop();
       frame.current = null;

@@ -165,9 +165,6 @@ const handleContent = Effect.fnUntraced(function* (
   }
 });
 
-/** Tells whoever shows the page in a frame. */
-const askAgain = html`<script src="/_keepstuff/later.js"></script>`;
-
 const redirect = (location: string) =>
   new Response(null, {
     status: 302,
@@ -191,17 +188,12 @@ const expired = (origins: Origins) =>
   });
 
 /** The management UI then offers the new one. See `Page` there. */
-const replaced = (origins: Origins) =>
-  messagePage(
-    origins,
-    404,
-    {
-      icon: "gone",
-      title: "This draft has been replaced",
-      text: "Press Update to see the latest.",
-    },
-    askAgain,
-  );
+function replaced(origins: Origins): Response {
+  const head = html`<script src="/_keepstuff/replaced.js"></script>`;
+  const title = "This draft has been replaced";
+  const text = "Press Update to see the latest.";
+  return messagePage(origins, 404, { icon: "gone", title, text }, head);
+}
 
 const unavailable = (origins: Origins) =>
   later(origins, {
@@ -211,7 +203,8 @@ const unavailable = (origins: Origins) =>
   });
 
 function later(origins: Origins, message: Parameters<typeof messagePage>[2]): Response {
-  const response = messagePage(origins, 503, message, askAgain);
+  const head = html`<script src="/_keepstuff/later.js"></script>`;
+  const response = messagePage(origins, 503, message, head);
   response.headers.set("Retry-After", "30");
   return response;
 }

@@ -376,7 +376,7 @@ describe("author previews", () => {
     const draft = `/p/${await sign("peek", "draft", 1)}/`;
     expect(await (await get(draft)).text()).toBe("draft page");
     // A part that was never there is not a reason to look for another draft.
-    expect(await (await get(`${draft}none.html`)).text()).not.toContain("later.js");
+    expect(await (await get(`${draft}none.html`)).text()).not.toContain("replaced.js");
 
     await inStore(saveDraft(actor, "peek", { expectedRevision: 1, baseVersion: 1, content }));
     const replaced = await get(draft);
@@ -384,7 +384,7 @@ describe("author previews", () => {
     expect(replaced.headers.get("Cache-Control")).toBe("no-store");
     const text = await replaced.text();
     expect(text).toContain("This draft has been replaced");
-    expect(text).toContain("later.js");
+    expect(text).toContain("replaced.js");
   });
 
   it("refuses expired, forged and mismatched tokens", async () => {

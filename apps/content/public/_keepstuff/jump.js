@@ -1,11 +1,11 @@
-// Runs before there is a page behind the share link, and leads it to the part that the address names.
-// Only the browser knows that part. Later would be too late: a page may look for it just once, when
-// it starts, and loading it again would throw away what somebody has typed by then.
-if (location.hash) {
-  new MutationObserver((_, watch) => {
-    const work = /** @type {HTMLIFrameElement | null} */ (document.getElementById("work"));
-    if (!work) return;
-    watch.disconnect();
-    work.src += location.hash;
-  }).observe(document, { childList: true, subtree: true });
+// Puts the page behind the share link in its place, right where this script stands, and leads it to
+// the part that the address names, which only the browser knows. It must not happen later: a page may
+// look for that part just once, when it starts. Loading it again would throw away what somebody has
+// typed by then, and in Safari may need another press on "back".
+{
+  const { previousElementSibling } = /** @type {HTMLScriptElement} */ (document.currentScript);
+  const template = /** @type {HTMLTemplateElement} */ (previousElementSibling);
+  const work = /** @type {HTMLIFrameElement} */ (template.content.firstElementChild);
+  work.src += location.hash;
+  template.replaceWith(work);
 }

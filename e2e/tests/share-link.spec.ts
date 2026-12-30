@@ -81,12 +81,16 @@ test("the part that the address names is there from the start, and nothing typed
   const frame = page.frameLocator("#work");
   // Some pages look at it only once.
   await expect(frame.locator("#start")).toHaveText("#price");
-  await expect(frame.locator("#price")).toBeInViewport();
+  // `toBeInViewport` is sometimes wrong about a page in a frame in WebKit.
+  const top = () => frame.locator("html").evaluate(() => window.scrollY);
+  await expect.poll(top).toBeGreaterThan(2500);
   await frame.getByLabel("Notes").fill("half done");
   arrive();
   await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
   await expect(frame.getByLabel("Notes")).toHaveValue("half done");
   expect(await page.evaluate(() => history.length)).toBe(steps + 1);
+  await page.goBack();
+  await expect(page).toHaveURL("/explore/");
 });
 
 test("a page in a background tab does not check for updates", async ({ page, cli, writePage }) => {

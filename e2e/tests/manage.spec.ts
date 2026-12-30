@@ -501,6 +501,12 @@ test("Reload keeps the page until there is an address for it", async ({ page, cl
   await expect(whole(page).contentFrame().getByRole("heading")).toHaveText("草稿 1");
 });
 
+/** Where the page of an item is, or its picture. The address begins with the ID. */
+const framed = (id: string, isPicture: boolean) => (url: URL) =>
+  url.origin === CONTENT_ORIGIN &&
+  url.pathname.startsWith("/still/") === isPicture &&
+  url.pathname.includes(`/p/${btoa(`["${id}`).slice(0, 20)}`);
+
 for (const place of ["", "/read"])
   test(`a draft that is replaced before it loads says so and offers the new one, ${place || "the panel"}`, async ({
     page,
@@ -523,7 +529,7 @@ for (const place of ["", "/read"])
 
     // Between the answer with its address and the page itself.
     let isSaved = false;
-    await page.route(`${CONTENT_ORIGIN}/**/p/**`, async (route) => {
+    await page.route(framed(id, false), async (route) => {
       if (!isSaved) await save(1);
       isSaved = true;
       await route.continue();
@@ -531,10 +537,56 @@ for (const place of ["", "/read"])
     await page.getByRole("button", { name: "Reload" }).click();
     await expect(frame.getByRole("heading")).toHaveText("This draft has been replaced");
     await expect(page.getByText("New draft saved")).toBeVisible();
+    // The page in there may say so again and again.
+    let asked = 0;
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/admin/api/items") asked++;
+    });
+    await whole(page)
+      .contentFrame()
+      .locator("html")
+      .evaluate(() => {
+        for (let i = 0; i < 5; i++)
+          setTimeout(() => parent.postMessage("keepstuff:replaced", "*"), i * 100);
+      });
+    await page.waitForTimeout(800);
+    expect(asked).toBe(0);
     await update(page).click();
     await expect(frame.getByRole("heading")).toHaveText("草稿 1");
     await expect(update(page)).toHaveCount(0);
   });
+
+test("the picture of a draft that was replaced shows the new one", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const saved = await cli.run("save", await writePage(`${word} 舊的`));
+  expect(saved).toMatchObject({ ok: true });
+  let isSaved = false;
+  await page.route(framed(saved.id, true), async (route) => {
+    if (!isSaved) {
+      const names = ["--id", saved.id, "--expected-revision", "1"];
+      expect(await cli.run("save", await writePage(`${word} 新的`), ...names)).toMatchObject({
+        ok: true,
+      });
+      isSaved = true;
+    }
+    await route.continue();
+  });
+  await page.clock.install();
+  await page.goto("/");
+  const listed = page
+    .waitForRequest("**/_keepstuff/replaced.js")
+    .then(() => page.waitForResponse("**/admin/api/items?*"));
+  await find(page, word);
+  // The page in the picture says so, and the list is asked for again.
+  await listed;
+  await page.clock.fastForward("00:16");
+  const picture = rows(page).locator("iframe").contentFrame();
+  await expect(picture.getByRole("heading", { includeHidden: true })).toHaveText(`${word} 新的`);
+});
 
 test("Reload is not about a page that was opened since", async ({ page, cli, writePage }) => {
   const { id } = await cli.create(await writePage("一", '<input aria-label="Notes">'));
@@ -1561,6 +1613,8 @@ test.describe("on a phone", () => {
     await cli.publish(id, await writePage(`${word} 新的`), 1);
     await later(page);
     await expect(page.locator(`[data-item="${id}"]`)).toContainText("v2");
+    const frame = page.locator("[data-part=preview] iframe").contentFrame();
+    await expect(frame.getByRole("heading", { includeHidden: true })).toHaveText(`${word} 新的`);
     const renewed = page.waitForResponse(PREVIEWS);
     await later(page);
     await renewed;
