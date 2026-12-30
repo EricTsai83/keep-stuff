@@ -2,6 +2,8 @@ import {
   type Origins,
   type PublicList,
   publicUrls,
+  type SharedPage,
+  type SharedVersions,
   sha256Hex,
   type Visibility,
 } from "@keepstuff/core";
