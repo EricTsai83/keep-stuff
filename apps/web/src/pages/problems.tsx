@@ -5,7 +5,7 @@ import { PublicFrame } from "../components/public-frame.tsx";
 import type { Outage } from "../read-public.ts";
 
 /** A message instead of a page, for anyone. */
-function Problem(message: ComponentProps<typeof Message>) {
+export function Problem(message: ComponentProps<typeof Message>) {
   return (
     <PublicFrame>
       <main className="grid flex-1 place-items-center pb-24 [@media(height<32rem)]:pb-4">

@@ -71,8 +71,10 @@ it("sends its files as safely as its pages", async () => {
     ["/_keepstuff/theme.js", "public, max-age=0, must-revalidate"],
   ]) {
     // Files are sent before the Worker is asked, so this goes the way a browser does.
-    const { status, headers } = await server.fetch(String(path));
+    const response = await server.fetch(String(path));
+    const { status, headers } = response;
     expect(status).toBe(200);
+    await response.text(); // The harness cannot stop before somebody has read all of a file.
     expect(headers.get("Cache-Control")).toBe(cached);
     expect(headers.get("X-Content-Type-Options")).toBe("nosniff");
     expect(headers.get("Referrer-Policy")).toBe("no-referrer");
@@ -110,6 +112,31 @@ it("lists what is public before any script runs, and never as markup", async () 
   expect(none).not.toContain('href="https://site.example/a/');
 });
 
+it("has the page behind a share link ready before any script runs", async () => {
+  const response = await get("/a/lesson");
+  expect(response.status).toBe(200);
+  const page = await response.text();
+  expect(page).toMatch(/<template><iframe [^>]*src="https:\/\/pages\.example\/a\/lesson\/v\/3\/"/);
+  expect(page).toMatch(/<noscript[^>]*><iframe /);
+  expect(page).toContain("&lt;script&gt;alert(1)");
+  expect(page).not.toMatch(/<script>alert/);
+  expect(page).toContain("2026-05-04 03:02 UTC");
+  expect(page).not.toContain(" style=");
+
+  // Links from before the key moved to the query, and with a slash that does not belong there.
+  for (const path of ["/a/older/", "/a/older", "/a/lesson/"]) {
+    const { status, headers } = await get(path);
+    expect(status, path).toBeGreaterThanOrEqual(302);
+    expect(headers.get("Location"), path).toBe("/a/lesson");
+  }
+  const missing = await get("/a/missing");
+  expect(missing.status).toBe(404);
+  expect(await missing.text()).toContain("Ask them for the full link");
+  const later = await get("/a/lesson", undefined, "GET", closed);
+  expect(later.status).toBe(503);
+  expect(await later.text()).toContain("Closed for maintenance");
+});
+
 it("tells an address that is wrong from one that cannot be shown right now", async () => {
   const missing = await get("/nothing/here");
   expect(missing.status).toBe(404);
@@ -124,10 +151,12 @@ it("tells an address that is wrong from one that cannot be shown right now", asy
 });
 
 it("passes on what belongs to the other Workers", async () => {
-  for (const path of ["/api/v1/items", "/admin/api/items", "/api", "/a/x-1/"]) {
+  for (const path of ["/api/v1/items", "/admin/api/items", "/api"]) {
     const answer = await get(path, undefined, "DELETE");
     expect(await answer.json()).toEqual({ path, method: "DELETE", who: null });
   }
+  const versions = await get("/a/lesson/versions.json");
+  expect(await versions.json()).toMatchObject({ path: "/a/lesson/versions.json" });
 });
 
 it("answers plain HTTP only with a redirect", async () => {

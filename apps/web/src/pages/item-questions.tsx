@@ -3,8 +3,9 @@ import { cn } from "cn";
 import { toast } from "sonner";
 import { api } from "../api.ts";
 import type { Question } from "../components/confirm.tsx";
-import { draftAt, inline, isShared, moment, VISIBILITY } from "../library.ts";
+import { draftAt, isShared, VISIBILITY } from "../library.ts";
 import { restored, shared } from "../queries.ts";
+import { inline, moment } from "../time.ts";
 
 /** What to ask, and what to do after a yes. Where the focus goes is up to the page that asks. */
 type Asked = Pick<Question, "title" | "body" | "confirm" | "busy" | "danger" | "act">;

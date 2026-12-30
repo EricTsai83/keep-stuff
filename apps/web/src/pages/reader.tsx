@@ -6,22 +6,19 @@ import { type ReactNode, useEffect, useState } from "react";
 import { isGone } from "../api.ts";
 import { Logo, ThemeButton } from "../components/brand.tsx";
 import { ButtonAnchor, ButtonLink, PageLink } from "../components/button-link.tsx";
-import { CopyButton } from "../components/copy.tsx";
+import { CopyButton } from "../components/copy-button.tsx";
 import { Failure } from "../components/failure.tsx";
 import { useSignedOut } from "../components/health.tsx";
 import { Message } from "../components/message.tsx";
-import { Swap } from "../components/news.tsx";
+import { PageBar } from "../components/page-bar.tsx";
 import { Page } from "../components/page-frame.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Skeleton } from "../components/ui/skeleton.tsx";
 import {
   draftAt,
-  exact,
-  inline,
   isShared,
   LATE,
   latestOf,
-  moment,
   newsOf,
   type Shown,
   searchFor,
@@ -192,83 +189,55 @@ function Opened({ item, versions, version }: OpenedProps) {
         : null;
   return (
     <div className="fixed inset-0 flex flex-col bg-background">
-      <header className="flex min-h-12 shrink-0 items-center gap-3 border-b px-4 py-2 max-two:flex-wrap max-two:gap-y-1">
-        <span className="block w-6 overflow-hidden">
-          <Logo />
-        </span>
-        <div className="flex min-w-0 flex-1 gap-x-3 max-two:order-1 max-two:basis-full max-two:flex-col two:items-center">
-          <h1
-            className="font-medium break-words outline-none max-two:line-clamp-2 two:truncate"
-            title={title}
-          >
-            {title}
-          </h1>
-          {/* On a phone as high as a button from the start. */}
-          <Swap news={news} className="max-two:min-h-10 two:max-w-full two:shrink-0">
-            <div className="flex items-center gap-3 max-two:justify-between">
-              <p className="text-[0.8125rem] text-muted-foreground max-[18rem]:shrink min-[18rem]:*:whitespace-nowrap two:whitespace-nowrap">
-                <span className="fact">
-                  {shown === "draft" ? <span className="font-sans">Draft</span> : `v${shown}`}
-                  {at && (
-                    <>
-                      {" · "}
-                      <time dateTime={at} title={exact(at)}>
-                        <span className="max-two:hidden">
-                          {shown === "draft" ? "Saved" : "Published"} {inline(at)}
-                        </span>
-                        <span className="two:hidden">{moment(at)}</span>
-                      </time>
-                    </>
-                  )}
-                  {alone && " ·"}
-                </span>
-                {alone && (
-                  <>
-                    {" "}
-                    <span>
-                      Only you<span className="max-two:hidden"> can see this</span>
-                    </span>
-                  </>
-                )}
-              </p>
-              {version !== null && version !== "draft" && (
-                <PageLink
-                  item={item}
-                  version={null}
-                  variant="ghost"
-                  size="sm"
-                  // Its room is kept, as a newer one may come out.
-                  className={cn("shrink-0", !isOld && "invisible")}
-                >
-                  <span>
-                    See v{latest}
-                    <span className="max-two:sr-only">, the latest</span>
-                  </span>
-                </PageLink>
-              )}
-            </div>
-          </Swap>
-        </div>
-        <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1">
-          {link && (
-            <CopyButton
-              key={link}
-              text={link}
-              label={version === null ? "Copy link" : `Copy v${shown} link`}
-            />
-          )}
-          <ButtonLink
-            variant="ghost"
-            to="/artifact/$id"
-            params={{ id: item.id }}
-            search={searchFor(version)}
-            className="text-muted-foreground"
-          >
-            Manage
-          </ButtonLink>
-          <ThemeButton />
-        </div>
-      </header>
+      <PageBar
+        title={title}
+        version={shown === "draft" ? <span className="font-sans">Draft</span> : `v${shown}`}
+        at={at ?? null}
+        isDraft={shown === "draft"}
+        note={
+          alone && (
+            <span>
+              Only you<span className="max-two:hidden"> can see this</span>
+            </span>
+          )
+        }
+        beside={
+          version !== null &&
+          version !== "draft" && (
+            <PageLink
+              item={item}
+              version={null}
+              variant="ghost"
+              size="sm"
+              // Its room is kept, as a newer one may come out.
+              className={cn("shrink-0", !isOld && "invisible")}
+            >
+              <span>
+                See v{latest}
+                <span className="max-two:sr-only">, the latest</span>
+              </span>
+            </PageLink>
+          )
+        }
+        news={news}
+      >
+        {link && (
+          <CopyButton
+            key={link}
+            text={link}
+            label={version === null ? "Copy link" : `Copy v${shown} link`}
+          />
+        )}
+        <ButtonLink
+          variant="ghost"
+          to="/artifact/$id"
+          params={{ id: item.id }}
+          search={searchFor(version)}
+          className="text-muted-foreground"
+        >
+          Manage
+        </ButtonLink>
+      </PageBar>
       <main className="relative flex min-h-0 flex-1 flex-col">
         <Page
           id={item.id}

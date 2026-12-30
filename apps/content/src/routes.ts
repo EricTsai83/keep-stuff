@@ -5,10 +5,10 @@ import type { Calm } from "./calm.ts";
 /** A folder URL without its slash. Relative links only resolve inside a folder. */
 type Redirect = { type: "redirect"; location: string };
 
-/** What is public on the site: share pages, and documents for programs and for the website. */
+/** What the website has for everyone, as documents. It makes the pages from them. */
 export type SiteRoute =
   | { type: "index" }
-  | { type: "share"; address: ReaderAddress }
+  | { type: "latest"; address: ReaderAddress }
   | { type: "versions"; address: ReaderAddress };
 
 /** Author-made files. They only ever exist on the content host. */
@@ -36,7 +36,7 @@ export function parseSiteRoute({ pathname, searchParams }: URL): SiteRoute | nul
   if (!item?.name) return null;
   const { name, rest } = item;
   const address = { name, key: searchParams.get(SHARE_KEY_PARAMETER) };
-  if (!rest || rest === "/") return { type: "share", address };
+  if (rest === "/latest.json") return { type: "latest", address };
   if (rest === "/versions.json") return { type: "versions", address };
   return null;
 }

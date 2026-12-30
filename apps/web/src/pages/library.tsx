@@ -32,11 +32,9 @@ import {
 } from "../components/ui/dropdown-menu.tsx";
 import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group.tsx";
 import {
-  day,
   draftAt,
   draftIsNewer,
   matches,
-  moment,
   searchFor,
   titleOf,
   touched,
@@ -52,6 +50,7 @@ import {
   useRow,
 } from "../queries.ts";
 import { select, useSelected } from "../selection.ts";
+import { day, moment } from "../time.ts";
 import { FirstSteps } from "./first-steps.tsx";
 import { ItemPanel } from "./item-panel.tsx";
 

@@ -5,7 +5,7 @@ import {
   sha256Hex,
   type Visibility,
 } from "@keepstuff/core";
-import type { findSharedManifest, PublicItem, SharedVersion } from "@keepstuff/store";
+import type { findSharedManifest, PublicItem, SharedItem, SharedVersion } from "@keepstuff/store";
 import * as Effect from "effect/Effect";
 import { matchesEtag } from "./files.ts";
 
@@ -41,16 +41,26 @@ export function indexDocument(origins: Origins, items: readonly PublicItem[]): P
   };
 }
 
-export function versionsDocument(origins: Origins, id: string, versions: readonly SharedVersion[]) {
+export function latestDocument(origins: Origins, item: SharedItem): SharedPage | null {
+  const { id, visibility, version, title, summary, publishedAt } = item;
+  const urls = publicUrls(origins, item, version);
+  if (!urls.shareUrl) return null;
+  return { id, visibility, version, title, summary, publishedAt, ...urls };
+}
+
+export function versionsDocument(
+  origins: Origins,
+  latest: SharedVersion,
+  versions: readonly SharedVersion[],
+): SharedVersions {
   return {
-    id,
-    latestVersion: versions[0]?.version,
-    versions: versions.map(({ version, title, publishedAt, ...address }) => ({
-      version,
-      title,
-      publishedAt,
-      url: publicUrls(origins, address, version).versionUrl,
-    })),
+    id: latest.id,
+    latestVersion: latest.version,
+    versions: versions.flatMap((one) => {
+      const { version, title, publishedAt } = one;
+      const { versionUrl: url } = publicUrls(origins, one, version);
+      return url ? [{ version, title, publishedAt, url }] : [];
+    }),
   };
 }
 

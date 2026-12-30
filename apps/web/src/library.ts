@@ -100,7 +100,3 @@ export function matches(item: ItemSummary, query: string): boolean {
   const drafted = draft ? [draft.title, draft.summary, ...draft.tags] : [];
   return hasWords([title, summary, ...tags, id, ...state, ...drafted], query);
 }
-
-// ── Times ────────────────────────────────────────────────────────────────────────────────────
-// The same as on the public pages, which get this file as it is.
-export { day, exact, inline, moment } from "@keepstuff/theme/time.js";

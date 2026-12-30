@@ -1,3 +1,4 @@
+import type { Visibility } from "./access.ts";
 import type { PublicUrls } from "./urls.ts";
 
 /**
@@ -15,3 +16,27 @@ export type PublicListItem = PublicUrls & {
 
 /** `/explore/index.json`, with the latest first. */
 export type PublicList = { items: readonly PublicListItem[] };
+
+/** `/a/{name}/latest.json`: what a share page is about. */
+export type SharedPage = PublicUrls & {
+  id: string;
+  visibility: Visibility;
+  version: number;
+  title: string;
+  summary: string;
+  publishedAt: string;
+};
+
+export type SharedPageVersion = {
+  version: number;
+  title: string;
+  publishedAt: string;
+  url: string;
+};
+
+/** `/a/{name}/versions.json`, with the latest first. */
+export type SharedVersions = {
+  id: string;
+  latestVersion: number;
+  versions: readonly SharedPageVersion[];
+};

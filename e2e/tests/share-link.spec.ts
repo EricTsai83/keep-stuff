@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, SITE_ORIGIN, test } from "../support/keepstuff.ts";
 
 const work = (page: Page) => page.frameLocator("iframe").getByRole("heading");
-const notice = (page: Page) => page.locator("#notice");
+const gone = (page: Page) => page.getByRole("heading", { name: "This page isn’t available" });
 const update = (page: Page) => page.getByRole("button", { name: "Update" });
 const nextCheck = (page: Page) => page.clock.fastForward(61_000);
 
@@ -41,12 +41,12 @@ test("an open page offers a new version, and the reader decides when to switch",
 
   await cli.publish(id, await writePage("第二版"), 1);
   await nextCheck(page);
-  await expect(notice(page)).toContainText("v2 is out");
+  await expect(page.getByRole("status").getByText("v2 is out")).toBeVisible();
   await expect(work(page)).toHaveText("第一版");
 
   await update(page).click();
   await expect(work(page)).toHaveText("第二版");
-  await expect(page.locator("#version")).toHaveText("v2");
+  await expect(page.getByRole("link", { name: "v2", exact: true })).toBeVisible();
   await expect(page).toHaveURL(shareUrl);
   await expect(update(page)).toBeHidden();
 
@@ -66,19 +66,19 @@ test("the part that the address names is there from the start, and nothing typed
 <script>document.querySelector("#start").textContent = location.hash</script>`;
   const { id } = await cli.create(await writePage("段落", body));
   const { shareUrl } = await cli.share(id, "link");
+  await page.goto("/explore/");
+  const steps = await page.evaluate(() => history.length);
   // As on a slow connection.
   let arrive = () => {};
   const slow = new Promise<void>((resolve) => {
     arrive = resolve;
   });
-  await page.route("**/_keepstuff/share.js", async (route) => {
+  await page.route("**/_keepstuff/assets/*.js", async (route) => {
     await slow;
     await route.continue();
   });
-  await page.goto("/explore/");
-  const steps = await page.evaluate(() => history.length);
   await page.goto(`${shareUrl}#price`, { waitUntil: "commit" });
-  const frame = page.frameLocator("#work");
+  const frame = page.frameLocator("iframe");
   // Some pages look at it only once.
   await expect(frame.locator("#start")).toHaveText("#price");
   // `toBeInViewport` is sometimes wrong about a page in a frame in WebKit.
@@ -86,7 +86,11 @@ test("the part that the address names is there from the start, and nothing typed
   await expect.poll(top).toBeGreaterThan(2500);
   await frame.getByLabel("Notes").fill("half done");
   arrive();
-  await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
+  // Only now does anybody listen to the button.
+  await expect(async () => {
+    await page.getByRole("button", { name: /mode$/ }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark", { timeout: 200 });
+  }).toPass();
   await expect(frame.getByLabel("Notes")).toHaveValue("half done");
   expect(await page.evaluate(() => history.length)).toBe(steps + 1);
   await page.goBack();
@@ -105,7 +109,7 @@ test("a share link works without the script that puts the page in its place", as
   await page.route("**/_keepstuff/theme.js", (route) => route.fulfill({ status: 503 }));
   await page.clock.install();
   await page.goto(`${shareUrl}#price`);
-  const frame = page.frameLocator("#work");
+  const frame = page.frameLocator("iframe");
   await expect(frame.getByRole("heading", { level: 1 })).toHaveText("一");
   const top = () => frame.locator("html").evaluate(() => window.scrollY);
   await expect.poll(top).toBeGreaterThan(2500);
@@ -116,7 +120,7 @@ test("a share link works without the script that puts the page in its place", as
   await expect(work(page)).toHaveText("二");
   await cli.run("share", id, "--to", "private");
   await nextCheck(page);
-  await expect(page.locator("#gone")).toContainText("This page isn’t available");
+  await expect(gone(page)).toBeVisible();
   await expect(page.locator("iframe")).toHaveCount(0);
 });
 
@@ -173,7 +177,7 @@ test("an open page closes once sharing stops, and the old links stop working", a
 
   await cli.run("share", id, "--to", "private");
   await nextCheck(page);
-  await expect(page.locator("#gone")).toContainText("This page isn’t available");
+  await expect(gone(page)).toBeVisible();
   await expect(page.locator("iframe")).toHaveCount(0);
 
   for (const url of [shareUrl, version.versionUrl]) {
@@ -226,7 +230,7 @@ test.describe("in another time zone", () => {
     const { id, publishedAt } = await cli.create(await writePage("時區"));
     const { shareUrl } = await cli.share(id, "link");
     await page.goto(shareUrl);
-    const time = page.locator("#published time");
+    const time = page.locator("header time");
     await expect(time).toHaveAttribute("datetime", publishedAt);
     const hour = new Intl.DateTimeFormat("en-GB", {
       timeZone: "America/New_York",
@@ -245,6 +249,6 @@ test.describe("without JavaScript", () => {
     await page.goto(shareUrl);
     await expect(work(page)).toHaveText("沒有指令碼");
     expect((await page.locator("iframe").boundingBox())?.height).toBeGreaterThan(600);
-    await expect(page.locator("#published")).toContainText("UTC");
+    await expect(page.locator("header time")).toContainText("UTC");
   });
 });

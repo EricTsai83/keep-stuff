@@ -11,8 +11,9 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu.tsx";
-import { draftAt, exact, isShared, moment, type Shown } from "../library.ts";
+import { draftAt, isShared, type Shown } from "../library.ts";
 import { useMaintenance } from "../queries.ts";
+import { exact, moment } from "../time.ts";
 
 /** How many versions show before the button for the others. */
 const FEW = 5;

@@ -88,7 +88,7 @@ test("the share page copies its own address", async ({ page, context, cli, write
   const { shareUrl } = await cli.share(id, "link");
   await page.goto(shareUrl);
   await page.getByRole("button", { name: "Copy link" }).click();
-  await expect(page.locator("#copied")).toHaveText("Copied");
+  await expect(page.getByRole("status").getByText("Copied")).toBeAttached();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(shareUrl);
 });
 

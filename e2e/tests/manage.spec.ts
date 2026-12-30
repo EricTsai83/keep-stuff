@@ -199,7 +199,8 @@ const later = async (page: Page) => {
 };
 /** Where the management site asks for the address of a page. */
 const PREVIEWS = /\/api\/.*preview/;
-const whole = (page: Page) => page.locator("[data-part=preview] iframe, main > iframe, #work");
+const whole = (page: Page) =>
+  page.locator("[data-part=preview] iframe, main > iframe, [data-work] > iframe");
 const update = (page: Page) => page.getByRole("button", { name: "Update", exact: true });
 
 for (const place of ["the list", "the panel", "full size", "the share link"])
@@ -633,8 +634,7 @@ test("a reader on a low screen stays where they are", async ({ page, cli, writeP
   await page.clock.install();
   await page.setViewportSize({ width: 660, height: 320 });
   await page.goto(shareUrl);
-  await expect(page.locator("#fixed")).toBeVisible();
-  await page.locator("#fixed").focus();
+  await page.getByRole("link", { name: "v1", exact: true }).focus();
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   const box = await whole(page).boundingBox();
   await cli.publish(id, await writePage("二"), 1);

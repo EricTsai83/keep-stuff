@@ -4,8 +4,8 @@ import { Command } from "../../components/copy.tsx";
 import { Failure } from "../../components/failure.tsx";
 import { useProblems } from "../../components/health.tsx";
 import { Line } from "../../components/placeholder.tsx";
-import { moment } from "../../library.ts";
 import { useSystem } from "../../queries.ts";
+import { moment } from "../../time.ts";
 import { Section } from "./section.tsx";
 
 /** Sizes as people read them. Files of deleted pages stay for 30 days and count as well. */

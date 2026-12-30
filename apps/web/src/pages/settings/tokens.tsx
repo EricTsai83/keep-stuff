@@ -7,8 +7,9 @@ import { Confirm, type Question } from "../../components/confirm.tsx";
 import { Failure } from "../../components/failure.tsx";
 import { Line } from "../../components/placeholder.tsx";
 import { Button } from "../../components/ui/button.tsx";
-import { inline, SCOPES } from "../../library.ts";
+import { SCOPES } from "../../library.ts";
 import { renewTokens, revoked, useTokens } from "../../queries.ts";
+import { inline } from "../../time.ts";
 import { NewToken } from "./new-token.tsx";
 import { Section } from "./section.tsx";
 

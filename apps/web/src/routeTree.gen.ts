@@ -16,6 +16,8 @@ import { Route as ExploreIndexRouteImport } from './routes/explore/index'
 import { Route as ExploreIndexDotjsonRouteImport } from './routes/explore/index[.]json'
 import { Route as OwnerLibraryIndexRouteImport } from './routes/_owner/_library/index'
 import { Route as OwnerItemsSplatRouteImport } from './routes/_owner/items.$'
+import { Route as ANameIndexRouteImport } from './routes/a/$name.index'
+import { Route as ANameVersionsDotjsonRouteImport } from './routes/a/$name.versions[.]json'
 import { Route as OwnerLibraryArtifactIdRouteImport } from './routes/_owner/_library/artifact.$id'
 import { Route as OwnerArtifactIdReadRouteImport } from './routes/_owner/artifact.$id_.read'
 
@@ -52,6 +54,16 @@ const OwnerItemsSplatRoute = OwnerItemsSplatRouteImport.update({
   path: '/items/$',
   getParentRoute: () => OwnerRoute,
 } as any)
+const ANameIndexRoute = ANameIndexRouteImport.update({
+  id: '/a/$name/',
+  path: '/a/$name/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ANameVersionsDotjsonRoute = ANameVersionsDotjsonRouteImport.update({
+  id: '/a/$name/versions.json',
+  path: '/a/$name/versions.json',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const OwnerLibraryArtifactIdRoute = OwnerLibraryArtifactIdRouteImport.update({
   id: '/artifact/$id',
   path: '/artifact/$id',
@@ -69,6 +81,8 @@ export interface FileRoutesByFullPath {
   '/explore/index.json': typeof ExploreIndexDotjsonRoute
   '/explore/': typeof ExploreIndexRoute
   '/items/$': typeof OwnerItemsSplatRoute
+  '/a/$name/versions.json': typeof ANameVersionsDotjsonRoute
+  '/a/$name/': typeof ANameIndexRoute
   '/artifact/$id': typeof OwnerLibraryArtifactIdRoute
   '/artifact/$id/read': typeof OwnerArtifactIdReadRoute
 }
@@ -78,6 +92,8 @@ export interface FileRoutesByTo {
   '/explore/index.json': typeof ExploreIndexDotjsonRoute
   '/explore': typeof ExploreIndexRoute
   '/items/$': typeof OwnerItemsSplatRoute
+  '/a/$name/versions.json': typeof ANameVersionsDotjsonRoute
+  '/a/$name': typeof ANameIndexRoute
   '/artifact/$id': typeof OwnerLibraryArtifactIdRoute
   '/artifact/$id/read': typeof OwnerArtifactIdReadRoute
 }
@@ -89,7 +105,9 @@ export interface FileRoutesById {
   '/explore/index.json': typeof ExploreIndexDotjsonRoute
   '/explore/': typeof ExploreIndexRoute
   '/_owner/items/$': typeof OwnerItemsSplatRoute
+  '/a/$name/versions.json': typeof ANameVersionsDotjsonRoute
   '/_owner/_library/': typeof OwnerLibraryIndexRoute
+  '/a/$name/': typeof ANameIndexRoute
   '/_owner/_library/artifact/$id': typeof OwnerLibraryArtifactIdRoute
   '/_owner/artifact/$id_/read': typeof OwnerArtifactIdReadRoute
 }
@@ -101,6 +119,8 @@ export interface FileRouteTypes {
     | '/explore/index.json'
     | '/explore/'
     | '/items/$'
+    | '/a/$name/versions.json'
+    | '/a/$name/'
     | '/artifact/$id'
     | '/artifact/$id/read'
   fileRoutesByTo: FileRoutesByTo
@@ -110,6 +130,8 @@ export interface FileRouteTypes {
     | '/explore/index.json'
     | '/explore'
     | '/items/$'
+    | '/a/$name/versions.json'
+    | '/a/$name'
     | '/artifact/$id'
     | '/artifact/$id/read'
   id:
@@ -120,7 +142,9 @@ export interface FileRouteTypes {
     | '/explore/index.json'
     | '/explore/'
     | '/_owner/items/$'
+    | '/a/$name/versions.json'
     | '/_owner/_library/'
+    | '/a/$name/'
     | '/_owner/_library/artifact/$id'
     | '/_owner/artifact/$id_/read'
   fileRoutesById: FileRoutesById
@@ -129,6 +153,8 @@ export interface RootRouteChildren {
   OwnerRoute: typeof OwnerRouteWithChildren
   ExploreIndexDotjsonRoute: typeof ExploreIndexDotjsonRoute
   ExploreIndexRoute: typeof ExploreIndexRoute
+  ANameVersionsDotjsonRoute: typeof ANameVersionsDotjsonRoute
+  ANameIndexRoute: typeof ANameIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -182,6 +208,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OwnerItemsSplatRouteImport
       parentRoute: typeof OwnerRoute
     }
+    '/a/$name/': {
+      id: '/a/$name/'
+      path: '/a/$name'
+      fullPath: '/a/$name/'
+      preLoaderRoute: typeof ANameIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/a/$name/versions.json': {
+      id: '/a/$name/versions.json'
+      path: '/a/$name/versions.json'
+      fullPath: '/a/$name/versions.json'
+      preLoaderRoute: typeof ANameVersionsDotjsonRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_owner/_library/artifact/$id': {
       id: '/_owner/_library/artifact/$id'
       path: '/artifact/$id'
@@ -233,6 +273,8 @@ const rootRouteChildren: RootRouteChildren = {
   OwnerRoute: OwnerRouteWithChildren,
   ExploreIndexDotjsonRoute: ExploreIndexDotjsonRoute,
   ExploreIndexRoute: ExploreIndexRoute,
+  ANameVersionsDotjsonRoute: ANameVersionsDotjsonRoute,
+  ANameIndexRoute: ANameIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

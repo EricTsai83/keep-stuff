@@ -197,17 +197,23 @@ describe("fixed versions", () => {
 });
 
 describe("share links", () => {
-  it("shows the latest version and its time without redirecting to it", async () => {
-    await publish("moving", 0, { "index.html": "one" }, `<script>"x"</script>`);
+  it("says what the latest version is, and lists all of them", async () => {
+    await publish("moving", 0, { "index.html": "one" }, "第一版");
     const key = await share("moving", "link");
     await publish("moving", 1, { "index.html": "two" }, "第二版");
-    const response = await getSite(`/a/moving?sk=${key}`);
-    const page = await response.text();
+    const response = await getSite(`/a/moving/latest.json?sk=${key}`);
     expect(response.status).toBe(200);
-    expect(page).toContain(`src="${ORIGIN}/a/${key}/v/2/"`);
-    expect(page).toContain("第二版");
-    expect(page).toMatch(/<time datetime="20\d\d-[^"]+Z">[^<]+ UTC<\/time>/);
     expect(response.headers.get("X-Robots-Tag")).toBe("noindex");
+    expect(await response.json()).toMatchObject({
+      id: "moving",
+      visibility: "link",
+      version: 2,
+      title: "第二版",
+      publishedAt: expect.stringMatching(/Z$/),
+      shareUrl: `https://site.example/a/moving?sk=${key}`,
+      versionUrl: `${ORIGIN}/a/${key}/v/2/`,
+      manifestUrl: `${ORIGIN}/a/${key}/v/2/manifest.json`,
+    });
 
     const { latestVersion, versions } = await (
       await getSite(`/a/moving/versions.json?sk=${key}`)
@@ -221,33 +227,26 @@ describe("share links", () => {
     expect(await (await get(`/a/${key}/v/1/`)).text()).toBe("one");
   });
 
-  it("escapes titles", async () => {
-    await publish("escape", 0, { "index.html": "x" }, `"><script>alert(1)</script>`);
-    await share("escape", "public");
-    expect(await (await getSite("/a/escape")).text()).not.toContain("<script>alert");
-  });
-
   it("asks for the key, and never says that only the key is missing", async () => {
     await publish("locked", 0, { "index.html": "x" });
     const key = await share("locked", "link");
-    expect((await getSite(`/a/locked?sk=${key}&utm_source=chat`)).status).toBe(200);
-    const unknown = await (await getSite("/a/unknown")).text();
-    for (const path of ["/a/locked", "/a/locked?sk=", "/a/locked?sk=wrong", "/a/locked/?sk=x"]) {
+    expect((await getSite(`/a/locked/latest.json?sk=${key}&utm_source=chat`)).status).toBe(200);
+    const unknown = await (await getSite("/a/unknown/latest.json")).text();
+    for (const query of ["", "?sk=", "?sk=wrong"]) {
+      const path = `/a/locked/latest.json${query}`;
       const response = await getSite(path);
       expect(response.status, path).toBe(404);
       expect(await response.text(), path).toBe(unknown);
     }
   });
 
-  it("moves links from before the key was in the query to their current address", async () => {
+  it("also knows links from before the key was in the query", async () => {
     await publish("older", 0, { "index.html": "x" });
     const key = await share("older", "link");
-    const response = await getSite(`/a/${key}/`);
-    expect(response.status).toBe(302);
-    expect(response.headers.get("Location")).toBe(`/a/older?sk=${key}`);
+    const latest = await (await getSite(`/a/${key}/latest.json`)).json();
+    expect(latest).toMatchObject({ shareUrl: `https://site.example/a/older?sk=${key}` });
     // Tabs that were open before the change keep asking here.
     expect((await getSite(`/a/${key}/versions.json`)).status).toBe(200);
-    expect((await getSite("/a/lesson/")).headers.get("Location")).toBe("/a/lesson");
   });
 
   it("adds the trailing slash relative links depend on", async () => {
@@ -296,7 +295,7 @@ describe("what readers cannot see", () => {
     const bodies = new Set<string>();
     for (const id of ["unknown", "private-one", "deleted-one", "stopped-one"]) {
       for (const [from, rest] of [
-        [getSite, ""],
+        [getSite, "latest.json"],
         [getSite, "versions.json"],
         [get, "v/1/"],
         [get, "v/1/manifest.json"],
@@ -333,7 +332,11 @@ describe("what readers cannot see", () => {
       expect((await get(path)).status, path).toBe(200);
       expect((await getSite(path)).status, path).toBe(404);
     }
-    for (const path of ["/a/lesson", "/a/lesson/versions.json", "/explore/index.json"]) {
+    for (const path of [
+      "/a/lesson/latest.json",
+      "/a/lesson/versions.json",
+      "/explore/index.json",
+    ]) {
       expect((await getSite(path)).status, path).toBe(200);
       expect((await get(path)).status, path).toBe(404);
     }
@@ -341,7 +344,7 @@ describe("what readers cannot see", () => {
 
   it("accepts only reads", async () => {
     for (const method of ["POST", "PUT", "DELETE"]) {
-      expect((await get("/a/lesson", { method })).status).toBe(405);
+      expect((await get("/a/lesson/v/1/", { method })).status).toBe(405);
     }
   });
 });
@@ -471,7 +474,7 @@ describe("addresses", () => {
     expect(plain.headers.get("Location")).toBe(`${ORIGIN}/a/lesson/v/1/?x=1`);
     // The site's own name over HTTP used to count as "not the site", and got author-made files.
     for (const origin of ["http://site.example", "https://other.example"]) {
-      for (const path of ["/a/lesson/v/1/", "/a/lesson/", "/explore/index.json"]) {
+      for (const path of ["/a/lesson/v/1/", "/a/lesson/latest.json", "/explore/index.json"]) {
         expect((await fetchFrom(origin)(path)).status, origin + path).toBe(404);
       }
     }

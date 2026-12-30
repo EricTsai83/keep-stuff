@@ -15,7 +15,8 @@ import { toast } from "sonner";
 import { isUnauthorized } from "../api.ts";
 import { PageLink } from "../components/button-link.tsx";
 import { Confirm, type Question } from "../components/confirm.tsx";
-import { CopyButton, copy } from "../components/copy.tsx";
+import { copy } from "../components/copy.tsx";
+import { CopyButton } from "../components/copy-button.tsx";
 import { RetryButton } from "../components/failure.tsx";
 import { useFocused } from "../components/focused.ts";
 import { Hint } from "../components/hint.tsx";
@@ -40,15 +41,12 @@ import {
   SelectValue,
 } from "../components/ui/select.tsx";
 import { Skeleton } from "../components/ui/skeleton.tsx";
+import { inAttribute } from "../html.ts";
 import {
-  day,
   draftAt,
-  exact,
-  inline,
   isShared,
   LATE,
   latestOf,
-  moment,
   nameOf,
   newsOf,
   type Shown,
@@ -58,6 +56,7 @@ import {
   VISIBILITY,
 } from "../library.ts";
 import { refresh, useMaintenance } from "../queries.ts";
+import { day, exact, inline, moment } from "../time.ts";
 import { History } from "./item-history.tsx";
 import {
   deleteQuestion,
@@ -88,11 +87,7 @@ const isSame = (one: PreviewTarget, other: PreviewTarget) =>
 
 /** Embeds a fixed version, so an article keeps showing what it was written about. */
 function embedCode(url: string, title: string): string {
-  const safeTitle = title
-    .replaceAll("&", "&amp;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("<", "&lt;");
-  return `<iframe src="${url}" title="${safeTitle}" loading="lazy" sandbox="${WORK_SANDBOX}" referrerpolicy="no-referrer" style="width:100%;height:640px;border:0"></iframe>`;
+  return `<iframe src="${url}" title="${inAttribute(title)}" loading="lazy" sandbox="${WORK_SANDBOX}" referrerpolicy="no-referrer" style="width:100%;height:640px;border:0"></iframe>`;
 }
 
 export function ItemPanel({

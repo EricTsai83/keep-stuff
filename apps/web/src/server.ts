@@ -7,7 +7,6 @@ import { ask } from "./services.ts";
  * not. See its wrangler.jsonc. They only get here where there are no routes, as on this computer.
  */
 const API = ["/api", "/admin"];
-const PUBLIC_PAGES = ["/a"];
 
 const isUnder = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
 
@@ -43,7 +42,6 @@ function allowInlineStyles(headers: Headers) {
 async function answer(request: Request, env: Env): Promise<Response> {
   const path = new URL(request.url).pathname;
   if (API.some((folder) => isUnder(path, folder))) return ask(env.API, request);
-  if (PUBLIC_PAGES.some((folder) => isUnder(path, folder))) return ask(env.CONTENT, request);
 
   // The website only shows pages. Every change goes to the API.
   if (request.method !== "GET" && request.method !== "HEAD") {

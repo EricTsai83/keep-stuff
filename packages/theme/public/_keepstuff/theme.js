@@ -1,5 +1,4 @@
-// Runs before the first paint, so that a chosen theme never flashes. The management UI starts with
-// it as well, and keeps the choice under the same name. See theme.ts there.
+// Runs before the first paint, so that a chosen theme never flashes. See theme.ts of the website.
 {
   const system = matchMedia("(prefers-color-scheme: dark)");
   const apply = () => {
@@ -21,20 +20,22 @@
 // Puts the page behind a share link in its place, and leads it to the part that the address names,
 // which only the browser knows. It must not happen later: a page may look for that part just once,
 // when it starts. Loading it again would throw away what somebody has typed by then, and in Safari
-// may need another press on "back".
+// may need another press on "back". Nor may it wait for the styles, as the scripts of the page do.
 //
 // It is in here because this file is there first. One of its own could get stuck and hold up the
-// page, and with `async` Safari may let it wait for others. Without this file, share.js does it.
-document.addEventListener(
-  "readystatechange",
-  () => {
-    const template = /** @type {HTMLTemplateElement | null} */ (
-      document.querySelector(".share > template")
-    );
-    if (!template) return;
-    const work = /** @type {HTMLIFrameElement} */ (template.content.firstElementChild);
+// page, and with `async` Safari may let it wait for others. Without this file, share.tsx does it.
+{
+  const place = () => {
+    // Complete, as something follows it.
+    const template = document.querySelector("[data-work] > template:not(:last-child)");
+    if (!(template instanceof HTMLTemplateElement)) return;
+    watch.disconnect();
+    const work = template.content.firstElementChild;
+    if (!(work instanceof HTMLIFrameElement)) return;
     work.src += location.hash;
     template.replaceWith(work);
-  },
-  { once: true },
-);
+  };
+  const watch = new MutationObserver(place);
+  watch.observe(document, { childList: true, subtree: true });
+  document.addEventListener("DOMContentLoaded", () => watch.disconnect());
+}

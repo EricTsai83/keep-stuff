@@ -19,6 +19,10 @@ export default {
     }
     const path = new URL(request.url).pathname;
     if (path === "/explore/index.json") return Response.json({ items: [item] });
+    const { id, title, summary, publishedAt, version, tags, ...urls } = item;
+    const lesson = { id, title, summary, publishedAt, version, visibility: "public", ...urls };
+    if (/^\/a\/(lesson|older)\/latest\.json$/.test(path)) return Response.json(lesson);
+    if (path.endsWith("/latest.json")) return new Response(null, { status: 404 });
     const who = request.headers.get("Cf-Access-Jwt-Assertion");
     const isRefused = path === "/admin/api/session" && who !== "owner";
     return Response.json({ path, method: request.method, who }, { status: isRefused ? 401 : 200 });
