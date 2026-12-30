@@ -1,5 +1,6 @@
 import type { ItemSummary, ShareResult, VersionSummary, Visibility } from "@keepstuff/core";
 import { cn } from "cn";
+import { toast } from "sonner";
 import { api } from "../api.ts";
 import type { Question } from "../components/confirm.tsx";
 import { draftAt, inline, isShared, moment, VISIBILITY } from "../library.ts";
@@ -7,6 +8,10 @@ import { restored, shared } from "../queries.ts";
 
 /** What to ask, and what to do after a yes. Where the focus goes is up to the page that asks. */
 type Asked = Pick<Question, "title" | "body" | "confirm" | "busy" | "danger" | "act">;
+
+/** The answer came after a later decision, from another window or an agent. */
+const overtaken = (item: ItemSummary) =>
+  toast(`Who can view “${item.title}” was changed again meanwhile. The page shows how it is now.`);
 
 export function restoreQuestion(item: ItemSummary, old: VersionSummary, isUsed: boolean): Asked {
   const { latestVersion, title } = item;
@@ -31,13 +36,11 @@ export function restoreQuestion(item: ItemSummary, old: VersionSummary, isUsed: 
     ),
     confirm: `Publish as v${next}`,
     busy: "Publishing…",
-    act: async () => {
-      await restored(old, await api.restoreVersion(item.id, old.version, item));
-    },
+    act: async () => restored(await api.restoreVersion(item.id, old.version, item)),
   };
 }
 
-export function unshareQuestion(item: ItemSummary): Asked {
+export function unshareQuestion(item: ItemSummary, done: () => void): Asked {
   return {
     title: `Stop sharing “${item.title}”?`,
     // Waits for nothing: a version nobody has seen is one more reason to stop.
@@ -56,7 +59,8 @@ export function unshareQuestion(item: ItemSummary): Asked {
     busy: "Stopping…",
     danger: true,
     act: async () => {
-      await shared(await api.share(item.id, "private", item));
+      if (shared(await api.share(item.id, "private", item))) done();
+      else overtaken(item);
     },
   };
 }
@@ -107,8 +111,8 @@ export function shareQuestion(
     busy: "Sharing…",
     act: async () => {
       const result = await api.share(item.id, next, item);
-      await shared(result);
-      done(result);
+      if (shared(result)) done(result);
+      else overtaken(item);
     },
   };
 }

@@ -55,8 +55,12 @@ const management = HttpApiBuilder.group(OwnerApi, "management", (handlers) =>
             expectedVersion,
             expectedSharing,
           );
-          const { item } = yield* getItem(actor, id);
-          return new Presenter(yield* WorkerEnv).published(item, result);
+          const { item, versions } = yield* getItem(actor, id);
+          const presenter = new Presenter(yield* WorkerEnv);
+          return {
+            ...presenter.published(item, result),
+            item: presenter.itemDetail(item, versions),
+          };
         }),
       ),
     createPreview: ({ params, payload }) => answer(createPreview(params.id, payload)),

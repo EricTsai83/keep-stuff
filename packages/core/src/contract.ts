@@ -334,6 +334,8 @@ export const PublishResult = Schema.Struct({
   manageUrl: Schema.String,
   journalPending: Schema.Boolean,
 });
+/** With everything about the item, so that nobody has to ask again to show it. */
+export const RestoreResult = Schema.Struct({ ...PublishResult.fields, item: ItemDetail });
 export const SaveDraftResult = Schema.Struct({
   ok: Ok,
   id: Schema.String,
@@ -346,6 +348,8 @@ export const ShareResult = Schema.Struct({
   id: Schema.String,
   visibility: VisibilitySchema,
   sharingRevision: Schema.optional(Schema.Int),
+  /** The version that `versionUrl` belongs to. */
+  latestVersion: Schema.optional(Schema.Int),
   shareUrl: NullableString,
   versionUrl: NullableString,
   manageUrl: Schema.String,
@@ -413,6 +417,7 @@ export type ItemPage = typeof ItemPage.Type;
 export type VersionDetail = typeof VersionDetail.Type;
 export type DraftDetail = typeof DraftDetail.Type;
 export type PublishResult = typeof PublishResult.Type;
+export type RestoreResult = typeof RestoreResult.Type;
 export type SaveDraftResult = typeof SaveDraftResult.Type;
 export type ShareResult = typeof ShareResult.Type;
 export type ApiTokenSummary = typeof ApiTokenSummary.Type;

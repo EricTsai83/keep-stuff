@@ -226,6 +226,20 @@ test("Tab leads out of a page that wants the focus back", async ({ page, cli, wr
   await expect(panel(page).locator("iframe")).not.toHaveCSS("outline-style", "solid");
 });
 
+test("a page may take the focus from its own field and use it right away", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  const editor =
+    '<input aria-label="First"><div contenteditable aria-label="Text" role="textbox"></div><button>Insert</button><script>document.querySelector("button").onclick = () => { const [first, text] = document.querySelectorAll("input, div"); first.focus(); first.blur(); text.focus(); document.execCommand("insertText", false, "here") }</script>';
+  const { id } = await cli.create(await writePage("編輯器", editor));
+  await page.goto(`/artifact/${id}`);
+  const work = panel(page).frameLocator("iframe");
+  await work.getByRole("button", { name: "Insert" }).click();
+  await expect(work.getByLabel("Text")).toHaveText("here");
+});
+
 test("a page in the preview gets the keyboard when it is pressed, and shows what is restored", async ({
   page,
   cli,
@@ -345,7 +359,7 @@ test("an answer from before never says that a shared page is private", async ({
     await page.goto(`/artifact/${id}`);
     await expect(visibility).toContainText("Public");
     await expect(row).toContainText("Public");
-    expect(count).toBeGreaterThan(1);
+    expect(count).toBeGreaterThan(0);
   }
 });
 
@@ -381,6 +395,31 @@ test("a drawing in the preview stays until its owner asks for the new version", 
   await expect(panel(page).getByRole("button", { name: "Update" })).toHaveCount(0);
 });
 
+test("a drawing keeps its page open, whatever happens to the list", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const drawing =
+    '<canvas style="background:#888"></canvas><output>0</output><script>document.querySelector("canvas").onpointerdown = (event) => { event.preventDefault(); document.querySelector("output").textContent++ }; document.querySelector("canvas").onmousedown = (event) => event.preventDefault()</script>';
+  await cli.create(await writePage(`${word} 甲`));
+  const { id } = await cli.create(await writePage(`${word} 乙`, drawing));
+  await page.goto("/");
+  const search = page.getByRole("searchbox", { name: "Search your library" });
+  await search.fill(word);
+  await expect(rows(page)).toHaveCount(2);
+  const work = panel(page).frameLocator("iframe");
+  await work.locator("canvas").click();
+  await expect(work.locator("output")).toHaveText("1");
+  // The page keeps the press to itself, so the focus is still in the search.
+  await expect(search).toBeFocused();
+  await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}`);
+  await search.pressSequentially(" 甲");
+  await expect(rows(page)).toHaveCount(1);
+  await expect(work.locator("output")).toHaveText("1");
+});
+
 test("what was changed is shown, also when nothing can be asked for afterwards", async ({
   page,
   cli,
@@ -401,6 +440,109 @@ test("what was changed is shown, also when nothing can be asked for afterwards",
   await expect(visibility).toContainText("Public");
   await expect(page.locator(`[data-item="${id}"]`)).toContainText("Public");
   isDown = false;
+});
+
+test("a restored version is shown with all that belongs to it, also in an outage", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  const { id } = await cli.create(await writePage("最早"), "--summary", "最早的摘要");
+  await cli.run(
+    ...["publish", await writePage("後來"), "--id", id, "--expected-version", "1"],
+    ...["--summary", "後來的摘要"],
+  );
+  await page.goto(`/artifact/${id}`);
+  await expect(panel(page)).toContainText("後來的摘要");
+  await panel(page).getByRole("button", { name: "Actions for v1" }).click();
+  await page.getByRole("menuitem", { name: "Restore…" }).click();
+  await expect(question(page)).toBeVisible();
+  const down = { status: 503, contentType: "application/json", body: "{}" };
+  await page.route(/\/admin\/api\/items(\?|\/[^/]+$)/, (route) => route.fulfill(down));
+  await answer(page, "Publish as v3");
+  await expect(question(page)).toHaveCount(0);
+  await expect(preview(page)).toHaveText("最早");
+  await expect(panel(page)).toContainText("最早的摘要");
+  await expect(panel(page).getByRole("button", { name: /^v\d/ })).toHaveCount(3);
+  // Everything that would be open to others is known.
+  await shareWith(page, "Link only");
+  await expect(question(page)).toContainText("Readers see v3");
+  await expect(question(page)).toContainText("these 2 older versions");
+});
+
+test("a change is done when it is done, whatever else is still loading", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  const { id } = await cli.create(await writePage("不等"));
+  await page.goto(`/artifact/${id}`);
+  await shareWith(page, "Link only");
+  await expect(question(page)).toBeVisible();
+  // They never answer.
+  await page.route(/\/admin\/api\/(system|items(\?|\/[^/]+$))/, () => {});
+  await answer(page, "Share by link");
+  await expect(question(page)).toHaveCount(0);
+  await expect(page.locator(`[data-item="${id}"]`)).toContainText("Link only");
+});
+
+test("a late answer does not hide what was decided after it", async ({ page, cli, writePage }) => {
+  const { id } = await cli.create(await writePage("慢"));
+  await page.clock.install();
+  await page.goto(`/artifact/${id}`);
+  await shareWith(page, "Link only");
+  await expect(question(page)).toBeVisible();
+  let send = () => {};
+  const held = new Promise<void>((resolve) => {
+    send = resolve;
+  });
+  const sent = new Promise<void>((resolve) =>
+    page.route(/\/sharing$/, async (route) => {
+      const response = await route.fetch();
+      resolve();
+      await held;
+      await route.fulfill({ response });
+    }),
+  );
+  await answer(page, "Share by link");
+  await sent;
+  await cli.share(id, "private");
+  // Another look at the window asks for what is new.
+  const seen = page.waitForResponse(new RegExp(`/admin/api/items/${id}$`));
+  await page.clock.fastForward("01:00");
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await (await seen).finished();
+  send();
+  await expect(question(page)).toHaveCount(0);
+  await expect(page.getByText("was changed again meanwhile")).toBeVisible();
+  const visibility = panel(page).getByRole("combobox", { name: "Who can view" });
+  await expect(visibility).toContainText("Private");
+  await expect(page.locator(`[data-item="${id}"]`)).toContainText("Private");
+});
+
+test("the latest can be shown once it is there, and asked for again if it is not", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  const { id } = await cli.create(await writePage("先前"));
+  await page.goto(`/artifact/${id}`);
+  await askToDelete(page);
+  await cli.publish(id, await writePage("之後"), 1);
+  let isDown = true;
+  await page.route(new RegExp(`/admin/api/items/${id}$`), (route) =>
+    isDown && route.request().method() === "GET"
+      ? route.fulfill({ status: 503, contentType: "application/json", body: "{}" })
+      : route.fallback(),
+  );
+  await answer(page, "Delete");
+  await expect(question(page)).toContainText("Nothing was changed");
+  await expect(question(page).getByRole("button", { name: "Loading…" })).toBeVisible();
+  await expect(question(page)).toContainText("couldn’t be loaded", { timeout: 15_000 });
+  isDown = false;
+  await answer(page, "Try again");
+  await answer(page, "Show the latest");
+  await expect(preview(page)).toHaveText("之後");
 });
 
 test("a list that cannot be loaded is not called empty", async ({ page, cli, writePage }) => {
@@ -771,5 +913,52 @@ test.describe("on a phone, in dark mode", () => {
     await page.goBack();
     await expect(question(page)).toHaveCount(0);
     await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}`);
+  });
+
+  test.describe("with a finger", () => {
+    test.use({ hasTouch: true });
+
+    test("a finger that only scrolls past a page does not work in it", async ({
+      page,
+      cli,
+      writePage,
+      browserName,
+    }) => {
+      test.skip(browserName !== "chromium", "Only there can a test move a finger.");
+      const drawing = '<canvas style="background:#888;touch-action:none"></canvas>';
+      const { id } = await cli.create(await writePage("滑過", drawing));
+      const fingers = await page.context().newCDPSession(page);
+      const swipe = async (from: { x: number; y: number }) => {
+        const touch = (type: string, touchPoints: object[]) =>
+          fingers.send("Input.dispatchTouchEvent", { type, touchPoints } as never);
+        await touch("touchStart", [from]);
+        for (let y = 10; y <= 120; y += 10) await touch("touchMove", [{ ...from, y: from.y - y }]);
+        await touch("touchEnd", []);
+      };
+      const later = async () => {
+        await page.waitForTimeout(500);
+        await page.clock.fastForward("01:00");
+        await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+      };
+      await page.clock.install();
+      await page.goto(`/artifact/${id}`);
+      await expect(preview(page)).toHaveText("滑過");
+      const box = await panel(page).locator("iframe").boundingBox();
+      if (!box) throw new Error("There is no preview.");
+      await swipe({ x: box.x + box.width - 10, y: box.y + box.height - 10 });
+      await cli.publish(id, await writePage("畫上", drawing), 1);
+      await later();
+      await expect(preview(page)).toHaveText("畫上");
+
+      const canvas = panel(page).frameLocator("iframe").locator("canvas");
+      await canvas.scrollIntoViewIfNeeded();
+      const field = await canvas.boundingBox();
+      if (!field) throw new Error("There is no canvas.");
+      await swipe({ x: field.x + 30, y: field.y + 125 });
+      await cli.publish(id, await writePage("之後", drawing), 2);
+      await later();
+      await expect(panel(page).getByText("v3 is out")).toBeVisible();
+      await expect(preview(page)).toHaveText("畫上");
+    });
   });
 });

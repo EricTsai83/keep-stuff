@@ -37,7 +37,15 @@ import {
   touched,
   VISIBILITY,
 } from "../library.ts";
-import { forget, together, useCatchUp, useItem, useItems, useMaintenance } from "../queries.ts";
+import {
+  forget,
+  together,
+  useCatchUp,
+  useItem,
+  useItems,
+  useMaintenance,
+  useRow,
+} from "../queries.ts";
 import { closeItem, go, useRoute } from "../route.ts";
 import { FirstSteps } from "./first-steps.tsx";
 import { ItemPanel } from "./item-panel.tsx";
@@ -149,8 +157,7 @@ export function Library() {
   const { versions, isComplete } = known;
   const selected = isGone(detailed.error) ? undefined : known.item;
   useCatchUp(selected && known.itemBehind, detailed);
-  // Or the row would go on saying who could see the item before.
-  useCatchUp(selected && known.listBehind, items);
+  useRow(selected && known.listBehind);
   const listed = found.some((item) => item.id === openId);
   /** Which item was seen in the list as it is now. */
   const seenHere = useRef<string | null>(null);
@@ -602,6 +609,7 @@ export function Library() {
               failure={detailed.error}
               retry={() => detailed.refetch()}
               onTitle={setHeading}
+              onUse={() => pinned.current()}
               remove={() => {
                 const at = found.findIndex((item) => item.id === selected.id);
                 const next = found[at + 1] ?? found[at - 1];

@@ -71,6 +71,8 @@ type Props = {
   remove: () => void;
   /** What the page on screen is called, which may be an older one for a while. */
   onTitle: (title: string) => void;
+  /** Somebody works with the page in the preview, so it has to stay the one that is open. */
+  onUse: () => void;
 };
 
 const isSame = (one: PreviewTarget, other: PreviewTarget) =>
@@ -94,6 +96,7 @@ export function ItemPanel({
   back,
   remove,
   onTitle,
+  onUse,
 }: Props) {
   // Follows new versions until the owner picks one.
   const { version } = useRoute();
@@ -226,14 +229,13 @@ export function ItemPanel({
     if (next === visibility) return;
     if (next === "private") {
       return setQuestion({
-        ...unshareQuestion(item),
-        rest,
-        refresh,
-        done: () => {
+        ...unshareQuestion(item, () => {
           // There is no link any more that could stay with this version.
           if (picked === latest) setPicked(null);
           toast.success(`Private now: “${item.title}”`);
-        },
+        }),
+        rest,
+        refresh,
       });
     }
     // Only the full list says what else would be open to others.
@@ -391,7 +393,10 @@ export function ItemPanel({
                 id={item.id}
                 target={seen.target}
                 isOld={isBehind}
-                onUse={() => !isBehind && setUsed(now)}
+                onUse={() => {
+                  onUse();
+                  if (!isBehind) setUsed(now);
+                }}
                 onRenew={() => bar.current?.focus()}
                 title={`Preview of ${seen.title}`}
                 className="block aspect-[8/5] w-full bg-background"

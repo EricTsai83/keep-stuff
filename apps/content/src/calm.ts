@@ -11,10 +11,12 @@ export type Calm = "calm" | "still";
  * which it can move the focus as long as it has it or somebody presses something in it, and not take
  * it. Nothing `inert` can get the focus, so everything is, for as long as a call lasts that would
  * move it. A dialog has to be that itself. A picture stays that way. While the focus goes, Firefox
- * still says that the page has it, so whoever wants it back then has to wait a moment.
+ * still says that the page has it, so whoever wants it back then has to wait a moment. Not after the
+ * page's own `blur()`, which leads nowhere else.
  *
  * It also tells the page around it about a press, which may leave the focus out there. Then nothing
- * else would show that somebody is working in it.
+ * else would show that somebody is working in it. A finger counts once it is lifted, as it may only
+ * scroll past.
  *
  * Not covered: frames inside the page, and unless it is a picture, a page that goes to the name of a
  * field in itself or in another one of its files. Nothing can get in between there.
@@ -26,10 +28,10 @@ ${mode === "still" ? "still();new MutationObserver(still).observe(document,{chil
 let pressed=-1e3;
 for(const type of["pointerdown","mousedown","pointerup","mouseup","touchend","click"])
 addEventListener(type,event=>{if(!event.isTrusted)return;pressed=performance.now();
-if(type==="pointerdown"&&top!==window)top.postMessage("keepstuff:pressed","*")},true);
-let leaving=false;
+if(type===(event.pointerType==="touch"?"pointerup":"pointerdown")&&top!==window)top.postMessage("keepstuff:pressed","*")},true);
+const isFirefox="mozInnerScreenX"in window;let leaving=false,own=false;
 addEventListener("blur",event=>{if(event.target===window)pressed=-1e3;
-else if(!event.relatedTarget){leaving=true;setTimeout(()=>leaving=false)}},true);
+else if(isFirefox&&!own&&!event.relatedTarget){leaving=true;setTimeout(()=>leaving=false)}},true);
 const may=()=>document.hasFocus()||performance.now()-pressed<1000;
 const guard=(on,names,part)=>{for(const name of names){const was=on.prototype[name];
 if(was)on.prototype[name]=function(...all){
@@ -41,6 +43,8 @@ try{return was.apply(this,all)}finally{for(const[one,before]of quiet)one.inert=b
 for(const one of[HTMLElement,SVGElement,MathMLElement])one.prototype.focus=(was=>function(...all){
 const act=()=>{if(may())was.apply(this,all)};
 if(leaving)setTimeout(act);else act()})(one.prototype.focus);
+for(const one of[HTMLElement,SVGElement,MathMLElement])one.prototype.blur=(was=>function(){
+own=true;try{was.call(this)}finally{own=false}})(one.prototype.blur);
 guard(HTMLElement,["showPopover","togglePopover"]);
 const active="label,form,a,area,[popovertarget],[commandfor]";
 guard(HTMLElement,["click"],active);guard(EventTarget,["dispatchEvent"],active);
@@ -53,7 +57,7 @@ if(was)window[name]=(...all)=>may()&&was.apply(window,all)}
 document.currentScript.remove()}</script>`.replaceAll("\n", "");
 
 /** Another one when the script or its place changes. */
-export const CALM_TAG = "calm-2";
+export const CALM_TAG = "calm-3";
 
 const BETWEEN = String.raw`(?:[\t\n\f\r ]|<\?[^>]*>|<!--(?:-?>|[\s\S]*?--!?>))*`;
 const tag = (name: string) => String.raw`(?:<${name}(?:[\s/](?:"[^"]*"|'[^']*'|[^"'>])*)?>)?`;

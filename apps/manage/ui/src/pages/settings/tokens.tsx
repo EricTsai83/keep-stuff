@@ -8,11 +8,9 @@ import { Failure } from "../../components/message.tsx";
 import { Line } from "../../components/placeholder.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { inline, SCOPES } from "../../library.ts";
-import { queryClient, useTokens } from "../../queries.ts";
+import { revoked, useTokens } from "../../queries.ts";
 import { NewToken } from "./new-token.tsx";
 import { Section } from "./section.tsx";
-
-const reload = () => queryClient.invalidateQueries({ queryKey: ["tokens"] });
 
 /** The access tokens, and what to do with them. */
 export function Tokens() {
@@ -34,10 +32,10 @@ export function Tokens() {
       },
       act: async () => {
         await api.revokeToken(token.id);
-        await reload();
+        revoked(token.id);
       },
       done: () => toast.success(`Revoked: “${token.name}”`),
-      refresh: reload,
+      refresh: async () => !(await refetch()).isError,
     });
   };
   return (

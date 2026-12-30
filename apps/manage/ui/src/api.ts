@@ -6,8 +6,8 @@ import type {
   ItemPage,
   ItemSummary,
   PreviewTarget,
-  PublishResult,
   RebuildStep,
+  RestoreResult,
   Scope,
   ShareResult,
   SystemStatus,
@@ -125,7 +125,7 @@ export const api = {
           },
     ),
   restoreVersion: (id: string, version: number, seen: ItemSummary) =>
-    request<PublishResult>("POST", `/items/${id}/versions/${version}/restore`, {
+    request<RestoreResult>("POST", `/items/${id}/versions/${version}/restore`, {
       expectedVersion: seen.latestVersion,
       expectedSharing: sharingOf(seen),
     }),

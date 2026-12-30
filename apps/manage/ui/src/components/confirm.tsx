@@ -21,18 +21,19 @@ export type Question = {
   confirm: string;
   busy: string;
   danger?: boolean;
-  /** Sends the change, and waits until the page shows it. */
+  /** Sends the change, and writes down what it has brought. */
   act: () => Promise<unknown>;
   done?: () => void;
-  /** Fetches what someone else changed in the meantime. What is being worked on has to stay. */
-  refresh?: () => unknown;
+  /**
+   * Fetches what someone else changed in the meantime, and returns whether that worked. What is
+   * being worked on has to stay.
+   */
+  refresh?: () => Promise<boolean>;
   /** Once the question is gone and the focus is free to go elsewhere. */
   after?: () => void;
   /** Where to go when the button that asked is gone. */
   rest?: () => HTMLElement | null | undefined;
 };
-
-const soon = () => new Promise((resolve) => setTimeout(resolve, 2000));
 
 type ConfirmProps = {
   question: Question | null;
@@ -49,6 +50,8 @@ export function Confirm({ question, close, showLatest, latestNote }: ConfirmProp
   const [last, setLast] = useState(question);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+  /** What someone else changed. Until it is there, nobody can go to it or say what that costs. */
+  const [latest, setLatest] = useState<"loading" | "ready" | "failed">("loading");
   if (question && question !== last) {
     setLast(question);
     setError(null);
@@ -60,7 +63,7 @@ export function Confirm({ question, close, showLatest, latestNote }: ConfirmProp
     if (!failed.current) return;
     failed.current.scrollIntoView({ block: "nearest" });
     document.activeElement?.scrollIntoView({ block: "nearest" });
-  }, [error]);
+  }, [error, latest]);
   const next = useRef<(() => void) | undefined>(undefined);
   // An earlier message must not cover the buttons.
   useEffect(() => {
@@ -79,6 +82,13 @@ export function Confirm({ question, close, showLatest, latestNote }: ConfirmProp
     from.current = opener();
     moves.current = false;
   }, [question]);
+  const asked = useRef(0);
+  const load = async () => {
+    const at = ++asked.current;
+    setLatest("loading");
+    const isFresh = (await question?.refresh?.()) ?? true;
+    if (at === asked.current) setLatest(isFresh ? "ready" : "failed");
+  };
   const run = async () => {
     setBusy(true);
     setError(null);
@@ -94,10 +104,8 @@ export function Confirm({ question, close, showLatest, latestNote }: ConfirmProp
           document.querySelector<HTMLElement>("[data-heading]")?.focus();
       }, 200);
     } catch (failure) {
-      // First, so that nobody decides about what is out of date, and the question can say what it
-      // would cost to go on. An outage must not hold it up.
-      if (isConflict(failure)) await Promise.race([question?.refresh?.(), soon()]);
       setError(failure as Error);
+      if (isConflict(failure)) load();
     } finally {
       setBusy(false);
     }
@@ -142,12 +150,12 @@ export function Confirm({ question, close, showLatest, latestNote }: ConfirmProp
           </AlertDialogTitle>
           <AlertDialogDescription render={<div />} className="flex flex-col gap-2.5 text-pretty">
             {conflict ? <p>{conflict.message}</p> : last?.body}
-            {conflict && latestNote && <p>{latestNote}</p>}
+            {conflict && latest === "ready" && latestNote && <p>{latestNote}</p>}
           </AlertDialogDescription>
         </Scroller>
-        {error && !conflict && (
+        {error && (!conflict || latest === "failed") && (
           <p ref={failed} role="alert" className="shrink-0 text-destructive">
-            {error.message}
+            {conflict ? "The latest couldn’t be loaded." : error.message}
           </p>
         )}
         <AlertDialogFooter>
@@ -155,12 +163,17 @@ export function Confirm({ question, close, showLatest, latestNote }: ConfirmProp
             <>
               <AlertDialogCancel>Cancel</AlertDialogCancel>
               <AlertDialogAction
+                aria-disabled={latest === "loading" || undefined}
                 onClick={() => {
+                  if (latest === "loading") return;
+                  if (latest === "failed") return void load();
                   close();
                   goOn(showLatest);
                 }}
               >
-                Show the latest
+                <Busy busy={latest === "loading"} meanwhile="Loading…">
+                  {latest === "failed" ? "Try again" : "Show the latest"}
+                </Busy>
               </AlertDialogAction>
             </>
           ) : (

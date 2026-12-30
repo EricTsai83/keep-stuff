@@ -320,7 +320,7 @@ keepstuff skill install                               # 安裝或更新 Agent Sk
 | `POST /api/v1/restore/records`                                  | 匯入一筆版本或刪除紀錄，限維護模式     | `restore`                       |
 | `POST /api/v1/restore/withdrawals`                              | 匯入版本或草稿前確認已停止分享   | `restore`                       |
 | `PUT /admin/api/items/{id}/sharing`                             | 變更可見範圍                           | 管理介面登入                    |
-| `POST /admin/api/items/{id}/versions/{n}/restore`               | 把舊版內容重新發布成新版               | 只限管理介面登入                |
+| `POST /admin/api/items/{id}/versions/{n}/restore`               | 把舊版內容重新發布成新版，回傳新的作品狀態 | 只限管理介面登入                |
 | `POST /admin/api/items/{id}/previews`                           | 產生臨時預覽網址                       | 只限管理介面登入                |
 | `DELETE /admin/api/items/{id}`                                  | 刪除作品                               | 只限管理介面登入                |
 | `POST`、`DELETE /admin/api/tokens`                              | 建立、撤銷 token                       | 只限管理介面登入                |
@@ -397,6 +397,7 @@ WHERE id = :id AND workspace_id = :workspace AND deleted_at IS NULL
 - 處理分享期間若又有新的決定，例如停止分享，就回傳 `VERSION_CONFLICT`，不蓋過它。比對時不能只看修訂號，因為 `journal/` 較新時，被捨棄的決定會讓出號碼，下一個決定可能同號。因此還要比對可見範圍與分享金鑰。分享完成後會再確認一次，若已被停止分享取代，同樣回傳 `VERSION_CONFLICT`。`journalPending` 為 `false` 時，`journal/` 的最後一筆就是這次的決定，被捨棄的決定會回報 `true`。這裡不用 `UNAVAILABLE`，因為它要求以相同參數重試，會把剛停止分享的作品再次公開。
 - 管理介面分享時另外帶上作者看到的分享決定 `expectedSharing`，包含修訂號與可見範圍。確認視窗開著的期間若在別處改過分享，就算後來又停止分享、看起來和原來一樣，也回傳 `VERSION_CONFLICT`，讓作者看過現況再決定。
 - 還原舊版同樣帶上 `expectedSharing`。確認視窗開著的期間若在別處公開，舊版會立刻被讀者看到，所以也先回傳 `VERSION_CONFLICT`。
+- 管理介面直接用變更的回應更新畫面，不等後續查詢，斷線時也不會顯示舊狀態。回應的 `sharingRevision` 若比已知的舊，代表之後又有人改過分享，這時保留較新的決定並告訴作者。
 - 更新 0 列時重新讀取作品。可見範圍已符合要求就回傳成功，其餘依狀態回傳衝突、尚未發布或已刪除。
 - 變更後寫入 `journal/sharing/{id}/{rev}.json`。失敗時由排程補記，並在管理介面警告。
 
