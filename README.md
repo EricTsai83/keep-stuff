@@ -69,13 +69,13 @@ Two Cloudflare Workers share a D1 database and an R2 bucket. One host name serve
 | `apps/content`   | Read-only Worker for share pages, the public list and author-made pages          |
 | `apps/manage`    | API, management UI and scheduled work                                            |
 | `apps/cli`       | The `keepstuff` command, [released on npm](docs/releasing.md)                    |
-| `e2e`            | Browser tests in Chromium, Firefox and WebKit                                    |
+| `e2e`            | Browser tests in Chromium and WebKit                                             |
 
 [System design](docs/system-design.md) (in Chinese) explains the decisions behind it.
 
 ```sh
 pnpm check      # Lint, types and tests
-pnpm test:e2e   # Browser tests. Needs: pnpm --filter @keepstuff/e2e exec playwright install
+pnpm test:e2e   # Browser tests. Needs: pnpm --filter @keepstuff/e2e exec playwright install chromium webkit
 ```
 
 ## License

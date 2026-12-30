@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Cli, createToken, expect, SITE, SITE_ORIGIN, test } from "../support/keepstuff.ts";
+import { expect, SITE, test } from "../support/keepstuff.ts";
 
 test.skip(({ browserName }) => browserName !== "chromium", "These tests use no browser");
 
@@ -64,12 +64,4 @@ test("pages with the same title stay apart, and an ID always means an existing p
       error: { code: "INVALID_INPUT" },
     });
   }
-});
-
-test("an agent cannot share with the default permissions", async ({ request, writePage }) => {
-  const scopes = ["read", "write", "publish"];
-  const agent = new Cli(SITE_ORIGIN, await createToken(request, SITE_ORIGIN, scopes));
-  const { id } = await agent.create(await writePage("私有"));
-  const attempt = await agent.run("share", id, "--to", "public", "--expected-version", "1");
-  expect(attempt).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
 });

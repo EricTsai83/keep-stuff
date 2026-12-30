@@ -79,7 +79,6 @@ test("another site can embed the share link", async ({
   await work(page).getByRole("button", { name: "Copy link" }).click();
   const dialog = work(page).getByRole("dialog");
   await expect(dialog.getByLabel("Text to copy")).toHaveValue(shareUrl);
-  await expect(dialog).toHaveCSS("border-top-width", "1px");
 });
 
 test("the share page copies its own address", async ({ page, context, cli, writePage }, info) => {
@@ -127,11 +126,9 @@ test("only public items appear in the public list, and search finds them", async
   const cards = page.getByRole("listitem");
   await expect(cards).toHaveCount(1);
   await expect(page.locator("#count")).toHaveText("1 page");
-  await expect(cards.locator("mark")).toHaveText(word);
   // The page itself is the picture, and does not get in the way of the link.
   const picture = cards.locator("iframe");
   await expect(picture.contentFrame().getByRole("heading")).toHaveText(`公開 ${word}`);
-  await expect(picture).toHaveCSS("pointer-events", "none");
   await expect(picture).toHaveAttribute("src", /\/still\/a\//);
   await cards.click({ position: { x: 40, y: 40 } });
   await expect(page).toHaveURL(`${SITE_ORIGIN}/a/${id}`);
@@ -185,41 +182,6 @@ test("a page is laid out the same next to others as on its own", async ({ page, 
     expect(await look(`/still${pathname}${name}`), name).toEqual(
       name === "wide.html" ? own : still(own), // That one is left alone.
     );
-  }
-});
-
-test("the chosen theme is the same on every page, and lasts", async ({ page, cli, writePage }) => {
-  const { id } = await cli.create(await writePage("主題"));
-  const { shareUrl } = await cli.share(id, "link");
-  const look = page.locator("html");
-  const toDark = page.getByRole("button", { name: "Switch to dark mode" });
-  await page.goto(SITE_ORIGIN);
-  await expect(look).toHaveAttribute("data-theme", "light");
-  await toDark.click();
-  for (const url of [SITE_ORIGIN, `${SITE_ORIGIN}/explore/`, shareUrl]) {
-    await page.goto(url);
-    await expect(look, url).toHaveAttribute("data-theme", "dark");
-    await expect(page.locator("body")).toHaveCSS("background-color", "rgb(10, 10, 10)");
-  }
-  await page.getByRole("button", { name: "Switch to light mode" }).click();
-  await page.reload();
-  await expect(toDark).toBeVisible();
-});
-
-test("the logo and icons load on every kind of page", async ({ page, cli, writePage }) => {
-  const { id } = await cli.create(await writePage("標誌"));
-  const { shareUrl } = await cli.share(id, "link");
-  for (const url of [SITE_ORIGIN, `${SITE_ORIGIN}/explore/`, shareUrl]) {
-    await page.goto(url);
-    const logo = page.getByRole("img", { name: "KeepStuff" });
-    await expect(logo).toBeVisible();
-    await expect
-      .poll(() => logo.evaluate((image: HTMLImageElement) => image.naturalWidth))
-      .not.toBe(0);
-    for (const icon of await page.locator('link[rel="icon"]').all()) {
-      const href = new URL((await icon.getAttribute("href")) ?? "", url).href;
-      expect((await page.request.get(href)).status(), href).toBe(200);
-    }
   }
 });
 

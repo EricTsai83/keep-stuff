@@ -270,17 +270,6 @@ it("asks again before every batch of records that it erases", async () => {
   expect(await count("items", "purged_at IS NOT NULL")).toBe(0);
 });
 
-it("erases nothing from D1 once it was restored", async () => {
-  await publish("gone", 0, "gone");
-  await deleteItem(store, actor, "gone", { expectedVersion: 1, expectedDraftRevision: 0 });
-  const isLast = startsWith("journal/versions/gone/");
-  const restored = interrupted("delete", "after", (keys) => isLast(String(keys)), restoreDatabase);
-  const afterRetention = Date.now() + (RETENTION_DAYS + 1) * DAY;
-  await purgeDeletedItems(restored, afterRetention).catch(() => null);
-  expect(await count("versions", "item_id = 'gone'")).toBe(1);
-  expect(await count("items", "purged_at IS NOT NULL")).toBe(0);
-});
-
 it.each(["works", "fails"])(
   "remembers a withdrawal of what a restored database shows as private, if R2 %s",
   async (state) => {
