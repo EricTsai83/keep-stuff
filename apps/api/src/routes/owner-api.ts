@@ -18,6 +18,7 @@ import {
   rebuildStep,
   restoreVersion,
   revokeToken,
+  setTags,
 } from "@keepstuff/store";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -56,12 +57,21 @@ const management = HttpApiBuilder.group(OwnerApi, "management", (handlers) =>
             expectedVersion,
             expectedSharing,
           );
-          const { item, versions } = yield* getItem(actor, id);
+          const detail = yield* getItem(actor, id);
           const presenter = new Presenter(yield* WorkerEnv);
           return {
-            ...presenter.published(item, result),
-            item: presenter.itemDetail(item, versions),
+            ...presenter.published(detail.item, result),
+            item: presenter.itemDetail(detail),
           };
+        }),
+      ),
+    setTags: ({ params: { id }, payload }) =>
+      answer(
+        Effect.gen(function* () {
+          const actor = yield* CurrentActor;
+          const { journalPending } = yield* setTags(actor, id, payload);
+          const item = new Presenter(yield* WorkerEnv).itemDetail(yield* getItem(actor, id));
+          return { ...done, item, journalPending };
         }),
       ),
     createPreview: ({ params, payload }) => answer(createPreview(params.id, payload)),

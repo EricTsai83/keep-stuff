@@ -9,6 +9,7 @@ import {
   RECORD_SCHEMA_VERSION,
   type StoredFile,
   sha256Hex,
+  TagsRecord,
   VersionContent,
   VersionRecord,
 } from "@keepstuff/core";
@@ -38,6 +39,7 @@ const COPY_ATTEMPTS = 3;
  *   backup.json                          marks the folder and records when it was last complete
  *   deletions.json                       everything that must stay deleted
  *   items/<id>/sharing.json
+ *   items/<id>/tags.json                 if they were changed since the latest version
  *   items/<id>/versions/<n>/version.json, site/, source/
  *   items/<id>/draft/draft.json, site/, source/
  *
@@ -48,6 +50,7 @@ const COPY_ATTEMPTS = 3;
 const MARKER = "backup.json";
 const DELETIONS = "deletions.json";
 const SHARING = "sharing.json";
+const TAGS = "tags.json";
 const Marker = Schema.Struct({ schemaVersion: Schema.Number });
 const Deletions = Schema.Array(DeletionEntry);
 
@@ -265,12 +268,17 @@ const exportItem = Effect.fn("exportItem")(function* (
   // A reference for the owner, never an instruction to restore access.
   const sharingPath = join(folder, SHARING);
   yield* confirmLock;
+  // Not for an item of which nothing is saved. An import would miss its versions.
+  if (sharing || item.tagsRecord) yield* fs.makeDirectory(folder, { recursive: true });
   if (sharing) {
-    yield* fs.makeDirectory(folder, { recursive: true });
     yield* writeJson(sharingPath, sharing);
   } else {
     yield* fs.remove(sharingPath, { force: true });
   }
+  const tagsPath = join(folder, TAGS);
+  if (item.tagsRecord) yield* writeJson(tagsPath, item.tagsRecord);
+  // An older server says nothing about it.
+  else if (item.tagsRecord === null) yield* fs.remove(tagsPath, { force: true });
 
   const listed = new Map(item.versions.map((version) => [version.version, version]));
   const saved = new Set<number>();
@@ -734,6 +742,9 @@ const importItem = Effect.fn("importItem")(function* (
     yield* uploadMissing(localFiles(copy, draft.files));
     yield* unlessConflict("DRAFT_CONFLICT", `${id} draft`, conflicts, saveDraft(id, draft));
   }
+  // Last, because they only count for a version that is there. The server keeps later ones.
+  const tags = yield* readRecord(join(folder, TAGS), TagsRecord, id, TAGS);
+  if (tags && withdrawn) yield* api.restoreRecord(tags);
   if (!withdrawn) return yield* invalidInput("The backup has neither a version nor a draft of it");
   return restored;
 });

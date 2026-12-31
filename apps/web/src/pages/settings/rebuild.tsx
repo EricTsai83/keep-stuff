@@ -12,6 +12,7 @@ const PHASES: Record<RebuildPhase, string> = {
   revocations: "Turning off revoked tokens",
   deletions: "Applying deletions",
   versions: "Rebuilding versions",
+  tags: "Restoring tags",
   sharing: "Rebuilding sharing",
   files: "Checking files",
 };

@@ -1,6 +1,7 @@
 import type { PreviewClaims, SharedAddress, Visibility } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
 import { all, batch, first } from "./database.ts";
+import { tagsOfItem } from "./state.ts";
 
 /**
  * Everything the content Worker may read. Each query checks access itself, in the same statement
@@ -142,7 +143,7 @@ export const findSharedManifest = Effect.fn("findSharedManifest")(function* (
 
 export const listPublicItems = Effect.fn("listPublicItems")(function* (limit = 1000) {
   const rows = yield* all<SharedItem & { tags: string }>(
-    `SELECT ${ITEM_COLUMNS}, v.tags
+    `SELECT ${ITEM_COLUMNS}, ${tagsOfItem("v.tags")} AS tags
      FROM items i JOIN versions v ON v.item_id = i.id AND v.version = i.latest_version
      WHERE i.visibility = 'public' AND i.deleted_at IS NULL
      ORDER BY v.published_at DESC LIMIT ?1`,

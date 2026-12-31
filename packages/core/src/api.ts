@@ -32,6 +32,8 @@ import {
   RestoreVersionInput,
   SaveDraftInput,
   SaveDraftResult,
+  SetTagsInput,
+  SetTagsResult,
   Sha256,
   ShareInput,
   ShareResult,
@@ -261,6 +263,11 @@ export class OwnerApi extends HttpApi.make("keepstuff-owner")
           params: itemVersion,
           payload: RestoreVersionInput,
           success: RestoreResult.pipe(created),
+        }).annotateMerge(owner("closed")),
+        HttpApiEndpoint.put("setTags", "/items/:id/tags", {
+          params: item,
+          payload: SetTagsInput,
+          success: SetTagsResult,
         }).annotateMerge(owner("closed")),
         HttpApiEndpoint.post("createPreview", "/items/:id/previews", {
           params: item,

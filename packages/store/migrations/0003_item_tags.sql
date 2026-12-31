@@ -1,0 +1,17 @@
+-- What the owner changed the tags of a published item to, without a new version. It only counts
+-- while `tags_version` is the latest one. Every version brings tags of its own.
+ALTER TABLE items ADD COLUMN tags TEXT;
+ALTER TABLE items ADD COLUMN tags_version INTEGER;
+ALTER TABLE items ADD COLUMN tags_changed_at TEXT;
+-- The `tags_changed_at` that the journal is known to have.
+ALTER TABLE items ADD COLUMN tags_journaled_at TEXT;
+CREATE INDEX items_tags_pending ON items(id)
+WHERE tags_changed_at IS NOT tags_journaled_at AND deleted_at IS NULL;
+
+-- Whether publishing the draft changes the tags of the item. Otherwise it leaves them as they are
+-- by then, also if they were changed since the draft was saved.
+ALTER TABLE drafts ADD COLUMN changes_tags INTEGER NOT NULL DEFAULT 1;
+UPDATE drafts SET changes_tags = 0
+WHERE tags = (SELECT v.tags FROM items i
+              JOIN versions v ON v.item_id = i.id AND v.version = i.latest_version
+              WHERE i.id = drafts.item_id);

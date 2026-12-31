@@ -7,19 +7,23 @@ import {
   type VersionContent,
 } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
-import { batch, first } from "./database.ts";
+import { batch, first, type Statement } from "./database.ts";
 import { getDraftContent, insertItem } from "./drafts.ts";
 import { assertFilesReady, fileRows, filesParameter } from "./files.ts";
 import { getVersion } from "./items.ts";
-import { journalVersion, tryJournal } from "./journal.ts";
+import { journalTags, journalVersion, tryJournal } from "./journal.ts";
 import {
   type Actor,
   explainFailure,
   findItemState,
   getItemState,
   isAsSeen,
+  LATEST_TAGS,
+  laterChange,
   now,
   overtaken,
+  settleDraftTags,
+  tagsOfItem,
 } from "./state.ts";
 
 export type PublishedVersion = { version: number; publishedAt: string; journalPending: boolean };
@@ -38,10 +42,13 @@ export const publishVersion = Effect.fn("publishVersion")(function* (
   }
   const { draftRevision, expectedVersion } = input;
   const content = yield* getDraftContent(actor, itemId, draftRevision);
-  return yield* publishContent(actor, itemId, expectedVersion, content, draftRevision);
+  return yield* publishContent(actor, itemId, expectedVersion, content, {
+    draftRevision,
+    keepsTags: "EXISTS (SELECT 1 FROM drafts WHERE item_id = ?1 AND changes_tags = 0)",
+  });
 });
 
-/** Publishes an old version's content again as the newest version. */
+/** Publishes an old version's content again as the newest version. The tags stay as they are. */
 export const restoreVersion = Effect.fn("restoreVersion")(function* (
   actor: Actor,
   itemId: string,
@@ -52,16 +59,39 @@ export const restoreVersion = Effect.fn("restoreVersion")(function* (
   yield* getItemState(actor, itemId);
   const { title, summary, tags, files } = yield* getVersion(actor, itemId, version);
   const content = { title, summary, tags, files };
-  return yield* publishContent(actor, itemId, expectedVersion, content, null, expectedSharing);
+  return yield* publishContent(actor, itemId, expectedVersion, content, {
+    expectedSharing,
+    keepsTags: "TRUE",
+  });
 });
+
+type PublishOptions = {
+  draftRevision?: number | null;
+  expectedSharing?: ExpectedSharing | null;
+  /** SQL that tells whether the item keeps its tags, whatever the content says. */
+  keepsTags?: string | null;
+};
+
+/**
+ * Keeps the tags of an item, if those of its new version are others. The version itself stays what
+ * the author has reviewed. Comes before the item gets its new version number.
+ */
+const keepTags = (itemId: string, version: number, at: string, condition: string): Statement => [
+  `UPDATE items AS i SET tags = ${tagsOfItem(LATEST_TAGS)}, tags_version = ?2,
+                         tags_changed_at = ${laterChange("?3")}
+   WHERE i.id = ?1 AND ${condition}
+     AND ${tagsOfItem(LATEST_TAGS)} <> (SELECT tags FROM versions WHERE item_id = ?1 AND version = ?2)`,
+  itemId,
+  version,
+  at,
+];
 
 const publishContent = Effect.fn("publishContent")(function* (
   actor: Actor,
   itemId: string,
   expectedVersion: number,
   content: VersionContent,
-  draftRevision: number | null = null,
-  expectedSharing: ExpectedSharing | null = null,
+  { draftRevision = null, expectedSharing = null, keepsTags = null }: PublishOptions = {},
 ) {
   const version = expectedVersion + 1;
   const contentFingerprint = yield* fingerprint(content);
@@ -134,16 +164,20 @@ const publishContent = Effect.fn("publishContent")(function* (
       version,
       filesParameter(content.files),
     ],
+    ...(keepsTags ? [keepTags(itemId, version, publishedAt, keepsTags)] : []),
     [
       "UPDATE items SET latest_version = ?2, updated_at = ?3 WHERE id = ?1",
       itemId,
       version,
       publishedAt,
     ],
+    settleDraftTags(itemId),
   ]).pipe(Effect.as(null), explainFailure(checkState));
   if (retried) return retried;
 
-  const journaled = yield* tryJournal("version", itemId, journalVersion(itemId, version));
+  const hasVersion = yield* tryJournal("version", itemId, journalVersion(itemId, version));
+  const hasTags = !keepsTags || (yield* tryJournal("tags", itemId, journalTags(itemId)));
+  const journaled = hasVersion && hasTags;
   const published: PublishedVersion = { version, publishedAt, journalPending: !journaled };
   return published;
 });

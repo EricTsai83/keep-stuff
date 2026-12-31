@@ -59,7 +59,8 @@ export const saveCommand = Effect.fn("save")(function* (
   const existing = item && item.draftRevision > 0 ? yield* api.getDraft(id) : item;
   const content = yield* buildContent(page, options, existing);
   const baseVersion = item?.latestVersion ?? 0;
-  const save = api.saveDraft(id, { expectedRevision, baseVersion, content });
+  const tagsGiven = options.tag !== undefined;
+  const save = api.saveDraft(id, { expectedRevision, baseVersion, content, tagsGiven });
   const result = yield* submit(page.files, save);
   const text = `Saved draft ${result.revision} of ${id}. Only you can see it.\n${result.manageUrl}`;
   yield* printResult(options.json, result, text);
@@ -180,6 +181,11 @@ export const getCommand = Effect.fn("get")(function* (
     ? yield* api.getDraft(id)
     : yield* api.getVersion(id, options.version ?? item.latestVersion);
 
+  // The owner may have changed the tags since. Those are what the next version starts from.
+  let { tags } = content;
+  if (useDraft) tags = item.draft?.tags ?? tags;
+  else if ("version" in content && content.version === item.latestVersion) tags = item.tags;
+
   const kind: FileKind = options.source ? "source" : "site";
   const files = content.files.filter((file) => file.kind === kind);
   if (files.length === 0) {
@@ -193,7 +199,7 @@ export const getCommand = Effect.fn("get")(function* (
     id,
     title: content.title,
     summary: content.summary,
-    tags: content.tags,
+    tags,
     from:
       "revision" in content ? { draftRevision: content.revision } : { version: content.version },
     /** Pass these back when saving or publishing. */

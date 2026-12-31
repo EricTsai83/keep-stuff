@@ -171,7 +171,7 @@ keepstuff export --out ~/Backups/keepstuff
 
 有作品無法備份時，其他作品仍會完成，指令以 `BACKUP_INCOMPLETE` 結束並列出原因。這次不算完成的備份，管理介面的時間不會更新。
 
-伺服器還原後可能重複使用版本號，草稿也可能變回較舊的。匯出遇到不同的內容時，會把原來的副本改名為 `<版本>.replaced-<時間>` 或 `draft.replaced-<時間>`，並列在 `replaced`。匯入會略過這些副本。`sharing.json` 僅供查閱，匯入時不會套用。維護期間無法匯出。備份中的刪除紀錄只增不減，即使伺服器還原後忘了某次刪除也會保留。
+伺服器還原後可能重複使用版本號，草稿也可能變回較舊的。匯出遇到不同的內容時，會把原來的副本改名為 `<版本>.replaced-<時間>` 或 `draft.replaced-<時間>`，並列在 `replaced`。匯入會略過這些副本。`sharing.json` 僅供查閱，匯入時不會套用。`tags.json` 是最新版發布後才改的標籤，匯入時會套用，沒有它的舊備份則採用該版的標籤。維護期間無法匯出。備份中的刪除紀錄只增不減，即使伺服器還原後忘了某次刪除也會保留。
 
 備份是一般檔案，沒有 KeepStuff 也能直接打開 `items/<ID>/versions/<版本>/site/index.html`。
 
@@ -193,7 +193,7 @@ keepstuff export --out ~/Backups/keepstuff
 1. `pnpm release --maintenance`，讀者會看到 503，所有寫入停止。部署後，舊版本還會繼續回應約半分鐘，所以指令會等到 API 與內容 Worker 連續一分鐘都確定關閉才結束。**看到 `Closed.` 之前不要還原**，否則已停止分享的作品可能短暫公開。維護期間自動部署會拒絕執行，不會讓網站提早開放。D1 已遺失時這個指令會失敗，先做第 2 步。每日清理在 19:30 UTC（台灣時間 03:30）開始，實際時間可能稍晚，最多執行 15 分鐘，關閉網站後不會再開始新的清理。在 19:30 到 21:00 之間關閉網站時，從關閉起等 15 分鐘再還原，否則還原點若剛好在清理途中，清理會以為自己仍可繼續。
 2. 在 `apps/api` 執行 `pnpm wrangler d1 time-travel restore DB --env production --timestamp=<時間>`。Cloudflare 會選擇指定時間之前的還原點，可能早好幾分鐘。這段差距裡已發布的版本、分享與刪除會由第 4 步補回，草稿則會遺失。若 D1 已遺失，改為建立新的 D1 並更新 `database_id`。
 3. **再執行一次 `pnpm release --maintenance`**，補上還原時間點之後的資料表變更。少了這一步，Settings 可能無法顯示系統狀態。
-4. 開啟管理介面的 Settings，按 Start rebuild。它會依序套用 token 撤銷、刪除、版本與分享紀錄，再檢查檔案。
+4. 開啟管理介面的 Settings，按 Start rebuild。它會依序套用 token 撤銷、刪除、版本、標籤與分享紀錄，再檢查檔案。
 5. 顯示 no files are missing 後，依「重新開放前的檢查」確認，再執行 `pnpm release`。用 Google 登入時，在 `pnpm release` 之前先執行 `pnpm run google`，因為還原會讓已登出的瀏覽器恢復登入。缺少檔案時先做 C。草稿不在備份紀錄內，重建不會提示缺少。D1 曾經遺失時，也要在開放前依 C 匯入異地備份，否則草稿的檔案之後會被清理。
 
 網站關閉後若沒有重建過，`pnpm release` 會拒絕重新開放，因為已停止分享的作品可能重新公開。確定沒有還原任何資料時，才用 `pnpm release --without-rebuild` 略過。
@@ -233,6 +233,7 @@ keepstuff export --out ~/Backups/keepstuff
      ```
 
    - `journal/versions/`：用 `pnpm wrangler r2 object delete keepstuff/<紀錄> --remote` 刪除。少掉的那一版可從異地備份匯入。
+   - `journal/tags/`：用相同指令刪除。標籤會變回最新版發布時的樣子，可以在管理介面重新修改。
    - `journal/sharing/`：用相同指令刪除。可見範圍會以前一筆紀錄為準，**可能比你最後的決定更公開**。重建完成後、重新開放前，先到管理介面檢查這件作品，不確定就改為 Private。維護期間可以停止分享，但不能分享。
 
 **重建列出版本衝突時**，代表還原後、重建前，同一個版本號已用於新內容。資料庫中的新內容會保留，舊內容從衝突的版本起都不加入，只剩備份紀錄與檔案。這件作品的可見範圍只會縮小，不會因舊紀錄而開放給更多人。在 `apps/api` 執行，`<版本>` 補零到 8 位，例如 `00000002`：

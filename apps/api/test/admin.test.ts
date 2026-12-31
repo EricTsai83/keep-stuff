@@ -227,6 +227,27 @@ describe("managing items", () => {
     });
   });
 
+  it("changes the tags, but not over a change that the owner has not seen", async () => {
+    await publish(agent, "tagged", 0, "one");
+    const set = (tags: string[], expectedTags: string[], env = {}) =>
+      owner("PUT", "/items/tagged/tags", { tags, expectedTags }, env);
+    const { status, body } = await set([" css ", "ai", "css"], []);
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      journalPending: false,
+      item: { latestVersion: 1, tags: ["ai", "css"], tagsRecord: { version: 1 } },
+    });
+    expect((await set(["html"], [])).status).toBe(409);
+    expect((await set([""], ["ai", "css"])).status).toBe(422);
+    expect((await set(["html"], ["ai", "css"], { MAINTENANCE: "true" })).status).toBe(503);
+    expect((await owner("PUT", "/items/unknown/tags", { tags: [], expectedTags: [] })).status).toBe(
+      404,
+    );
+    // The CLI reads the tags to publish the next version with.
+    expect((await agent.call("GET", "/items/tagged")).body).toMatchObject({ tags: ["ai", "css"] });
+    expect((await agent.call("PUT", "/items/tagged/tags", {})).status).toBe(404);
+  });
+
   it("deletes only what the owner saw", async () => {
     await publish(agent, "deletable", 0, "one");
     await publish(agent, "deletable", 1, "two");
@@ -268,7 +289,8 @@ describe("the system", () => {
       phases.add(step.body.phase);
       cursor = step.body.nextCursor;
     } while (cursor);
-    expect([...phases]).toEqual(["revocations", "deletions", "versions", "sharing", "files"]);
+    const expected = ["revocations", "deletions", "versions", "tags", "sharing", "files"];
+    expect([...phases]).toEqual(expected);
   });
 
   it("takes the first one of a repeated parameter in a write as well", async () => {

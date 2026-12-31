@@ -8,6 +8,8 @@ import {
   type RebuildPhase,
   type RebuildStep,
   type SharingRecord,
+  Tags,
+  type TagsRecord,
   Unavailable,
   VersionConflict,
   VersionContent,
@@ -30,6 +32,7 @@ import {
   journalDeletion,
   journalForgotten,
   journalKey,
+  journalTags,
   journalVersion,
   listSharing,
   listUnknownFolders,
@@ -39,7 +42,7 @@ import {
 } from "./journal.ts";
 import { finishRebuild, startRebuild } from "./maintenance.ts";
 import { setSharing } from "./sharing.ts";
-import { type Actor, findItemState, now } from "./state.ts";
+import { type Actor, findItemState, now, settleDraftTags } from "./state.ts";
 import { confirmRebuild, rebuildBatch } from "./system-state.ts";
 
 /**
@@ -148,7 +151,7 @@ const replayJournalPage = Effect.fn("replayJournalPage")(function* (
     else if (record.type === "version") {
       const { hasConflict } = yield* replayVersion(actor, record, { rebuild });
       if (hasConflict) conflicts.push(`${record.itemId} v${record.version}`);
-    }
+    } else if (record.type === "tags") yield* replayTags(record, { rebuild });
   }
   return {
     ...NOTHING_FOUND,
@@ -240,7 +243,7 @@ export const importRecord = Effect.fn("importRecord")(function* (
   record: BackupRecord,
 ) {
   const isTooHigh =
-    (record.type === "version" ? record.version : record.latestVersion) > HIGHEST_VERSION;
+    (record.type === "deletion" ? record.latestVersion : record.version) > HIGHEST_VERSION;
   if (isTooHigh) {
     return yield* new InvalidInput({
       message: `The ${record.type} of "${record.itemId}" is damaged`,
@@ -252,6 +255,8 @@ export const importRecord = Effect.fn("importRecord")(function* (
       return yield* journalDeletion(record.itemId);
     case "version":
       return yield* importVersion(actor, record);
+    case "tags":
+      return yield* importTags(actor, record);
   }
 });
 
@@ -315,6 +320,17 @@ const importVersion = Effect.fn("importVersion")(function* (actor: Actor, record
   }
   // R2 may have lost what D1 counts on.
   if (!isJournaled || !journaled) yield* journalVersion(itemId, version);
+});
+
+/** What D1 has may be later, or belong to another version. Then it stays. */
+const importTags = Effect.fn("importTags")(function* (actor: Actor, record: TagsRecord) {
+  const tags = Option.getOrNull(Schema.decodeUnknownOption(Tags)(record.tags));
+  if (!tags) {
+    return yield* new InvalidInput({ message: `The tags of "${record.itemId}" are damaged` });
+  }
+  yield* withdrawForImport(actor, record.itemId);
+  yield* replayTags({ ...record, tags }, "backup");
+  yield* journalTags(record.itemId);
 });
 
 const markConflict = (itemId: string) =>
@@ -471,6 +487,24 @@ const replayVersion = Effect.fn("replayVersion")(function* (
     isJournaled: stored?.journaled_at != null,
   };
 });
+
+/** Applies the last change of the tags, if D1 has the version it was made on and no later change. */
+const replayTags = (record: TagsRecord, origin: Origin) =>
+  replay(origin, [
+    [
+      `UPDATE items SET tags = ?2, tags_version = ?3, tags_changed_at = ?5, tags_journaled_at = ?6
+       WHERE id = ?1 AND deleted_at IS NULL AND COALESCE(tags_changed_at, '') < ?5
+         AND EXISTS (SELECT 1 FROM versions
+                     WHERE item_id = ?1 AND version = ?3 AND fingerprint = ?4)`,
+      record.itemId,
+      JSON.stringify(record.tags),
+      record.version,
+      record.fingerprint,
+      record.changedAt,
+      origin === "backup" ? null : record.changedAt,
+    ],
+    settleDraftTags(record.itemId),
+  ]);
 
 /** The item was made private, and the journal does not know that yet. */
 const IS_WITHDRAWING = "(visibility = 'private' AND sharing_revision > sharing_journaled)";

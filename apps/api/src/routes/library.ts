@@ -43,8 +43,8 @@ export const readHandlers = {
   getItem: ({ params }: ItemRequest) =>
     answer(
       Effect.gen(function* () {
-        const { item, versions } = yield* getItem(yield* CurrentActor, params.id);
-        return new Presenter(yield* WorkerEnv).itemDetail(item, versions);
+        const detail = yield* getItem(yield* CurrentActor, params.id);
+        return new Presenter(yield* WorkerEnv).itemDetail(detail);
       }),
     ),
   getVersion: ({ params }: VersionRequest) =>

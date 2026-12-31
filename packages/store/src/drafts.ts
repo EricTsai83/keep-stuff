@@ -9,7 +9,15 @@ import {
 import * as Effect from "effect/Effect";
 import { batch, first, type Statement } from "./database.ts";
 import { assertFilesReady, type FileRow, fileRows, filesParameter, toStoredFile } from "./files.ts";
-import { type Actor, explainFailure, findItemState, getItemState, now } from "./state.ts";
+import {
+  type Actor,
+  explainFailure,
+  findItemState,
+  getItemState,
+  LATEST_TAGS,
+  now,
+  tagsOfItem,
+} from "./state.ts";
 
 type DraftRow = {
   revision: number;
@@ -26,7 +34,7 @@ type DraftRow = {
 export const saveDraft = Effect.fn("saveDraft")(function* (
   actor: Actor,
   itemId: string,
-  { expectedRevision, baseVersion, content, savedAt }: SaveDraftInput,
+  { expectedRevision, baseVersion, content, savedAt, tagsGiven = false }: SaveDraftInput,
 ) {
   const contentFingerprint = yield* fingerprint(content);
 
@@ -62,15 +70,23 @@ export const saveDraft = Effect.fn("saveDraft")(function* (
   return yield* batch([
     insertItem(actor, itemId, updatedAt),
     ["DELETE FROM draft_files WHERE item_id = ?1", itemId],
-    ["DELETE FROM drafts WHERE item_id = ?1", itemId],
-    // The subquery is NULL when the revision is stale, which fails NOT NULL and rolls back.
+    // The subquery is NULL when the revision is stale, which fails NOT NULL and rolls back. The CLI
+    // repeats the tags of the draft before, so those alone do not mean that the author wants them.
     [
       `INSERT INTO drafts (item_id, workspace_id, revision, base_version, title, summary, tags,
-                           fingerprint, updated_by, updated_at)
+                           fingerprint, updated_by, updated_at, changes_tags)
        VALUES (?1, (SELECT workspace_id FROM items
                     WHERE id = ?1 AND workspace_id = ?2 AND deleted_at IS NULL
                       AND draft_revision = ?3),
-               ?3 + 1, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
+               ?3 + 1, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
+               ?7 IS NOT (SELECT ${tagsOfItem(LATEST_TAGS)} FROM items i WHERE i.id = ?1))
+       ON CONFLICT (item_id) DO UPDATE SET
+         workspace_id = excluded.workspace_id, revision = excluded.revision,
+         base_version = excluded.base_version, title = excluded.title, summary = excluded.summary,
+         tags = excluded.tags, fingerprint = excluded.fingerprint,
+         updated_by = excluded.updated_by, updated_at = excluded.updated_at,
+         changes_tags = excluded.changes_tags
+                        AND (?11 OR changes_tags OR tags <> excluded.tags)`,
       itemId,
       actor.workspaceId,
       expectedRevision,
@@ -81,6 +97,7 @@ export const saveDraft = Effect.fn("saveDraft")(function* (
       contentFingerprint,
       actor.name,
       updatedAt,
+      tagsGiven ? 1 : 0,
     ],
     [
       `INSERT INTO draft_files (item_id, kind, path, sha256, media_type)

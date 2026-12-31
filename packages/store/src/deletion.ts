@@ -101,6 +101,11 @@ const purgeItem = Effect.fn("purgeItem")(function* (itemId: string, cleanup: str
     ...["draft_files", "drafts", "version_files", "versions"].map(
       (table): Statement => [`DELETE FROM ${table} WHERE item_id = ?1`, itemId],
     ),
-    ["UPDATE items SET purged_at = ?2 WHERE id = ?1", itemId, yield* now],
+    [
+      `UPDATE items SET purged_at = ?2, tags = NULL, tags_version = NULL, tags_changed_at = NULL,
+                        tags_journaled_at = NULL WHERE id = ?1`,
+      itemId,
+      yield* now,
+    ],
   ]);
 });
