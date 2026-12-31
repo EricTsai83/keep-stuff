@@ -1904,8 +1904,9 @@ test("the marks of a search leave the title as it is", async ({ page, cli, word,
   await cli.create(await writePage(title));
   await page.goto("/");
   await find(page, word);
-  const marked = rows(page).getByText(title, { exact: true });
-  await expect(marked).toBeVisible();
+  // Where it is cut off, the row says it again below.
+  const marked = rows(page).getByTitle(title, { exact: true });
+  await expect(marked).toHaveText(title);
   const search = page.getByRole("searchbox", { name: "Search your library" });
   for (const [query, marks] of [
     [`${word} 2`, 8],
@@ -1914,7 +1915,7 @@ test("the marks of a search leave the title as it is", async ({ page, cli, word,
   ] as const) {
     await search.fill(query);
     await expect(marked.locator("mark")).toHaveCount(marks);
-    await expect(marked).toBeVisible();
+    await expect(marked).toHaveText(title);
   }
 });
 
