@@ -206,6 +206,48 @@ test("the home page is dark for everyone, and leads the owner to the dashboard",
   await expect(page.getByRole("link", { name: "Library" })).toBeVisible();
 });
 
+test("the page about privacy is there for everybody, on any screen and in both themes", async ({
+  page,
+}) => {
+  const refused: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") refused.push(message.text());
+  });
+  const requests: string[] = [];
+  page.on("request", (request) => requests.push(new URL(request.url()).origin));
+  await page.goto("/sign-in");
+  await page.getByRole("link", { name: "What is stored about you" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL("/privacy");
+  await expect(page).toHaveTitle("Privacy · KeepStuff");
+  await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toHaveText("Privacy");
+  await expect(page.getByRole("heading", { level: 2 })).toHaveCount(6);
+
+  const ground = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const before = await ground();
+  await page.getByRole("button", { name: /^Switch to/ }).click();
+  await expect.poll(ground).not.toBe(before);
+  for (const width of [1280, 800, 375, 320]) {
+    await page.setViewportSize({ width, height: 700 });
+    const extra = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(extra, `${width}`).toBe(0);
+  }
+  // What it says about looking around: nothing from elsewhere, and only the theme that was chosen.
+  expect(new Set(requests)).toEqual(new Set([SITE_ORIGIN]));
+  expect(await page.context().cookies()).toEqual([]);
+  expect(
+    await page.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)]),
+  ).toEqual(["keepstuff-theme"]);
+  expect(refused).toEqual([]);
+
+  await page.getByRole("link", { name: "host your own" }).click();
+  await expect(page.getByRole("heading", { name: "Put up a wall of your own." })).toBeInViewport();
+  await page.getByRole("contentinfo").getByRole("link", { name: "Privacy" }).click();
+  await expect(page).toHaveURL("/privacy");
+});
+
 test("the public list can be looked through by tag, and the address keeps it", async ({
   page,
   cli,

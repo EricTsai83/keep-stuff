@@ -2,7 +2,7 @@ import { TRIAL, type TrialState } from "@keepstuff/core";
 import { cn } from "cn";
 import { TriangleAlert } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { HOME } from "../addresses.ts";
+import { HOME, PRIVACY } from "../addresses.ts";
 import { startSignIn } from "../api.ts";
 import { GoogleButton } from "../components/google-button.tsx";
 import { PublicFrame } from "../components/public-frame.tsx";
@@ -79,6 +79,11 @@ export function SignIn({ to, error, trial }: Props) {
                 : "Only the owner of this site can manage it."}
           </p>
           {canTry && <Terms />}
+          <p>
+            <a href={PRIVACY} className="underline underline-offset-3">
+              What is stored about you, and for how long
+            </a>
+          </p>
           {problem && (
             <p
               role="alert"
@@ -124,12 +129,12 @@ const Terms = () => (
     </Term>
     <Term name="What is stored about you">
       Your email address and Google account number, until your pages are deleted. After that, for{" "}
-      {TRIAL.memoryDays} days, only a code that stops the same account from starting over. Automatic
+      {TRIAL.memoryDays} days, a code that stops the same account from starting over. Automatic
       database backups may hold deleted data for up to 30 days.
     </Term>
     <Term name="Who runs this">
       The owner of this site, who sees your address and how much you use, and could look into the
-      database. Don’t keep anything confidential here.
+      database and your files. Don’t keep anything confidential here.
     </Term>
   </dl>
 );

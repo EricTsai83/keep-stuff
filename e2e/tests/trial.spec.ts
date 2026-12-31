@@ -61,6 +61,9 @@ test("somebody who tries KeepStuff has a library of their own, and nothing of th
   await expect(page.getByRole("heading", { name: "Trials" })).toHaveCount(0);
   await page.getByRole("button", { name: "New token" }).click();
   await expect(page.getByRole("checkbox")).toHaveCount(SCOPES.length);
+  await page.keyboard.press("Escape");
+  await page.getByRole("link", { name: "What is stored about you" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Privacy" })).toBeVisible();
 });
 
 test("a trial says what there is too much of", async ({

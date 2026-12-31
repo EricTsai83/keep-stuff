@@ -128,6 +128,33 @@ it("offers a trial only while the API Worker says that somebody new can start on
   expect(over).not.toContain(offer);
 });
 
+it("tells everybody what is stored about them, also while nothing else works", async () => {
+  for (const from of [server, closed, trying]) {
+    // Without looking at who it is.
+    for (const who of [undefined, "stranger"]) {
+      const page = await get("/privacy", who, "GET", from);
+      expect(page.status).toBe(200);
+      const policy = page.headers.get("Content-Security-Policy") ?? "";
+      expect(policy).toContain("default-src 'none'");
+      expect(policy).not.toContain("unsafe-inline");
+      const text = await page.text();
+      expect(text).toContain("<title>Privacy · KeepStuff</title>");
+      expect(text).toContain(`<link rel="canonical" href="${SITE}/privacy"`);
+      expect(text).toContain("From Google: your email address and account number");
+      expect(text).toContain("two things remain");
+      expect(text).not.toContain(" style=");
+      // Everybody who hosts KeepStuff has this page, so nothing in it may be about one of them.
+      expect(text).not.toMatch(/ericts|EricTsai|mailto:/);
+    }
+  }
+  // Google wants the link on the home page. The other one is there before anybody signs in.
+  for (const from of [server, trying, full]) {
+    for (const path of ["/", "/sign-in"]) {
+      expect(await (await get(path, undefined, "GET", from)).text()).toContain('href="/privacy"');
+    }
+  }
+});
+
 it("opens the latest version if the address asks for none that there can be", async () => {
   expect((await get("/artifact/lesson?version=16", "owner")).status).toBe(200);
   for (const version of ["0x10", "1e1", "0", "-1", "1.5", "latest"]) {
