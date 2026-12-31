@@ -114,25 +114,31 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
   ],
 
   /** No test may make KeepStuff's own pages break the policy they are sent with. */
-  page: async ({ page, browserName }, use) => {
-    const violations: string[] = [];
-    await page.exposeBinding("reportViolation", (_source, violation: string) => {
-      violations.push(violation);
-    });
-    await page.addInitScript((site) => {
-      document.addEventListener("securitypolicyviolation", (event) => {
-        if (!event.documentURI.startsWith(site)) return;
-        const report = (window as unknown as { reportViolation: (text: string) => void })
-          .reportViolation;
-        report(`${event.violatedDirective} ${event.blockedURI} on ${event.documentURI}`);
+  page: [
+    async ({ context, browserName }, use) => {
+      const page = await context.newPage();
+      const violations: string[] = [];
+      await page.exposeBinding("reportViolation", (_source, violation: string) => {
+        violations.push(violation);
       });
-    }, SITE_ORIGIN);
-    await use(page);
-    // To take a screenshot in WebKit, Playwright adds a style of its own.
-    const own = (violation: string) =>
-      browserName === "webkit" && violation.startsWith("style-src-elem inline");
-    expect(violations.filter((violation) => !own(violation))).toEqual([]);
-  },
+      await page.addInitScript((site) => {
+        document.addEventListener("securitypolicyviolation", (event) => {
+          if (!event.documentURI.startsWith(site)) return;
+          const report = (window as unknown as { reportViolation: (text: string) => void })
+            .reportViolation;
+          report(`${event.violatedDirective} ${event.blockedURI} on ${event.documentURI}`);
+        });
+      }, SITE_ORIGIN);
+      await use(page);
+      // To take a screenshot in WebKit, Playwright adds a style of its own.
+      const own = (violation: string) =>
+        browserName === "webkit" && violation.startsWith("style-src-elem inline");
+      expect(violations.filter((violation) => !own(violation))).toEqual([]);
+    },
+    // The first page of a browser can take a computer of GitHub 15 seconds. With a limit of its own,
+    // that is not taken from the time that the test has.
+    { scope: "test", timeout: 60_000 },
+  ],
 
   // biome-ignore lint/correctness/noEmptyPattern: Playwright reads the fixture names from here
   word: async ({}, use, info) => {
