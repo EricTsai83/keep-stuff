@@ -49,9 +49,9 @@ pnpm wrangler r2 bucket create keepstuff --location apac
 2. 在「用戶端」新增一個「網頁應用程式」。已授權的重新導向 URI 填 `https://ks.ericts.com/api/auth/callback/google`，已授權的 JavaScript 來源留空。
 3. 記下用戶端 ID 與密鑰。密鑰只顯示一次，遺失時要新增一組。
 
-不必另外加權限：KeepStuff 只用 Google 登入[預設的](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid) `openid`、`email` 與 `profile`。
-
 第 4 節會把它們存進 Cloudflare。部署後開啟 `https://ks.ericts.com/sign-in`，按 Continue with Google。Google 顯示沒有存取權時，在同意畫面的「目標對象」把自己加入測試使用者。
+
+不必另外加權限：KeepStuff 只用 Google 登入[預設的](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid) `openid`、`email` 與 `profile`。
 
 除非你依第 10 節開放試用，否則只有 `OWNER_EMAIL` 能登入，其他人的資料不會留下。登入維持 30 天，資料庫只存姓名、Email、頭像網址與 Google 帳號代號，不存 IP 或 Google 的權杖。姓名與頭像每次登入時更新，這項功能之前就登入的人，下次登入後才有。
 
