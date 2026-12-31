@@ -123,7 +123,8 @@ test("a page opens on its own while nobody else may see it", async ({ page, cli,
   await page.goto(`/artifact/${id}`);
   await panel(page).getByRole("link", { name: "Open", exact: true }).click();
   await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}/read`);
-  await expect(page.frameLocator("iframe").getByRole("heading")).toHaveText("還沒分享");
+  // The address changes first. Until the page has loaded, the list and its pictures are still there.
+  await expect(whole(page).contentFrame().getByRole("heading")).toHaveText("還沒分享");
   await expect(page.getByText("Only you can see this")).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}`);
