@@ -28,7 +28,7 @@ export function Home({ canTry }: { canTry: boolean }) {
             <Logo />
           </a>
           <Quiet href="/explore/" className="max-two:hidden">
-            Public pages
+            Explore
           </Quiet>
           <Quiet href={REPOSITORY} className="max-two:hidden">
             GitHub
@@ -53,7 +53,7 @@ export function Home({ canTry }: { canTry: boolean }) {
               Host your own
             </ButtonAnchor>
             <ButtonAnchor href="/explore/" className={OTHER}>
-              See public pages
+              Explore pages
             </ButtonAnchor>
           </div>
         </div>
@@ -63,12 +63,12 @@ export function Home({ canTry }: { canTry: boolean }) {
         <Part title="One sentence to your agent, and it’s on the wall.">
           <ol className="grid gap-x-14 gap-y-10 lg:grid-cols-3">
             <Step says="“Keep this in KeepStuff.”" title="Say it in any conversation">
-              Claude Code, Codex, or any other agent that can run a command. It publishes the page
-              for you, and only you can see it at first.
+              Claude Code, Codex, or any other agent that can run a command. It saves a private
+              draft to your library.
             </Step>
             <Step says="v1 → v2 → v3" title="One link, always the latest">
-              Ask for a change next month, from any conversation. The link stays the same and shows
-              the new version.
+              Publish when it’s ready. Ask for a change next month, from any conversation. The link
+              stays the same and shows the new version.
             </Step>
             <Step says="private → link → public" title="Shared when you say so">
               With whoever has the link, or with everyone. Stop sharing, and all links and embeds
@@ -77,14 +77,14 @@ export function Home({ canTry }: { canTry: boolean }) {
           </ol>
         </Part>
 
-        <Part title="What’s on it stays on it.">
+        <Part title="Kept means kept.">
           <dl className="grid gap-x-14 gap-y-10 two:grid-cols-2">
             <Fact title="Pages keep working">
               They bring everything along and load nothing from other sites, so nothing they depend
               on can disappear.
             </Fact>
             <Fact title="Versions never change">
-              Cite or embed one, and it stays exactly as it was. Every version shows its date.
+              Cite or embed one, and it stays exactly as it was, however many come after it.
             </Fact>
             <Fact title="Pages are kept apart">
               Each runs in a sandbox on a separate host name. It can’t reach your account or your

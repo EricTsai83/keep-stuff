@@ -12,7 +12,7 @@ type Asked = Pick<Question, "title" | "body" | "confirm" | "busy" | "danger" | "
 
 /** The answer came after a later decision, from another window or an agent. */
 const overtaken = (item: ItemSummary) =>
-  toast(`Who can view “${item.title}” was changed again meanwhile. The page shows how it is now.`);
+  toast(`Who can view “${item.title}” just changed again. You’re seeing the current setting.`);
 
 export function restoreQuestion(item: ItemSummary, old: VersionSummary): Asked {
   const { latestVersion, title } = item;
@@ -22,8 +22,8 @@ export function restoreQuestion(item: ItemSummary, old: VersionSummary): Asked {
     body: (
       <>
         <p>
-          v{old.version} ({inline(old.publishedAt)}) is published again as v{next}. The current v
-          {latestVersion} stays in the history.
+          v{old.version} ({inline(old.publishedAt)}) is published again as v{next}. v{latestVersion}{" "}
+          stays in the history.
         </p>
         <p>
           Its summary comes back too
@@ -82,8 +82,8 @@ export function shareQuestion(
       <>
         <p>
           {isPublic
-            ? "Anyone can open it, and it appears in the public list."
-            : "Anyone with the link can open it. It isn’t in the public list."}{" "}
+            ? "Anyone can open it, and it shows up in Explore."
+            : "Anyone with the link can open it. It won’t show up in Explore."}{" "}
           Readers see v{latestVersion} ({inline(publishedAt ?? "")}), and every version you publish
           later.
         </p>

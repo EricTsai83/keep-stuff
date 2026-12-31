@@ -15,7 +15,7 @@ import { retagged, useMaintenance } from "../queries.ts";
 import { Busy } from "./busy.tsx";
 import { Hint } from "./hint.tsx";
 import { isComposing } from "./tag-editor.tsx";
-import { itemsOf, TAG, TagText } from "./tags.tsx";
+import { pagesOf, TAG, TagText } from "./tags.tsx";
 import { Button } from "./ui/button.tsx";
 import {
   Dialog,
@@ -27,8 +27,6 @@ import {
 } from "./ui/dialog.tsx";
 import { Field, FieldError, FieldLabel } from "./ui/field.tsx";
 import { Input } from "./ui/input.tsx";
-
-const pagesOf = (count: number) => itemsOf(count, "page");
 
 /** As long as it takes to look through the list and see that it was a mistake. */
 const UNDO_MS = 30_000;
@@ -304,7 +302,7 @@ function Effect({
               ? "It is public"
               : "All of them are public"
             : `${shown} of them ${shown === 1 ? "is" : "are"} public`}
-          , so {isPlain ? "the public list shows it too" : "the public list changes too"}.
+          , so {isPlain ? "Explore shows it too" : "Explore changes too"}.
         </p>
       )}
       {merges && <p>You can undo this right afterwards, but not later.</p>}

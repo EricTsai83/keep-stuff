@@ -275,7 +275,7 @@ journal/revocations/{token}.json   # 已撤銷 token 的識別碼，不含 token
 - 首頁一律是深色，不跟隨讀者選的主題，所以沒有切換主題的按鈕。
 - 共同連結與公開清單左上角的標誌都通往這裡。
 - `/privacy` 說明會存哪些個人資料。它不問其他 Worker，所以服務停擺時也看得到。首頁、登入頁與 Settings 都連過去。每個自架的網站都有這一頁，所以不寫任何一位擁有者的資料。
-- 首頁的 Sign in 連到 `/dashboard`，登入後回到那裡。在登入過管理介面的瀏覽器裡，公開清單的 About 會換成 Dashboard。
+- 首頁的 Sign in 連到 `/dashboard`，登入後回到那裡。在登入過管理介面的瀏覽器裡，公開清單的 About 會換成 Library。
 - 貼在聊天或社群時的預覽圖是 `packages/theme` 的 `preview.png`，首頁與公開清單共用。作品頁只有自己的標題與摘要。
 
 ## 6. CLI 與 API

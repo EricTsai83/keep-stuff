@@ -35,7 +35,7 @@ import { Page } from "../components/page-frame.tsx";
 import { usePlace } from "../components/place.ts";
 import { Line } from "../components/placeholder.tsx";
 import { isFree, TagEditor } from "../components/tag-editor.tsx";
-import { itemsOf, TAG, TagText } from "../components/tags.tsx";
+import { pagesOf, TAG, TagText } from "../components/tags.tsx";
 import { Button } from "../components/ui/button.tsx";
 import {
   DropdownMenu,
@@ -364,7 +364,7 @@ export function ItemPanel({
     const done = ({ shareUrl }: ShareResult) => {
       const copyLink = {
         // The button at the top may be copying an older version.
-        label: !fixed ? "Copy link" : "Copy latest link",
+        label: !fixed ? "Copy link" : "Copy main link",
         onClick: () => {
           // The message goes, and its button with it.
           const place =
@@ -438,8 +438,8 @@ export function ItemPanel({
         variant="outline"
         size="xs"
         aria-pressed={tag === undefined ? undefined : name === tag}
-        aria-description={itemsOf(uses?.get(name))}
-        title={`${name === tag ? "Stop showing only items" : "Show all items"} tagged “${name}”`}
+        aria-description={pagesOf(uses?.get(name))}
+        title={`${name === tag ? "Stop showing only pages" : "Show all pages"} tagged “${name}”`}
         // The whole name, as two may only differ at their end.
         className={cn(
           "h-auto min-h-6 max-w-full text-left text-[0.8125rem] leading-5 whitespace-normal",
@@ -498,11 +498,11 @@ export function ItemPanel({
               />
             )}
             {/* Not in a narrow panel. On a phone the preview is as narrow as that already. */}
-            <Hint label="See it as on a phone">
+            <Hint label="Phone view">
               <Button
                 variant="outline"
                 size="icon"
-                aria-label="Phone size"
+                aria-label="Phone view"
                 aria-pressed={isNarrow}
                 disabled={frozen || lost}
                 className="hidden aria-pressed:bg-accent aria-pressed:text-brand dark:aria-pressed:bg-accent @min-[40rem]:inline-flex"

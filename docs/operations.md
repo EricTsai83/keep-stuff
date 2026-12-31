@@ -191,7 +191,7 @@ keepstuff export --out ~/Backups/keepstuff
 | R2 或整個帳號遺失           | B．重新部署後匯入異地備份 |
 | 管理介面顯示有檔案遺失      | C．匯入異地備份補回檔案   |
 
-管理介面的 Settings 顯示 backup records are waiting 時，先等它完成再還原，否則已停止分享或刪除的作品可能重新出現。
+管理介面的 Settings 顯示 recovery records are waiting 時，先等它完成再還原，否則已停止分享或刪除的作品可能重新出現。
 
 **A．還原資料庫**
 
@@ -229,7 +229,7 @@ keepstuff export --out ~/Backups/keepstuff
    keepstuff preview check/<ID>
    ```
 
-3. 確認頁面上方沒有 The database is older than the backup records 或 files are missing 的警告。
+3. 確認頁面上方沒有 The database is older than the recovery records 或 files are missing 的警告。
 
 **重建停在無法讀取的紀錄時**，畫面會顯示 `Journal record journal/… is not readable`。略過它可能讓已撤回的內容重新出現，所以要由你決定。在 `apps/api` 執行：
 

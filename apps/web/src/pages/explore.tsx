@@ -65,13 +65,13 @@ export function Explore({ description, items, initial, onChange }: Props) {
       <main ref={list} className="px-5 pt-8 pb-20 two:px-8 two:pt-12">
         <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
           <div>
-            <h1 className="title-page leading-tight">Public list</h1>
+            <h1 className="title-page leading-tight">Explore</h1>
             {items.length > 0 && <p className="mt-1.5 text-muted-foreground">{description}</p>}
           </div>
           {items.length > 0 && (
             <SearchField
               input={search}
-              label="Search the public list"
+              label="Search public pages"
               value={query}
               onChange={(next) => change(next, tag)}
               className="noscript:hidden two:w-72"
@@ -96,7 +96,6 @@ export function Explore({ description, items, initial, onChange }: Props) {
                 <TagRow
                   tags={tags}
                   value={tag}
-                  noun="page"
                   asked={[tag, text].join()}
                   onChange={chooseTag}
                   menu={TagMenu}
@@ -119,7 +118,7 @@ export function Explore({ description, items, initial, onChange }: Props) {
             }
             text={
               !text
-                ? "Other pages are in the list."
+                ? "There’s more to explore."
                 : tag === null
                   ? "Try other words."
                   : `Try other words, or ${tags.length > 1 ? "another tag" : "remove the tag"}.`

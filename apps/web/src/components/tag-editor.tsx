@@ -15,7 +15,7 @@ import { api, isConflict, isGone } from "../api.ts";
 import { changed, refresh, useMaintenance } from "../queries.ts";
 import { Busy } from "./busy.tsx";
 import { Marked } from "./search.tsx";
-import { itemsOf } from "./tags.tsx";
+import { pagesOf } from "./tags.tsx";
 import { Button } from "./ui/button.tsx";
 
 type Props = {
@@ -270,7 +270,7 @@ export function TagEditor({ item, known, close }: Props) {
               : "flex-[1_1_9rem] text-muted-foreground",
           )}
         >
-          {problem ?? (item.visibility === "public" && "Also shown in the public list.")}
+          {problem ?? (item.visibility === "public" && "Also shown in Explore.")}
         </p>
         <div ref={buttons} className="ml-auto flex max-w-full flex-wrap justify-end gap-2">
           <Button variant="ghost" type="button" disabled={busy} onClick={() => close(false)}>
@@ -368,7 +368,7 @@ function Choices({
                         <Marked text={tag} query={typed} />
                       </span>
                       <span className="fact ml-auto shrink-0 text-muted-foreground">
-                        {itemsOf(count, "page")}
+                        {pagesOf(count)}
                       </span>
                     </>
                   )}

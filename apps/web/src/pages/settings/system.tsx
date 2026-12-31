@@ -18,7 +18,7 @@ export function System() {
   // The urgent ones are already on the page.
   const problems = all.filter(({ everywhere }) => !everywhere);
   const facts = [
-    ["Items", data?.items],
+    ["Pages", data?.items],
     ["Versions", data?.versions],
     // Files of deleted pages stay for 30 days and count as well.
     ["Storage used", data && size(data.storedBytes)],
