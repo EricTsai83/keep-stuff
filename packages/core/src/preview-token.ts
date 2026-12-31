@@ -3,7 +3,19 @@ import { fromBase64Url, toBase64Url } from "./encoding.ts";
 import { isItemId } from "./ids.ts";
 
 export type PreviewTarget = { type: "version" | "draft"; number: number };
-export type PreviewClaims = { itemId: string; target: PreviewTarget; expiresAt: number };
+export type PreviewClaims = {
+  itemId: string;
+  target: PreviewTarget;
+  expiresAt: number;
+  /** The guest that the item belongs to. Without it, the item is the owner's. */
+  guest?: string | undefined;
+};
+
+/**
+ * The first part of a token for what a guest has, which is signed as well. An ID can belong to
+ * somebody else later, so neither token may ever pass for one of the other kind.
+ */
+const GUEST_MARK = "guest";
 
 const encoder = new TextEncoder();
 const HMAC = { name: "HMAC", hash: "SHA-256" } as const;
@@ -15,12 +27,12 @@ const importKey = (secret: string, usage: "sign" | "verify") =>
 
 /** Creates a short-lived capability that lets the author view a page that is not shared. */
 export const signPreviewToken = Effect.fn("signPreviewToken")(function* (
-  { itemId, target, expiresAt }: PreviewClaims,
+  { itemId, target, expiresAt, guest }: PreviewClaims,
   secret: string,
 ) {
-  const payload = toBase64Url(
-    encoder.encode(JSON.stringify([itemId, target.type, target.number, expiresAt])),
-  );
+  const claims = [itemId, target.type, target.number, expiresAt, ...(guest ? [guest] : [])];
+  const encoded = toBase64Url(encoder.encode(JSON.stringify(claims)));
+  const payload = guest ? `${GUEST_MARK}.${encoded}` : encoded;
   const key = yield* importKey(secret, "sign");
   const signature = yield* Effect.promise(() =>
     crypto.subtle.sign("HMAC", key, encoder.encode(payload)),
@@ -34,10 +46,12 @@ export const verifyPreviewToken = Effect.fn("verifyPreviewToken")(function* (
   secret: string,
   nowSeconds: number,
 ) {
-  const [payload, signature, extra] = token.split(".");
-  if (!payload || !signature || extra !== undefined) return null;
+  const isGuest = token.startsWith(`${GUEST_MARK}.`);
+  const [encoded, signature, extra] = token.slice(isGuest ? GUEST_MARK.length + 1 : 0).split(".");
+  if (!encoded || !signature || extra !== undefined) return null;
+  const payload = isGuest ? `${GUEST_MARK}.${encoded}` : encoded;
   const signatureBytes = fromBase64Url(signature);
-  const payloadBytes = fromBase64Url(payload);
+  const payloadBytes = fromBase64Url(encoded);
   if (!signatureBytes || !payloadBytes) return null;
 
   const key = yield* importKey(secret, "verify");
@@ -46,7 +60,15 @@ export const verifyPreviewToken = Effect.fn("verifyPreviewToken")(function* (
   );
   if (!valid) return null;
 
-  const [itemId, type, number, expiresAt] = JSON.parse(new TextDecoder().decode(payloadBytes));
-  if (!isItemId(itemId) || expiresAt <= nowSeconds) return null;
-  return { itemId, target: { type, number }, expiresAt } as PreviewClaims;
+  const [itemId, type, number, expiresAt, guest] = JSON.parse(
+    new TextDecoder().decode(payloadBytes),
+  );
+  if (!isItemId(itemId) || expiresAt <= nowSeconds || isGuest !== (guest !== undefined))
+    return null;
+  return {
+    itemId,
+    target: { type, number },
+    expiresAt,
+    ...(isGuest && { guest }),
+  } as PreviewClaims;
 });

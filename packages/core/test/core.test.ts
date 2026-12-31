@@ -232,6 +232,16 @@ describe("preview tokens", () => {
       expect(await run(verifyPreviewToken(bad, "secret", 0))).toBeNull();
     }
   });
+  it("never takes one of a guest for one of the owner, or the other way round", async () => {
+    const own = await run(signPreviewToken(claims, "secret"));
+    const guest = { ...claims, guest: "9f0e" };
+    const token = await run(signPreviewToken(guest, "secret"));
+    expect(token).toMatch(/^guest\.[\w-]+\.[\w-]+$/);
+    expect(await run(verifyPreviewToken(token, "secret", 99))).toEqual(guest);
+    for (const bad of [token.slice("guest.".length), `guest.${own}`, `guest.${token}`]) {
+      expect(await run(verifyPreviewToken(bad, "secret", 0))).toBeNull();
+    }
+  });
 });
 
 describe("security headers", () => {

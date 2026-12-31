@@ -17,6 +17,10 @@
     }
   ],
   "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "keepstuff" }],
+  // Requests a minute, of each guest and of each address that signs in.
+  "ratelimits": [
+    { "name": "TRIAL_RATE", "namespace_id": "2401", "simple": { "limit": 120, "period": 60 } }
+  ],
   "vars": {
     "CONTENT_ORIGIN": "http://localhost:8787",
     "SITE_ORIGIN": "http://localhost:8788",
@@ -60,6 +64,10 @@
         }
       ],
       "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "keepstuff" }],
+      // The number only has to be another one than those of the other Workers in the account.
+      "ratelimits": [
+        { "name": "TRIAL_RATE", "namespace_id": "2401", "simple": { "limit": 120, "period": 60 } }
+      ],
       "vars": {
         "CONTENT_ORIGIN": "https://ksusercontent.ericts.com",
         "SITE_ORIGIN": "https://ks.ericts.com",

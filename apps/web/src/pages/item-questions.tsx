@@ -119,7 +119,7 @@ export function shareQuestion(
   };
 }
 
-export function deleteQuestion(item: ItemSummary): Asked {
+export function deleteQuestion(item: ItemSummary, isGuest: boolean): Asked {
   const { latestVersion } = item;
   const draft = draftAt(item);
   const versions =
@@ -140,8 +140,9 @@ export function deleteQuestion(item: ItemSummary): Asked {
           {isShared(item) && " Its link and embeds stop working right away."}
         </p>
         <p>
-          You can’t undo this here. KeepStuff keeps the files for 30 days before it removes them.
-          Backups may keep copies longer.
+          {isGuest
+            ? "You can’t undo this."
+            : "You can’t undo this here. KeepStuff keeps the files for 30 days before it removes them. Backups may keep copies longer."}
         </p>
       </>
     ),

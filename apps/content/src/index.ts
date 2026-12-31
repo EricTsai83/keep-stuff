@@ -143,19 +143,32 @@ const handleContent = Effect.fnUntraced(function* (
       });
     }
     case "preview": {
-      const now = (yield* Clock.currentTimeMillis) / 1000;
-      const claims = yield* verifyPreviewToken(route.token, env.PREVIEW_SIGNING_KEY, now);
+      const time = yield* Clock.currentTimeMillis;
+      const { token, path } = route;
+      const claims = yield* verifyPreviewToken(token, env.PREVIEW_SIGNING_KEY, time / 1000);
       if (!claims) return expired();
-      const file = yield* findPreviewFile(claims, route.path);
-      if (!file) return (yield* isDraftReplaced(claims)) ? replaced() : null;
-      return yield* serve(file, {
-        baseUrl: origins.content + prefix + previewPath(route.token),
-        frameAncestors: origins.site,
-        cacheControl: "no-store",
-        noindex: true,
+      const show = Effect.gen(function* () {
+        const file = yield* findPreviewFile(claims, path, new Date(time).toISOString());
+        if (!file) return (yield* isDraftReplaced(claims)) ? replaced() : null;
+        return yield* serve(file, {
+          baseUrl: origins.content + prefix + previewPath(token),
+          frameAncestors: origins.site,
+          cacheControl: "no-store",
+          noindex: true,
+          // Once a guest is gone, nothing of theirs should be left anywhere.
+          isCached: !claims.guest,
+        });
       });
+      return yield* claims.guest ? forGuest(claims.guest, env, show) : show;
     }
   }
+});
+
+/** The address of a preview works for everybody who has it, so how often is limited. */
+const forGuest = Effect.fnUntraced(function* (guest: string, { TRIAL_RATE }: Env, show: Answer) {
+  if (!TRIAL_RATE) return null;
+  const { success } = yield* Effect.promise(() => TRIAL_RATE.limit({ key: guest }));
+  return success ? yield* show : unavailable();
 });
 
 const redirect = (location: string) =>

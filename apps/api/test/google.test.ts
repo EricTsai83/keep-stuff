@@ -1,88 +1,13 @@
-import { applyD1Migrations } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { runHourlyMaintenance } from "@keepstuff/store";
 import { getMigrations } from "better-auth/db/migration";
-import { SignJWT } from "jose";
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
 import { optionsFor } from "../src/auth/better-auth.ts";
+import { cookiesOf, exchanged, google, signIn, start, useGoogle, WEBSITE } from "./google.ts";
 import { accessToken, inStore, ORIGIN, send } from "./helpers.ts";
 
-const google = {
-  GOOGLE_CLIENT_ID: "client.apps.googleusercontent.com",
-  GOOGLE_CLIENT_SECRET: "client-secret",
-  SIGN_IN_SECRET: "a-secret-of-this-installation-0123456789-abcdef",
-} as Partial<Env>;
-const WEBSITE = { Origin: ORIGIN, "X-KeepStuff": "1" };
-const TOKEN_ADDRESS = "https://oauth2.googleapis.com/token";
-
-type Person = { sub?: string; email?: string; email_verified?: boolean };
-/** Who chooses an account at Google next. */
-let person: Person;
-let exchanged: URLSearchParams[];
-
-beforeAll(() => applyD1Migrations(env.DB, env.MIGRATIONS));
-beforeEach(async () => {
-  person = {};
-  exchanged = [];
-  await env.DB.batch(
-    ["session", "account", "user"].map((t) => env.DB.prepare(`DELETE FROM "${t}"`)),
-  );
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-    const request = new Request(input, init);
-    if (request.url !== TOKEN_ADDRESS) throw new Error(`Asked ${request.url}`);
-    exchanged.push(new URLSearchParams(await request.text()));
-    const { sub = "g-1", email = "Owner@example.com", email_verified = true } = person;
-    const claims = {
-      sub,
-      email,
-      email_verified,
-      name: "Olivia Owner",
-      picture: "https://x.example/p",
-    };
-    const idToken = await new SignJWT(claims)
-      .setProtectedHeader({ alg: "HS256" })
-      .setIssuer("https://accounts.google.com")
-      .setAudience("client.apps.googleusercontent.com")
-      .setIssuedAt()
-      .setExpirationTime("1h")
-      .sign(new TextEncoder().encode("not checked, as it came from Google itself"));
-    return Response.json({
-      access_token: "google-access-token",
-      refresh_token: "google-refresh-token",
-      id_token: idToken,
-      expires_in: 3600,
-      token_type: "Bearer",
-      scope: "openid email",
-    });
-  });
-});
-afterEach(() => vi.restoreAllMocks());
-
-/** Every cookie that a response sets, the way a browser would send it back. */
-const cookiesOf = (response: Response) =>
-  response.headers
-    .getSetCookie()
-    .filter((cookie) => !/max-age=0/i.test(cookie))
-    .map((cookie) => cookie.split(";")[0])
-    .join("; ");
-
-const start = (to: unknown = "/settings?x=1", headers: HeadersInit = WEBSITE, overrides = google) =>
-  send("/api/auth/google", { method: "POST", headers, body: JSON.stringify({ to }) }, overrides);
-
-async function signIn(who: Person = {}, overrides = google) {
-  person = who;
-  const started = await start("/settings?x=1", WEBSITE, overrides);
-  expect(started.status).toBe(200);
-  const { url } = await started.json<{ url: string }>();
-  const state = new URL(url).searchParams.get("state");
-  const back = await send(
-    `/api/auth/callback/google?${new URLSearchParams({ code: "code", state: String(state) })}`,
-    { headers: { Cookie: cookiesOf(started) }, redirect: "manual" },
-    overrides,
-  );
-  return { back, url: new URL(url), cookie: cookiesOf(back), started };
-}
+useGoogle();
 
 const session = (headers: HeadersInit, overrides: Partial<Env> = google) =>
   send("/admin/api/session", { headers }, overrides);
@@ -418,7 +343,8 @@ it("has the tables that this version of Better Auth expects", async () => {
     secret: "a-secret-of-this-installation-0123456789-abcdef",
     clientId: "id",
     clientSecret: "secret",
-    admits: () => false,
+    refuses: async () => null,
+    begins: async () => null,
   });
   const { toBeCreated, toBeAdded } = await getMigrations(options);
   expect({ toBeCreated, toBeAdded }).toEqual({ toBeCreated: [], toBeAdded: [] });

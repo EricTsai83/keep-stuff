@@ -1,6 +1,6 @@
 import { useMatch } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ChevronDown, TriangleAlert } from "lucide-react";
+import { ChevronDown, Clock, TriangleAlert } from "lucide-react";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Logo, ThemeButton } from "./brand.tsx";
 import { ButtonAnchor, ButtonLink } from "./button-link.tsx";
@@ -57,6 +57,14 @@ const onResize = (listener: () => void) => {
   return () => removeEventListener("resize", listener);
 };
 
+const surfaceOf = (calm: boolean | undefined) => (calm ? "bg-accent" : "bg-warning-surface");
+const NoticeIcon = ({ calm, className }: { calm: boolean | undefined; className?: string }) =>
+  calm ? (
+    <Clock className={cn("size-4 shrink-0 text-muted-foreground", className)} />
+  ) : (
+    <TriangleAlert className={cn("size-4 shrink-0 text-warning", className)} />
+  );
+
 /** One problem never hides another. */
 export function SystemNotice({
   at,
@@ -85,16 +93,17 @@ export function SystemNotice({
     const height = box.current?.offsetHeight ?? 0;
     setFound({ at: now, tall: height > Math.max(64, innerHeight / 5) });
   }, [found, now]);
-  const all = shown.map(({ name, title, text }) => (
+  const all = shown.map(({ name, title, text, calm }) => (
     <div
       key={name}
       role="status"
       className={cn(
-        "flex shrink-0 gap-2.5 bg-warning-surface px-4 py-2.5 two:px-5",
+        "flex shrink-0 gap-2.5 px-4 py-2.5 two:px-5",
+        surfaceOf(calm),
         at === "top" ? "border-b" : "border-t",
       )}
     >
-      <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
+      <NoticeIcon calm={calm} className="mt-0.5" />
       <p>
         {!(tall && !several) && <strong className="font-medium">{title} </strong>}
         {text}
@@ -104,12 +113,15 @@ export function SystemNotice({
   // On a low screen several of them would leave no room for the page itself.
   const [first] = shown;
   if (!first) return null;
+  const isCalm = shown.every(({ calm }) => calm);
+  const surface = surfaceOf(isCalm);
   return (several && small) || tall ? (
     // biome-ignore lint/a11y/useKeyWithClickEvents: a key pressed on a link arrives as a click.
     <details
       className={cn(
         // Links in there have to stay clear of the line at the top.
-        "group max-h-[45%] shrink-0 scroll-pt-14 overflow-auto bg-warning-surface",
+        "group max-h-[45%] shrink-0 scroll-pt-14 overflow-auto",
+        surface,
         at === "bottom" && "sticky bottom-0 z-20 border-t small:*:static",
         at === "top" && along && "small:max-h-none small:overflow-visible small:*:static",
       )}
@@ -123,8 +135,13 @@ export function SystemNotice({
         }, 50);
       }}
     >
-      <summary className="sticky top-0 flex min-h-10 py-2 bg-warning-surface cursor-pointer list-none items-center gap-2.5 border-b px-4 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset two:px-5">
-        <TriangleAlert className="size-4 shrink-0 text-warning" />
+      <summary
+        className={cn(
+          "sticky top-0 flex min-h-10 py-2 cursor-pointer list-none items-center gap-2.5 border-b px-4 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset two:px-5",
+          surface,
+        )}
+      >
+        <NoticeIcon calm={isCalm} />
         <span className="group-open:hidden">
           {first.title.replace(/\.$/, "")}
           {several && `, and ${shown.length - 1} more`}

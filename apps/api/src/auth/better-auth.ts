@@ -1,4 +1,5 @@
 import { type BetterAuthOptions, betterAuth } from "better-auth";
+import { APIError } from "better-auth/api";
 import { SIGN_IN_PAGE, SIGN_IN_PATH } from "./paths.ts";
 
 export type SignInSettings = {
@@ -7,8 +8,10 @@ export type SignInSettings = {
   readonly secret: string;
   readonly clientId: string;
   readonly clientSecret: string;
-  /** Whether the person with this address may come in. */
-  readonly admits: (email: string) => boolean;
+  /** Why this person may not come in, or null. Google knows them by the ID. */
+  readonly refuses: (email: string, googleId: string) => Promise<string | null>;
+  /** The same once more, right before they are signed in. */
+  readonly begins: (userId: string) => Promise<string | null>;
 };
 
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
@@ -22,7 +25,8 @@ export function optionsFor({
   secret,
   clientId,
   clientSecret,
-  admits,
+  refuses,
+  begins,
 }: SignInSettings) {
   const isSecure = origin.startsWith("https:");
   return {
@@ -56,10 +60,12 @@ export function optionsFor({
     },
     user: {
       // Asked at every sign-in, before anything about a person is kept.
-      validateUserInfo: ({ user }) =>
-        user.emailVerified && user.email && admits(user.email)
-          ? undefined
-          : { error: "not_allowed" },
+      validateUserInfo: async ({ user, source }) => {
+        const googleId = source.oauth?.profile?.sub;
+        const isKnown = user.emailVerified && user.email && typeof googleId === "string";
+        const error = isKnown ? await refuses(user.email as string, googleId) : "not_allowed";
+        return error === null ? undefined : { error };
+      },
     },
     session: {
       expiresIn: SESSION_SECONDS,
@@ -76,7 +82,12 @@ export function optionsFor({
       account: { create: { before: async (account) => ({ data: { ...account, ...NO_TOKENS } }) } },
       session: {
         create: {
-          before: async (session) => ({ data: { ...session, ipAddress: null, userAgent: null } }),
+          before: async (session) => {
+            const code = await begins(session.userId);
+            // Leads back to the page for signing in, which says why.
+            if (code) throw new APIError("FORBIDDEN", { code, message: code });
+            return { data: { ...session, ipAddress: null, userAgent: null } };
+          },
         },
       },
     },

@@ -16,10 +16,16 @@ import { Caller } from "./context.ts";
 /** Runs before the input is checked, so a caller without permission learns nothing about it. */
 export const guard = Layer.succeed(Guard, (handler, { endpoint }) =>
   Effect.gen(function* () {
-    const { scopes, inMaintenance } = yield* Caller;
+    const { scopes, inMaintenance, spend } = yield* Caller;
     const rule = Context.getUnsafe(endpoint.annotations, EndpointRule);
+    // Comes first, as no other token would help either.
+    if (spend && rule.forGuests === "never") {
+      const message = "Only the owner can do that here. It works in a KeepStuff of your own";
+      return yield* new Forbidden({ message, details: { limit: "guest" } });
+    }
     if (scopes) yield* requireScope(scopes, rule.scopes);
     yield* checkMaintenance(rule.duringMaintenance, inMaintenance, scopes ?? []);
+    if (spend && rule.forGuests === "counted") yield* spend;
     return yield* Effect.mapError(handler, (error) =>
       isInputError(error) ? toInvalidInput(error.cause) : error,
     );

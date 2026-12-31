@@ -28,7 +28,7 @@ import {
 } from "../../components/ui/field.tsx";
 import { Input } from "../../components/ui/input.tsx";
 import { SCOPE_ORDER, SCOPES } from "../../library.ts";
-import { created, renewTokens } from "../../queries.ts";
+import { created, renewTokens, useGuest } from "../../queries.ts";
 
 const TAKEN = `${TOKEN_NAME_TAKEN}. Choose one that tells them apart.`;
 const DEFAULTS: Scope[] = ["read", "write", "publish"];
@@ -60,6 +60,8 @@ export function NewToken({ open, close, names }: NewTokenProps) {
   /** How many times somebody tried to leave without a copy. */
   const [asked, setAsked] = useState(0);
   const lost = !!secret && !copied;
+  const isGuest = !!useGuest();
+  const offered = isGuest ? DEFAULTS : SCOPE_ORDER;
 
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
@@ -245,7 +247,7 @@ export function NewToken({ open, close, names }: NewTokenProps) {
                 <FieldSet className="gap-3">
                   <FieldLegend variant="label">What it can do</FieldLegend>
                   <FieldError className="-mt-1.5">{problem.scopes}</FieldError>
-                  {SCOPE_ORDER.map((scope) => (
+                  {offered.map((scope) => (
                     <Field key={scope} orientation="horizontal" className="group/scope relative">
                       <Checkbox
                         id={`scope-${scope}`}
@@ -266,7 +268,7 @@ export function NewToken({ open, close, names }: NewTokenProps) {
                           {SCOPES[scope].name}
                         </FieldLabel>
                         <FieldDescription id={`scope-${scope}-note`} className="text-[0.8125rem]">
-                          {SCOPES[scope].note}
+                          {(isGuest && SCOPES[scope].forGuests) || SCOPES[scope].note}
                         </FieldDescription>
                       </FieldContent>
                     </Field>

@@ -30,10 +30,13 @@ export const writeState = (key: string, value: string | null) =>
  */
 export const REBUILD_RUN = "rebuild_run";
 export const CLEANUP_RUN = "cleanup_run";
+/** That of the guests goes on next to the owner's. */
+export const GUEST_CLEANUP_RUN = "guest_cleanup_run";
+type CleanupKey = typeof CLEANUP_RUN | typeof GUEST_CLEANUP_RUN;
 
 /** SQL that holds while a cleanup is the latest one, so that a statement can depend on it. */
-export const isLatestCleanup = (parameter: string) =>
-  `EXISTS (SELECT 1 FROM system_state WHERE key = '${CLEANUP_RUN}' AND value = ${parameter})`;
+export const isLatestCleanup = (parameter: string, key: CleanupKey = CLEANUP_RUN) =>
+  `EXISTS (SELECT 1 FROM system_state WHERE key = '${key}' AND value = ${parameter})`;
 
 export const startCleanup = (cleanup: string) => writeState(CLEANUP_RUN, cleanup);
 
@@ -47,7 +50,7 @@ export const confirmRebuild = Effect.fn("confirmRebuild")(function* (rebuild: st
 
 /** Runs all statements in one transaction, unless another run has taken the place of this one. */
 const batchOfRun = <Row extends object>(
-  key: typeof REBUILD_RUN | typeof CLEANUP_RUN,
+  key: typeof REBUILD_RUN | CleanupKey,
   id: string,
   statements: readonly Statement[],
 ) =>
@@ -76,12 +79,18 @@ export const rebuildBatch = <Row extends object = object>(
   );
 
 /** The same for what a cleanup erases from D1 or finds out. */
-export const cleanupBatch = (cleanup: string, statements: readonly Statement[]) =>
-  batchOfRun(CLEANUP_RUN, cleanup, statements).pipe(Effect.tapError(() => confirmCleanup(cleanup)));
+export const cleanupBatch = (
+  cleanup: string,
+  statements: readonly Statement[],
+  key: CleanupKey = CLEANUP_RUN,
+) => batchOfRun(key, cleanup, statements).pipe(Effect.tapError(() => confirmCleanup(cleanup, key)));
 
 /** Comes right before anything is erased from R2, where no statement can check it. */
-export const confirmCleanup = Effect.fn("confirmCleanup")(function* (cleanup: string) {
-  if ((yield* readState(CLEANUP_RUN)) === cleanup) return;
+export const confirmCleanup = Effect.fn("confirmCleanup")(function* (
+  cleanup: string,
+  key: CleanupKey = CLEANUP_RUN,
+) {
+  if ((yield* readState(key)) === cleanup) return;
   return yield* new StoreFault({
     message: "The database was restored or rebuilt while the cleanup was running",
   });

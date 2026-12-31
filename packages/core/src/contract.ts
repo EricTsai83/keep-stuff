@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import { SCOPES, VISIBILITIES } from "./access.ts";
 import { isItemId } from "./ids.ts";
-import { LIMITS } from "./limits.ts";
+import { LIMITS, TRIAL } from "./limits.ts";
 import { siteMediaType } from "./media-types.ts";
 import { ENTRY_FILE, FILE_KINDS, findPathConflict, pathProblem } from "./paths.ts";
 import { tokenNameKey } from "./token-names.ts";
@@ -176,6 +176,21 @@ export const CreateTokenInput = Schema.Struct({
     ),
     (scopes) => [...new Set(scopes)],
   ),
+});
+/** What is left out stays as it is. */
+export const SetTrialsInput = Schema.Struct({
+  isOpen: Schema.optionalKey(Schema.Boolean),
+  /** How many people may try it at the same time. */
+  seats: Schema.optionalKey(
+    Position.check(
+      Schema.makeFilter(
+        (seats) => seats <= TRIAL.mostSeats || `must be at most ${TRIAL.mostSeats}`,
+      ),
+    ),
+  ),
+});
+export const EndTrialsInput = Schema.Struct({
+  ids: Schema.Array(Schema.String).check(atMost(TRIAL.mostSeats)),
 });
 export const ListItemsInput = Schema.Struct({
   query: optionally(text(0, 200), ""),
@@ -419,8 +434,39 @@ export const Done = Schema.Struct({ ok: Ok });
 /** With Google in KeepStuff itself, or with Cloudflare Access in front of it. */
 export const SignIn = Schema.Literals(["google", "access"]);
 export type SignIn = typeof SignIn.Type;
-export const OwnerSession = Schema.Struct({ ok: Ok, signIn: SignIn });
+export const OwnerSession = Schema.Struct({
+  ok: Ok,
+  signIn: SignIn,
+  /** Without it, this is the owner. A trial ends, and for a member `endsAt` is null. */
+  guest: Schema.optional(Schema.Struct({ id: Schema.String, endsAt: NullableString })),
+});
 export type OwnerSession = typeof OwnerSession.Type;
+
+/** Whether somebody new can try KeepStuff right now. */
+const TRIAL_STATES = ["open", "full", "closed"] as const;
+export type TrialState = (typeof TRIAL_STATES)[number];
+/** The same for somebody in particular, whose trial may be running already, or over. */
+export type TrialAdmission = TrialState | "running" | "over";
+/** For the pages that say so to people who are not signed in. */
+export type TrialNotice = { readonly state: TrialState };
+
+const TrialSummary = Schema.Struct({
+  id: Schema.String,
+  email: Schema.String,
+  startedAt: Schema.String,
+  endsAt: Schema.String,
+  pages: Schema.Int,
+  uploadedBytes: Schema.Int,
+});
+export type TrialSummary = typeof TrialSummary.Type;
+/** What the owner sees. Trials are not available without the sign-in with Google. */
+export const TrialsStatus = Schema.Struct({
+  isAvailable: Schema.Boolean,
+  isOpen: Schema.Boolean,
+  seats: Schema.Int,
+  trials: Schema.Array(TrialSummary),
+});
+export type TrialsStatus = typeof TrialsStatus.Type;
 
 export const ApiTokenSummary = Schema.Struct({
   id: Schema.String,

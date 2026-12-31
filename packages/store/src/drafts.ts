@@ -8,8 +8,23 @@ import {
 } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
 import { batch, first, type Statement } from "./database.ts";
-import { assertFilesReady, type FileRow, fileRows, filesParameter, toStoredFile } from "./files.ts";
-import { type Actor, explainFailure, findItemState, getItemState, now } from "./state.ts";
+import {
+  assertFilesReady,
+  type FileRow,
+  fileRows,
+  filesParameter,
+  toStoredFile,
+  usable,
+} from "./files.ts";
+import {
+  type Actor,
+  explainFailure,
+  findItemState,
+  getItemState,
+  now,
+  requireRoom,
+} from "./state.ts";
+import { CurrentTerms } from "./terms.ts";
 
 type DraftRow = {
   revision: number;
@@ -38,7 +53,7 @@ export const saveDraft = Effect.fn("saveDraft")(function* (
     const item = yield* findItemState(actor, itemId);
     const current = item?.draft_revision ?? 0;
     if (current === expectedRevision + 1) {
-      const draft = yield* first<DraftRow>(...selectDraft(itemId));
+      const draft = yield* first<DraftRow>(...selectDraft(actor, itemId));
       // An import may bring the same content from another time, which can mean something else.
       if (
         draft?.fingerprint === contentFingerprint &&
@@ -55,6 +70,7 @@ export const saveDraft = Effect.fn("saveDraft")(function* (
         details: { currentRevision: current },
       });
     }
+    if (!item) yield* requireRoom(actor);
     yield* assertFilesReady(content.files);
     return null;
   });
@@ -62,10 +78,12 @@ export const saveDraft = Effect.fn("saveDraft")(function* (
   const earlierResult = yield* checkState;
   if (earlierResult) return earlierResult;
 
+  const terms = yield* CurrentTerms;
+  const own = usable(terms, "?3");
   const revision = expectedRevision + 1;
   const updatedAt = savedAt ?? (yield* now);
   return yield* batch([
-    insertItem(actor, itemId, updatedAt),
+    insertItem(actor, itemId, updatedAt, terms.pages),
     ["DELETE FROM draft_files WHERE item_id = ?1", itemId],
     ["DELETE FROM drafts WHERE item_id = ?1", itemId],
     // The subquery is NULL when the revision is stale, which fails NOT NULL and rolls back.
@@ -91,9 +109,10 @@ export const saveDraft = Effect.fn("saveDraft")(function* (
     ],
     [
       `INSERT INTO draft_files (item_id, kind, path, sha256, media_type)
-       SELECT ?1, kind, path, sha256, media_type FROM (${fileRows("?2")})`,
+       SELECT ?1, kind, path, sha256, media_type FROM (${fileRows("?2", own)})`,
       itemId,
       filesParameter(content.files),
+      ...own.values,
     ],
     [
       "UPDATE items SET draft_revision = ?2, updated_at = MAX(updated_at, ?3) WHERE id = ?1",
@@ -104,28 +123,39 @@ export const saveDraft = Effect.fn("saveDraft")(function* (
   ]).pipe(Effect.as({ revision, updatedAt }), explainFailure(checkState));
 });
 
-/** Creates the item on its first save or publish. */
-export const insertItem = (actor: Actor, itemId: string, at: string): Statement => [
+/** Creates the item on its first save or publish, unless there are as many as there may be. */
+export const insertItem = (
+  actor: Actor,
+  itemId: string,
+  at: string,
+  most: number | null,
+): Statement => [
   `INSERT INTO items (id, workspace_id, created_by, created_at, updated_at)
-   VALUES (?1, ?2, ?3, ?4, ?4) ON CONFLICT (id) DO NOTHING`,
+   SELECT ?1, ?2, ?3, ?4, ?4
+   WHERE ?5 IS NULL
+     OR (SELECT COUNT(*) FROM items WHERE workspace_id = ?2 AND deleted_at IS NULL) < ?5
+   ON CONFLICT (id) DO NOTHING`,
   itemId,
   actor.workspaceId,
   actor.name,
   at,
+  most,
 ];
 
-const selectDraft = (itemId: string): Statement => [
+/** Asks for the workspace as well: once a guest is gone, somebody else may use the ID. */
+const selectDraft = (actor: Actor, itemId: string): Statement => [
   `SELECT revision, base_version, title, summary, tags, fingerprint, updated_at, updated_by,
           changes_tags
-   FROM drafts WHERE item_id = ?1`,
+   FROM drafts WHERE item_id = ?1 AND workspace_id = ?2`,
   itemId,
+  actor.workspaceId,
 ];
 
 export const getDraft = Effect.fn("getDraft")(function* (actor: Actor, itemId: string) {
   yield* getItemState(actor, itemId);
   // Read at once, or a save in between would mix the title of one revision with the files of another.
   const [drafts, files] = yield* batch([
-    selectDraft(itemId),
+    selectDraft(actor, itemId),
     [
       `SELECT f.kind, f.path, f.sha256, b.size, f.media_type
        FROM draft_files f JOIN blobs b ON b.sha256 = f.sha256

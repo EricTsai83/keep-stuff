@@ -7,14 +7,8 @@ import { Line } from "../../components/placeholder.tsx";
 import { useSystem } from "../../queries.ts";
 import { moment } from "../../time.ts";
 import { Section } from "./section.tsx";
+import { size } from "./size.ts";
 
-/** Sizes as people read them. Files of deleted pages stay for 30 days and count as well. */
-const size = (bytes: number) =>
-  bytes < 1_000_000
-    ? `${Math.ceil(bytes / 1000)} kB`
-    : bytes < 1_000_000_000
-      ? `${(bytes / 1_000_000).toFixed(1)} MB`
-      : `${(bytes / 1_000_000_000).toFixed(1)} GB`;
 const at = (iso: string | null) => (iso ? moment(iso) : "Not yet");
 
 export function System() {
@@ -26,6 +20,7 @@ export function System() {
   const facts = [
     ["Items", data?.items],
     ["Versions", data?.versions],
+    // Files of deleted pages stay for 30 days and count as well.
     ["Storage used", data && size(data.storedBytes)],
     ["Last backup", data && at(data.lastBackupAt)],
     ["Last hourly check", data && at(data.lastMaintenanceAt)],
