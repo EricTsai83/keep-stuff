@@ -65,6 +65,7 @@ export function TagEditor({ item, known, close }: Props) {
   const field = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const buttons = useRef<HTMLDivElement>(null);
+  const highlighted = useRef(false);
   useEffect(() => {
     input.current?.focus();
   }, []);
@@ -77,15 +78,17 @@ export function TagEditor({ item, known, close }: Props) {
   }, [problem, chosen.length]);
   /** Below the text the list covers the buttons, so it only goes there if there is no other way. */
   const [isAbove, setAbove] = useState(true);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the window may have changed meanwhile.
   useLayoutEffect(() => {
     const room = () => input.current?.getBoundingClientRect().top ?? 0;
     if (!isOpen) return;
     if (room() < ROOM) {
-      buttons.current?.scrollIntoView({ block: "end" });
+      form.current?.closest("[data-scroll]")?.scrollBy(0, room() - ROOM);
+      buttons.current?.scrollIntoView({ block: "nearest" });
       input.current?.scrollIntoView({ block: "nearest" });
     }
     setAbove(room() >= ROOM / 2);
-  }, [isOpen]);
+  }, [isOpen, text]);
   const typed = asTag(text);
   const left = isFull(chosen) ? [] : choices(known, chosen, typed);
 
@@ -173,6 +176,9 @@ export function TagEditor({ item, known, close }: Props) {
           setText(next);
           if (problem === TOO_MANY) setProblem(null);
         }}
+        onItemHighlighted={(tag) => {
+          highlighted.current = tag !== undefined;
+        }}
         open={isOpen}
         onOpenChange={setOpen}
       >
@@ -219,6 +225,16 @@ export function TagEditor({ item, known, close }: Props) {
               if (isComposing(event) || (event.key === "Escape" && !isOpen)) {
                 event.preventBaseUIHandler();
                 return;
+              }
+              const isChoosing = isOpen && typed !== "" && left[0] !== undefined;
+              if (event.key === "Enter" && isChoosing && !highlighted.current) {
+                // The pointer was over the list and left it. It would save what is half typed.
+                event.preventBaseUIHandler();
+                event.preventDefault();
+                setChosen([...chosen, left[0] as string]);
+                setText("");
+                setProblem(null);
+                setOpen(false);
               }
               if (event.key === "Enter" && chosen.includes(typed)) {
                 // It is there already, and nobody who types a tag wants to be done yet.

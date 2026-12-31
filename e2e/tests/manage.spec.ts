@@ -1590,14 +1590,17 @@ test("choosing tags leaves the way to the buttons free, and the first tag is the
   await page.setViewportSize({ width: 1280, height: 720 });
   // In high contrast, a browser has its own colors for what was found.
   await page.emulateMedia({ forcedColors: "active", colorScheme: "dark" });
-  const colors = await page
-    .getByRole("option")
-    .first()
-    .evaluate((option) =>
-      [option, option.querySelector("mark")].map((it) => it && getComputedStyle(it).color),
-    );
-  expect(colors[1]).toBe(colors[0]);
+  const mark = page.getByRole("option").first().locator("mark");
+  await expect(mark).toHaveCSS("color", "rgb(255, 255, 255)");
   await page.emulateMedia({ forcedColors: null, colorScheme: null });
+  // A pointer that only passes over the list changes nothing about "Enter".
+  await page.getByRole("option").nth(2).hover();
+  await field.hover();
+  await expect(page.locator("[role=option][data-highlighted]")).toHaveCount(0);
+  await field.press("Enter");
+  await expect(chips).toHaveCount(2);
+  await expect(chips.last()).toHaveAttribute("aria-label", `Remove ${word}er`);
+  await chips.last().click();
   // It is there already, so no other one takes its place.
   await field.fill(word);
   await field.press("Enter");
