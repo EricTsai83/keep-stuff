@@ -4,7 +4,6 @@ import {
   type ItemSummary,
   PREVIEW_LIFETIME_SECONDS,
   type PreviewTarget,
-  type RestoreResult,
   type ShareResult,
 } from "@keepstuff/core";
 import { QueryClient, queryOptions, usePrefetchQuery, useQuery } from "@tanstack/react-query";
@@ -222,14 +221,27 @@ export function shared(result: ShareResult) {
   return stands;
 }
 
-/** Writes down what a restored version has changed, as in `shared`. */
-export function restored({ item }: RestoreResult) {
-  queryClient.setQueryData<ItemDetail>(["item", item.id], (known) => {
-    if (!known) return item;
-    const [older, newer] = known.updatedAt > item.updatedAt ? [item, known] : [known, item];
-    return { ...newest(older, newer), versions: together(older, newer).versions ?? [] };
-  });
-  learnRow(item);
+/** Whether `one` is the later state. Changing the tags does not count as an update of the page. */
+function isLater(one: ItemDetail, other: ItemDetail) {
+  if (one.updatedAt !== other.updatedAt) return one.updatedAt > other.updatedAt;
+  const [its, others] = [one.tagsRecord?.changedAt ?? "", other.tagsRecord?.changedAt ?? ""];
+  // As long as there is only a draft, that is what the tags belong to.
+  return its === others ? one.draftRevision > other.draftRevision : its > others;
+}
+
+/** Writes down how an item is after a change, as in `shared`. The answers may come in any order. */
+export async function changed({ item }: { item: ItemDetail }) {
+  // An answer that is still on its way may be from before, also if nobody looks at the item any more.
+  await queryClient.cancelQueries({ queryKey: ["item", item.id] });
+  const known = queryClient.getQueryData<ItemDetail>(["item", item.id]);
+  const [older, newer] = known && isLater(known, item) ? [item, known] : [known ?? item, item];
+  const now = {
+    ...newer,
+    ...newest(older, newer),
+    versions: together(older, newer).versions ?? [],
+  };
+  queryClient.setQueryData<ItemDetail>(["item", item.id], now);
+  learnRow(now);
   refresh();
 }
 

@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { api } from "../api.ts";
 import type { Question } from "../components/confirm.tsx";
 import { draftAt, isShared, VISIBILITY } from "../library.ts";
-import { restored, shared } from "../queries.ts";
+import { changed, shared } from "../queries.ts";
 import { inline, moment } from "../time.ts";
 
 /** What to ask, and what to do after a yes. Where the focus goes is up to the page that asks. */
@@ -38,7 +38,7 @@ export function restoreQuestion(item: ItemSummary, old: VersionSummary): Asked {
     ),
     confirm: `Publish as v${next}`,
     busy: "Publishing…",
-    act: async () => restored(await api.restoreVersion(item.id, old.version, item)),
+    act: async () => changed(await api.restoreVersion(item.id, old.version, item)),
   };
 }
 

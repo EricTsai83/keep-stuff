@@ -261,6 +261,9 @@
 [data-sonner-toast] [data-title] {
   @apply line-clamp-2;
 }
+[data-sonner-toast] [data-description] {
+  @apply line-clamp-1;
+}
 
 /* The library's own button is the only one in the interface that is black or white. */
 [data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-button] {
@@ -297,6 +300,10 @@
   [role="menu"],
   [role="listbox"] {
     outline: 1px solid CanvasText !important;
+  }
+  [role="option"][data-highlighted] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
   :focus-visible {
     outline: 3px solid CanvasText !important;

@@ -696,6 +696,7 @@ export function Library() {
               tag={narrow ? undefined : tag}
               // Of all items, so not next to the numbers of what is looked for.
               uses={text || filter !== ALL ? null : uses}
+              allTags={uses}
               onTag={pickTag}
               remove={() => {
                 const at = found.findIndex((item) => item.id === selected.id);
