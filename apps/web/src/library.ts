@@ -99,3 +99,38 @@ export function matches(item: ItemSummary, query: string): boolean {
   const drafted = draft ? [draft.title, draft.summary, ...draft.tags] : [];
   return hasWords([title, summary, ...tags, id, ...state, ...drafted], query);
 }
+
+type Tagged = Pick<ItemSummary, "tags" | "draft">;
+/** Those that nobody sees before the draft is published. */
+export const draftTagsOf = ({ tags, draft }: Tagged) =>
+  (draft?.tags ?? []).filter((tag) => !tags.includes(tag));
+/** Both, as in the search. */
+export const tagsIn = (item: Tagged) => [...item.tags, ...draftTagsOf(item)];
+
+const { compare } = new Intl.Collator(undefined, { numeric: true });
+/** So that "v2" comes before "v10". Always the same way round, also for "v2" and "v02". */
+export const byName = (a: string, b: string) => compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * The tags of all items, the most used first, with how many of those that fit have each. They keep
+ * their order whatever is looked for. The chosen one stays, so that it can be let go.
+ */
+export function tagsOf(
+  items: readonly ItemSummary[],
+  fits: (item: ItemSummary) => boolean | undefined,
+  chosen: string | null,
+): [tag: string, count: number][] {
+  const uses = new Map<string, { all: number; fitting: number }>();
+  if (chosen !== null) uses.set(chosen, { all: 0, fitting: 0 });
+  for (const item of items) {
+    const isFitting = fits(item);
+    for (const tag of tagsIn(item)) {
+      const use = uses.get(tag) ?? { all: 0, fitting: 0 };
+      uses.set(tag, { all: use.all + 1, fitting: use.fitting + (isFitting ? 1 : 0) });
+    }
+  }
+  return [...uses]
+    .filter(([tag, { fitting }]) => fitting > 0 || tag === chosen)
+    .sort(([a, one], [b, other]) => other.all - one.all || byName(a, b))
+    .map(([tag, { fitting }]) => [tag, fitting]);
+}
