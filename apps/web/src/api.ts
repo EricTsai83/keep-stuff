@@ -5,6 +5,7 @@ import type {
   ItemDetail,
   ItemPage,
   ItemSummary,
+  OwnerSession,
   PreviewTarget,
   RebuildStep,
   RestoreResult,
@@ -96,7 +97,33 @@ const sharingOf = ({ sharingRevision, visibility }: ItemSummary) => ({
   visibility,
 });
 
+/**
+ * Asks for the way to Google, which comes back to a page of this site. This is not part of the
+ * API of the pages, because nobody is signed in yet.
+ */
+export async function startSignIn(to: string): Promise<string> {
+  const response = await visitSignIn("google", { to });
+  const { url } = (await response.json()) as { url: string };
+  return url;
+}
+export const signOut = () => visitSignIn("sign-out", {});
+
+async function visitSignIn(path: string, body: object): Promise<Response> {
+  const response = await fetch(`/api/auth/${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-KeepStuff": "1" },
+    body: JSON.stringify(body),
+    redirect: "manual",
+  }).catch(() => null);
+  if (response?.ok) return response;
+  if (response?.status === 404) {
+    throw new Error("Signing in with Google isn’t set up on this site.");
+  }
+  throw new ApiError(response && response.status < 500 ? "INTERNAL" : "UNAVAILABLE");
+}
+
 export const api = {
+  getSession: () => request<OwnerSession>("GET", "/session"),
   /** The whole library. The order by ID stays the same while items change, so none is skipped. */
   listItems: async (signal: AbortSignal) => {
     const items: ItemSummary[] = [];

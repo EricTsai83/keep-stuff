@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { managePolicy } from "@keepstuff/core";
+import { type ErrorBody, managePolicy } from "@keepstuff/core";
 import { createMiddleware } from "@tanstack/react-start";
 import { ask } from "./services.ts";
 
@@ -9,15 +9,45 @@ import { ask } from "./services.ts";
  */
 export const ownerOnly = createMiddleware().server(async ({ request, next, context }) => {
   const headers = new Headers();
-  const assertion = request.headers.get("Cf-Access-Jwt-Assertion");
-  if (assertion) headers.set("Cf-Access-Jwt-Assertion", assertion);
+  // Either of them may say who it is.
+  for (const name of ["Cf-Access-Jwt-Assertion", "Cookie"]) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
   const session = new Request(new URL("/admin/api/session", request.url), { headers });
   const answer = await ask(env.API, session);
+  if (answer.status === 401) return (await toSignIn(answer, request)) ?? answer;
   if (!answer.ok) return answer;
 
   const result = await next();
-  const { headers: own } = result.response;
-  own.set("Content-Security-Policy", managePolicy(env.CONTENT_ORIGIN, context.nonce));
-  own.set("Cache-Control", "private, no-cache");
+  keepPrivate(result.response.headers, context.nonce);
   return result;
 });
+
+/** For the page where the owner signs in. Another site must not show it as its own. */
+export const neverFramed = createMiddleware().server(async ({ next, context }) => {
+  const result = await next();
+  keepPrivate(result.response.headers, context.nonce);
+  return result;
+});
+
+function keepPrivate(headers: Headers, nonce: string) {
+  headers.set("Content-Security-Policy", managePolicy(env.CONTENT_ORIGIN, nonce));
+  headers.set("Cache-Control", "private, no-cache");
+}
+
+/** Leads to the page that the API Worker names, if there is one, and from there back to here. */
+async function toSignIn(answer: Response, request: Request): Promise<Response | null> {
+  const body = (await answer
+    .clone()
+    .json()
+    .catch(() => null)) as Partial<ErrorBody> | null;
+  const page = body?.error?.details?.signInPage;
+  if (typeof page !== "string") return null;
+  const { pathname, search } = new URL(request.url);
+  const location = `${page}?${new URLSearchParams({ to: pathname + search })}`;
+  return new Response(null, {
+    status: 302,
+    headers: { Location: location, "Cache-Control": "no-store" },
+  });
+}

@@ -13,6 +13,7 @@
     "cli:install": "node scripts/install-cli.ts",
     "dev": "node scripts/dev.ts",
     "format": "biome check --write .",
+    "google": "node scripts/google.ts",
     "lint": "biome check .",
     "release": "node scripts/release.ts",
     "secrets": "node scripts/secrets.ts",

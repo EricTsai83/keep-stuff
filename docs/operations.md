@@ -60,7 +60,7 @@ pnpm wrangler r2 bucket create keepstuff --location apac
 
 少加一個路徑，讀者會看到登入頁。多加了路徑，API Worker 仍會自己驗證登入，不會因此對外開放。
 
-**用 Google 登入（選用）**
+**在 Cloudflare Access 用 Google 登入（選用）**
 
 預設每次登入都要收信箱驗證碼。加上 [Google 登入](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/google/)後，兩種方式可以並存，驗證碼當作備用。一般 Google 帳號即可，不需要 Workspace。
 
@@ -80,6 +80,19 @@ pnpm wrangler r2 bucket create keepstuff --location apac
 **Google 帳號的 Email 必須與政策、`OWNER_EMAIL` 相同**，因為 KeepStuff 只接受一個 Email。要換成另一個 Email 時，先更新政策，再執行 `pnpm run secrets`。這也會更換預覽金鑰，開啟中的預覽會失效，作品不受影響。
 
 **減少登入次數：** 在 **Access controls → Access settings** 把 [global session duration](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/) 從預設的 24 小時延長，最多一個月。這會套用到同一個團隊的所有 Access 應用程式。只延長應用程式自己的 Session Duration 沒有效果。
+
+**KeepStuff 自己的 Google 登入（選用）**
+
+KeepStuff 也能自己處理 Google 登入，為日後開放其他人試用而準備。**目前仍要保留 Access。** Access 擋在網站前面，所以一定要先通過它，才到得了 KeepStuff 的登入頁。KeepStuff 收到請求後，則只要其中一個登入有效就會放行，因此平常不必再登入一次 Google。沒有設定時，一切照舊。
+
+1. 在 Google Cloud 的「用戶端」新增一個「網頁應用程式」。可以和上面用同一個專案，但用戶端要分開，已授權的重新導向 URI 填 `https://ks.ericts.com/api/auth/callback/google`。
+2. 完成第 4 節的部署後，執行 `pnpm run google`，貼上用戶端 ID 與密鑰。不需要重新部署。
+3. 開啟 `https://ks.ericts.com/sign-in`，按 Continue with Google。
+4. 到 Settings 最下方，看到 Sign-in 與 Sign out 就代表成功。只用 Access 登入時不會顯示這一段。
+
+只有 `OWNER_EMAIL` 能登入，其他人的資料不會留下。登入維持 30 天，資料庫只存 Email 與 Google 帳號代號，不存姓名、頭像、IP 或 Google 的權杖。
+
+**要讓所有瀏覽器立刻登出**，或懷疑密鑰外洩時，再執行一次 `pnpm run google`。它會更換簽章金鑰，原本的登入全部失效。如果外洩的是 Google 用戶端密鑰，要先在 Google Cloud 新增一組並停用舊的，再貼上新的。
 
 ## 4. 填入設定並部署
 
@@ -198,7 +211,7 @@ keepstuff export --out ~/Backups/keepstuff
 2. 在 `apps/api` 執行 `pnpm wrangler d1 time-travel restore DB --env production --timestamp=<時間>`。Cloudflare 會選擇指定時間之前的還原點，可能早好幾分鐘。這段差距裡已發布的版本、分享與刪除會由第 4 步補回，草稿則會遺失。若 D1 已遺失，改為建立新的 D1 並更新 `database_id`。
 3. **再執行一次 `pnpm release --maintenance`**，補上還原時間點之後的資料表變更。少了這一步，Settings 可能無法顯示系統狀態。
 4. 開啟管理介面的 Settings，按 Start rebuild。它會依序套用 token 撤銷、刪除、版本與分享紀錄，再檢查檔案。
-5. 顯示 no files are missing 後，依「重新開放前的檢查」確認，再執行 `pnpm release`。缺少檔案時先做 C。草稿不在備份紀錄內，重建不會提示缺少。D1 曾經遺失時，也要在開放前依 C 匯入異地備份，否則草稿的檔案之後會被清理。
+5. 顯示 no files are missing 後，依「重新開放前的檢查」確認，再執行 `pnpm release`。有使用 KeepStuff 自己的 Google 登入時，在 `pnpm release` 之前先執行 `pnpm run google`，因為還原會讓已登出的瀏覽器恢復登入。缺少檔案時先做 C。草稿不在備份紀錄內，重建不會提示缺少。D1 曾經遺失時，也要在開放前依 C 匯入異地備份，否則草稿的檔案之後會被清理。
 
 網站關閉後若沒有重建過，`pnpm release` 會拒絕重新開放，因為已停止分享的作品可能重新公開。確定沒有還原任何資料時，才用 `pnpm release --without-rebuild` 略過。
 
@@ -276,7 +289,7 @@ keepstuff export --out ~/Backups/keepstuff
 - API Worker 的紀錄在 Cloudflare 後台的 Workers Logs。每次寫入都有一筆 `write`，包含操作、作品與 token 名稱。三個 Worker 都不記錄共同連結的網址，因為連結本身就是存取權限。
 - 每小時的排程補寫備份紀錄。每天 03:30（台北時間）清除刪除滿 30 天的作品，以及超過 24 小時且沒有任何版本或草稿使用的檔案。Settings 會顯示上次執行的時間，停止超過 3 小時或清理失敗時會警告。
 - 每小時的排程也會核對資料庫與備份紀錄。資料庫比較舊時會警告，每日清理也不會執行，因為無法判斷哪些檔案還有用。依第 7 節 A 重建。
-- 程式出錯時，可用 `pnpm wrangler rollback --env production` 回到上一版。這不會還原資料庫。
+- 程式出錯時，可用 `pnpm wrangler rollback --env production` 回到上一版。這不會還原資料庫。密鑰可能一起回到當時的值，所以有使用 KeepStuff 自己的 Google 登入時，再執行一次 `pnpm run google`。
 
 ## 9. 自動部署（選用）
 

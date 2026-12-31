@@ -54,8 +54,8 @@ Git 仍用來管理 KeepStuff **工具本身的程式碼**，使用者的作品�
 ```mermaid
 flowchart TD
     A["作者與 AI Agent"] -->|"CLI + token"| P["API Worker：唯一能寫入"]
-    U["作者的瀏覽器"] -->|"Cloudflare Access 登入"| W["網站 Worker：畫面，沒有資料"]
-    U -->|"/admin/api：Access 登入"| P
+    U["作者的瀏覽器"] -->|"Cloudflare Access 登入，或 Google 登入"| W["網站 Worker：畫面，沒有資料"]
+    U -->|"/admin/api：同一個登入"| P
     W -->|"確認登入"| P
     P -->|"作品、版本、草稿"| D[("D1")]
     P -->|"檔案、重建紀錄"| R[("R2 私有 bucket")]
@@ -339,6 +339,8 @@ keepstuff skill install                               # 安裝或更新 Agent Sk
 | `POST /admin/api/items/{id}/previews`                           | 產生臨時預覽網址                       | 只限管理介面登入                |
 | `DELETE /admin/api/items/{id}`                                  | 刪除作品                               | 只限管理介面登入                |
 | `POST`、`DELETE /admin/api/tokens`                              | 建立、撤銷 token                       | 只限管理介面登入                |
+| `POST /api/auth/google`、`GET /api/auth/callback/google`        | 開始 Google 登入，以及從 Google 返回   | 公開，只接受擁有者的帳號        |
+| `POST /api/auth/sign-out`                                       | 登出                                   | 只接受網站送出的請求            |
 | `GET /admin/api/system`、`POST /admin/api/system/rebuild`       | 系統狀態，以及在維護模式中重播紀錄     | 只限管理介面登入                |
 
 | 錯誤碼                               | HTTP         | Agent 應該怎麼做                                   |
@@ -521,6 +523,13 @@ base-uri 'none'; form-action 'none'; frame-ancestors https:
 ### 9.4 管理端
 
 - **登入。** `ks.ericts.com` 由 Cloudflare Access 保護，只允許作者的帳號。例外是使用 token 的 `/api/v1`，以及開放給讀者的 `/a`、`/explore` 與 `/_keepstuff`。API Worker 仍要[驗證 `Cf-Access-Jwt-Assertion`](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/) 的簽章、`aud`、`iss` 與期限。
+- **Google 登入。** KeepStuff 也能自己處理 Google 登入，由 [Better Auth](https://www.better-auth.com/) 執行，是選用功能。API 只要求 Access 或 Google 其中一個登入有效。Access 仍在網站前面時，請求還是要先通過它。
+  - 只開放三個動作：開始登入、從 Google 返回、登出。Better Auth 的其他端點都是 404。
+  - 每次登入都先檢查 Email 已驗證且等於 `OWNER_EMAIL`，才寫入資料庫。之後每個請求也會再比對一次。
+  - 登入狀態存在 D1，刪除後下一次請求就失效。Cookie 內的代碼有簽章，只拿到資料庫不能登入。Cookie 使用 `__Host-` 前綴，只屬於網站，作品的主機名稱收不到也不能覆寫。
+  - 前往 Google 途中的狀態加密存在瀏覽器，所以陌生人按登入不會寫入資料庫。
+  - 它的四個資料表由 Better Auth 自己讀寫，是「SQL 集中在 `packages/store`」的例外。以後升級或加外掛時不必改寫它的查詢。測試會確認資料表符合安裝的版本。
+  - 程式在需要登入時才載入，CLI 與讀者的請求不受影響。
 - **Token。** `/api/v1/*` 使用隨機 token，D1 只存雜湊。每個 Agent 或裝置使用不同 token，可單獨撤銷。CLI 將 token 存在作業系統的憑證庫，CI 則使用秘密設定。
 - **跨站請求。** 管理端的寫入要求檢查 `Origin` 並要求自訂標頭，不開放 CORS。
 - **禁止嵌入。** 管理介面設定 `frame-ancestors 'none'`，作品預覽只透過 `ksusercontent.ericts.com` 的沙箱 iframe。

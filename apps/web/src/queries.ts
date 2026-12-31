@@ -42,6 +42,8 @@ export const useItem = (id: string | null) =>
     enabled: id !== null,
   });
 
+export const useSession = () => useQuery({ queryKey: ["session"], queryFn: api.getSession });
+
 export const useTokens = () => useQuery({ queryKey: ["tokens"], queryFn: api.listTokens });
 
 const SYSTEM = queryOptions({

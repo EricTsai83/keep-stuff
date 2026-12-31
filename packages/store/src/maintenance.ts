@@ -63,6 +63,9 @@ export const runHourlyMaintenance = Effect.fn("runHourlyMaintenance")(function* 
     const { cleanupProblem } = yield* getMaintenanceState();
     if (cleanupProblem === "DATABASE_BEHIND") yield* clearCleanupProblem;
   }
+  // Better Auth only forgets a session when somebody still comes with it. Nothing depends on this,
+  // so it is last.
+  yield* run(`DELETE FROM "session" WHERE "expiresAt" < ?1`, yield* now);
   return { failed, state };
 });
 

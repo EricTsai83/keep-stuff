@@ -365,6 +365,12 @@ export const DeleteItemResult = Schema.Struct({
 export const PreviewResult = Schema.Struct({ url: Schema.String, expiresAt: Schema.String });
 export const Done = Schema.Struct({ ok: Ok });
 
+/** With Google in KeepStuff itself, or with Cloudflare Access in front of it. */
+export const SignIn = Schema.Literals(["google", "access"]);
+export type SignIn = typeof SignIn.Type;
+export const OwnerSession = Schema.Struct({ ok: Ok, signIn: SignIn });
+export type OwnerSession = typeof OwnerSession.Type;
+
 export const ApiTokenSummary = Schema.Struct({
   id: Schema.String,
   name: Schema.String,

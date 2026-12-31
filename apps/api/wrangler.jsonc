@@ -24,8 +24,17 @@
     "ACCESS_AUD": "",
     "MAINTENANCE": "false"
   },
-  // OWNER_EMAIL is a secret only to keep a personal address out of the repository.
-  "secrets": { "required": ["PREVIEW_SIGNING_KEY", "OWNER_EMAIL"] },
+  // OWNER_EMAIL is a secret only to keep a personal address out of the repository. The others are for
+  // signing in with Google. They may stay empty, and nobody has to set them in production.
+  "secrets": {
+    "required": [
+      "PREVIEW_SIGNING_KEY",
+      "OWNER_EMAIL",
+      "GOOGLE_CLIENT_ID",
+      "GOOGLE_CLIENT_SECRET",
+      "SIGN_IN_SECRET"
+    ]
+  },
   // Hourly: finish pending journal records. Daily at 03:30 in Taipei: purge and clean up.
   "triggers": { "crons": ["0 * * * *", "30 19 * * *"] },
   "observability": {

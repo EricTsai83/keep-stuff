@@ -56,6 +56,31 @@ it("shows the owner's pages only to whom the API Worker lets in", async () => {
   expect(policy).toContain("frame-src https://pages.example");
 });
 
+it("leads to the page for signing in, and from there back, where there is one", async () => {
+  const visit = (path: string, cookie: string) =>
+    server.getWorker().fetch(new URL(path, SITE).href, {
+      redirect: "manual",
+      headers: { Cookie: cookie },
+    });
+  const refused = await visit("/artifact/lesson?version=2", "session=over");
+  expect(refused.status).toBe(302);
+  expect(refused.headers.get("Location")).toBe("/sign-in?to=%2Fartifact%2Flesson%3Fversion%3D2");
+  expect(refused.headers.get("Cache-Control")).toBe("no-store");
+  const outage = await visit("/settings", "session=unknown");
+  expect(outage.status).toBe(503);
+  await outage.text();
+  const allowed = await visit("/settings", "session=owner");
+  expect(allowed.status).toBe(200);
+  await allowed.text();
+
+  const page = await visit("/sign-in?to=%2Fsettings", "");
+  expect(page.status).toBe(200);
+  expect(page.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+  expect(await page.text()).toContain("Continue with Google");
+  const again = await visit("/sign-in?error=not_allowed", "");
+  expect(await again.text()).toContain("This Google account can’t manage this site");
+});
+
 it("opens the latest version if the address asks for none that there can be", async () => {
   expect((await get("/artifact/lesson?version=16", "owner")).status).toBe(200);
   for (const version of ["0x10", "1e1", "0", "-1", "1.5", "latest"]) {
