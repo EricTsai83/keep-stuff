@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
@@ -18,38 +19,15 @@ const sonnerWithoutStyles: Plugin = {
   },
 };
 
-/**
- * When somebody leaves a page that is still loading its scripts, Safari breaks them off as if they
- * were missing. The router then loads the same page again, and the link that was pressed does nothing.
- * It has to wait until the page is gone. If it stays after all, as with a download, it may go on.
- */
+/** The router loads the parts of a page through ours, which knows when somebody leaves. */
 const routerThatLetsPeopleLeave: Plugin = {
   name: "router-that-lets-people-leave",
   transform(code, id) {
     if (!id.includes("/@tanstack/react-router/dist/esm/lazyRouteComponent.js")) return null;
-    if (!code.includes("loadPromise = importer().then(")) {
-      this.error("The router loads the parts of a page in another way now");
-    }
-    return {
-      code: `${code.replace("importer().then(", "unlessLeaving(importer).then(")}
-async function unlessLeaving(importer) {
-  if (typeof window === "undefined") return importer();
-  let leaving = false;
-  const leave = () => {
-    leaving = true;
-  };
-  window.addEventListener("beforeunload", leave);
-  try {
-    return await importer();
-  } catch (error) {
-    if (leaving) await new Promise((resolve) => setTimeout(resolve, 10_000));
-    throw error;
-  } finally {
-    window.removeEventListener("beforeunload", leave);
-  }
-}`,
-      map: null,
-    };
+    const ours = code.replace("importer().then(", "unlessLeaving(importer).then(");
+    if (ours === code) this.error("The router loads the parts of a page in another way now");
+    const from = JSON.stringify(fileURLToPath(new URL("src/leaving.ts", import.meta.url)));
+    return { code: `import { unlessLeaving } from ${from};\n${ours}`, map: null };
   },
 };
 

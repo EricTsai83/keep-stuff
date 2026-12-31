@@ -416,10 +416,10 @@ test("the public list can be looked through by tag, and the address keeps it", a
 
 test("a link works while the page is still loading its scripts", async ({ page }) => {
   // Breaks off when the page is left, which WebKit reports as a script that is missing.
-  const held = page.waitForRequest(/\/explore-[^/]+\.js$/);
   await page.route(/\/explore-[^/]+\.js$/, () => {});
   await page.goto("/explore/", { waitUntil: "commit" });
-  await held;
+  // The browser asks for that script early on. This is when the router waits for it as well.
+  await page.waitForFunction(() => Reflect.get(window, "$_TSR")?.initialized);
   await page.getByRole("link", { name: "About" }).click();
   await expect(page).toHaveURL("/");
 });
