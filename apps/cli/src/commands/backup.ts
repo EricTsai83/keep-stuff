@@ -23,7 +23,7 @@ import * as Schema from "effect/Schema";
 import { ApiClient } from "../api-client.ts";
 import { uploadMissing } from "../content.ts";
 import { configDirectory } from "../credentials.ts";
-import { checkFolderName, orNull, readJson, writeJson } from "../disk.ts";
+import { checkFolderName, orNull, readJson, refuseLink, writeJson } from "../disk.ts";
 import { CliError, type CliErrorCode, hasCode, internal, invalidInput } from "../errors.ts";
 import { isLock, lockFolder } from "../folder-lock.ts";
 import { printResult, progress } from "../output.ts";
@@ -197,6 +197,7 @@ const openBackup = Effect.fn("openBackup")(function* (out: string) {
   const fs = yield* FileSystem.FileSystem;
   const isEmpty = Effect.map(orNull(fs.readDirectory(out)), (names) => !names?.some(isEntry));
   if (!(yield* isEmpty)) yield* checkMarker(out);
+  yield* refuseLink(join(out, "items"));
   yield* fs.makeDirectory(out, { recursive: true });
   const lock = yield* lockFolder(out, "write");
   if (yield* isEmpty) {
@@ -256,6 +257,8 @@ const exportItem = Effect.fn("exportItem")(function* (
     return yield* changedMeanwhile();
   }
   const folder = join(out, "items", item.id);
+  yield* refuseLink(folder);
+  yield* refuseLink(join(folder, "versions"));
   // Asked first, because the server refuses it while it is being restored. What a database went
   // back to must not replace the copies here.
   const sharing = yield* api.getSharing(item.id);

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { open } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -12,14 +13,18 @@ import { findSite } from "./local-files.ts";
 /**
  * Serves a local page with the same restrictions it will have once published, until the scope
  * closes. Built on Node's own server, because the one of Effect brings WebSockets along.
+ *
+ * Any website that is open in the browser can send requests here, and could read the answers. Only
+ * whoever knows the address gets one, as with the previews of pages that are not shared.
  */
 export const startPreview = Effect.fn("startPreview")(function* (input: string, port = 0) {
+  const folder = `/${randomBytes(16).toString("base64url")}/`;
   // Closed after the server, so nothing goes on reading once the scope has ended.
   const run = yield* FiberSet.makeRuntime<FileSystem.FileSystem>();
   const server = yield* Effect.acquireRelease(
     Effect.sync(() =>
       createServer((request, response) => {
-        const fiber = run(answer(input, request, response));
+        const fiber = run(answer(input, folder, request, response));
         response.once("close", () => fiber.interruptUnsafe()); // Also when the browser leaves.
       }),
     ),
@@ -35,25 +40,28 @@ export const startPreview = Effect.fn("startPreview")(function* (input: string, 
     );
     server.listen(port, "127.0.0.1", () => resume(Effect.void));
   });
-  return `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}${folder}`;
 });
 
-const answer = (input: string, request: IncomingMessage, response: ServerResponse) =>
+const answer = (
+  input: string,
+  folder: string,
+  request: IncomingMessage,
+  response: ServerResponse,
+) =>
   Effect.gen(function* () {
-    const requested = yield* Effect.try(() => {
-      const { pathname } = new URL(request.url ?? "/", "http://localhost");
-      return decodeURIComponent(pathname.slice(1));
-    });
+    const notFound = () =>
+      void response.writeHead(404, { "Content-Type": "text/plain" }).end("Not found");
+    const { pathname } = yield* Effect.try(() => new URL(request.url ?? "/", "http://localhost"));
+    if (!pathname.startsWith(folder)) return notFound();
+    const requested = yield* Effect.try(() => decodeURIComponent(pathname.slice(folder.length)));
     const path = requested === "" || requested.endsWith("/") ? requested + ENTRY_FILE : requested;
     // Listed again for every request, so a reload shows the latest edit. The lookup only finds
     // files that would be published, which keeps everything else on the disk out of reach.
     const site = yield* findSite(input);
     const file = site.files.find((candidate) => candidate.path === path);
-    if (!file) {
-      response.writeHead(404, { "Content-Type": "text/plain" }).end("Not found");
-      return;
-    }
-    const baseUrl = `http://${request.headers.host}/`;
+    if (!file) return notFound();
+    const baseUrl = `http://${request.headers.host}${folder}`;
     const headers = workHeaders(siteMediaType(path) ?? "application/octet-stream", { baseUrl });
     headers.set("Cache-Control", "no-store");
     yield* Effect.tryPromise(async (signal) => {

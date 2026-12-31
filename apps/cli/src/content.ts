@@ -11,7 +11,7 @@ import {
   readSource,
   totalIssues,
 } from "./local-files.ts";
-import { progress } from "./output.ts";
+import { inLine, progress } from "./output.ts";
 import { checkSite, type Issue, type PageMetadata } from "./validate.ts";
 
 const PARALLEL_UPLOADS = 8;
@@ -67,7 +67,7 @@ export const readPublishablePage = Effect.fn("readPublishablePage")(function* (
 });
 
 export function formatIssue({ level, code, path, message }: Issue): string {
-  return `${level} ${code} ${path}: ${message}`;
+  return `${level} ${code} ${inLine(path)}: ${inLine(message)}`;
 }
 
 /** Flags win, then what the item already has, then what the HTML says about itself. */

@@ -16,7 +16,7 @@ import { ApiClient } from "../api-client.ts";
 import { buildContent, type MetadataFlags, readPublishablePage, submit } from "../content.ts";
 import { checkFolderName, orNull } from "../disk.ts";
 import { CliError, internal, invalidInput } from "../errors.ts";
-import { localTime, printResult, progress } from "../output.ts";
+import { inLine, localTime, printResult, progress } from "../output.ts";
 import { verifyPublished } from "../verify.ts";
 
 const PARALLEL_DOWNLOADS = 8;
@@ -138,7 +138,7 @@ export const listCommand = Effect.fn("list")(function* (
   const lines = page.items.map((item) => {
     const version = item.latestVersion > 0 ? `v${item.latestVersion}` : "draft";
     const time = localTime(item.publishedAt ?? item.draftUpdatedAt);
-    return [item.id, version, time, item.visibility, item.title].join("\t");
+    return [item.id, version, time, item.visibility, item.title].map(inLine).join("\t");
   });
   if (page.nextCursor) lines.push(`More: --cursor "${page.nextCursor}"`);
   yield* printResult(options.json, page, lines.join("\n") || "Nothing found");
@@ -153,7 +153,9 @@ export const historyCommand = Effect.fn("history")(function* (id: string, option
       localTime(version.publishedAt),
       version.title,
       version.versionUrl ?? "private",
-    ].join("\t"),
+    ]
+      .map(inLine)
+      .join("\t"),
   );
   yield* printResult(options.json, item, lines.join("\n") || "Nothing is published yet");
 });

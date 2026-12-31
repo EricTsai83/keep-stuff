@@ -550,6 +550,23 @@ it("does not count an imported record as safe before the journal has it", async 
   await expectCode(getItem(store, actor, "carried"), "ITEM_DELETED");
 });
 
+it("keeps the files of an item for a while, however old the deletion in a backup is", async () => {
+  await publish("live", 0, "one");
+  await importRecord(store, actor, {
+    schemaVersion: 1,
+    type: "deletion",
+    itemId: "live",
+    latestVersion: 1,
+    deletedAt: "2020-01-02T03:04:05.000Z",
+    deletedBy: "eric",
+  });
+  await expectCode(getItem(store, actor, "live"), "ITEM_DELETED");
+  expect(await runDailyMaintenance(store, later())).toMatchObject({ problem: null, purged: 0 });
+  expect(await storedFiles()).toBe(1);
+  const afterRetention = Date.now() + (RETENTION_DAYS + 1) * DAY;
+  expect(await runDailyMaintenance(store, afterRetention)).toMatchObject({ purged: 1, removed: 1 });
+});
+
 it("imports nothing over a journal that nobody has rebuilt from", async () => {
   await publish("journaled", 0, "mine");
   const mine = await recordOf("journaled");

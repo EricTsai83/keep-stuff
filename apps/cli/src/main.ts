@@ -29,7 +29,7 @@ import {
 } from "./commands/library.ts";
 import { previewCommand, validateCommand } from "./commands/local.ts";
 import { installSkillCommand, warnAboutOldSkill } from "./commands/skill.ts";
-import { printError, printResult, progress } from "./output.ts";
+import { printError, printHelp, printResult } from "./output.ts";
 
 // ── Flags ────────────────────────────────────────────────────────────────────────────────────
 
@@ -268,9 +268,9 @@ const presenter = CliOutput.Presenter.of({
     const { formatHelpDoc, formatErrors } = CliOutput.defaultFormatter();
     const help = formatHelpDoc(event.helpDoc);
     if (event._tag === "InvalidInvocation") {
-      return progress(`${formatErrors(event.errors)}\n\n${help}`);
+      return printHelp(false, `${formatErrors(event.errors)}\n\n${help}`);
     }
-    return event.reason === "Requested" ? printResult(false, null, help) : progress(help);
+    return printHelp(event.reason === "Requested", help);
   },
 });
 

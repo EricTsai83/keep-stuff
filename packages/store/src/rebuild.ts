@@ -356,11 +356,17 @@ const checkImportedVersion = Effect.fn("checkImportedVersion")(function* (record
   return checked;
 });
 
+/**
+ * The files are kept for a while after a deletion, so that it can be undone by hand. For one from a
+ * backup, that begins when it arrives. The item may have been there until now, and with the date of
+ * the record the next cleanup could erase it.
+ */
 const replayDeletion = Effect.fn("replayDeletion")(function* (
   actor: Actor,
   record: DeletionRecord,
   origin: Origin,
 ) {
+  const time = yield* now;
   yield* replay(origin, [
     [
       `INSERT INTO items (id, workspace_id, latest_version, created_by, created_at, updated_at,
@@ -375,8 +381,8 @@ const replayDeletion = Effect.fn("replayDeletion")(function* (
       actor.workspaceId,
       record.latestVersion,
       record.deletedBy,
-      record.deletedAt,
-      origin === "backup" ? null : yield* now,
+      origin === "backup" ? time : record.deletedAt,
+      origin === "backup" ? null : time,
     ],
   ]);
 });

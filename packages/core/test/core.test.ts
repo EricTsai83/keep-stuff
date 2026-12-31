@@ -60,10 +60,23 @@ describe("item IDs", () => {
   );
 });
 
+it.each(["title", "summary", "tags"])("refuses half of an emoji in the %s", (field) => {
+  const publish = (text: string) => {
+    const value = field === "tags" ? [text] : text;
+    const input = { expectedVersion: 0, content: content({ [field]: value }) };
+    return Exit.isSuccess(Schema.decodeUnknownExit(PublishInput)(input));
+  };
+  expect(publish("whole 😀")).toBe(true);
+  expect(publish("half \ud83d")).toBe(false);
+});
+
 describe("paths", () => {
-  it.each(["index.html", "assets/app.js", "圖片/瀑布圖.png", "a b.txt"])("accepts %s", (path) => {
-    expect(pathProblem("site", path)).toBeNull();
-  });
+  it.each(["index.html", "assets/app.js", "圖片/瀑布圖.png", "a b.txt", "😀.png"])(
+    "accepts %s",
+    (path) => {
+      expect(pathProblem("site", path)).toBeNull();
+    },
+  );
   it.each([
     "",
     "/etc/passwd",
@@ -83,6 +96,7 @@ describe("paths", () => {
     "id_rsa",
     "manifest.json",
     "e\u0301.txt",
+    "half of an emoji \ud83d.txt",
     "x".repeat(401),
   ])("rejects %j", (path) => {
     expect(pathProblem("site", path)).not.toBeNull();

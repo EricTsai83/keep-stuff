@@ -35,13 +35,17 @@ const Timestamp = Schema.String.check(
   Schema.makeFilter((text) => isTimestamp(text) || "must be an ISO 8601 time in UTC"),
 );
 
-/** Outer spaces never count, neither for the limits nor for the fingerprint. */
+/**
+ * Outer spaces never count, neither for the limits nor for the fingerprint. Half of an emoji cannot
+ * be stored as it is, so the fingerprint would not fit what comes back, and stop every rebuild.
+ */
 const text = (minimum: number, maximum: number) =>
   Schema.String.pipe(
     Schema.decode(SchemaTransformation.trim()),
     Schema.check(
       Schema.makeFilter((value) => {
         if (value.length < minimum) return "must not be empty";
+        if (!value.isWellFormed()) return "must be valid Unicode";
         return value.length <= maximum || `must have at most ${maximum} characters`;
       }),
     ),

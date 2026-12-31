@@ -7,6 +7,7 @@ import {
   readFile,
   rename,
   rm,
+  symlink,
   utimes,
   writeFile,
 } from "node:fs/promises";
@@ -1554,6 +1555,28 @@ it("goes on where the first export of a folder was killed while it was marking i
   await rm(join(out, "backup.json"));
   await writeFile(join(out, "backup.json.partial"), "{");
   await expect((await serveItem({}, {}))(out)).rejects.toMatchObject({ code: "INVALID_INPUT" });
+});
+
+it("writes to nothing that a link in the folder leads to", async () => {
+  const [out, elsewhere] = [await newFolder(), await newFolder()];
+  const mine = join(elsewhere, "mine.txt");
+  await mkdir(out, { recursive: true });
+  await mkdir(elsewhere, { recursive: true });
+  await writeFile(mine, "mine");
+  const runExport = await serveItem({ version: await versionOf("a", "a") }, { "versions/1": "a" });
+  for (const name of ["backup.json", "deletions.json"]) {
+    await symlink(mine, join(out, `${name}.partial`));
+    await runExport(out);
+    expect(await readFile(mine, "utf8")).toBe("mine");
+  }
+
+  await rm(join(out, "items/a/versions"), { recursive: true });
+  await symlink(elsewhere, join(out, "items/a/versions"));
+  await expect(runExport(out)).rejects.toMatchObject(incomplete);
+  await rm(join(out, "items"), { recursive: true });
+  await symlink(elsewhere, join(out, "items"));
+  await expect(runExport(out)).rejects.toMatchObject({ code: "INVALID_INPUT" });
+  expect(await readdir(elsewhere)).toEqual(["mine.txt"]);
 });
 
 it("records a withdrawal before anything can stop the versions that it is about", async () => {

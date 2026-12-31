@@ -162,10 +162,10 @@ describe("checking a page", () => {
   it("previews end although a browser has not read what it asked for", async () => {
     const root = await folder({ "index.html": "page", "large.txt": "x".repeat(8_000_000) });
     const { url, server } = await startPreview(root);
-    const { port } = new URL(url);
+    const { port, pathname } = new URL(url);
     const browser = createConnection(Number(port), "127.0.0.1");
     browser.on("error", () => {});
-    browser.write("GET /large.txt HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    browser.write(`GET ${pathname}large.txt HTTP/1.1\r\nHost: localhost\r\n\r\n`);
     await once(browser, "readable");
     await server.close();
     browser.resume();
@@ -194,5 +194,24 @@ describe("the local preview", async () => {
     for (const path of [".env", "..%2f..%2fetc%2fpasswd", "gone.js"]) {
       expect((await fetch(url + path)).status).toBe(404);
     }
+  });
+
+  it("answers nobody who does not know the address", async () => {
+    const { origin, pathname } = new URL(url);
+    expect(pathname).toMatch(/^\/[\w-]{22}\/$/);
+    for (const path of [
+      "/",
+      "/index.html",
+      "/a.js",
+      `${pathname.slice(0, -2)}/`,
+      `/x${pathname}`,
+    ]) {
+      const response = await fetch(origin + path);
+      expect(response.status).toBe(404);
+      expect(response.headers.get("Access-Control-Allow-Origin")).toBeNull();
+    }
+    const another = await startPreview(root);
+    expect(new URL(another.url).pathname).not.toBe(pathname);
+    await another.server.close();
   });
 });

@@ -33,7 +33,21 @@ export const readJson = Effect.fn("readJson")(function* <
   );
 });
 
-/** Replaces the file in one step, so that nobody ever reads half of it. */
+/** Fails if a link is at this place. What is written or removed below it would be elsewhere. */
+export const refuseLink = Effect.fn("refuseLink")(function* (path: string) {
+  const fs = yield* FileSystem.FileSystem;
+  // Reading a link only works with one.
+  const isLink = yield* fs.readLink(path).pipe(
+    Effect.as(true),
+    Effect.orElseSucceed(() => false),
+  );
+  if (isLink) return yield* invalidInput(`${path} is a link. Replace it by a folder`);
+});
+
+/**
+ * Replaces the file in one step, so that nobody ever reads half of it. The folder may be from
+ * somebody else, so nothing that is there already is written to: it could be a link to any file.
+ */
 export const writeJson = Effect.fn("writeJson")(function* (
   path: string,
   value: unknown,
@@ -41,7 +55,10 @@ export const writeJson = Effect.fn("writeJson")(function* (
 ) {
   const fs = yield* FileSystem.FileSystem;
   const partial = `${path}.partial`;
-  if (mode) yield* fs.remove(partial, { force: true }); // One that is there would keep its own.
-  yield* fs.writeFileString(partial, `${JSON.stringify(value, null, 2)}\n`, mode ? { mode } : {});
+  yield* fs.remove(partial, { force: true });
+  yield* fs.writeFileString(partial, `${JSON.stringify(value, null, 2)}\n`, {
+    flag: "wx",
+    ...(mode && { mode }),
+  });
   yield* fs.rename(partial, path);
 }, Effect.uninterruptible);
