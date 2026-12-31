@@ -56,7 +56,7 @@ The agent looks it up, downloads it, edits it and publishes a new version. The s
 
 See [Deployment, backup and restore](docs/operations.md) (in Chinese) for the services you need, the setup, and how to back up and restore. The CLI is on npm: `npm install --global keepstuff`.
 
-The `env.production` settings in the `wrangler.jsonc` of `apps/content`, `apps/api` and `apps/web` belong to the author's site. Replace the host names, database ID and Cloudflare Access values with your own before you deploy. `pnpm release` does not notice if you forget.
+The `env.production` settings in the `wrangler.jsonc` of `apps/content`, `apps/api` and `apps/web` belong to the author's site. Replace the host names and the database ID with your own before you deploy. `pnpm release` does not notice if you forget.
 
 ## How it is built
 

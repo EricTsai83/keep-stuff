@@ -9,7 +9,7 @@
 | [Cloudflare 帳號](https://dash.cloudflare.com/sign-up)                     | 以下所有服務                   | 免費                                                                               |
 | [Workers](https://developers.cloudflare.com/workers/platform/pricing/)     | 執行程式與 D1 資料庫           | 付費方案，每月 5 美元起，還原期限 30 天。免費方案只適合試用：剛啟動的 Worker 產生頁面時可能超過 CPU 上限，讀者會看到錯誤頁 |
 | [R2](https://developers.cloudflare.com/r2/pricing/)                        | 存放作品檔案，需在後台啟用一次 | 每月 10 GB 內免費                                                                  |
-| [Zero Trust Free](https://developers.cloudflare.com/cloudflare-one/setup/) | 管理介面的登入                 | 免費，但設定時要填付款資料                                                         |
+| [Google Cloud 專案](https://console.cloud.google.com/)                       | 管理介面的登入                 | 免費                                                                               |
 | 一個網域，DNS 由 Cloudflare 管理                                           | 網站與作品各用一個子網域       | 依網域而定                                                                         |
 
 網站與作品要使用**兩個不同的主機名稱**，目前設定為：
@@ -43,11 +43,27 @@ pnpm wrangler r2 bucket create keepstuff --location apac
 
 ## 3. 設定登入
 
-在 Cloudflare 後台開啟 Zero Trust，新增一個 self-hosted 應用程式：
+管理介面用 Google 登入，由 KeepStuff 自己處理。一般 Google 帳號即可，不需要 Workspace。先在 Google 取得用戶端：
 
-1. **網址**填 `ks.ericts.com`，路徑留空，保護整個網站。`ksusercontent.ericts.com` 不需要設定。
-2. **政策**選擇 Allow，條件為 Emails，只填你自己的 Email。
-3. 加上四個[公開路徑](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/#make-specific-paths-public)，結尾的 `/*` 不可省略：
+1. 在 [Google Cloud Console](https://console.cloud.google.com/auth/clients) 建立專案並設定同意畫面，目標對象選「外部」。
+2. 在「用戶端」新增一個「網頁應用程式」。已授權的重新導向 URI 填 `https://ks.ericts.com/api/auth/callback/google`，已授權的 JavaScript 來源留空。
+3. 記下用戶端 ID 與密鑰。密鑰只顯示一次，遺失時要新增一組。
+
+第 4 節會把它們存進 Cloudflare。部署後開啟 `https://ks.ericts.com`，按 Continue with Google。Google 顯示沒有存取權時，在同意畫面的「目標對象」把自己加入測試使用者。
+
+只有 `OWNER_EMAIL` 能登入，其他人的資料不會留下。登入維持 30 天，資料庫只存 Email 與 Google 帳號代號，不存姓名、頭像、IP 或 Google 的權杖。
+
+**要換成另一個 Email 時**，再執行一次 `pnpm run secrets`。原本的帳號立刻失去權限。這也會更換預覽金鑰，開啟中的預覽會失效，作品不受影響。
+
+**要讓所有瀏覽器立刻登出**，或懷疑密鑰外洩時，再執行一次 `pnpm run google`。它會更換簽章金鑰，原本的登入全部失效。如果外洩的是 Google 用戶端密鑰，要先在 Google Cloud 新增一組並停用舊的，再貼上新的。
+
+**改用或加上 Cloudflare Access（選用）**
+
+KeepStuff 也接受 [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/) 的登入，適合想用 Google 以外的方式登入的人。Access 擋在網站前面，所以兩種都設定時，要先通過 Access 才到得了 KeepStuff 的登入頁。Zero Trust 有免費方案，但設定時要填付款資料。
+
+1. 在 Zero Trust 新增一個 self-hosted 應用程式，網址填 `ks.ericts.com`，路徑留空。`ksusercontent.ericts.com` 不需要設定。
+2. 政策選擇 Allow，條件為 Emails，只填 `OWNER_EMAIL` 的 Email。
+3. 加上四個[公開路徑](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/#make-specific-paths-public)，結尾的 `/*` 不可省略。少加一個，讀者或 CLI 會遇到登入頁：
 
    | 路徑            | 用途                     |
    | --------------- | ------------------------ |
@@ -56,43 +72,9 @@ pnpm wrangler r2 bucket create keepstuff --location apac
    | `/explore/*`    | 公開清單                 |
    | `/_keepstuff/*` | 上面兩種頁面的樣式與程式 |
 
-4. 記下應用程式的 **AUD tag** 與團隊網域 `https://<team>.cloudflareaccess.com`。
+4. 把團隊網域 `https://<team>.cloudflareaccess.com` 與應用程式的 AUD tag，填入 `apps/api/wrangler.jsonc` 的 `ACCESS_TEAM_DOMAIN` 與 `ACCESS_AUD`，再部署。
 
-少加一個路徑，讀者會看到登入頁。多加了路徑，API Worker 仍會自己驗證登入，不會因此對外開放。
-
-**在 Cloudflare Access 用 Google 登入（選用）**
-
-預設每次登入都要收信箱驗證碼。加上 [Google 登入](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/google/)後，兩種方式可以並存，驗證碼當作備用。一般 Google 帳號即可，不需要 Workspace。
-
-1. 在 [Google Cloud Console](https://console.cloud.google.com/apis/credentials) 建立專案並設定同意畫面，目標對象選「外部」。
-2. 在「用戶端」建立「網頁應用程式」，填入以下網址，並記下用戶端 ID 與密鑰：
-
-   | 欄位                     | 值                                                            |
-   | ------------------------ | ------------------------------------------------------------- |
-   | 已授權的 JavaScript 來源 | `https://<team>.cloudflareaccess.com`                         |
-   | 已授權的重新導向 URI     | `https://<team>.cloudflareaccess.com/cdn-cgi/access/callback` |
-
-3. 在 Zero Trust 的 **Integrations → Identity providers** 新增 Google，貼上用戶端 ID 與密鑰，其他欄位維持預設。瀏覽器可能會在這兩格自動填入你的帳號密碼，儲存前先確認用戶端 ID 的結尾是 `.apps.googleusercontent.com`。
-4. 按 **Test**。Google 顯示沒有存取權時，在同意畫面的「目標對象」把自己加入測試使用者。
-5. 在應用程式的 **Login methods** 確認 Google 與 One-time PIN 都已允許。
-6. 用無痕視窗以 Google 登入，確認看得到作品清單。
-
-**Google 帳號的 Email 必須與政策、`OWNER_EMAIL` 相同**，因為 KeepStuff 只接受一個 Email。要換成另一個 Email 時，先更新政策，再執行 `pnpm run secrets`。這也會更換預覽金鑰，開啟中的預覽會失效，作品不受影響。
-
-**減少登入次數：** 在 **Access controls → Access settings** 把 [global session duration](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/) 從預設的 24 小時延長，最多一個月。這會套用到同一個團隊的所有 Access 應用程式。只延長應用程式自己的 Session Duration 沒有效果。
-
-**KeepStuff 自己的 Google 登入（選用）**
-
-KeepStuff 也能自己處理 Google 登入，為日後開放其他人試用而準備。**目前仍要保留 Access。** Access 擋在網站前面，所以一定要先通過它，才到得了 KeepStuff 的登入頁。KeepStuff 收到請求後，則只要其中一個登入有效就會放行，因此平常不必再登入一次 Google。沒有設定時，一切照舊。
-
-1. 在 Google Cloud 的「用戶端」新增一個「網頁應用程式」。可以和上面用同一個專案，但用戶端要分開，已授權的重新導向 URI 填 `https://ks.ericts.com/api/auth/callback/google`。
-2. 完成第 4 節的部署後，執行 `pnpm run google`，貼上用戶端 ID 與密鑰。不需要重新部署。
-3. 開啟 `https://ks.ericts.com/sign-in`，按 Continue with Google。
-4. 到 Settings 最下方，看到 Sign-in 與 Sign out 就代表成功。只用 Access 登入時不會顯示這一段。
-
-只有 `OWNER_EMAIL` 能登入，其他人的資料不會留下。登入維持 30 天，資料庫只存 Email 與 Google 帳號代號，不存姓名、頭像、IP 或 Google 的權杖。
-
-**要讓所有瀏覽器立刻登出**，或懷疑密鑰外洩時，再執行一次 `pnpm run google`。它會更換簽章金鑰，原本的登入全部失效。如果外洩的是 Google 用戶端密鑰，要先在 Google Cloud 新增一組並停用舊的，再貼上新的。
+**要拿掉 Access 時**，先用 Google 登入，在 Settings 最下方看到 Sign out 才刪除應用程式，否則會把自己鎖在外面。Sign out 只在用 Google 登入時顯示。刪除後把上面兩個值清空，再部署。
 
 ## 4. 填入設定並部署
 
@@ -104,16 +86,17 @@ KeepStuff 也能自己處理 Google 登入，為日後開放其他人試用而�
 | `routes[].pattern`                 | 各自的主機名稱，不含 `https://`。`api` 的兩項保留後面的路徑 |
 | `routes[].zone_name`               | 主機名稱所屬的網域，例如 `ericts.com`             |
 | `CONTENT_ORIGIN`、`SITE_ORIGIN`    | 各自的完整網址，含 `https://`，結尾無斜線         |
-| `ACCESS_TEAM_DOMAIN`、`ACCESS_AUD` | 第 3 節記下的值                                   |
+| `ACCESS_TEAM_DOMAIN`、`ACCESS_AUD` | 使用 Cloudflare Access 時才填，見第 3 節          |
 
-這些值都不是密碼，可以提交到 Git。Email 與簽章金鑰則以 secret 保存：
+這些值都不是密碼，可以提交到 Git。Email、Google 的用戶端與簽章金鑰則以 secret 保存：
 
 ```sh
 pnpm run secrets    # 第一次部署或更換 Email 時執行，會詢問登入用的 Email
+pnpm run google     # 第一次部署時執行，貼上第 3 節的用戶端 ID 與密鑰
 pnpm release        # 更新資料庫並部署三個 Worker
 ```
 
-仍有範例值沒改時，兩個指令都會停下並列出位置。沿用了 `ks.ericts.com` 的設定則不會被發現，請自行核對。
+仍有範例值沒改時，三個指令都會停下並列出位置。沿用了 `ks.ericts.com` 的設定則不會被發現，請自行核對。
 
 **從兩個 Worker 的版本升級時**，`ks` 的主機名稱要從 `keepstuff-manage` 移到新的 `keepstuff-web`。先關閉網站再換，讀者看到的是維護中，而不是作品已撤回：
 
@@ -211,7 +194,7 @@ keepstuff export --out ~/Backups/keepstuff
 2. 在 `apps/api` 執行 `pnpm wrangler d1 time-travel restore DB --env production --timestamp=<時間>`。Cloudflare 會選擇指定時間之前的還原點，可能早好幾分鐘。這段差距裡已發布的版本、分享與刪除會由第 4 步補回，草稿則會遺失。若 D1 已遺失，改為建立新的 D1 並更新 `database_id`。
 3. **再執行一次 `pnpm release --maintenance`**，補上還原時間點之後的資料表變更。少了這一步，Settings 可能無法顯示系統狀態。
 4. 開啟管理介面的 Settings，按 Start rebuild。它會依序套用 token 撤銷、刪除、版本與分享紀錄，再檢查檔案。
-5. 顯示 no files are missing 後，依「重新開放前的檢查」確認，再執行 `pnpm release`。有使用 KeepStuff 自己的 Google 登入時，在 `pnpm release` 之前先執行 `pnpm run google`，因為還原會讓已登出的瀏覽器恢復登入。缺少檔案時先做 C。草稿不在備份紀錄內，重建不會提示缺少。D1 曾經遺失時，也要在開放前依 C 匯入異地備份，否則草稿的檔案之後會被清理。
+5. 顯示 no files are missing 後，依「重新開放前的檢查」確認，再執行 `pnpm release`。用 Google 登入時，在 `pnpm release` 之前先執行 `pnpm run google`，因為還原會讓已登出的瀏覽器恢復登入。缺少檔案時先做 C。草稿不在備份紀錄內，重建不會提示缺少。D1 曾經遺失時，也要在開放前依 C 匯入異地備份，否則草稿的檔案之後會被清理。
 
 網站關閉後若沒有重建過，`pnpm release` 會拒絕重新開放，因為已停止分享的作品可能重新公開。確定沒有還原任何資料時，才用 `pnpm release --without-rebuild` 略過。
 
@@ -289,7 +272,7 @@ keepstuff export --out ~/Backups/keepstuff
 - API Worker 的紀錄在 Cloudflare 後台的 Workers Logs。每次寫入都有一筆 `write`，包含操作、作品與 token 名稱。三個 Worker 都不記錄共同連結的網址，因為連結本身就是存取權限。
 - 每小時的排程補寫備份紀錄。每天 03:30（台北時間）清除刪除滿 30 天的作品，以及超過 24 小時且沒有任何版本或草稿使用的檔案。Settings 會顯示上次執行的時間，停止超過 3 小時或清理失敗時會警告。
 - 每小時的排程也會核對資料庫與備份紀錄。資料庫比較舊時會警告，每日清理也不會執行，因為無法判斷哪些檔案還有用。依第 7 節 A 重建。
-- 程式出錯時，可用 `pnpm wrangler rollback --env production` 回到上一版。這不會還原資料庫。密鑰可能一起回到當時的值，所以有使用 KeepStuff 自己的 Google 登入時，再執行一次 `pnpm run google`。
+- 程式出錯時，可用 `pnpm wrangler rollback --env production` 回到上一版。這不會還原資料庫。密鑰可能一起回到當時的值，所以用 Google 登入時，再執行一次 `pnpm run google`。
 
 ## 9. 自動部署（選用）
 

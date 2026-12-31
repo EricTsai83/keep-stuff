@@ -5,7 +5,7 @@
   "name": "keepstuff-manage",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-17",
-  // Only the host name of the website sits behind Cloudflare Access. Others would bypass it.
+  // Only the host name of the website is in use. With Cloudflare Access, others would bypass it.
   "workers_dev": false,
   "preview_urls": false,
   "d1_databases": [
@@ -25,7 +25,7 @@
     "MAINTENANCE": "false"
   },
   // OWNER_EMAIL is a secret only to keep a personal address out of the repository. The others are for
-  // signing in with Google. They may stay empty, and nobody has to set them in production.
+  // signing in with Google. An installation behind Cloudflare Access can do without them.
   "secrets": {
     "required": [
       "PREVIEW_SIGNING_KEY",
@@ -63,9 +63,9 @@
       "vars": {
         "CONTENT_ORIGIN": "https://ksusercontent.ericts.com",
         "SITE_ORIGIN": "https://ks.ericts.com",
-        // Cloudflare Access: https://<team>.cloudflareaccess.com and the application's AUD tag.
-        "ACCESS_TEAM_DOMAIN": "https://ericts.cloudflareaccess.com",
-        "ACCESS_AUD": "bc23b623128ed62988415486c7c5b9b28c1e8dac7dd0b09a694840c56128ed43"
+        // Only with Cloudflare Access: https://<team>.cloudflareaccess.com and the application's AUD tag.
+        "ACCESS_TEAM_DOMAIN": "",
+        "ACCESS_AUD": ""
         // MAINTENANCE is not here, because `pnpm release` sets it. An automatic release keeps it.
       },
       "secrets": { "required": ["PREVIEW_SIGNING_KEY", "OWNER_EMAIL"] }

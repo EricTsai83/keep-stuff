@@ -5,7 +5,7 @@
   "main": "src/server.ts",
   "compatibility_date": "2026-12-17",
   "compatibility_flags": ["nodejs_compat"],
-  // Only the custom domain sits behind Cloudflare Access. Other addresses would bypass it.
+  // Only the custom domain is in use. With Cloudflare Access, other addresses would bypass it.
   "workers_dev": false,
   "preview_urls": false,
   // Shows pages, and has neither the database nor the bucket. It asks the Workers that do.

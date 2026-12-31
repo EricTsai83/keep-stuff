@@ -31,7 +31,7 @@ Eric 請 Codex 解釋 Next.js 圖片和字型的載入順序。Codex 做出一�
 | 狀態       | 範圍                                                                                                                                                                                                                                                                      |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 已確認     | 單一 HTML 或完整目錄、一個指令發布、直接閱讀、第三方 iframe、不變的共同連結與固定版本、開啟中的頁面提示更新、發布後預設只有自己可見、可用連結分享或完全公開、版本附上時間、AI 查找和更新、管理介面刪除。採用 D1 與 R2。第一版要能長期使用。以 Playwright 驗證瀏覽器行為。 |
-| 實作時採用 | `save` 與 `publish` 分開、遠端管理介面、Cloudflare Access 登入、刪除後的保留期限、每日異地備份。                                                                                                                                                                          |
+| 實作時採用 | `save` 與 `publish` 分開、遠端管理介面、Google 登入、刪除後的保留期限、每日異地備份。                                                                                                                                                                          |
 | 延後       | 多人登入與權限、限定特定人觀看、Email 或訂閱通知、評論、付費方案、草稿歷史、全文與語意搜尋、MCP Server、自動產生文字版。資料表已保留工作區與建立者欄位。                                                                                                                  |
 
 第一版仍是單一作者。但同一位作者可能同時使用多個 Agent 和裝置，因此**從第一天就支援並行寫入**。
@@ -54,7 +54,7 @@ Git 仍用來管理 KeepStuff **工具本身的程式碼**，使用者的作品�
 ```mermaid
 flowchart TD
     A["作者與 AI Agent"] -->|"CLI + token"| P["API Worker：唯一能寫入"]
-    U["作者的瀏覽器"] -->|"Cloudflare Access 登入，或 Google 登入"| W["網站 Worker：畫面，沒有資料"]
+    U["作者的瀏覽器"] -->|"Google 登入"| W["網站 Worker：畫面，沒有資料"]
     U -->|"/admin/api：同一個登入"| P
     W -->|"確認登入"| P
     P -->|"作品、版本、草稿"| D[("D1")]
@@ -522,14 +522,14 @@ base-uri 'none'; form-action 'none'; frame-ancestors https:
 
 ### 9.4 管理端
 
-- **登入。** `ks.ericts.com` 由 Cloudflare Access 保護，只允許作者的帳號。例外是使用 token 的 `/api/v1`，以及開放給讀者的 `/a`、`/explore` 與 `/_keepstuff`。API Worker 仍要[驗證 `Cf-Access-Jwt-Assertion`](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/) 的簽章、`aud`、`iss` 與期限。
-- **Google 登入。** KeepStuff 也能自己處理 Google 登入，由 [Better Auth](https://www.better-auth.com/) 執行，是選用功能。API 只要求 Access 或 Google 其中一個登入有效。Access 仍在網站前面時，請求還是要先通過它。
+- **登入。** 擁有者用 Google 登入，由 [Better Auth](https://www.better-auth.com/) 在 API Worker 執行。網站前面沒有另一道關卡，所以每個請求都由 API Worker 自己判斷身分。
   - 只開放三個動作：開始登入、從 Google 返回、登出。Better Auth 的其他端點都是 404。
   - 每次登入都先檢查 Email 已驗證且等於 `OWNER_EMAIL`，才寫入資料庫。之後每個請求也會再比對一次。
   - 登入狀態存在 D1，刪除後下一次請求就失效。Cookie 內的代碼有簽章，只拿到資料庫不能登入。Cookie 使用 `__Host-` 前綴，只屬於網站，作品的主機名稱收不到也不能覆寫。
   - 前往 Google 途中的狀態加密存在瀏覽器，所以陌生人按登入不會寫入資料庫。
   - 它的四個資料表由 Better Auth 自己讀寫，是「SQL 集中在 `packages/store`」的例外。以後升級或加外掛時不必改寫它的查詢。測試會確認資料表符合安裝的版本。
   - 程式在需要登入時才載入，CLI 與讀者的請求不受影響。
+- **Cloudflare Access（選用）。** 自架的人也可以把 Access 擋在網站前面。API Worker 會[驗證 `Cf-Access-Jwt-Assertion`](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/) 的簽章、`aud`、`iss` 與期限，和 Google 登入只要其中一個有效就放行。沒有設定時，這個標頭完全不算數。
 - **Token。** `/api/v1/*` 使用隨機 token，D1 只存雜湊。每個 Agent 或裝置使用不同 token，可單獨撤銷。CLI 將 token 存在作業系統的憑證庫，CI 則使用秘密設定。
 - **跨站請求。** 管理端的寫入要求檢查 `Origin` 並要求自訂標頭，不開放 CORS。
 - **禁止嵌入。** 管理介面設定 `frame-ancestors 'none'`，作品預覽只透過 `ksusercontent.ericts.com` 的沙箱 iframe。

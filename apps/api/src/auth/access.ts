@@ -87,9 +87,9 @@ const signatures = Signature.layerWebCrypto.pipe(Layer.provide(SecureRandom.laye
 const isKeyOutage = ({ reason }: JoseError) => reason._tag === "KeySetUnavailable";
 
 /**
- * Lets the owner in, who signed in with Google here or with Cloudflare Access before the request
- * came here. Access already asks at the edge. Checking its token here as well keeps the UI closed
- * if Access is ever removed or misconfigured.
+ * Lets the owner in, who signed in with Google here or, where it is set up, with Cloudflare Access
+ * before the request came here. Access already asks at the edge. Checking its token here as well
+ * keeps the UI closed if Access is ever removed or misconfigured.
  */
 export const authenticateOwner = Effect.fn("authenticateOwner")(function* (
   request: Request,
