@@ -38,8 +38,6 @@ export const saveDraft = Effect.fn("saveDraft")(function* (
   /** Saves nothing once the item has another latest version. */
   onlyAtVersion: number | null = null,
 ) {
-  // Otherwise it was saved before, here or in a backup.
-  if (savedAt === undefined) yield* assertWritable(content.files);
   const contentFingerprint = yield* fingerprint(content);
 
   /** Succeeds with the earlier result of a retry, and fails when the draft cannot be saved. */
@@ -64,6 +62,8 @@ export const saveDraft = Effect.fn("saveDraft")(function* (
         details: { currentRevision: current },
       });
     }
+    // Otherwise it was saved before, here or in a backup.
+    if (savedAt === undefined) yield* assertWritable(content.files);
     yield* assertFilesReady(content.files);
     return null;
   });

@@ -48,6 +48,8 @@ function Excerpt({ text, words, query }: { text: string; words: string[]; query:
     const spots = wanted
       .split(" ")
       .map((word) => ({ at: lower.indexOf(word), end: lower.indexOf(word) + word.length }))
+      // The search also finds "Straße" by "strasse", which is nowhere to be marked.
+      .filter(({ at }) => at >= 0)
       .sort((a, b) => a.at - b.at);
     const shorten = () => {
       const beside = [...row.children].reduce(

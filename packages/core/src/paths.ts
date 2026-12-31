@@ -1,3 +1,4 @@
+import { foldCase } from "./letter-case.ts";
 import { LIMITS } from "./limits.ts";
 
 export const FILE_KINDS = ["site", "source"] as const;
@@ -49,14 +50,16 @@ const encoder = new TextEncoder();
  * have to stay readable.
  */
 export function findUnwritable(paths: readonly string[]): { path: string; reason: string } | null {
-  const files = new Map(paths.map((path) => [path.toLowerCase(), path]));
+  const files = new Map(paths.map((path) => [foldCase(path), path]));
   for (const path of paths) {
+    const same = files.get(foldCase(path));
+    if (same !== path) return { path, reason: `is the same file as ${same} on many disks` };
     const names = path.split("/");
     if (names.some((name) => encoder.encode(name).length > NAME_BYTES)) {
       return { path, reason: `has a name of more than ${NAME_BYTES} bytes` };
     }
     for (let depth = 1; depth < names.length; depth++) {
-      const file = files.get(names.slice(0, depth).join("/").toLowerCase());
+      const file = files.get(foldCase(names.slice(0, depth).join("/")));
       if (file !== undefined) return { path, reason: `needs a folder where the file ${file} is` };
     }
   }

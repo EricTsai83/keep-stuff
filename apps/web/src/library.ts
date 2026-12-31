@@ -83,7 +83,7 @@ export const within = (text: string, query: string) =>
   query
     .toLowerCase()
     .split(/\s+/)
-    .filter((word) => word && text.toLowerCase().includes(word));
+    .filter((word) => word && hasWords([text], word));
 
 export function matches(item: ItemSummary, query: string): boolean {
   const { id, title, summary, tags, visibility, draft } = item;

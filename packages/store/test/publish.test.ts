@@ -264,6 +264,46 @@ it("searches all terms and pages through every item once", async () => {
   }
 });
 
+it("searches a library that is too large to be read at once", async () => {
+  await publish("item", 0, "one");
+  await store.db
+    .prepare(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1200)
+       INSERT INTO items (id, workspace_id, latest_version, created_by, created_at, updated_at)
+       SELECT printf('copy-%04d', i), workspace_id, 1, created_by, created_at, updated_at
+       FROM items, n WHERE id = 'item'`,
+    )
+    .run();
+  await store.db
+    .prepare(
+      `INSERT INTO versions (item_id, version, workspace_id, title, summary, tags, fingerprint,
+                             published_by, published_at)
+       SELECT i.id, 1, v.workspace_id, iif(i.id IN ('copy-0500', 'copy-0501', 'copy-1200'), 'Über', 'x'),
+              v.summary, v.tags, v.fingerprint, v.published_by, v.published_at
+       FROM items i, versions v WHERE v.item_id = 'item' AND i.id <> 'item'`,
+    )
+    .run();
+  const ids = async (input: { sort: "id" | "updated"; limit: number }) => {
+    const all: string[] = [];
+    let cursor: string | null | undefined;
+    do {
+      const page = await listItems(store, actor, {
+        query: "über",
+        ...input,
+        ...(cursor && { cursor }),
+      });
+      all.push(...page.items.map(({ id }) => id));
+      cursor = page.nextCursor;
+    } while (cursor);
+    return all;
+  };
+  const sought = ["copy-0500", "copy-0501", "copy-1200"];
+  for (const limit of [1, 2, 3, 100]) {
+    expect(await ids({ sort: "id", limit })).toEqual(sought);
+    expect(await ids({ sort: "updated", limit })).toEqual(sought.toReversed());
+  }
+});
+
 it("takes no new files that no disk could hold, but leaves those that are there", async () => {
   const sha256 = await upload("x");
   const files = ["data", "data/part.json"].map((path) => ({
@@ -278,8 +318,18 @@ it("takes no new files that no disk could hold, but leaves those that are there"
   await expectCode(saveDraft(store, actor, "bad", draft), "INVALID_INPUT");
   // As from a backup.
   await saveDraft(store, actor, "bad", { ...draft, savedAt: "2026-01-02T03:04:05.000Z" });
+  // The answer to a retry got lost, and meanwhile the rule came.
+  expect(await saveDraft(store, actor, "bad", draft)).toMatchObject({ revision: 1 });
+  const published = { expectedVersion: 0, draftRevision: 1 };
+  await publishVersion(store, actor, "bad", published);
+  const again = publishVersion(store, actor, "bad", { expectedVersion: 0, content: bad });
+  expect(await again).toMatchObject({ version: 1 });
+  await restoreVersion(store, actor, "bad", 1, 1);
   await setTags(store, actor, "bad", { tags: ["new"], expectedTags: [] });
-  expect((await getDraft(store, actor, "bad")).tags).toEqual(["new"]);
+  expect((await getItem(store, actor, "bad")).item).toMatchObject({
+    latestVersion: 2,
+    tags: ["new"],
+  });
 });
 
 it("accepts a version with the maximum number of files", async () => {

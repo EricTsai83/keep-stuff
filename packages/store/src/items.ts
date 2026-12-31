@@ -123,8 +123,8 @@ const toItem = (row: ItemRow): LibraryItem => ({
   updatedAt: row.updated_at,
 });
 
-/** As SQLite writes it. */
-const NO_LIMIT = -1;
+/** D1 fails a query that returns more than 50 MB, and an item can have some kilobytes of text. */
+const SEARCHED_AT_ONCE = 500;
 const ORDER = {
   updated: {
     after: "(i.updated_at, i.id) < (?2, ?3)",
@@ -143,23 +143,32 @@ const textsOf = ({ id, title, summary, tags, draft }: LibraryItem) => [
   ...(draft ? [draft.title, draft.summary, ...draft.tags] : []),
 ];
 
-/** Lists items a page at a time. A search has to read all that follow, because SQL cannot tell. */
+/** Lists items a page at a time. A search reads on until it has a page, because SQL cannot tell. */
 export const listItems = Effect.fn("listItems")(function* (
   actor: Actor,
   { query, cursor, limit, sort }: ListItemsInput,
 ) {
-  const [updatedAt = null, id = null] = cursor?.split("|") ?? [];
   const order = ORDER[sort];
-  const rows = yield* all<ItemRow>(
-    `${ITEMS}
-       AND ((?2 IS NULL AND ?3 IS NULL) OR ${order.after})
-     ORDER BY ${order.by} LIMIT ?4`,
-    actor.workspaceId,
-    updatedAt,
-    id,
-    query ? NO_LIMIT : limit + 1,
-  );
-  const found = rows.map(toItem).filter((item) => hasWords(textsOf(item), query));
+  const atOnce = query ? SEARCHED_AT_ONCE : limit + 1;
+  const found: LibraryItem[] = [];
+  let from = cursor;
+  let read: LibraryItem[];
+  do {
+    const [updatedAt = null, id = null] = from?.split("|") ?? [];
+    const rows = yield* all<ItemRow>(
+      `${ITEMS}
+         AND ((?2 IS NULL AND ?3 IS NULL) OR ${order.after})
+       ORDER BY ${order.by} LIMIT ?4`,
+      actor.workspaceId,
+      updatedAt,
+      id,
+      atOnce,
+    );
+    read = rows.map(toItem);
+    found.push(...read.filter((item) => hasWords(textsOf(item), query)));
+    const end = read.at(-1);
+    if (end) from = order.cursor(end);
+  } while (found.length <= limit && read.length === atOnce);
   const items = found.slice(0, limit);
   const last = items.at(-1);
   return { items, nextCursor: found.length > limit && last ? order.cursor(last) : null };

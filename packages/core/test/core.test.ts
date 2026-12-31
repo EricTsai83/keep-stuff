@@ -116,6 +116,8 @@ describe("paths", () => {
     expect(pathOf("data.json", "data.json/part.json")).toBe("data.json/part.json");
     expect(pathOf("a/b/c.js", "A/B")).toBe("a/b/c.js");
     expect(pathOf("a/b.js", "a/c.js", "a.js", "ab/a")).toBeNull();
+    expect(pathOf("store", "ſtore/part.json")).toBe("ſtore/part.json");
+    expect(pathOf("straße.js", "strasse.js")).not.toBeNull();
     expect(pathOf(`${"x".repeat(252)}.js`)).toBeNull();
     expect(pathOf(`${"x".repeat(253)}.js`)).not.toBeNull();
     expect(pathOf(`${"圖".repeat(85)}/a.js`)).toBeNull();
@@ -135,6 +137,8 @@ it("finds words whatever their case, in any alphabet", () => {
     expect(hasWords(["Über", "uns"], query)).toBe(true);
   }
   expect(hasWords(["Über", "uns"], "über euch")).toBe(false);
+  expect(hasWords(["ΚΟΣΜΟΣ"], "ΚΟΣ")).toBe(true);
+  expect(hasWords(["Straße"], "STRASSE")).toBe(true);
 });
 
 describe("fingerprint", () => {

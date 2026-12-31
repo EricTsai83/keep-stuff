@@ -110,14 +110,12 @@ describe("checking a page", () => {
     expect((await readPage(`${root}/real/../page.html`)).metadata.title).toBe("Seen");
   });
 
-  it("rejects a name that is too long for other disks", async () => {
+  it("rejects what other disks could not hold", async () => {
     const files = { "index.html": "", [`${"x".repeat(252)}.js`]: "" };
     expect(await codes(files)).toEqual([]);
-    // More bytes than Linux takes. Only a Mac can have it.
-    if (process.platform !== "darwin") return;
-    expect(await codes({ ...files, [`${"圖".repeat(90)}.js`]: "" })).toEqual([
-      "error UNWRITABLE_PATH",
-    ]);
+    // Linux takes no such name, and a Mac no such folder next to the file.
+    const other = process.platform === "darwin" ? `${"圖".repeat(90)}.js` : "INDEX.HTML/a.js";
+    expect(await codes({ ...files, [other]: "" })).toEqual(["error UNWRITABLE_PATH"]);
   });
 
   it("leaves private files out of the source with a warning", async () => {

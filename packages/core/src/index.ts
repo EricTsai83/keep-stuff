@@ -6,6 +6,7 @@ export * from "./errors.ts";
 export * from "./fingerprint.ts";
 export * from "./ids.ts";
 export * from "./input.ts";
+export * from "./letter-case.ts";
 export * from "./limits.ts";
 export * from "./media-types.ts";
 export * from "./paths.ts";

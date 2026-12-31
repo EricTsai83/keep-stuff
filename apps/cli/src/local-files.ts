@@ -110,7 +110,7 @@ const findFiles = Effect.fn("findFiles")(function* (kind: FileKind, root: string
     issues.push(
       error("PATH_COLLISION", collision[1], `differs from ${collision[0]} only by letter case`),
     );
-  const unwritable = findUnwritable(paths);
+  const unwritable = collision ? null : findUnwritable(paths);
   if (unwritable) issues.push(error("UNWRITABLE_PATH", unwritable.path, unwritable.reason));
   issues.push(...sizeIssues(files));
   return { files, issues };
