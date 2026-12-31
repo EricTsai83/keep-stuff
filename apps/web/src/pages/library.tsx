@@ -23,6 +23,7 @@ import { Reason, State } from "../components/reason.tsx";
 import { NARROW, useNarrow } from "../components/screen.ts";
 import { Marked, SearchField } from "../components/search.tsx";
 import { Shell } from "../components/shell.tsx";
+import { TagMenu } from "../components/tag-menu.tsx";
 import { TagRow, TagRowPlaceholder } from "../components/tags.tsx";
 import { Button } from "../components/ui/button.tsx";
 import {
@@ -517,7 +518,7 @@ export function Library() {
             ? hadTags() && <TagRowPlaceholder />
             : // Also when nothing with a tag was found, so that the list stays in place.
               (tag !== null || hasTags) && (
-                <TagRow tags={tags} value={tag} asked={asked} onChange={chooseTag} />
+                <TagRow tags={tags} value={tag} asked={asked} onChange={chooseTag} menu={TagMenu} />
               )}
           {/* biome-ignore lint/a11y/noStaticElementInteractions: the keys come from the items inside. */}
           <div

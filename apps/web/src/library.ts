@@ -100,7 +100,8 @@ export function matches(item: ItemSummary, query: string): boolean {
   return hasWords([title, summary, ...tags, id, ...state, ...drafted], query);
 }
 
-type Tagged = Pick<ItemSummary, "tags" | "draft">;
+/** Something in the public list has no draft. */
+type Tagged = Pick<ItemSummary, "tags"> & { draft?: ItemSummary["draft"] };
 /** Those that nobody sees before the draft is published. */
 export const draftTagsOf = ({ tags, draft }: Tagged) =>
   (draft?.tags ?? []).filter((tag) => !tags.includes(tag));
@@ -115,9 +116,9 @@ export const byName = (a: string, b: string) => compare(a, b) || (a < b ? -1 : a
  * The tags of all items, the most used first, with how many of those that fit have each. They keep
  * their order whatever is looked for. The chosen one stays, so that it can be let go.
  */
-export function tagsOf(
-  items: readonly ItemSummary[],
-  fits: (item: ItemSummary) => boolean | undefined,
+export function tagsOf<Item extends Tagged>(
+  items: readonly Item[],
+  fits: (item: Item) => boolean | undefined,
   chosen: string | null,
 ): [tag: string, count: number][] {
   const uses = new Map<string, { all: number; fitting: number }>();
