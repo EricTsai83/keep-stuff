@@ -6,7 +6,7 @@ KeepStuff turns AI-made HTML tutorials, diagrams and prototypes into standalone 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/library-dark.png">
-  <img src="docs/images/library-light.png" alt="The KeepStuff library: a grid of saved pages, with a preview, the sharing setting and the versions of the selected one">
+  <img src="docs/images/library-light.png" alt="The KeepStuff library: tags above a grid of saved pages, with a preview, the sharing setting and the versions of the selected one">
 </picture>
 
 *The library, with sample pages. Each thumbnail is the page itself. The panel on the right previews the selected page and shows who can view it and its versions.*
