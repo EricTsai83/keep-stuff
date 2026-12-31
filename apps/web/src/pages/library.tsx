@@ -409,14 +409,16 @@ export function Library() {
   }, [title]);
 
   const none = items.isSuccess && all.length === 0 && !selected && !detailed.isFetching;
-  if (none && (!id || !isGone(detailed.error)))
+  // An agent may save the first page while the one-time token is still on screen.
+  const [creating, setCreating] = useState(false);
+  if (creating || (none && (!id || !isGone(detailed.error))))
     return (
       <Shell>
         <main
           data-scroll
           className="min-h-0 flex-1 overflow-auto small:flex-none small:overflow-visible"
         >
-          <FirstSteps />
+          <FirstSteps creating={creating} setCreating={setCreating} />
         </main>
       </Shell>
     );

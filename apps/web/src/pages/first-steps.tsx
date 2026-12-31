@@ -3,36 +3,82 @@ import type { ReactNode } from "react";
 
 import { ButtonLink } from "../components/button-link.tsx";
 import { Command } from "../components/copy.tsx";
-import { useGuest, useTokens } from "../queries.ts";
+import { CopyButton } from "../components/copy-button.tsx";
+import { RetryButton } from "../components/failure.tsx";
+import { Button } from "../components/ui/button.tsx";
+import { useSession, useTokens } from "../queries.ts";
+import { NewToken } from "./settings/new-token.tsx";
 
-export function FirstSteps() {
-  const isGuest = !!useGuest();
-  const hasToken = (useTokens().data?.tokens.length ?? 0) > 0;
+const EXAMPLE = "Make an interactive page about the phases of the moon and save it in KeepStuff.";
+
+type Props = { creating: boolean; setCreating: (open: boolean) => void };
+
+export function FirstSteps({ creating, setCreating }: Props) {
+  const session = useSession();
+  const list = useTokens();
+  const tokens = list.data?.tokens ?? [];
+  const problem = !session.data && session.error ? session : !list.data && list.error ? list : null;
+  const hasToken = tokens.length > 0;
   return (
-    <div className="mx-auto max-w-lg px-5 py-16">
-      <h1 tabIndex={-1} data-heading className="outline-none text-xl font-semibold tracking-tight">
+    <div className="mx-auto max-w-xl px-5 pt-8 pb-16 two:pt-12">
+      <h1 tabIndex={-1} data-heading className="title-page outline-none">
         Keep your first page
       </h1>
       <p className="mt-1.5 text-muted-foreground">
         Tell your AI agent to keep a page, and it lands here.{" "}
-        {isGuest ? "Only you can see it." : "It stays private until you share it."}
+        {session.data?.guest ? "Only you can see it." : "It stays private until you share it."}
       </p>
       <ol className="mt-8 flex flex-col gap-7">
-        <Step number={1} title="Create an access token" done={hasToken}>
-          <ButtonLink variant={hasToken ? "outline" : "default"} to="/settings">
-            Open Settings
-          </ButtonLink>
-        </Step>
-        <Step number={2} title="Install KeepStuff on your computer, and sign in">
+        <Step number={1} title="Install KeepStuff on your computer">
           <Command>npm install --global keepstuff</Command>
-          <Command>{`keepstuff login --url ${location.origin}`}</Command>
-          <p className="text-muted-foreground">Teach Claude Code and Codex to use it:</p>
-          <Command>keepstuff skill install</Command>
         </Step>
-        <Step number={3} title="Ask your agent to keep a page, or publish one yourself">
-          <Command>keepstuff publish ./lesson.html</Command>
+        <Step number={2} title="Create an access token" done={hasToken}>
+          <p className="text-muted-foreground">
+            Run this command, then paste your token when KeepStuff asks for it.
+          </p>
+          <Command>{`keepstuff login --url ${location.origin}`}</Command>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant={hasToken ? "outline" : "default"}
+              disabled={!list.data || !session.data}
+              onClick={() => setCreating(true)}
+            >
+              New token
+            </Button>
+            {hasToken && (
+              <ButtonLink variant="ghost" to="/settings">
+                Manage tokens
+              </ButtonLink>
+            )}
+          </div>
+          {problem && (
+            <div role="alert" className="flex flex-wrap items-center gap-2">
+              <span>{problem.error.message}</span>
+              <RetryButton error={problem.error} retry={() => problem.refetch()} />
+            </div>
+          )}
+        </Step>
+        <Step number={3} title="Teach Claude Code or Codex to keep pages">
+          <Command>keepstuff skill install</Command>
+          <p className="mt-1 text-muted-foreground">Then try asking your agent:</p>
+          <div className="flex flex-wrap items-center gap-3 rounded-lg bg-accent p-3">
+            <p className="min-w-0 flex-1 basis-56">“{EXAMPLE}”</p>
+            <CopyButton text={EXAMPLE} label="Copy prompt" />
+          </div>
+          <details className="mt-1">
+            <summary className="cursor-pointer text-muted-foreground">
+              Publish your own HTML file instead
+            </summary>
+            <p className="my-2">Replace lesson.html with the name of your file.</p>
+            <Command>keepstuff publish ./lesson.html</Command>
+          </details>
         </Step>
       </ol>
+      <NewToken
+        open={creating}
+        close={() => setCreating(false)}
+        names={tokens.map(({ name }) => name)}
+      />
     </div>
   );
 }

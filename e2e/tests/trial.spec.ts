@@ -26,11 +26,37 @@ test("somebody who tries KeepStuff has a library of their own, and nothing of th
   await expect(page.getByRole("heading", { name: "Keep your first page" })).toBeVisible();
   await expect(page.getByText(/^This is a trial\. It ends tomorrow/)).toBeVisible();
   // The site's own address leads them there as well.
+  await page.clock.install();
   await page.goto("/");
   await expect(page).toHaveURL("/dashboard");
 
-  const theirs = new Cli(SITE_ORIGIN, await createToken(page.request, SITE_ORIGIN, SCOPES));
+  // They can get started without leaving the instructions.
+  const steps = page.getByRole("main").getByRole("listitem");
+  await expect(steps.nth(0)).toContainText("npm install --global keepstuff");
+  await expect(steps.nth(1)).toContainText(`keepstuff login --url ${SITE_ORIGIN}`);
+  await expect(steps.nth(2)).toContainText("keepstuff skill install");
+  await page.getByRole("button", { name: "New token" }).click();
+  await expect(page).toHaveURL("/dashboard");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("checkbox")).toHaveCount(SCOPES.length);
+  await dialog.getByLabel("Name").fill("My computer");
+  await dialog.getByRole("button", { name: "Create token" }).click();
+  const secret = dialog.locator("[data-token] code");
+  const theirs = new Cli(SITE_ORIGIN, await secret.innerText());
   const { id } = await theirs.create(await writePage(`${word} of a visitor`), "--tag", word);
+
+  // The first page arriving must not take the one copy of the token away.
+  const refreshed = page.waitForResponse(/\/admin\/api\/items\?/);
+  await page.clock.fastForward(11_000);
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true })),
+  );
+  await (await refreshed).finished();
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(secret).toBeVisible();
+  await dialog.getByRole("button", { name: "Close anyway" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(`[data-item="${id}"]`)).toBeVisible();
   await page.reload();
   const tag = page.getByRole("group", { name: "Tags", exact: true }).getByRole("button", {
     name: word,
