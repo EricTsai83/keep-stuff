@@ -146,13 +146,115 @@ test("only public items appear in the public list, and search finds them", async
   await expect(cards.filter({ hasText: word })).toHaveCount(1);
 });
 
+test("the public list can be looked through by tag, and the address keeps it", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const [both, one] = [`甲 ${word}`, `乙 ${word}`];
+  const first = await cli.create(await writePage(`一 ${word}`), "--tag", both, "--tag", one);
+  await cli.share(first.id, "public");
+  const second = await cli.create(await writePage(`二 ${word}`), "--tag", both);
+  await cli.share(second.id, "public");
+  // Nobody else sees that there is such a tag.
+  const hidden = await cli.create(await writePage(`三 ${word}`), "--tag", `丙 ${word}`);
+  await cli.share(hidden.id, "link");
+  const refused: string[] = [];
+  page.on("console", (said) => {
+    if (said.text().includes("Content Security Policy")) refused.push(said.text());
+  });
+
+  await page.goto(`/explore/?q=${word}`);
+  const cards = page.getByRole("listitem");
+  const tags = page.getByRole("group", { name: "Tags" });
+  const chip = (name: string) => tags.getByRole("button", { name });
+  await expect(cards).toHaveCount(2);
+  await expect(tags.getByRole("button")).toHaveText([`${both}2`, `${one}1`]);
+  await expect(chip(both)).toHaveAccessibleDescription("2 pages");
+  // Only once React has started does anybody listen to it.
+  await expect(async () => {
+    if ((await chip(one).getAttribute("aria-pressed")) !== "true") await chip(one).click();
+    await expect(cards).toHaveCount(1, { timeout: 500 });
+  }).toPass();
+  await expect(cards).toContainText(`一 ${word}`);
+  await expect(page.getByRole("status")).toHaveText("1 page");
+
+  // Where they do not fit, a menu has them too. Its room is there before it is.
+  let load = () => {};
+  const asked = new Promise<void>((resolve) => {
+    load = resolve;
+  });
+  await page.route(/tag-menu/, async (route) => {
+    await asked;
+    await route.continue();
+  });
+  const loading = page.waitForRequest(/tag-menu/);
+  await page.setViewportSize({ width: 260, height: 600 });
+  await loading;
+  const wide = async () => (await tags.boundingBox())?.width;
+  const before = await wide();
+  load();
+  await expect(page.getByRole("button", { name: "Tags by name" })).toBeVisible();
+  expect(await wide()).toBe(before);
+  await chip(both).focus();
+  for (let i = 0; i < 2; i++) await page.keyboard.press("End");
+  await expect(chip(one)).toBeFocused();
+  await expect(chip(one)).toBeInViewport({ ratio: 1 });
+  for (let i = 0; i < 2; i++) await page.keyboard.press("Home");
+  await expect(chip(both)).toBeFocused();
+  await expect(chip(both)).toBeInViewport({ ratio: 1 });
+  await page.getByRole("button", { name: "Tags by name" }).click();
+  await page.getByRole("menuitemradio", { name: both }).click();
+  await expect(cards).toHaveCount(2);
+  await page.getByRole("button", { name: "Tags by name" }).click();
+  await page.getByRole("menuitemradio", { name: one }).click();
+  await expect(cards).toHaveCount(1);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  expect(refused).toEqual([]);
+
+  // Opened again, and on the way back from a page.
+  const { searchParams } = new URL(page.url());
+  expect([searchParams.get("q"), searchParams.get("tag")]).toEqual([word, one]);
+  await page.reload();
+  await expect(chip(one)).toHaveAttribute("aria-pressed", "true");
+  await expect(cards).toHaveCount(1);
+  await cards.getByRole("link").click();
+  await expect(page).toHaveURL(new RegExp(`/a/${first.id}`));
+  await page.goBack();
+  await expect(chip(one)).toHaveAttribute("aria-pressed", "true");
+  await expect(cards).toHaveCount(1);
+
+  // Nothing has both. The tag stays, so that it can be let go, and is gone after that.
+  const search = page.getByLabel("Search the public list");
+  await search.fill(`二 ${word}`);
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText(
+    `Nothing found for “二 ${word}” tagged “${one}”`,
+  );
+  await chip(one).press("Enter");
+  await expect(cards).toHaveCount(1);
+  await expect(chip(one)).toHaveCount(0);
+  await expect(cards.getByRole("link")).toBeFocused();
+
+  await page.goto("/explore/?tag=");
+  await expect(cards.filter({ hasText: word })).toHaveCount(2);
+  await page.goto(`/explore/?tag=${encodeURIComponent(`無 ${word}`)}`);
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText(`Nothing tagged “無 ${word}”`);
+  await page.getByRole("link", { name: "Show all pages" }).click();
+  await expect(tags.locator("[aria-pressed='true']")).toHaveCount(0);
+  await expect(cards.filter({ hasText: word })).toHaveCount(2);
+  await expect(page).toHaveURL(/\/explore\/?$/);
+});
+
 test("the public list finds what was typed before the page had started", async ({
   page,
   cli,
   word,
   writePage,
 }) => {
-  const { id } = await cli.create(await writePage(`公開 ${word}`));
+  // A browser in Chinese has another order for these than the server.
+  const tags = ["--tag", `甲 ${word}`, "--tag", `a ${word}`];
+  const { id } = await cli.create(await writePage(`公開 ${word}`), ...tags);
   await cli.share(id, "public");
   let start = () => {};
   const typed = new Promise<void>((resolve) => {

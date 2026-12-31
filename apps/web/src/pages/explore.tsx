@@ -1,34 +1,68 @@
 import type { PublicListItem } from "@keepstuff/core";
 import { cn } from "cn";
 import { Globe, SearchX } from "lucide-react";
-import { memo, useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, memo, useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { ButtonLink } from "../components/button-link.tsx";
 import { Message } from "../components/message.tsx";
 import { Picture, useTurn } from "../components/picture.tsx";
 import { PublicFrame } from "../components/public-frame.tsx";
 import { Marked, SearchField } from "../components/search.tsx";
+import { TagRow } from "../components/tags.tsx";
 import { Time } from "../components/time.tsx";
-import { hasWords } from "../library.ts";
+import { hasWords, tagsOf } from "../library.ts";
+
+/**
+ * All that a menu needs would be a quarter of what this page loads, and on a wide screen there may be
+ * none. If it cannot be loaded, the tags still go on sideways.
+ */
+const TagMenu = lazy(() =>
+  import("../components/tag-menu.tsx").then(
+    ({ TagMenu }) => ({ default: TagMenu }),
+    () => ({ default: () => null }),
+  ),
+);
+
+/** What is looked for, as in the address. */
+export type Sought = { q?: string | undefined; tag?: string | undefined };
 
 type Props = {
   description: string;
   items: readonly PublicListItem[];
-  initialQuery: string;
-  onQuery: (query: string) => void;
+  initial: Sought;
+  onChange: (sought: Sought) => void;
 };
 
-export function Explore({ description, items, initialQuery, onQuery }: Props) {
-  const [query, setQuery] = useState(initialQuery);
+export function Explore({ description, items, initial, onChange }: Props) {
+  const [{ q: query = "", tag = null }, setSought] = useState(initial);
+  const change = (query: string, tag: string | null) => {
+    const next = { ...(query && { q: query }), ...(tag !== null && { tag }) };
+    setSought(next);
+    onChange(next);
+  };
   const search = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLElement>(null);
   // Typing goes on while a long list is still catching up. It only does something once per search.
   const text = useDeferredValue(query).trim();
-  const found = useMemo(
-    () => items.filter(({ title, summary, tags }) => hasWords([title, summary, ...tags], text)),
-    [items, text],
-  );
+  const [found, tags] = useMemo(() => {
+    const fits = ({ title, summary, tags }: PublicListItem) =>
+      hasWords([title, summary, ...tags], text);
+    return [
+      items.filter((item) => fits(item) && (tag === null || item.tags.includes(tag))),
+      tagsOf(items, fits, tag),
+    ];
+  }, [items, text, tag]);
+  const chooseTag = (next: string | null) => {
+    const used = document.activeElement;
+    flushSync(() => change(query, next));
+    // The one that was let go is gone if nothing that is looked for has it, and the focus with it.
+    // The search would open a keyboard on a phone.
+    if (!used?.isConnected)
+      list.current?.querySelector<HTMLElement>("li a, [data-way-out]")?.focus();
+  };
   return (
     <PublicFrame>
-      <main className="px-5 pt-8 pb-20 two:px-8 two:pt-12">
+      <main ref={list} className="px-5 pt-8 pb-20 two:px-8 two:pt-12">
         <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
           <div>
             <h1 className="title-page leading-tight">Public list</h1>
@@ -39,10 +73,7 @@ export function Explore({ description, items, initialQuery, onQuery }: Props) {
               input={search}
               label="Search the public list"
               value={query}
-              onChange={(next) => {
-                setQuery(next);
-                onQuery(next);
-              }}
+              onChange={(next) => change(next, tag)}
               className="noscript:hidden two:w-72"
             />
           )}
@@ -58,6 +89,20 @@ export function Explore({ description, items, initialQuery, onQuery }: Props) {
             <p role="status" className="sr-only">
               {found.length} {found.length === 1 ? "page" : "pages"}
             </p>
+            {/* Also when nothing with a tag was found, so that the list stays in place. */}
+            {(tag !== null || items.some(({ tags }) => tags.length > 0)) && (
+              // Its first tag starts where everything else does, and the row goes on to the side.
+              <div className="@container -mx-4 mt-7 -mb-2 noscript:hidden">
+                <TagRow
+                  tags={tags}
+                  value={tag}
+                  noun="page"
+                  asked={[tag, text].join()}
+                  onChange={chooseTag}
+                  menu={TagMenu}
+                />
+              </div>
+            )}
             <ul className="mt-8 grid gap-x-6 gap-y-9 two:grid-cols-2 lg:grid-cols-3">
               {found.map((item) => (
                 <Card key={item.id} item={item} query={text} />
@@ -66,8 +111,22 @@ export function Explore({ description, items, initialQuery, onQuery }: Props) {
           </>
         )}
         {items.length > 0 && found.length === 0 && (
-          <Message icon={<SearchX />} title={`Nothing found for “${text}”`} text="Try other words.">
+          <Message
+            icon={<SearchX />}
+            title={
+              (text ? `Nothing found for “${text}”` : "Nothing") +
+              (tag === null ? "" : ` tagged “${tag}”`)
+            }
+            text={
+              !text
+                ? "Other pages are in the list."
+                : tag === null
+                  ? "Try other words."
+                  : `Try other words, or ${tags.length > 1 ? "another tag" : "remove the tag"}.`
+            }
+          >
             <ButtonLink
+              data-way-out
               variant="outline"
               to="/explore/"
               search={{}}
@@ -75,7 +134,7 @@ export function Explore({ description, items, initialQuery, onQuery }: Props) {
               onClick={(event) => {
                 // Those open it somewhere else, and this page stays as it is.
                 if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                setQuery("");
+                setSought({});
                 search.current?.focus();
               }}
             >

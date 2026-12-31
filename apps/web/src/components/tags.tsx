@@ -1,16 +1,16 @@
 import { cn } from "cn";
-import { ChevronDown, X } from "lucide-react";
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { byName } from "../library.ts";
-import { Hint } from "./hint.tsx";
-import { Button } from "./ui/button.tsx";
+import { X } from "lucide-react";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "./ui/dropdown-menu.tsx";
+  type ComponentType,
+  type RefObject,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { Button } from "./ui/button.tsx";
 import { Skeleton } from "./ui/skeleton.tsx";
 import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group.tsx";
 
@@ -20,6 +20,7 @@ type Props = {
   value: string | null;
   onChange: (tag: string | null) => void;
 };
+export type TagMenuProps = Props & { isNeeded: boolean };
 
 /** As high as it is with tags, also while there are none, so that the list below stays in place. */
 const ROOM = "-mt-1 flex h-9 shrink-0 items-center max-two:h-12 @3xl:-mt-2 pointer-coarse:h-12";
@@ -64,8 +65,8 @@ function useMeasured<T>(
 }
 
 /** Said after the name, which stays the same when the tag is chosen. */
-export const itemsOf = (count: number | undefined) =>
-  count === undefined ? undefined : `${count} ${count === 1 ? "item" : "items"}`;
+export const itemsOf = (count: number | undefined, noun = "item") =>
+  count === undefined ? undefined : `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 /** With how many items it has. The number is next to the search once it is chosen. */
 export const TagText = ({
@@ -115,10 +116,16 @@ export function TagRow({
   tags,
   value,
   onChange,
+  noun,
   asked,
+  menu: Menu,
 }: Props & {
+  /** What has the tags. */
+  noun?: "item" | "page";
   /** All that is looked for. The chosen one comes back into sight when that changes. */
   asked: string;
+  /** From tag-menu.tsx. It is not there before it is needed, so it can also be loaded then. */
+  menu: ComponentType<TagMenuProps>;
 }) {
   const row = useRef<HTMLDivElement>(null);
   const [{ before, after, isSeen }, look] = useMeasured(row, endsOf, {
@@ -127,6 +134,10 @@ export function TagRow({
     isSeen: false,
   });
   const [{ isLong, cut }] = useMeasured(row, fitOf, { isLong: false, cut: [] });
+  // From then on the menu decides, as it may be in use.
+  const isNeeded = isLong || cut.length > 0;
+  const [hasMenu, setHasMenu] = useState(false);
+  if (isNeeded && !hasMenu) setHasMenu(true);
   /** Moves the row to the one in use, or else to the chosen one. The list below stays in place. */
   const reveal = useCallback(() => {
     const one =
@@ -159,10 +170,13 @@ export function TagRow({
         aria-label="Tags"
         variant="outline"
         size="sm"
-        spacing={1.5}
         value={value === null ? [] : [value]}
         onValueChange={([next]) => onChange((next as string | undefined) ?? null)}
         onScroll={look}
+        onKeyDown={(event) => {
+          // At the first or the last one the browser would scroll the page instead.
+          if (event.key === "Home" || event.key === "End") event.preventDefault();
+        }}
         onBlur={({ currentTarget, relatedTarget }) => {
           if (currentTarget.contains(relatedTarget)) return;
           // The chosen one may have been moved out of sight.
@@ -171,7 +185,7 @@ export function TagRow({
         }}
         className={cn(
           // Room for the line around the one that has the focus.
-          "min-w-0 flex-1 scroll-px-[32px] overflow-x-auto overscroll-x-contain rounded-none px-4 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+          "min-w-0 flex-1 gap-1.5 scroll-px-[32px] overflow-x-auto overscroll-x-contain rounded-none px-4 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
           before && after
             ? "mask-[linear-gradient(to_right,transparent,black_32px,black_calc(100%-32px),transparent)]"
             : before
@@ -185,7 +199,7 @@ export function TagRow({
             data-tag
             value={tag}
             title={cut.includes(tag) ? tag : undefined}
-            aria-description={itemsOf(count)}
+            aria-description={itemsOf(count, noun)}
             tabIndex={tag === stop ? 0 : -1}
             onFocus={() => setAt(tag)}
             // Never wider than what can be seen of the row, or its X could be out of reach.
@@ -195,73 +209,15 @@ export function TagRow({
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
-      <TagMenu tags={tags} value={value} onChange={onChange} isNeeded={isLong || cut.length > 0} />
+      {hasMenu && (
+        <Suspense
+          // As wide as the button of the menu, so that no tag moves away under a finger.
+          fallback={<Button disabled aria-hidden size="icon-sm" className="invisible mr-3 ml-1" />}
+        >
+          <Menu {...{ tags, value, onChange, isNeeded }} />
+        </Suspense>
+      )}
     </div>
-  );
-}
-
-/** Stays while it is in use, even if it is not needed any more, as the keyboard would be lost. */
-function TagMenu({ tags, value, onChange, isNeeded }: Props & { isNeeded: boolean }) {
-  const [isOpen, setOpen] = useState(false);
-  const [isFocused, setFocused] = useState(false);
-  const chosen = useRef<HTMLDivElement>(null);
-  // It starts at the chosen one, which may be far down. By then it has taken the focus itself.
-  useEffect(() => {
-    if (!isOpen) return;
-    const frame = requestAnimationFrame(() => chosen.current?.focus());
-    return () => cancelAnimationFrame(frame);
-  }, [isOpen]);
-  if (!isNeeded && !isOpen && !isFocused) return null;
-  return (
-    <DropdownMenu
-      onOpenChange={(next) => next && setOpen(true)}
-      // By then its button has the focus again.
-      onOpenChangeComplete={(next) => next || requestAnimationFrame(() => setOpen(false))}
-    >
-      <Hint label="Tags by name">
-        <DropdownMenuTrigger
-          render={
-            <Button
-              onFocus={() => setFocused(true)}
-              onBlur={() => setFocused(false)}
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Tags by name"
-              className="mr-3 ml-1 text-muted-foreground"
-            />
-          }
-        >
-          <ChevronDown />
-        </DropdownMenuTrigger>
-      </Hint>
-      <DropdownMenuContent
-        align="end"
-        className="max-h-[min(24rem,var(--available-height))] w-64 max-w-(--available-width)"
-      >
-        <DropdownMenuRadioGroup
-          // No tag is empty.
-          value={value ?? ""}
-          onValueChange={(next: string) => onChange(next || null)}
-        >
-          <DropdownMenuRadioItem value="" closeOnClick>
-            Any tag
-          </DropdownMenuRadioItem>
-          {[...tags]
-            .sort(([a], [b]) => byName(a, b))
-            .map(([tag, count]) => (
-              <DropdownMenuRadioItem
-                key={tag}
-                ref={tag === value ? chosen : undefined}
-                value={tag}
-                closeOnClick
-              >
-                <span className="min-w-0">{tag}</span>
-                <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">{count}</span>
-              </DropdownMenuRadioItem>
-            ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
   );
 }
 

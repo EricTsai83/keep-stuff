@@ -100,24 +100,31 @@ export function matches(item: ItemSummary, query: string): boolean {
   return hasWords([title, summary, ...tags, id, ...state, ...drafted], query);
 }
 
-type Tagged = Pick<ItemSummary, "tags" | "draft">;
+/** Something in the public list has no draft. */
+type Tagged = Pick<ItemSummary, "tags"> & { draft?: ItemSummary["draft"] };
 /** Those that nobody sees before the draft is published. */
 export const draftTagsOf = ({ tags, draft }: Tagged) =>
   (draft?.tags ?? []).filter((tag) => !tags.includes(tag));
 /** Both, as in the search. */
 export const tagsIn = (item: Tagged) => [...item.tags, ...draftTagsOf(item)];
 
-const { compare } = new Intl.Collator(undefined, { numeric: true });
 /** So that "v2" comes before "v10". Always the same way round, also for "v2" and "v02". */
-export const byName = (a: string, b: string) => compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
+function orderIn(language?: string) {
+  const { compare } = new Intl.Collator(language, { numeric: true });
+  return (a: string, b: string) => compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
+}
+/** As in the language of the browser. */
+export const byName = orderIn();
+/** For what the server writes too. If the browser had another order, the page would start anew. */
+const byNameAnywhere = orderIn("en");
 
 /**
  * The tags of all items, the most used first, with how many of those that fit have each. They keep
  * their order whatever is looked for. The chosen one stays, so that it can be let go.
  */
-export function tagsOf(
-  items: readonly ItemSummary[],
-  fits: (item: ItemSummary) => boolean | undefined,
+export function tagsOf<Item extends Tagged>(
+  items: readonly Item[],
+  fits: (item: Item) => boolean | undefined,
   chosen: string | null,
 ): [tag: string, count: number][] {
   const uses = new Map<string, { all: number; fitting: number }>();
@@ -131,6 +138,6 @@ export function tagsOf(
   }
   return [...uses]
     .filter(([tag, { fitting }]) => fitting > 0 || tag === chosen)
-    .sort(([a, one], [b, other]) => other.all - one.all || byName(a, b))
+    .sort(([a, one], [b, other]) => other.all - one.all || byNameAnywhere(a, b))
     .map(([tag, { fitting }]) => [tag, fitting]);
 }
