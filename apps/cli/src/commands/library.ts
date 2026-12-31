@@ -59,8 +59,8 @@ export const saveCommand = Effect.fn("save")(function* (
   const existing = item && item.draftRevision > 0 ? yield* api.getDraft(id) : item;
   const content = yield* buildContent(page, options, existing);
   const baseVersion = item?.latestVersion ?? 0;
-  const tagsGiven = options.tag !== undefined;
-  const save = api.saveDraft(id, { expectedRevision, baseVersion, content, tagsGiven });
+  const changesTags = options.tag !== undefined;
+  const save = api.saveDraft(id, { expectedRevision, baseVersion, content, changesTags });
   const result = yield* submit(page.files, save);
   const text = `Saved draft ${result.revision} of ${id}. Only you can see it.\n${result.manageUrl}`;
   yield* printResult(options.json, result, text);
@@ -94,7 +94,9 @@ export const publishCommand = Effect.fn("publish")(function* (
     const page = yield* readPublishablePage(path, options.source);
     const existing = item && item.latestVersion > 0 ? item : null;
     const content = yield* buildContent(page, options, existing);
-    const result = yield* submit(page.files, api.publish(id, { expectedVersion, content }));
+    const changesTags = options.tag !== undefined;
+    const publish = api.publish(id, { expectedVersion, content, changesTags });
+    const result = yield* submit(page.files, publish);
     return { result, files: content.files };
   });
   const { result, files } = yield* input ? publishPage(input) : publishDraft;
@@ -182,9 +184,11 @@ export const getCommand = Effect.fn("get")(function* (
     : yield* api.getVersion(id, options.version ?? item.latestVersion);
 
   // The owner may have changed the tags since. Those are what the next version starts from.
-  let { tags } = content;
-  if (useDraft) tags = item.draft?.tags ?? tags;
-  else if ("version" in content && content.version === item.latestVersion) tags = item.tags;
+  const isStale =
+    "version" in content
+      ? content.version === item.latestVersion
+      : content.changesTags === false && item.latestVersion > 0;
+  const tags = isStale ? item.tags : content.tags;
 
   const kind: FileKind = options.source ? "source" : "site";
   const files = content.files.filter((file) => file.kind === kind);

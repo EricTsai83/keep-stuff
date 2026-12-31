@@ -27,6 +27,8 @@ import {
   fingerprint,
   getCommand,
   importCommand,
+  publishCommand,
+  saveCommand,
   sha256Hex,
 } from "./promised.ts";
 
@@ -282,18 +284,23 @@ it("backs up the tags that were changed since the last version, and restores the
     ...{ schemaVersion: 1 as const, type: "tags" as const, itemId: "a", version: 1 },
     ...{ fingerprint: page.fingerprint, tags: ["css"], changedAt: time },
   };
+  const draft = { ...(await draftOf("a", 1, "a")), changesTags: false };
   const restored: unknown[] = [];
+  let latest = page;
   let sent: typeof tagsRecord | null | undefined = tagsRecord;
   const { api } = await serveRoutes({
     "GET /deletions": () => ({ deletions: [] }),
     "GET /items": () => list("a"),
     "GET /items/a": () => ({
-      ...{ id: "a", latestVersion: 1, versions: [listed(page)] },
+      ...{ id: "a", latestVersion: latest.version, versions: [listed(latest)] },
+      ...{ draftRevision: 1, draftFingerprint: draft.fingerprint },
       ...(sent !== undefined && { tagsRecord: sent }),
     }),
     "GET /items/a/sharing": () => ({ sharing: null }),
     "GET /items/a/versions/1": () => page,
     "GET /items/a/versions/1/files/site/index.html": () => "a",
+    "GET /items/a/draft": () => draft,
+    "GET /items/a/draft/files/site/index.html": () => "a",
     "POST /backups": () => ({ ok: true }),
     "POST /blobs/missing": () => ({ missing: [] }),
     "POST /restore/withdrawals": () => ({ ok: true }),
@@ -301,20 +308,32 @@ it("backs up the tags that were changed since the last version, and restores the
       restored.push(JSON.parse(body));
       return { ok: true };
     },
+    "PUT /items/a/draft": (_, body) => {
+      restored.push(JSON.parse(body));
+      return { ok: true };
+    },
   });
   const out = await newFolder();
   const names = async () => (await readdir(join(out, "items/a"))).sort();
   await exportCommand(api, { out, json: true });
-  expect(await names()).toEqual(["tags.json", "versions"]);
+  expect(await names()).toEqual(["draft", "tags.json", "versions"]);
   await importCommand(api, out, { json: true });
-  expect(restored).toMatchObject([{ type: "version" }, tagsRecord]);
+  // The draft comes last, because its tags are compared with those of the page.
+  expect(restored).toMatchObject([{ type: "version" }, tagsRecord, { changesTags: false }]);
 
   sent = undefined; // As a server does that is older than this CLI.
   await exportCommand(api, { out, json: true });
-  expect(await names()).toEqual(["tags.json", "versions"]);
+  expect(await names()).toEqual(["draft", "tags.json", "versions"]);
+  // The next version cannot be downloaded, so the backup still is about the one before.
+  latest = { ...page, version: 2 };
   sent = null;
+  await expect(exportCommand(api, { out, json: true })).rejects.toMatchObject({
+    code: "BACKUP_INCOMPLETE",
+  });
+  expect(await names()).toContain("tags.json");
+  latest = page;
   await exportCommand(api, { out, json: true });
-  expect(await names()).toEqual(["versions"]);
+  expect(await names()).not.toContain("tags.json");
 });
 
 it("downloads the latest version with the tags that the page has now", async () => {
@@ -327,6 +346,37 @@ it("downloads the latest version with the tags that the page has now", async () 
   await getCommand(api, "a", { out: join(await newFolder(), "a"), json: true });
   const output = String(vi.mocked(process.stdout.write).mock.calls[0]?.[0]);
   expect(JSON.parse(output)).toMatchObject({ tags: ["new"], expectedVersion: 1 });
+});
+
+it("tells the server whether the tags were chosen", async () => {
+  const sent: unknown[] = [];
+  const { api } = await serveRoutes({
+    "GET /items/a": () => ({
+      ...{ id: "a", title: "A", versions: [] },
+      latestVersion: 1,
+      tags: ["old"],
+    }),
+    "POST /blobs/missing": () => ({ missing: [] }),
+    "PUT /items/a/draft": (_, body) => {
+      sent.push(JSON.parse(body));
+      return { ok: true };
+    },
+    "POST /items/a/versions": (_, body) => {
+      sent.push(JSON.parse(body));
+      return new Answer(409, failure("VERSION_CONFLICT"));
+    },
+  });
+  const folder = await newFolder();
+  await writeFile(join(folder, "index.html"), "<!doctype html><title>Page</title>");
+  for (const tag of [undefined, ["new"]]) {
+    const options = { ...{ id: "a", json: true }, ...(tag && { tag }) };
+    await saveCommand(api, folder, { ...options, expectedRevision: 0 });
+    const publish = publishCommand(api, folder, { ...options, expectedVersion: 1 });
+    await expect(publish).rejects.toMatchObject({ code: "VERSION_CONFLICT" });
+  }
+  const kept = { changesTags: false, content: { tags: ["old"] } };
+  const chosen = { changesTags: true, content: { tags: ["new"] } };
+  expect(sent).toMatchObject([kept, kept, chosen, chosen]);
 });
 
 it("restores everything else when one item of a backup is damaged, and says so", async () => {

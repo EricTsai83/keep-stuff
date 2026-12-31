@@ -3,6 +3,7 @@ import {
   actor,
   content,
   expectCode,
+  interrupted,
   publish,
   rebuild,
   store,
@@ -29,6 +30,7 @@ import {
   retryPendingJournal,
   runDailyMaintenance,
   runHourlyMaintenance,
+  type Store,
   saveDraft,
   setSharing,
   setTags,
@@ -47,11 +49,11 @@ const saveTagged = async (
   expectedRevision: number,
   html: string,
   tags: string[],
-  tagsGiven?: boolean,
+  changesTags?: boolean,
 ) =>
   saveDraft(store, actor, "a", {
     ...{ expectedRevision, baseVersion: 1, content: await content(html, { tags }) },
-    ...(tagsGiven !== undefined && { tagsGiven }),
+    ...(changesTags !== undefined && { changesTags }),
   });
 const itemOf = async () => (await getItem(store, actor, "a")).item;
 const tagsOf = async () => (await itemOf()).tags;
@@ -225,12 +227,16 @@ it("recognizes a record without a mark, and one that is damaged", async () => {
   const text = (await (await bucket.get(RECORD))?.text()) ?? "";
   await bucket.put(RECORD, text);
   expect(await countUnknownRecords(store)).toBe(0);
-  await db.prepare("UPDATE items SET tags = NULL, tags_changed_at = NULL").run();
+  await db
+    .prepare("UPDATE items SET tags = NULL, tags_version = NULL, tags_changed_at = NULL")
+    .run();
   expect(await countUnknownRecords(store)).toBe(1);
 
-  await bucket.put(RECORD, "{");
-  expect(await countUnknownRecords(store)).toBe(1);
-  await expect(rebuild()).rejects.toThrow(`${RECORD} is not readable`);
+  for (const damaged of ["{", text.replace('"two"', '""'), text.replace(/\.\d{3}Z/, "Z")]) {
+    await bucket.put(RECORD, damaged);
+    expect(await countUnknownRecords(store)).toBe(1);
+    await expect(rebuild()).rejects.toThrow(`${RECORD} is not readable`);
+  }
 });
 
 it("restores the tags from a backup, unless there are later ones", async () => {
@@ -254,9 +260,142 @@ it("restores the tags from a backup, unless there are later ones", async () => {
   expect(await tagsOf()).toEqual(["two"]);
   expect(await countPendingJournal(store)).toBe(0);
   expect((await getItem(store, actor, "a")).tagsRecord).toEqual(tagsRecord);
+});
 
-  const damaged = importRecord(store, actor, { ...tagsRecord, tags: [""] });
-  await expectCode(damaged, "INVALID_INPUT");
+it("does not replace the tags in the journal before their version is there", async () => {
+  await publishTagged(0, "one", ["one"]);
+  await publishTagged(1, "two", ["two"]);
+  await change(["two"], ["mine"]);
+  // The journal takes everything but this version.
+  const partly: Store = {
+    db,
+    bucket: new Proxy(bucket, {
+      get(target, property) {
+        if (property === "put") {
+          return (key: string, ...rest: [string]) =>
+            key.startsWith("journal/versions/")
+              ? Promise.reject(new Error("R2 is unavailable"))
+              : target.put(key, ...rest);
+        }
+        const value = Reflect.get(target, property);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    }),
+  };
+  expect(await restoreVersion(partly, actor, "a", 1, 2)).toMatchObject({ journalPending: true });
+  expect(await change(["mine"], ["other"], partly)).toEqual({ journalPending: true });
+  const restore = await takeSnapshot();
+  await wipeDatabase();
+  await rebuild();
+  expect(await itemOf()).toMatchObject({ latestVersion: 2, tags: ["mine"] });
+
+  await restore();
+  expect(await retryPendingJournal(store)).toEqual({ failed: 0 });
+  await wipeDatabase();
+  await rebuild();
+  expect(await itemOf()).toMatchObject({ latestVersion: 3, tags: ["other"] });
+});
+
+it("says that the tags are pending when a restore is repeated", async () => {
+  await publishTagged(0, "one", ["one"]);
+  await publishTagged(1, "two", ["two"]);
+  const withoutTags = interrupted(
+    "put",
+    "before",
+    (key) => key === RECORD,
+    () => Promise.reject(new Error("R2 is unavailable")),
+  );
+  const pending = { version: 3, journalPending: true };
+  expect(await restoreVersion(withoutTags, actor, "a", 1, 2)).toMatchObject(pending);
+  expect(await restoreVersion(store, actor, "a", 1, 2)).toMatchObject(pending);
+  await retryPendingJournal(store);
+  expect(await restoreVersion(store, actor, "a", 1, 2)).toMatchObject({ journalPending: false });
+});
+
+it("lets no change on a version of the past replace that of a later one", async () => {
+  await publishTagged(0, "one", ["one"]);
+  const restore = await takeSnapshot();
+  await publishTagged(1, "two", ["two"]);
+  await change(["two"], ["precious"]);
+  await restore();
+  expect(await change(["one"], ["late"])).toEqual({ journalPending: true });
+  await rebuild();
+  expect(await tagsOf()).toEqual(["precious"]);
+  expect(await countPendingJournal(store)).toBe(0);
+
+  // Nor does an import of what was changed on the first version, however late.
+  const { tagsRecord } = await getItem(store, actor, "a");
+  const { fingerprint } = await getVersion(store, actor, "a", 1);
+  const changedAt = "2999-01-01T00:00:00.000Z";
+  if (!tagsRecord) throw new Error("The tags are missing");
+  await importRecord(store, actor, { ...tagsRecord, version: 1, fingerprint, changedAt });
+  expect(await tagsOf()).toEqual(["precious"]);
+});
+
+it("keeps a change that was made while the CLI uploaded the next version", async () => {
+  await publishTagged(0, "one", ["old"]);
+  await change(["old"], ["new"]);
+  const next = { expectedVersion: 1, content: await content("two", { tags: ["old"] }) };
+  await publishVersion(store, actor, "a", { ...next, changesTags: false });
+  expect(await itemOf()).toMatchObject({ title: "two", tags: ["new"] });
+  // The same goes for the first draft.
+  await change(["new"], ["newer"]);
+  await saveTagged(0, "draft", ["new"], false);
+  await publishVersion(store, actor, "a", { expectedVersion: 2, draftRevision: 1 });
+  expect(await tagsOf()).toEqual(["newer"]);
+});
+
+it("shows a draft that only brings back old tags, and takes it for no retry", async () => {
+  await publishTagged(0, "one", ["old"]);
+  await change(["old"], ["new"]);
+  await saveTagged(0, "one", ["old"], false);
+  expect(await itemOf()).toMatchObject({ hasUnpublishedChanges: false });
+  await expectCode(saveTagged(0, "one", ["old"], true), "DRAFT_CONFLICT");
+  await saveTagged(1, "one", ["old"], true);
+  expect(await saveTagged(1, "one", ["old"], true)).toMatchObject({ revision: 2 });
+  expect(await itemOf()).toMatchObject({ hasUnpublishedChanges: true, draft: { tags: ["old"] } });
+  await publishVersion(store, actor, "a", { expectedVersion: 1, draftRevision: 2 });
+  expect(await itemOf()).toMatchObject({ hasUnpublishedChanges: false, tags: ["old"] });
+});
+
+it("changes no draft whose item is published at the same time", async () => {
+  await saveTagged(0, "draft", ["old"]);
+  let isPublished = false;
+  const racing: Store = {
+    bucket,
+    db: new Proxy(db, {
+      get(target, property) {
+        if (property === "batch") {
+          // The first batch reads the draft.
+          return async (statements: D1PreparedStatement[]) => {
+            const results = await target.batch(statements);
+            if (!isPublished) {
+              isPublished = true;
+              await publishTagged(0, "page", ["page"]);
+            }
+            return results;
+          };
+        }
+        const value = Reflect.get(target, property);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    }),
+  };
+  await expectCode(change(["old"], ["new"], racing), "VERSION_CONFLICT");
+  expect(await getDraft(store, actor, "a")).toMatchObject({ revision: 1, tags: ["old"] });
+});
+
+it("knows after a rebuild that the tags of a draft were published", async () => {
+  await publishTagged(0, "one", ["one"]);
+  await saveTagged(0, "draft", ["chosen"], true);
+  const restore = await takeSnapshot();
+  await publishVersion(store, actor, "a", { expectedVersion: 1, draftRevision: 1 });
+  await restore();
+  await rebuild();
+  await change(["chosen"], ["mine"]);
+  await saveTagged(1, "draft 2", ["chosen"], false);
+  await publishVersion(store, actor, "a", { expectedVersion: 2, draftRevision: 2 });
+  expect(await tagsOf()).toEqual(["mine"]);
 });
 
 it("leaves nothing of the tags once a deleted item is purged", async () => {

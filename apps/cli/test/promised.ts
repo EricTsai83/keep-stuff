@@ -38,6 +38,10 @@ export const exportCommand = (api: Api, options: Parameters<typeof backup.export
   api.call(backup.exportCommand(options));
 export const importCommand = (api: Api, folder: string, options: { json: boolean }) =>
   api.call(backup.importCommand(folder, options));
+export const saveCommand = (api: Api, ...input: Parameters<typeof library.saveCommand>) =>
+  api.call(library.saveCommand(...input));
+export const publishCommand = (api: Api, ...input: Parameters<typeof library.publishCommand>) =>
+  api.call(library.publishCommand(...input));
 export const getCommand = (
   api: Api,
   id: string,

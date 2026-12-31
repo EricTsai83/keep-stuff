@@ -105,7 +105,7 @@ const make = Effect.fn("ApiClient.make")(function* ({ url, token }: Connection) 
     publish: (
       id: string,
       input: { readonly expectedVersion: number } & (
-        | { readonly content: VersionContent }
+        | { readonly content: VersionContent; readonly changesTags: boolean }
         | { readonly draftRevision: number }
       ),
     ) => call(client.publish({ params: { id }, payload: input })),

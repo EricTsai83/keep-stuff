@@ -8,7 +8,6 @@ import {
   type RebuildPhase,
   type RebuildStep,
   type SharingRecord,
-  Tags,
   type TagsRecord,
   Unavailable,
   VersionConflict,
@@ -324,12 +323,8 @@ const importVersion = Effect.fn("importVersion")(function* (actor: Actor, record
 
 /** What D1 has may be later, or belong to another version. Then it stays. */
 const importTags = Effect.fn("importTags")(function* (actor: Actor, record: TagsRecord) {
-  const tags = Option.getOrNull(Schema.decodeUnknownOption(Tags)(record.tags));
-  if (!tags) {
-    return yield* new InvalidInput({ message: `The tags of "${record.itemId}" are damaged` });
-  }
   yield* withdrawForImport(actor, record.itemId);
-  yield* replayTags({ ...record, tags }, "backup");
+  yield* replayTags(record, "backup");
   yield* journalTags(record.itemId);
 });
 
@@ -473,6 +468,7 @@ const replayVersion = Effect.fn("replayVersion")(function* (
       ...identity,
       record.publishedAt,
     ],
+    settleDraftTags(itemId),
     [
       `SELECT i.deleted_at, v.fingerprint, v.journaled_at FROM items i
        LEFT JOIN versions v ON v.item_id = i.id AND v.version = ?2 WHERE i.id = ?1`,
@@ -488,12 +484,13 @@ const replayVersion = Effect.fn("replayVersion")(function* (
   };
 });
 
-/** Applies the last change of the tags, if D1 has the version it was made on and no later change. */
+/** Applies the last change of the tags, unless D1 has a later one or another latest version. */
 const replayTags = (record: TagsRecord, origin: Origin) =>
   replay(origin, [
     [
       `UPDATE items SET tags = ?2, tags_version = ?3, tags_changed_at = ?5, tags_journaled_at = ?6
-       WHERE id = ?1 AND deleted_at IS NULL AND COALESCE(tags_changed_at, '') < ?5
+       WHERE id = ?1 AND deleted_at IS NULL AND latest_version = ?3
+         AND (tags_version IS NOT ?3 OR tags_changed_at < ?5)
          AND EXISTS (SELECT 1 FROM versions
                      WHERE item_id = ?1 AND version = ?3 AND fingerprint = ?4)`,
       record.itemId,

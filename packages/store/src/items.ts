@@ -82,9 +82,11 @@ const ITEMS = `
          d.title AS draft_title, d.summary AS draft_summary, ${DRAFT_TAGS} AS draft_tags,
          d.item_id IS NOT NULL
            -- The latest version when the draft was saved.
-           AND d.fingerprint IS NOT (
+           AND (d.fingerprint IS NOT (
              SELECT fingerprint FROM versions
              WHERE item_id = i.id AND published_at < d.updated_at ORDER BY version DESC LIMIT 1)
+             -- Or it brings back the tags of that version, which were changed since.
+             OR (d.changes_tags = 1 AND d.tags <> ${TAGS}))
            AND NOT EXISTS (
              SELECT 1 FROM versions later
              WHERE later.item_id = i.id AND later.published_at >= d.updated_at

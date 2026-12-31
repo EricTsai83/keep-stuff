@@ -268,17 +268,12 @@ const exportItem = Effect.fn("exportItem")(function* (
   // A reference for the owner, never an instruction to restore access.
   const sharingPath = join(folder, SHARING);
   yield* confirmLock;
-  // Not for an item of which nothing is saved. An import would miss its versions.
-  if (sharing || item.tagsRecord) yield* fs.makeDirectory(folder, { recursive: true });
   if (sharing) {
+    yield* fs.makeDirectory(folder, { recursive: true });
     yield* writeJson(sharingPath, sharing);
   } else {
     yield* fs.remove(sharingPath, { force: true });
   }
-  const tagsPath = join(folder, TAGS);
-  if (item.tagsRecord) yield* writeJson(tagsPath, item.tagsRecord);
-  // An older server says nothing about it.
-  else if (item.tagsRecord === null) yield* fs.remove(tagsPath, { force: true });
 
   const listed = new Map(item.versions.map((version) => [version.version, version]));
   const saved = new Set<number>();
@@ -333,6 +328,12 @@ const exportItem = Effect.fn("exportItem")(function* (
     if (!(yield* isGenuine(draft))) return yield* damagedOnServer("draft");
     yield* writeFolder(draftPlace, draft);
   }
+  // Last, so that a copy that is not finished keeps those of the version it has. An older server
+  // says nothing about them.
+  const tagsPath = join(folder, TAGS);
+  yield* confirmLock;
+  if (item.tagsRecord) yield* writeJson(tagsPath, item.tagsRecord);
+  else if (item.tagsRecord === null) yield* fs.remove(tagsPath, { force: true });
   return added;
 });
 
@@ -730,7 +731,11 @@ const importItem = Effect.fn("importItem")(function* (
     if (!added) break; // Later versions belong to a different history.
     restored++;
   }
+  // The server keeps later ones, and those of a version that it does not have mean nothing to it.
+  const tags = yield* readRecord(join(folder, TAGS), TagsRecord, id, TAGS);
+  if (tags && withdrawn) yield* api.restoreRecord(tags);
 
+  // The tags that it changes are those from above.
   const place = placeOfDraft(folder, id);
   const copy = yield* findCopy(place, "partial");
   if (copy !== null) {
@@ -742,9 +747,6 @@ const importItem = Effect.fn("importItem")(function* (
     yield* uploadMissing(localFiles(copy, draft.files));
     yield* unlessConflict("DRAFT_CONFLICT", `${id} draft`, conflicts, saveDraft(id, draft));
   }
-  // Last, because they only count for a version that is there. The server keeps later ones.
-  const tags = yield* readRecord(join(folder, TAGS), TagsRecord, id, TAGS);
-  if (tags && withdrawn) yield* api.restoreRecord(tags);
   if (!withdrawn) return yield* invalidInput("The backup has neither a version nor a draft of it");
   return restored;
 });
@@ -764,13 +766,14 @@ const readRecord = Effect.fn("readRecord")(function* <A extends { readonly itemI
 
 const saveDraft = Effect.fn("saveDraft")(function* (
   id: string,
-  { title, summary, tags, baseVersion, files, updatedAt }: DraftDetail,
+  { title, summary, tags, baseVersion, files, updatedAt, changesTags }: DraftDetail,
 ) {
   const api = yield* ApiClient;
   yield* api.saveDraft(id, {
     expectedRevision: 0,
     baseVersion,
     savedAt: updatedAt,
+    ...(changesTags !== undefined && { changesTags }),
     content: {
       title,
       summary,

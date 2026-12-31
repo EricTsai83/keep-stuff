@@ -38,7 +38,9 @@ export const publishVersion = Effect.fn("publishVersion")(function* (
   input: PublishInput,
 ) {
   if ("content" in input) {
-    return yield* publishContent(actor, itemId, input.expectedVersion, input.content);
+    return yield* publishContent(actor, itemId, input.expectedVersion, input.content, {
+      keepsTags: input.changesTags === false ? "TRUE" : null,
+    });
   }
   const { draftRevision, expectedVersion } = input;
   const content = yield* getDraftContent(actor, itemId, draftRevision);
@@ -101,7 +103,7 @@ const publishContent = Effect.fn("publishContent")(function* (
     const item = yield* findItemState(actor, itemId);
     const earlier = yield* findPublished(itemId, version);
     if (earlier?.fingerprint === contentFingerprint) {
-      const journalPending = earlier.journaled_at === null;
+      const journalPending = earlier.is_journaled === 0;
       const original: PublishedVersion = {
         version,
         publishedAt: earlier.published_at,
@@ -183,8 +185,12 @@ const publishContent = Effect.fn("publishContent")(function* (
 });
 
 const findPublished = (itemId: string, version: number) =>
-  first<{ fingerprint: string; published_at: string; journaled_at: string | null }>(
-    `SELECT fingerprint, published_at, journaled_at FROM versions
+  first<{ fingerprint: string; published_at: string; is_journaled: number }>(
+    `SELECT fingerprint, published_at,
+            journaled_at IS NOT NULL AND NOT EXISTS (
+              SELECT 1 FROM items WHERE id = ?1 AND tags_version = ?2
+                AND tags_changed_at IS NOT tags_journaled_at) AS is_journaled
+     FROM versions
      WHERE item_id = ?1 AND version = ?2`,
     itemId,
     version,

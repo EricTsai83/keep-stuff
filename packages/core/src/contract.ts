@@ -108,6 +108,11 @@ export const VersionContent = Schema.Struct({
   files: Files,
 });
 
+/**
+ * Whether the author chose the tags. If not, they only repeat those that the CLI knew of, and do not
+ * undo what the owner has changed since. Older CLIs do not say.
+ */
+const changesTags = Schema.optionalKey(Schema.Boolean);
 export const MissingBlobsInput = Schema.Struct({
   sha256: Schema.Array(Sha256).check(atMost(LIMITS.filesPerVersion)),
 });
@@ -117,14 +122,10 @@ export const SaveDraftInput = Schema.Struct({
   content: VersionContent,
   /** Only for an import, which may bring a draft that was followed by a version long ago. */
   savedAt: Schema.optionalKey(Timestamp),
-  /**
-   * Whether the author chose the tags just now. Otherwise, those that the draft had before are
-   * only repeated, and do not undo what the owner has changed since.
-   */
-  tagsGiven: Schema.optionalKey(Schema.Boolean),
+  changesTags,
 });
 export const PublishInput = Schema.Union([
-  Schema.Struct({ expectedVersion: Counter, content: VersionContent }),
+  Schema.Struct({ expectedVersion: Counter, content: VersionContent, changesTags }),
   Schema.Struct({ expectedVersion: Counter, draftRevision: Position }),
 ]);
 /** The last decision about sharing that the author knew of. */
@@ -252,8 +253,11 @@ export const TagsRecord = Schema.Struct({
   /** The version that they were changed on, and what identifies it. A later one has its own. */
   version: Position,
   fingerprint: Sha256,
-  tags: Schema.Array(Schema.String),
-  changedAt: Timestamp,
+  tags: Tags,
+  /** Always with milliseconds, so that the order of the texts is that of the times. */
+  changedAt: Timestamp.check(
+    Schema.makeFilter((time) => /\.\d{3}Z$/.test(time) || "must have milliseconds"),
+  ),
 });
 /** Sharing decisions belong exclusively to the live journal. */
 export const BackupRecord = Schema.Union([VersionRecord, DeletionRecord, TagsRecord]);
@@ -347,6 +351,8 @@ export const DraftDetail = Schema.Struct({
   fingerprint: Schema.String,
   updatedAt: Schema.String,
   updatedBy: Schema.String,
+  /** False if publishing it leaves the tags of the page as they are by then. */
+  changesTags: Schema.optional(Schema.Boolean),
   files: Schema.Array(StoredFile),
 });
 

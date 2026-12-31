@@ -153,6 +153,7 @@ export type TagsRow = {
   fingerprint: string;
   tags: string;
   changed_at: string;
+  journaled_at: string | null;
 };
 type DeletionRow = { id: string; latest_version: number; deleted_at: string; deleted_by: string };
 
@@ -385,13 +386,14 @@ export const journalDeletion = Effect.fn("journalDeletion")(function* (itemId: s
 
 /** Finds the tags of an item, if they were changed since its latest version. */
 export const CHANGED_TAGS = `
-  SELECT i.id, v.version, v.fingerprint, i.tags, i.tags_changed_at AS changed_at
+  SELECT i.id, v.version, v.fingerprint, v.journaled_at, i.tags, i.tags_changed_at AS changed_at
   FROM items i JOIN versions v ON v.item_id = i.id AND v.version = i.latest_version
   WHERE i.id = ?1 AND i.tags_version = i.latest_version AND i.deleted_at IS NULL`;
 
 /**
- * Writes the current tags, in place of the ones before. If the journal has later ones, D1 went back
- * in time. Those stay, and a rebuild brings them back.
+ * Writes the current tags, in place of the ones before. Not before the version that they belong to,
+ * because without it they would mean nothing, and the ones before would be lost. If the journal has
+ * later ones, D1 went back in time. Those stay, and a rebuild brings them back.
  */
 export const journalTags = Effect.fn("journalTags")(function* (itemId: string) {
   const row = yield* first<TagsRow>(
@@ -399,13 +401,22 @@ export const journalTags = Effect.fn("journalTags")(function* (itemId: string) {
     itemId,
   );
   if (!row) return;
+  if (!row.journaled_at) {
+    return yield* new StoreFault({ message: "The version of the tags is not in the journal yet" });
+  }
   const record = recordOf.tags(row);
   const key = journalKey(record);
   const existing = yield* inBucket((bucket) => bucket.get(key));
   const stored = existing && (yield* parseRecord(existing));
-  const isLater = stored?.type === "tags" && stored.changedAt > record.changedAt;
+  const isLater =
+    stored?.type === "tags" &&
+    (stored.version > record.version ||
+      (stored.fingerprint === record.fingerprint && stored.changedAt > record.changedAt));
+  if (isLater) {
+    return yield* new StoreFault({ message: `${key} is later than the tags in the database` });
+  }
   const unchanged = existing ? { etagMatches: existing.etag } : IF_ABSENT;
-  if (!isLater && !(yield* putRecord(record, unchanged))) {
+  if (!(yield* putRecord(record, unchanged))) {
     return yield* new StoreFault({ message: `${key} changed while it was being written` });
   }
   // Does not count for a change that came meanwhile.
@@ -568,14 +579,15 @@ const LISTED = {
   },
   tags: {
     key: /^journal\/tags\/([a-z0-9-]+)()\.json$/,
-    // Nothing can be said about those of a version that D1 does not have. If it has lost that, the
-    // version's own record says so. If the owner chose another version, they are over.
-    unknown: `EXISTS (SELECT 1 FROM items i JOIN versions v ON v.item_id = i.id
+    // Those of an earlier version are over. If D1 has lost the version, that one's own record says
+    // so, unless the owner chose another one.
+    unknown: `EXISTS (SELECT 1 FROM items i
+                      JOIN versions v ON v.item_id = i.id AND v.version = i.latest_version
                       WHERE i.id = record.value ->> 0 AND i.deleted_at IS NULL
                         AND (record.value ->> 2 = '${UNREADABLE}'
                              OR (instr(record.value ->> 2, ${TAGS_OF_VERSION}) = 1
-                                 AND COALESCE(i.tags_changed_at, '')
-                                       < substr(record.value ->> 2, length(${TAGS_OF_VERSION}) + 1))))`,
+                                 AND (i.tags_version IS NOT v.version OR i.tags_changed_at
+                                       < substr(record.value ->> 2, length(${TAGS_OF_VERSION}) + 1)))))`,
   },
   versions: {
     // Longer numbers would be sorted, and replayed, before the ones that they follow.

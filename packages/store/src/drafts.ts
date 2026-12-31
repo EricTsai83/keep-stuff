@@ -28,13 +28,19 @@ type DraftRow = {
   fingerprint: string;
   updated_at: string;
   updated_by: string;
+  changes_tags: number;
+  keeps_other_tags: number;
 };
+/** Null while nothing is published. */
+const TAGS_OF_ITEM = `(SELECT ${tagsOfItem(LATEST_TAGS)} FROM items i WHERE i.id = ?1)`;
 
 /** Replaces the draft, unless someone else saved since the caller last read it. */
 export const saveDraft = Effect.fn("saveDraft")(function* (
   actor: Actor,
   itemId: string,
-  { expectedRevision, baseVersion, content, savedAt, tagsGiven = false }: SaveDraftInput,
+  { expectedRevision, baseVersion, content, savedAt, changesTags }: SaveDraftInput,
+  /** Saves nothing once the item has another latest version. */
+  onlyAtVersion: number | null = null,
 ) {
   const contentFingerprint = yield* fingerprint(content);
 
@@ -47,6 +53,7 @@ export const saveDraft = Effect.fn("saveDraft")(function* (
       // An import may bring the same content from another time, which can mean something else.
       if (
         draft?.fingerprint === contentFingerprint &&
+        !(changesTags && draft.keeps_other_tags) &&
         (savedAt === undefined || savedAt === draft.updated_at)
       ) {
         return { revision: draft.revision, updatedAt: draft.updated_at };
@@ -77,16 +84,16 @@ export const saveDraft = Effect.fn("saveDraft")(function* (
                            fingerprint, updated_by, updated_at, changes_tags)
        VALUES (?1, (SELECT workspace_id FROM items
                     WHERE id = ?1 AND workspace_id = ?2 AND deleted_at IS NULL
-                      AND draft_revision = ?3),
+                      AND draft_revision = ?3 AND (?12 IS NULL OR latest_version = ?12)),
                ?3 + 1, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
-               ?7 IS NOT (SELECT ${tagsOfItem(LATEST_TAGS)} FROM items i WHERE i.id = ?1))
+               ?11 IS NOT 0 AND ?7 IS NOT ${TAGS_OF_ITEM})
        ON CONFLICT (item_id) DO UPDATE SET
          workspace_id = excluded.workspace_id, revision = excluded.revision,
          base_version = excluded.base_version, title = excluded.title, summary = excluded.summary,
          tags = excluded.tags, fingerprint = excluded.fingerprint,
          updated_by = excluded.updated_by, updated_at = excluded.updated_at,
-         changes_tags = excluded.changes_tags
-                        AND (?11 OR changes_tags OR tags <> excluded.tags)`,
+         changes_tags = excluded.tags IS NOT ${TAGS_OF_ITEM}
+                        AND (?11 IS 1 OR changes_tags OR tags <> excluded.tags)`,
       itemId,
       actor.workspaceId,
       expectedRevision,
@@ -97,7 +104,8 @@ export const saveDraft = Effect.fn("saveDraft")(function* (
       contentFingerprint,
       actor.name,
       updatedAt,
-      tagsGiven ? 1 : 0,
+      changesTags === undefined ? null : Number(changesTags),
+      onlyAtVersion,
     ],
     [
       `INSERT INTO draft_files (item_id, kind, path, sha256, media_type)
@@ -125,7 +133,8 @@ export const insertItem = (actor: Actor, itemId: string, at: string): Statement 
 ];
 
 const selectDraft = (itemId: string): Statement => [
-  `SELECT revision, base_version, title, summary, tags, fingerprint, updated_at, updated_by
+  `SELECT revision, base_version, title, summary, tags, fingerprint, updated_at, updated_by,
+          changes_tags, changes_tags = 0 AND tags IS NOT ${TAGS_OF_ITEM} AS keeps_other_tags
    FROM drafts WHERE item_id = ?1`,
   itemId,
 ];
@@ -154,6 +163,7 @@ export const getDraft = Effect.fn("getDraft")(function* (actor: Actor, itemId: s
     fingerprint: draft.fingerprint,
     updatedAt: draft.updated_at,
     updatedBy: draft.updated_by,
+    changesTags: draft.changes_tags === 1,
     files: ((files ?? []) as FileRow[]).map(toStoredFile),
   };
   return detail;

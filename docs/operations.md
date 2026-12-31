@@ -233,14 +233,14 @@ keepstuff export --out ~/Backups/keepstuff
      ```
 
    - `journal/versions/`：用 `pnpm wrangler r2 object delete keepstuff/<紀錄> --remote` 刪除。少掉的那一版可從異地備份匯入。
-   - `journal/tags/`：用相同指令刪除。標籤會變回最新版發布時的樣子，可以在管理介面重新修改。
+   - `journal/tags/`：用相同指令刪除。D1 還記得最後的修改時，下一次整點排程會重新寫入，否則標籤變回最新版發布時的樣子。
    - `journal/sharing/`：用相同指令刪除。可見範圍會以前一筆紀錄為準，**可能比你最後的決定更公開**。重建完成後、重新開放前，先到管理介面檢查這件作品，不確定就改為 Private。維護期間可以停止分享，但不能分享。
 
 **重建列出版本衝突時**，代表還原後、重建前，同一個版本號已用於新內容。資料庫中的新內容會保留，舊內容從衝突的版本起都不加入，只剩備份紀錄與檔案。這件作品的可見範圍只會縮小，不會因舊紀錄而開放給更多人。在 `apps/api` 執行，`<版本>` 補零到 8 位，例如 `00000002`：
 
 1. 取回舊紀錄：`pnpm wrangler r2 object get keepstuff/journal/versions/<ID>/<版本>.json --remote --file old.json`。
 2. 要留下舊內容時，依 `files` 的 `r2Key` 用相同指令逐一取回檔案，再以 `keepstuff publish` 發布成新版本。
-3. 刪除舊紀錄：`pnpm wrangler r2 object delete keepstuff/journal/versions/<ID>/<版本>.json --remote`。列出的每個版本都要處理。下一次整點排程會寫入目前的版本，並解除衝突，之後的分享與清理都恢復正常。
+3. 刪除舊紀錄：`pnpm wrangler r2 object delete keepstuff/journal/versions/<ID>/<版本>.json --remote`。列出的每個版本都要處理。下一次整點排程會寫入目前的版本，並解除衝突，之後的分享與清理都恢復正常。`journal/tags/<ID>.json` 裡的 `version` 比目前的最新版大時也一併刪除，否則之後改的標籤會一直等待補記。
 
 **刪除後無法復原**，舊內容的檔案之後會被清理。不確定時先保留 `old.json`。
 
@@ -273,7 +273,7 @@ keepstuff export --out ~/Backups/keepstuff
 - API Worker 的紀錄在 Cloudflare 後台的 Workers Logs。每次寫入都有一筆 `write`，包含操作、作品與 token 名稱。三個 Worker 都不記錄共同連結的網址，因為連結本身就是存取權限。
 - 每小時的排程補寫備份紀錄。每天 03:30（台北時間）清除刪除滿 30 天的作品，以及超過 24 小時且沒有任何版本或草稿使用的檔案。Settings 會顯示上次執行的時間，停止超過 3 小時或清理失敗時會警告。
 - 每小時的排程也會核對資料庫與備份紀錄。資料庫比較舊時會警告，每日清理也不會執行，因為無法判斷哪些檔案還有用。依第 7 節 A 重建。
-- 程式出錯時，可用 `pnpm wrangler rollback --env production` 回到上一版。這不會還原資料庫。密鑰可能一起回到當時的值，所以用 Google 登入時，再執行一次 `pnpm run google`。
+- 程式出錯時，可用 `pnpm wrangler rollback --env production` 回到上一版。這不會還原資料庫。密鑰可能一起回到當時的值，所以用 Google 登入時，再執行一次 `pnpm run google`。`journal/` 裡已有舊程式不認得的資料夾時（例如 `tags/`），舊程式會警告資料庫比較舊，也無法重建。資料沒有遺失，更新到新的程式就會恢復。
 
 ## 9. 自動部署（選用）
 

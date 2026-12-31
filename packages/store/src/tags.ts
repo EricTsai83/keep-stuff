@@ -1,5 +1,7 @@
 import { type SetTagsInput, VersionConflict } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import { batch } from "./database.ts";
 import { getDraft, saveDraft } from "./drafts.ts";
 import { getItem } from "./items.ts";
@@ -27,15 +29,18 @@ export const setTags = Effect.fn("setTags")(function* (
   const { latest_version } = yield* getItemState(actor, itemId);
   const wanted = JSON.stringify(tags);
   const expected = JSON.stringify(expectedTags);
+  let failure: Option.Option<Effect.Error<ReturnType<typeof saveDraft>>> = Option.none();
   if (latest_version === 0) {
     const { title, summary, files, ...draft } = yield* getDraft(actor, itemId);
     if (JSON.stringify(draft.tags) === expected && expected !== wanted) {
-      yield* saveDraft(actor, itemId, {
+      const input = {
         expectedRevision: draft.revision,
         baseVersion: draft.baseVersion,
         content: { title, summary, tags, files },
         savedAt: draft.updatedAt,
-      });
+      };
+      const saved = yield* Effect.result(saveDraft(actor, itemId, input, latest_version));
+      failure = Result.getFailure(saved);
     }
   } else {
     yield* batch([
@@ -55,6 +60,9 @@ export const setTags = Effect.fn("setTags")(function* (
   }
   const { item } = yield* getItem(actor, itemId);
   if (JSON.stringify(item.tags) !== wanted) {
+    const isUnchanged = JSON.stringify(item.tags) === expected && item.latestVersion === 0;
+    // Nobody was faster, so it failed for another reason.
+    if (isUnchanged && Option.isSome(failure)) return yield* Effect.fail(failure.value);
     return yield* new VersionConflict({
       message: "The tags were changed in the meantime. Check them first",
       details: { currentVersion: item.latestVersion },
