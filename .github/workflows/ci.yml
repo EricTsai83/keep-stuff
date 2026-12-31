@@ -8,8 +8,10 @@ on:
 permissions:
   contents: read
 
+# Only a pull request does without the checks of an earlier push. On main, each push is compared with
+# the one before it, so nobody else would run the browser tests of one that was cancelled.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
 jobs:

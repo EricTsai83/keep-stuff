@@ -110,6 +110,16 @@ describe("checking a page", () => {
     expect((await readPage(`${root}/real/../page.html`)).metadata.title).toBe("Seen");
   });
 
+  it("rejects a name that is too long for other disks", async () => {
+    const files = { "index.html": "", [`${"x".repeat(252)}.js`]: "" };
+    expect(await codes(files)).toEqual([]);
+    // More bytes than Linux takes. Only a Mac can have it.
+    if (process.platform !== "darwin") return;
+    expect(await codes({ ...files, [`${"圖".repeat(90)}.js`]: "" })).toEqual([
+      "error UNWRITABLE_PATH",
+    ]);
+  });
+
   it("leaves private files out of the source with a warning", async () => {
     const site = await folder({ "index.html": "" });
     const source = await folder({ "App.tsx": "x", ".env": "SECRET=1", "node_modules/a.js": "" });

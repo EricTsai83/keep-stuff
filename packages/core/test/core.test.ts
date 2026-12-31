@@ -7,7 +7,9 @@ import {
   createItemId,
   createShareKey,
   findPathCollision,
+  findUnwritable,
   fingerprint,
+  hasWords,
   isItemId,
   PublishInput,
   pathProblem,
@@ -109,6 +111,16 @@ describe("paths", () => {
     expect(findPathCollision(["a/B.js", "a/b.js"])).toEqual(["a/B.js", "a/b.js"]);
     expect(findPathCollision(["a", "b"])).toBeNull();
   });
+  it("finds files that could not be written next to the others", () => {
+    const pathOf = (...paths: string[]) => findUnwritable(paths)?.path ?? null;
+    expect(pathOf("data.json", "data.json/part.json")).toBe("data.json/part.json");
+    expect(pathOf("a/b/c.js", "A/B")).toBe("a/b/c.js");
+    expect(pathOf("a/b.js", "a/c.js", "a.js", "ab/a")).toBeNull();
+    expect(pathOf(`${"x".repeat(252)}.js`)).toBeNull();
+    expect(pathOf(`${"x".repeat(253)}.js`)).not.toBeNull();
+    expect(pathOf(`${"圖".repeat(85)}/a.js`)).toBeNull();
+    expect(pathOf(`${"圖".repeat(86)}/a.js`)).not.toBeNull();
+  });
   it("only serves known file types", () => {
     expect(siteMediaType("a/B.HTML")).toBe("text/html; charset=utf-8");
     expect(siteMediaType("run.sh")).toBeNull();
@@ -116,6 +128,13 @@ describe("paths", () => {
     expect(siteMediaType("constructor")).toBeNull();
     expect(siteMediaType("a.constructor")).toBeNull();
   });
+});
+
+it("finds words whatever their case, in any alphabet", () => {
+  for (const query of ["Über", "über UNS", "ÜBER", ""]) {
+    expect(hasWords(["Über", "uns"], query)).toBe(true);
+  }
+  expect(hasWords(["Über", "uns"], "über euch")).toBe(false);
 });
 
 describe("fingerprint", () => {

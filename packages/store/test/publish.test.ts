@@ -19,6 +19,7 @@ import {
   restoreVersion,
   saveDraft,
   setSharing,
+  setTags,
 } from "./promised.ts";
 
 useDatabase();
@@ -239,6 +240,16 @@ it("searches all terms and pages through every item once", async () => {
   expect(await search("NEXT.JS 效能")).toEqual(["search-fonts", "search-images"]);
   expect(await search("0% 完")).toEqual(["search-percent"]);
   expect(await search("next.js 不存在")).toEqual([]);
+  await make("search-case", "Über uns", ["ПРИВЕТ"]);
+  for (const query of ["Über", "über", "ÜBER привет", "Привет"]) {
+    expect(await search(query), query).toEqual(["search-case"]);
+  }
+  const sought = { query: "載入", sort: "id", limit: 1 } as const;
+  const first = await listItems(store, actor, sought);
+  expect(first.items.map(({ id }) => id)).toEqual(["search-fonts"]);
+  const second = await listItems(store, actor, { ...sought, cursor: first.nextCursor ?? "" });
+  expect(second.items.map(({ id }) => id)).toEqual(["search-images"]);
+  expect(second.nextCursor).toBeNull();
 
   for (const sort of ["updated", "id"] as const) {
     const seen: string[] = [];
@@ -251,6 +262,24 @@ it("searches all terms and pages through every item once", async () => {
     expect(new Set(seen).size).toBe(seen.length);
     expect(seen).toHaveLength(await count("items", "deleted_at IS NULL"));
   }
+});
+
+it("takes no new files that no disk could hold, but leaves those that are there", async () => {
+  const sha256 = await upload("x");
+  const files = ["data", "data/part.json"].map((path) => ({
+    kind: "source" as const,
+    path,
+    sha256,
+  }));
+  const bad = await content("bad", { files });
+  const draft = { expectedRevision: 0, baseVersion: 0, content: bad };
+  const publishing = publishVersion(store, actor, "bad", { expectedVersion: 0, content: bad });
+  await expectCode(publishing, "INVALID_INPUT");
+  await expectCode(saveDraft(store, actor, "bad", draft), "INVALID_INPUT");
+  // As from a backup.
+  await saveDraft(store, actor, "bad", { ...draft, savedAt: "2026-01-02T03:04:05.000Z" });
+  await setTags(store, actor, "bad", { tags: ["new"], expectedTags: [] });
+  expect((await getDraft(store, actor, "bad")).tags).toEqual(["new"]);
 });
 
 it("accepts a version with the maximum number of files", async () => {

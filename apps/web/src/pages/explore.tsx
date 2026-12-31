@@ -1,4 +1,4 @@
-import type { PublicListItem } from "@keepstuff/core";
+import { hasWords, type PublicListItem } from "@keepstuff/core";
 import { cn } from "cn";
 import { Globe, SearchX } from "lucide-react";
 import { lazy, memo, useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -10,7 +10,7 @@ import { PublicFrame } from "../components/public-frame.tsx";
 import { Marked, SearchField } from "../components/search.tsx";
 import { TagRow } from "../components/tags.tsx";
 import { Time } from "../components/time.tsx";
-import { hasWords, tagsOf } from "../library.ts";
+import { tagsOf } from "../library.ts";
 
 /**
  * All that a menu needs would be a quarter of what this page loads, and on a wide screen there may be

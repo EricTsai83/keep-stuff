@@ -39,6 +39,30 @@ export function pathProblem(kind: FileKind, path: string): string | null {
   return null;
 }
 
+/** What nearly every file system allows for the name of a file or folder. */
+const NAME_BYTES = 255;
+const encoder = new TextEncoder();
+
+/**
+ * Finds a file that could not be written next to the others, so that a page with it could never be
+ * downloaded or backed up. Not a part of `pathProblem`, because pages from before this was checked
+ * have to stay readable.
+ */
+export function findUnwritable(paths: readonly string[]): { path: string; reason: string } | null {
+  const files = new Map(paths.map((path) => [path.toLowerCase(), path]));
+  for (const path of paths) {
+    const names = path.split("/");
+    if (names.some((name) => encoder.encode(name).length > NAME_BYTES)) {
+      return { path, reason: `has a name of more than ${NAME_BYTES} bytes` };
+    }
+    for (let depth = 1; depth < names.length; depth++) {
+      const file = files.get(names.slice(0, depth).join("/").toLowerCase());
+      if (file !== undefined) return { path, reason: `needs a folder where the file ${file} is` };
+    }
+  }
+  return null;
+}
+
 /** Finds paths that would collide on a case-insensitive file system. */
 export function findPathCollision(paths: Iterable<string>): [string, string] | null {
   const seen = new Map<string, string>();

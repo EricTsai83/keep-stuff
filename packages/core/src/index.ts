@@ -11,6 +11,7 @@ export * from "./media-types.ts";
 export * from "./paths.ts";
 export * from "./preview-token.ts";
 export * from "./public-documents.ts";
+export * from "./search.ts";
 export * from "./security-headers.ts";
 export * from "./token-names.ts";
 export * from "./urls.ts";

@@ -4,6 +4,7 @@ import {
   type FileKind,
   type FileRef,
   findPathCollision,
+  findUnwritable,
   LIMITS,
   pathProblem,
   sha256Hex,
@@ -103,11 +104,14 @@ const findFiles = Effect.fn("findFiles")(function* (kind: FileKind, root: string
   }
   yield* visit(start.absolutePath, "");
 
-  const collision = findPathCollision(files.map((file) => file.path));
+  const paths = files.map((file) => file.path);
+  const collision = findPathCollision(paths);
   if (collision)
     issues.push(
       error("PATH_COLLISION", collision[1], `differs from ${collision[0]} only by letter case`),
     );
+  const unwritable = findUnwritable(paths);
+  if (unwritable) issues.push(error("UNWRITABLE_PATH", unwritable.path, unwritable.reason));
   issues.push(...sizeIssues(files));
   return { files, issues };
 });

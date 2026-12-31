@@ -8,7 +8,14 @@ import {
 } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
 import { batch, first, type Statement } from "./database.ts";
-import { assertFilesReady, type FileRow, fileRows, filesParameter, toStoredFile } from "./files.ts";
+import {
+  assertFilesReady,
+  assertWritable,
+  type FileRow,
+  fileRows,
+  filesParameter,
+  toStoredFile,
+} from "./files.ts";
 import { type Actor, explainFailure, findItemState, getItemState, now } from "./state.ts";
 
 type DraftRow = {
@@ -31,6 +38,8 @@ export const saveDraft = Effect.fn("saveDraft")(function* (
   /** Saves nothing once the item has another latest version. */
   onlyAtVersion: number | null = null,
 ) {
+  // Otherwise it was saved before, here or in a backup.
+  if (savedAt === undefined) yield* assertWritable(content.files);
   const contentFingerprint = yield* fingerprint(content);
 
   /** Succeeds with the earlier result of a retry, and fails when the draft cannot be saved. */

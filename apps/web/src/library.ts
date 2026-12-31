@@ -1,4 +1,5 @@
 import {
+  hasWords,
   type ItemSummary,
   isItemId,
   type PreviewTarget,
@@ -83,15 +84,6 @@ export const within = (text: string, query: string) =>
     .toLowerCase()
     .split(/\s+/)
     .filter((word) => word && text.toLowerCase().includes(word));
-
-/** Every word has to appear somewhere, in any order, as in the search of the API. */
-export function hasWords(texts: readonly string[], query: string): boolean {
-  const text = texts.join(" ").toLowerCase();
-  return query
-    .toLowerCase()
-    .split(/\s+/)
-    .every((word) => text.includes(word));
-}
 
 export function matches(item: ItemSummary, query: string): boolean {
   const { id, title, summary, tags, visibility, draft } = item;

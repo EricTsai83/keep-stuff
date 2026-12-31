@@ -19,7 +19,8 @@ export function Marked({ text, query }: { text: string; query: string }) {
   if (words.length === 0) return text;
   const pattern = words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
   return text.split(new RegExp(`(${pattern})`, "gi")).map((part, i) => {
-    const key = `${i}${part}`;
+    // Only the place counts. With the text behind it, "1" and "2…" would be the same as "12" and "…".
+    const key = i;
     return i % 2 ? <mark key={key}>{part}</mark> : <Fragment key={key}>{part}</Fragment>;
   });
 }

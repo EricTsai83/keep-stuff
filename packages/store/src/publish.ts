@@ -10,7 +10,7 @@ import {
 import * as Effect from "effect/Effect";
 import { all, batch, first } from "./database.ts";
 import { getDraftContent, insertItem } from "./drafts.ts";
-import { assertFilesReady, fileRows, filesParameter } from "./files.ts";
+import { assertFilesReady, assertWritable, fileRows, filesParameter } from "./files.ts";
 import { getVersion } from "./items.ts";
 import { journalVersion, tryJournal } from "./journal.ts";
 import {
@@ -38,6 +38,7 @@ export const publishVersion = Effect.fn("publishVersion")(function* (
   input: PublishInput,
 ) {
   if ("content" in input) {
+    yield* assertWritable(input.content.files);
     return yield* publishContent(actor, itemId, input.expectedVersion, input.content, {
       keepsTags: input.changesTags === false,
     });

@@ -1,5 +1,7 @@
 import {
+  FILE_KINDS,
   type FileRef,
+  findUnwritable,
   InvalidInput,
   LIMITS,
   MissingBlob,
@@ -23,6 +25,17 @@ export const fileRows = (parameter: string) => `
   SELECT value ->> 'kind' AS kind, value ->> 'path' AS path, value ->> 'sha256' AS sha256,
          value ->> 'mediaType' AS media_type
   FROM json_each(${parameter})`;
+
+/** For new content only. What is there already can still be restored, tagged and imported. */
+export const assertWritable = Effect.fn("assertWritable")(function* (files: readonly FileRef[]) {
+  for (const kind of FILE_KINDS) {
+    const paths = files.filter((file) => file.kind === kind).map((file) => file.path);
+    const problem = findUnwritable(paths);
+    if (problem) {
+      return yield* new InvalidInput({ message: `${problem.path}: ${problem.reason}` });
+    }
+  }
+});
 
 /** Confirms every file was uploaded and the version stays within the size limit. */
 export const assertFilesReady = Effect.fn("assertFilesReady")(function* (

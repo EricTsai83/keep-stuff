@@ -1898,6 +1898,41 @@ test("an unknown address says so instead of showing the library", async ({ page 
   }
 });
 
+test("the marks of a search leave the title as it is", async ({ page, cli, word, writePage }) => {
+  // The first mark is "2", and nothing is between the marks around the twelfth piece.
+  const title = `2-2-2-2-2-22 ${word}`;
+  await cli.create(await writePage(title));
+  await page.goto("/");
+  await find(page, word);
+  const marked = rows(page).getByText(title, { exact: true });
+  await expect(marked).toBeVisible();
+  const search = page.getByRole("searchbox", { name: "Search your library" });
+  for (const [query, marks] of [
+    [`${word} 2`, 8],
+    [word, 1],
+    [`${word} 22`, 2],
+  ] as const) {
+    await search.fill(query);
+    await expect(marked.locator("mark")).toHaveCount(marks);
+    await expect(marked).toBeVisible();
+  }
+});
+
+test("the way back from Google leads to a button that works", async ({ page }) => {
+  await page.route("**/api/auth/google", (route) =>
+    route.fulfill({ json: { url: `${SITE_ORIGIN}/to-google` } }),
+  );
+  // The browser stays where it is, as if it had gone and come back.
+  await page.route("**/to-google", (route) => route.fulfill({ status: 204 }));
+  await page.goto("/sign-in");
+  await page.getByRole("button", { name: "Continue with Google" }).click();
+  await expect(page.getByRole("button", { name: "Opening Google…" })).toBeDisabled();
+  await page.evaluate(() =>
+    dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
+  );
+  await expect(page.getByRole("button", { name: "Continue with Google" })).toBeEnabled();
+});
+
 test("nobody gets in without signing in", async ({ request }) => {
   // The local sign-in works for localhost only, so this address stands for a stranger.
   const stranger = SITE_ORIGIN.replace("localhost", "127.0.0.1");

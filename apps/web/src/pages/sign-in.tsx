@@ -1,5 +1,5 @@
 import { LogIn, TriangleAlert } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { startSignIn } from "../api.ts";
 import { Button } from "../components/ui/button.tsx";
 import { Problem } from "./problems.tsx";
@@ -22,6 +22,14 @@ export function SignIn({ to, error }: Props) {
         ? "This Google account can’t manage this site. Choose the one that belongs to its owner."
         : "Google didn’t sign you in. Try again."),
   );
+  // The way back from Google can show this page again as it was left.
+  useEffect(() => {
+    const reset = (event: PageTransitionEvent) => {
+      if (event.persisted) setBusy(false);
+    };
+    addEventListener("pageshow", reset);
+    return () => removeEventListener("pageshow", reset);
+  }, []);
   const start = async () => {
     setBusy(true);
     setProblem(undefined);
