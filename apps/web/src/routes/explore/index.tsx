@@ -2,7 +2,8 @@ import type { PublicList } from "@keepstuff/core";
 import { createFileRoute } from "@tanstack/react-router";
 import { Explore, type Sought } from "../../pages/explore.tsx";
 import { Unavailable } from "../../pages/problems.tsx";
-import { readPublic } from "../../read-public.ts";
+import { previewOf } from "../../preview.ts";
+import { readPublic, siteOrigin } from "../../read-public.ts";
 
 const TITLE = "Public list · KeepStuff";
 const DESCRIPTION = "Pages worth keeping, made with AI.";
@@ -14,15 +15,19 @@ export const Route = createFileRoute("/explore/")({
     // Said in so many words, as the router would keep an empty one.
     tag: String(tag ?? "").trim() || undefined,
   }),
-  loader: () => readPublic<PublicList>("/explore/index.json"),
+  loader: async () => ({
+    answer: await readPublic<PublicList>("/explore/index.json"),
+    origin: siteOrigin(),
+  }),
   // Looking for something changes the address, but not the list.
   staleTime: Number.POSITIVE_INFINITY,
-  head: () => ({
+  head: ({ loaderData }) => ({
     meta: [
       { title: TITLE },
       { name: "description", content: DESCRIPTION },
       { property: "og:title", content: TITLE },
       { property: "og:description", content: DESCRIPTION },
+      ...previewOf(loaderData?.origin),
     ],
     links: [{ rel: "alternate", type: "application/json", href: "/explore/index.json" }],
   }),
@@ -30,7 +35,7 @@ export const Route = createFileRoute("/explore/")({
 });
 
 function Page() {
-  const { data, outage } = Route.useLoaderData();
+  const { data, outage } = Route.useLoaderData().answer;
   const sought = Route.useSearch();
   const navigate = Route.useNavigate();
   if (outage) return <Unavailable outage={outage} />;

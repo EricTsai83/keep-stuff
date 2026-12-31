@@ -8,6 +8,7 @@ import {
 } from "@keepstuff/core";
 import { FileX } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { WELCOME } from "../addresses.ts";
 import { ButtonAnchor } from "../components/button-link.tsx";
 import { CopyButton } from "../components/copy-button.tsx";
 import { Message } from "../components/message.tsx";
@@ -102,7 +103,7 @@ export function Share({ page }: { page: SharedPage }) {
   if (!latest) {
     return (
       <Room>
-        <PageBar title={title} version={null} at={null} beside={more} news={null}>
+        <PageBar title={title} home={WELCOME} version={null} at={null} beside={more} news={null}>
           <ManageLink to={managePath(id)} />
         </PageBar>
         <main role="status" className="grid flex-1 place-items-center">
@@ -131,6 +132,7 @@ export function Share({ page }: { page: SharedPage }) {
     <Room>
       <PageBar
         title={title}
+        home={WELCOME}
         version={
           <a
             href={url}

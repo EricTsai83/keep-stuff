@@ -24,3 +24,5 @@ export const readPublic = createServerOnlyFn(async <T>(path: string): Promise<An
   if (isClosed) setResponseHeader(MAINTENANCE_HEADER, "true");
   return { data: null, outage: isClosed ? "closed" : "unavailable" };
 });
+
+export const siteOrigin = createServerOnlyFn(() => env.SITE_ORIGIN);

@@ -28,7 +28,7 @@ export default defineConfig({
   ],
   publicDir: "../../packages/theme/public",
   build: {
-    // Cloudflare Access lets everyone read this folder. See docs/operations.md.
+    // Everyone may read this folder, also with Cloudflare Access. See docs/operations.md.
     assetsDir: "_keepstuff/assets",
     assetsInlineLimit: 0,
   },
