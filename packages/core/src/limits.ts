@@ -10,6 +10,7 @@ export const LIMITS = {
   summaryLength: 1000,
   tags: 20,
   tagLength: 40,
+  renamedPages: 5000,
   pageSize: 100,
   tokenNameLength: 80,
 } as const;

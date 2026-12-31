@@ -2,6 +2,7 @@ import { cn } from "cn";
 import { X } from "lucide-react";
 import {
   type ComponentType,
+  type ReactNode,
   type RefObject,
   Suspense,
   useCallback,
@@ -41,11 +42,15 @@ function endsOf(row: HTMLElement) {
 
 /** Whether it would go on without the menu too, and which names are cut off. */
 const fitOf = (row: HTMLElement) => ({
-  isLong: row.scrollWidth - (row.parentElement?.clientWidth ?? 0) > 1,
+  isLong: row.scrollWidth - (row.parentElement?.clientWidth ?? 0) + besideOf(row) > 1,
   cut: [...row.querySelectorAll(".truncate")]
     .filter((name) => name.scrollWidth > name.clientWidth)
     .map((name) => name.textContent),
 });
+
+/** How much room the action takes. */
+const besideOf = (row: HTMLElement) =>
+  row.parentElement?.querySelector<HTMLElement>("[data-action]")?.offsetWidth ?? 0;
 
 /** After every change of the row or its size, or when the function that it returns is called. */
 function useMeasured<T>(
@@ -118,12 +123,15 @@ export function TagRow({
   onChange,
   noun,
   asked,
+  action,
   menu: Menu,
 }: Props & {
   /** What has the tags. */
   noun?: "item" | "page";
   /** All that is looked for. The chosen one comes back into sight when that changes. */
   asked: string;
+  /** What can be done with the chosen one. */
+  action?: ReactNode;
   /** From tag-menu.tsx. It is not there before it is needed, so it can also be loaded then. */
   menu: ComponentType<TagMenuProps>;
 }) {
@@ -203,12 +211,23 @@ export function TagRow({
             tabIndex={tag === stop ? 0 : -1}
             onFocus={() => setAt(tag)}
             // Never wider than what can be seen of the row, or its X could be out of reach.
-            className={cn("max-w-[calc(100cqw-7rem)]", TAG)}
+            className={cn(
+              // What can be done with the chosen one takes some of that.
+              action && tag === value
+                ? "max-w-[calc(100cqw-10rem)] @3xl:max-w-[calc(100cqw-13rem)]"
+                : "max-w-[calc(100cqw-7rem)]",
+              TAG,
+            )}
           >
             <TagText tag={tag} count={count} isOn={tag === value} className="truncate" />
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
+      {action && (
+        <span data-action className="ml-1 flex shrink-0 not-has-[+*]:mr-3 empty:hidden">
+          {action}
+        </span>
+      )}
       {hasMenu && (
         <Suspense
           // As wide as the button of the menu, so that no tag moves away under a finger.

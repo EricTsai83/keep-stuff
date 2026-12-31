@@ -381,6 +381,8 @@ describe("apart from everybody else", () => {
     for (const [method, path, body] of [
       ["PUT", "/items/lesson/sharing", share],
       ["PUT", "/items/lesson/sharing", { visibility: "private" }],
+      ["POST", "/tags/rename", {}],
+      ["POST", "/tags/rename/undo", {}],
       ["GET", "/system"],
       ["POST", "/system/rebuild", {}],
       ["GET", "/trials"],

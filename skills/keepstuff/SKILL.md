@@ -103,6 +103,8 @@ What happens to the title and summary if you do not pass new ones:
 
 Tags belong to the page, not to a version, and the user can change them without publishing. They stay as they are unless you pass `--tag` to `publish ./edit`, or to the `save` whose draft is published later. Only the first `publish ./edit` of a page that was a draft until then does not know them, so pass them again. `--tag` replaces all tags, so repeat those that should stay.
 
+To rename a tag on all pages, or to merge two tags, do not publish the pages again. The CLI cannot do it, but the user can, for all pages at once: in the library on the website, choose the tag above the list, then press the pencil ("Rename") at the end of that line. In somebody else's KeepStuff there is no such button.
+
 To bring back an old version, download it with `get --version <n>` and publish it on top of the latest one.
 
 ## Errors

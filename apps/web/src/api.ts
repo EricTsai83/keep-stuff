@@ -8,12 +8,16 @@ import type {
   OwnerSession,
   PreviewTarget,
   RebuildStep,
+  RenameTagInput,
+  RenameTagResult,
   RestoreResult,
   Scope,
   SetTagsResult,
   ShareResult,
   SystemStatus,
   TrialsStatus,
+  UndoRenameInput,
+  UndoRenameResult,
   Visibility,
 } from "@keepstuff/core";
 
@@ -167,6 +171,10 @@ export const api = {
   /** Refused if they are not the ones that were seen any more. */
   setTags: (id: string, tags: readonly string[], seen: readonly string[]) =>
     request<SetTagsResult>("PUT", `/items/${id}/tags`, { tags, expectedTags: seen }),
+  /** On all pages at once, or refused if those that have it are not the ones that were seen. */
+  renameTag: (input: RenameTagInput) => request<RenameTagResult>("POST", "/tags/rename", input),
+  undoRename: (input: UndoRenameInput) =>
+    request<UndoRenameResult>("POST", "/tags/rename/undo", input),
   deleteItem: (id: string, expectedVersion: number, expectedDraftRevision: number) =>
     request<{ ok: true }>("DELETE", `/items/${id}`, { expectedVersion, expectedDraftRevision }),
   listTokens: () => request<{ tokens: ApiTokenSummary[] }>("GET", "/tokens"),

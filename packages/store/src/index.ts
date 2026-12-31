@@ -9,6 +9,7 @@ export * from "./maintenance.ts";
 export * from "./public-reads.ts";
 export * from "./publish.ts";
 export * from "./rebuild.ts";
+export * from "./rename-tag.ts";
 export * from "./sharing.ts";
 export { type Actor, OWNER_WORKSPACE, StoreFault } from "./state.ts";
 export * from "./store.ts";

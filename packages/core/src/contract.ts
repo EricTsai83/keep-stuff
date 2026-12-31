@@ -6,6 +6,7 @@ import { isItemId } from "./ids.ts";
 import { LIMITS, TRIAL } from "./limits.ts";
 import { siteMediaType } from "./media-types.ts";
 import { ENTRY_FILE, FILE_KINDS, findPathConflict, pathProblem } from "./paths.ts";
+import { tidyTags } from "./tags.ts";
 import { tokenNameKey } from "./token-names.ts";
 
 // ── Building blocks ──────────────────────────────────────────────────────────────────────────
@@ -108,7 +109,7 @@ const optionally = <S extends Schema.Top>(schema: S, value: S["Encoded"]) =>
 export const Tags = normalized(
   // Stored as JSON, which keeps half of an emoji. There may be some, and they have to stay readable.
   Schema.Array(trimmed(1, LIMITS.tagLength)).check(atMost(LIMITS.tags)),
-  (tags) => [...new Set(tags)].sort(),
+  tidyTags,
 );
 export const VersionContent = Schema.Struct({
   title: text(1, LIMITS.titleLength),
@@ -152,6 +153,39 @@ export const ShareInput = Schema.Union([
 ]);
 /** Changes the tags of an item, provided they still are what the owner saw. */
 export const SetTagsInput = Schema.Struct({ tags: Tags, expectedTags: Tags });
+const RENAMING = { from: trimmed(1, LIMITS.tagLength), to: text(1, LIMITS.tagLength) };
+/** More would not fit in a request, with what undoing it needs. */
+const renamedAtOnce = atMost(LIMITS.renamedPages);
+/** Renames a tag on every page that has it, provided all of it still is as the owner saw it. */
+export const RenameTagInput = Schema.Struct({
+  ...RENAMING,
+  /** All pages that have the tag, also if only their draft does. */
+  pages: Schema.Array(ItemId).check(renamedAtOnce),
+  /** Those of them that show it to everyone. */
+  publicPages: Schema.Array(ItemId).check(renamedAtOnce),
+  /** Whether there is a tag with the new name, so that the two become one. */
+  merges: Schema.Boolean,
+}).check(Schema.makeFilter(({ from, to }) => from !== to || "to: must be another name"));
+/** What there was before: only the old name, or both. Missing where nothing changed. */
+const NameBefore = Schema.optionalKey(Schema.Literals(["renamed", "merged"]));
+/** What changed on a page, and how it was left, which tells whether it changed again since. */
+export const RenamedPage = Schema.Struct({
+  id: ItemId,
+  version: Counter,
+  draftRevision: Counter,
+  /** Undoing it must not show the old name to more people than before. */
+  isPublic: Schema.Boolean,
+  /** Of the page as it is published. */
+  tags: NameBefore,
+  /** A draft that was done with is "settled", so that it does not come back with the old name. */
+  draft: Schema.optionalKey(Schema.Literals(["renamed", "merged", "settled"])),
+});
+/** With what the answer to renaming it said, as nothing else tells which pages had which name. */
+export const UndoRenameInput = Schema.Struct({
+  ...RENAMING,
+  renamedAt: Timestamp,
+  pages: Schema.Array(RenamedPage).check(renamedAtOnce),
+});
 export const DeleteItemInput = Schema.Struct({
   expectedVersion: Counter,
   expectedDraftRevision: Counter,
@@ -220,6 +254,9 @@ export type PublishInput = typeof PublishInput.Type;
 export type ExpectedSharing = typeof ExpectedSharing.Type;
 export type ShareInput = typeof ShareInput.Type;
 export type SetTagsInput = typeof SetTagsInput.Type;
+export type RenameTagInput = typeof RenameTagInput.Type;
+export type RenamedPage = typeof RenamedPage.Type;
+export type UndoRenameInput = typeof UndoRenameInput.Type;
 export type DeleteItemInput = typeof DeleteItemInput.Type;
 export type ListItemsInput = typeof ListItemsInput.Type;
 export type CreateTokenInput = typeof CreateTokenInput.Type;
@@ -423,6 +460,19 @@ export const SetTagsResult = Schema.Struct({
   item: ItemDetail,
   journalPending: Schema.Boolean,
 });
+/** All pages that changed. None if an earlier try had done it already. */
+export const RenameTagResult = Schema.Struct({
+  ok: Ok,
+  renamedAt: Timestamp,
+  pages: Schema.Array(RenamedPage),
+  journalPending: Schema.Boolean,
+});
+export const UndoRenameResult = Schema.Struct({
+  ok: Ok,
+  /** Those that have back what they had. The others were changed since, and stay as they are. */
+  pages: Schema.Array(ItemId),
+  journalPending: Schema.Boolean,
+});
 export const DeleteItemResult = Schema.Struct({
   ok: Ok,
   deletedAt: Schema.String,
@@ -535,6 +585,8 @@ export type RestoreResult = typeof RestoreResult.Type;
 export type SaveDraftResult = typeof SaveDraftResult.Type;
 export type ShareResult = typeof ShareResult.Type;
 export type SetTagsResult = typeof SetTagsResult.Type;
+export type RenameTagResult = typeof RenameTagResult.Type;
+export type UndoRenameResult = typeof UndoRenameResult.Type;
 export type ApiTokenSummary = typeof ApiTokenSummary.Type;
 export type CreatedToken = typeof CreatedToken.Type;
 export type CleanupProblem = typeof CleanupProblem.Type;

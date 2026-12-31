@@ -271,7 +271,7 @@
   @apply line-clamp-2;
 }
 [data-sonner-toast] [data-description] {
-  @apply line-clamp-1;
+  @apply line-clamp-2;
 }
 
 /* The library's own button is the only one in the interface that is black or white. */
