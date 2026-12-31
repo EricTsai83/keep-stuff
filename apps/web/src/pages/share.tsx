@@ -155,7 +155,7 @@ const WORK = "min-h-0 w-full flex-1 border-0 tight:h-dvh tight:flex-none";
 
 /**
  * As the server writes it: ready, but not in its place yet, because only the browser knows which part
- * of the page the address names. theme.js puts it there, long before React knows about this page, and
+ * of the page the address names. first.js puts it there, long before React knows about this page, and
  * React leaves alone what is in here. Without scripts, the page is there at once.
  */
 function FirstWork({ title, url }: WorkProps) {
@@ -164,7 +164,7 @@ function FirstWork({ title, url }: WorkProps) {
   const [html] = useState({
     __html: `<template>${frame}</template><noscript class="noscript:contents">${frame}</noscript>`,
   });
-  // Still there if theme.js did not arrive.
+  // Still there if React had to make this page anew, for example because an extension changed it.
   useEffect(() => {
     const template = room.current?.querySelector("template");
     const work = template?.content.firstElementChild;

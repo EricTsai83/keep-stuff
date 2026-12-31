@@ -1,5 +1,5 @@
-/* What the public pages and the management UI have in common: colours and typefaces. theme.js says
- * which of the two themes was chosen. Without it, the system decides.
+/* What the public pages and the management UI have in common: colours and typefaces. The
+ * website says on the page which of the two themes was chosen. Without that, the system decides.
  *
  * A nearly black or nearly white ground, quiet steps up from it, and blue for the one main action. */
 :root {

@@ -7,3 +7,12 @@
 # The website's own files, whose names change with their content.
 /_keepstuff/assets/*
   Cache-Control: public, max-age=31536000, immutable
+
+# Typefaces and pictures hardly ever change, and an old one does no harm. The styles and scripts next
+# to them have to fit the page, so browsers go on asking whether there are new ones.
+/_keepstuff/*.woff2
+  Cache-Control: public, max-age=2592000
+/_keepstuff/*.svg
+  Cache-Control: public, max-age=2592000
+/_keepstuff/*.ico
+  Cache-Control: public, max-age=2592000
