@@ -273,7 +273,6 @@ journal/revocations/{token}.json   # 已撤銷 token 的識別碼，不含 token
 - 首頁一律是深色，不跟隨讀者選的主題，所以沒有切換主題的按鈕。
 - 共同連結與公開清單左上角的標誌都通往這裡。
 - 首頁的 Sign in 連到 `/dashboard`，登入後回到那裡。在登入過管理介面的瀏覽器裡，公開清單的 About 會換成 Dashboard。
-- 舊的 `/welcome` 與 `/manage` 分別轉到首頁與 `/dashboard`。轉址不是永久的，否則退回舊版網站時，瀏覽器會在兩個網址之間打轉。
 - 貼在聊天或社群時的預覽圖是 `packages/theme` 的 `preview.png`，首頁與公開清單共用。作品頁只有自己的標題與摘要。
 
 ## 6. CLI 與 API

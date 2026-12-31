@@ -203,18 +203,6 @@ it("says what KeepStuff is to anyone, whatever the content Worker says", async (
   }
 });
 
-it("still knows the addresses that the home page and the dashboard had before", async () => {
-  for (const [before, now] of [
-    ["/welcome", "/"],
-    ["/manage", "/dashboard"],
-  ] as const) {
-    const { status, headers } = await get(before);
-    // Not for good, or a browser would go in circles if the previous website had to come back.
-    expect(status, before).toBe(307);
-    expect(headers.get("Location"), before).toBe(now);
-  }
-});
-
 it("has the page behind a share link ready before any script runs", async () => {
   const response = await get("/a/lesson");
   expect(response.status).toBe(200);

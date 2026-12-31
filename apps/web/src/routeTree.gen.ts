@@ -11,9 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as OwnerRouteImport } from './routes/_owner'
-import { Route as ManageRouteImport } from './routes/manage'
 import { Route as SignInRouteImport } from './routes/sign-in'
-import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as OwnerLibraryRouteImport } from './routes/_owner/_library'
 import { Route as OwnerSettingsRouteImport } from './routes/_owner/settings'
 import { Route as ExploreIndexRouteImport } from './routes/explore/index'
@@ -34,19 +32,9 @@ const OwnerRoute = OwnerRouteImport.update({
   id: '/_owner',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ManageRoute = ManageRouteImport.update({
-  id: '/manage',
-  path: '/manage',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const SignInRoute = SignInRouteImport.update({
   id: '/sign-in',
   path: '/sign-in',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const WelcomeRoute = WelcomeRouteImport.update({
-  id: '/welcome',
-  path: '/welcome',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OwnerLibraryRoute = OwnerLibraryRouteImport.update({
@@ -101,9 +89,7 @@ const OwnerArtifactIdReadRoute = OwnerArtifactIdReadRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/manage': typeof ManageRoute
   '/sign-in': typeof SignInRoute
-  '/welcome': typeof WelcomeRoute
   '/settings': typeof OwnerSettingsRoute
   '/explore/index.json': typeof ExploreIndexDotjsonRoute
   '/explore/': typeof ExploreIndexRoute
@@ -116,9 +102,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/manage': typeof ManageRoute
   '/sign-in': typeof SignInRoute
-  '/welcome': typeof WelcomeRoute
   '/settings': typeof OwnerSettingsRoute
   '/explore/index.json': typeof ExploreIndexDotjsonRoute
   '/explore': typeof ExploreIndexRoute
@@ -133,9 +117,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_owner': typeof OwnerRouteWithChildren
-  '/manage': typeof ManageRoute
   '/sign-in': typeof SignInRoute
-  '/welcome': typeof WelcomeRoute
   '/_owner/_library': typeof OwnerLibraryRouteWithChildren
   '/_owner/settings': typeof OwnerSettingsRoute
   '/explore/index.json': typeof ExploreIndexDotjsonRoute
@@ -151,9 +133,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/manage'
     | '/sign-in'
-    | '/welcome'
     | '/settings'
     | '/explore/index.json'
     | '/explore/'
@@ -166,9 +146,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/manage'
     | '/sign-in'
-    | '/welcome'
     | '/settings'
     | '/explore/index.json'
     | '/explore'
@@ -182,9 +160,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/_owner'
-    | '/manage'
     | '/sign-in'
-    | '/welcome'
     | '/_owner/_library'
     | '/_owner/settings'
     | '/explore/index.json'
@@ -200,9 +176,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   OwnerRoute: typeof OwnerRouteWithChildren
-  ManageRoute: typeof ManageRoute
   SignInRoute: typeof SignInRoute
-  WelcomeRoute: typeof WelcomeRoute
   ExploreIndexDotjsonRoute: typeof ExploreIndexDotjsonRoute
   ExploreIndexRoute: typeof ExploreIndexRoute
   ANameVersionsDotjsonRoute: typeof ANameVersionsDotjsonRoute
@@ -225,25 +199,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OwnerRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/manage': {
-      id: '/manage'
-      path: '/manage'
-      fullPath: '/manage'
-      preLoaderRoute: typeof ManageRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/sign-in': {
       id: '/sign-in'
       path: '/sign-in'
       fullPath: '/sign-in'
       preLoaderRoute: typeof SignInRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/welcome': {
-      id: '/welcome'
-      path: '/welcome'
-      fullPath: '/welcome'
-      preLoaderRoute: typeof WelcomeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_owner/_library': {
@@ -352,9 +312,7 @@ const OwnerRouteWithChildren = OwnerRoute._addFileChildren(OwnerRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   OwnerRoute: OwnerRouteWithChildren,
-  ManageRoute: ManageRoute,
   SignInRoute: SignInRoute,
-  WelcomeRoute: WelcomeRoute,
   ExploreIndexDotjsonRoute: ExploreIndexDotjsonRoute,
   ExploreIndexRoute: ExploreIndexRoute,
   ANameVersionsDotjsonRoute: ANameVersionsDotjsonRoute,
