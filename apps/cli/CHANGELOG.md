@@ -1,5 +1,12 @@
 # keepstuff
 
+## 0.3.1
+
+### Patch Changes
+
+- 81693af: The skill tells agents that you can rename a tag on all pages, or merge two tags, on the website, so they no longer publish every page again to do so.
+- a7bc272: The skill explains what an agent should do on a KeepStuff that somebody only tries for a day, where pages cannot be shared. `keepstuff publish` calls the address of a private page the place to open it, as sharing is not always possible there.
+
 ## 0.3.0
 
 ### Minor Changes
