@@ -1,7 +1,7 @@
 import logoDark from "@keepstuff/theme/logo-dark.svg";
 import logoLight from "@keepstuff/theme/logo-light.svg";
-import { Monitor, Moon, Sun } from "lucide-react";
-import { setTheme, useNextTheme } from "../theme.ts";
+import { Moon, Sun } from "lucide-react";
+import { setTheme, useTheme } from "../theme.ts";
 import { Button } from "./ui/button.tsx";
 
 const LOGOS = { light: logoLight, dark: logoDark };
@@ -37,7 +37,7 @@ export function Logo({ short = false }: { short?: boolean }) {
  * hint is the browser's own, because ours would be a third of what a reader has to load.
  */
 export function ThemeButton() {
-  const next = useNextTheme();
+  const next = useTheme() === "dark" ? "light" : "dark";
   const label = `Switch to ${next} mode`;
   return (
     <Button
@@ -49,9 +49,8 @@ export function ThemeButton() {
       className="noscript:hidden"
     >
       {/* What it is now. The server does not know it, so the styles show one of them. */}
-      <Monitor className="in-data-theme:hidden" />
-      <Sun className="hidden in-data-[theme=light]:block" />
-      <Moon className="hidden in-data-[theme=dark]:block" />
+      <Sun className="dark:hidden" />
+      <Moon className="hidden dark:block" />
     </Button>
   );
 }

@@ -1,25 +1,15 @@
 import { useSyncExternalStore } from "react";
 
-/** "system" is what the page looks like without `data-theme`: the styles then ask the system. */
-export type Theme = "light" | "dark" | "system";
+export type Theme = "light" | "dark";
 
 const page = () => document.documentElement;
 const system = () => matchMedia("(prefers-color-scheme: dark)");
 
-const usually = () => (system().matches ? "dark" : "light");
-
-/** first.js has read it from the storage before anything was painted, and follows other tabs. */
-const read = () => (page().dataset.theme ?? "system") as Theme;
-
 /**
- * Light, dark and the system in turn, starting with the one that looks different now, so that a
- * press always does what it says.
+ * first.js has read what was chosen from the storage before anything was painted, and follows other
+ * tabs. Until somebody has chosen, there is no `data-theme`, and the styles ask the system.
  */
-const following = (): Theme => {
-  const usual = usually();
-  const other = usual === "dark" ? "light" : "dark";
-  return { system: other, [other]: usual, [usual]: "system" }[read()] as Theme;
-};
+const read = () => (page().dataset.theme ?? (system().matches ? "dark" : "light")) as Theme;
 
 const subscribe = (listener: () => void) => {
   const watch = new MutationObserver(listener);
@@ -32,21 +22,16 @@ const subscribe = (listener: () => void) => {
   };
 };
 
-const shown = () => (read() === "system" ? usually() : read()) as "light" | "dark";
-
 /** What the page looks like now. On the server nobody knows it. */
-export const useTheme = () => useSyncExternalStore(subscribe, shown, () => "light" as const);
-export const useNextTheme = () => useSyncExternalStore<Theme>(subscribe, following, () => "dark");
+export const useTheme = () => useSyncExternalStore<Theme>(subscribe, read, () => "light");
 
 export function setTheme(next: Theme) {
   page().classList.add("still");
-  if (next === "system") delete page().dataset.theme;
-  else page().dataset.theme = next;
+  page().dataset.theme = next;
   void page().offsetWidth;
   page().classList.remove("still");
   try {
-    if (next === "system") localStorage.removeItem("keepstuff-theme");
-    else localStorage.setItem("keepstuff-theme", next);
+    localStorage.setItem("keepstuff-theme", next);
   } catch {
     // Storage is blocked. The choice then lasts until the page is closed.
   }
