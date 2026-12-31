@@ -85,7 +85,10 @@ test("the part that the address names is there from the start, and nothing typed
   const top = () => frame.locator("html").evaluate(() => window.scrollY);
   await expect.poll(top).toBeGreaterThan(2500);
   await frame.getByLabel("Notes").fill("half done");
+  const copy = page.getByRole("button", { name: "Copy link" });
+  await expect(copy).toBeDisabled();
   arrive();
+  await expect(copy).toBeEnabled();
   // Only now does anybody listen to the button.
   await expect(async () => {
     await page.getByRole("button", { name: /mode$/ }).click();

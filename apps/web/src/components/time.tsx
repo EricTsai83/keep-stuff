@@ -1,13 +1,5 @@
-import { useSyncExternalStore } from "react";
 import { exact, inline, moment } from "../time.ts";
-
-/** Whether this runs in the reader's browser, which knows more than the server. */
-const useInBrowser = () =>
-  useSyncExternalStore(
-    () => () => {},
-    () => true,
-    () => false,
-  );
+import { useInBrowser } from "./in-browser.ts";
 
 type Props = {
   at: string;

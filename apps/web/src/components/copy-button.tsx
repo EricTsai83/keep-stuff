@@ -2,6 +2,7 @@ import { Check, Copy } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { copyText, onCopy, wasCopied } from "../clipboard.ts";
 import { ByHand } from "./by-hand.tsx";
+import { useInBrowser } from "./in-browser.ts";
 import { Button } from "./ui/button.tsx";
 
 type CopyProps = { text: string; onCopied?: (() => void) | undefined };
@@ -54,9 +55,17 @@ type Props = CopyProps & {
 export function CopyButton({ text, onCopied, label, main, className }: Props) {
   const { self, done, run, beside } = useCopy({ text, onCopied });
   const says = done && !main;
+  // Pressed earlier it would do nothing, and what gets pasted is something that was copied before.
+  const isReady = useInBrowser();
   return (
     <>
-      <Button ref={self} variant={main ? "default" : "outline"} className={className} onClick={run}>
+      <Button
+        ref={self}
+        variant={main ? "default" : "outline"}
+        className={className}
+        disabled={!isReady}
+        onClick={run}
+      >
         <span className="grid justify-items-center *:flex *:items-center *:gap-1.5 *:[grid-area:1/1]">
           <span className={says ? "invisible" : ""}>
             <Copy />
