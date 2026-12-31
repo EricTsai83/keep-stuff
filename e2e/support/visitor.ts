@@ -7,7 +7,7 @@ import { SITE_ORIGIN } from "../addresses.ts";
 
 /** One for each test in each browser, so that none finds what another has made. */
 export const VISITORS = ["chromium", "webkit"].flatMap((browser) =>
-  ["library", "limits", "ended"].map((purpose) => `${browser}-${purpose}`),
+  ["library", "limits", "leaving", "ended"].map((purpose) => `${browser}-${purpose}`),
 );
 export const emailOf = (visitor: string) => `${visitor}@example.com`;
 

@@ -89,6 +89,17 @@ test("a trial says what there is too much of", async ({
   await expect(page.getByText("A page of a trial has at most 5 versions.")).toBeVisible();
 });
 
+test("signing out leads to the home page", async ({ page, context, browserName }) => {
+  await signInAs(context, `${browserName}-leaving`);
+  await page.goto(settings);
+  expect(await sessionOf(context)).toHaveProperty("guest");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL("/");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Create with AI.");
+  // On this computer, whoever is not signed in is the owner.
+  expect(await sessionOf(context)).not.toHaveProperty("guest");
+});
+
 test("the owner opens trials, sees who tries KeepStuff, and ends one", async ({
   page,
   browser,
