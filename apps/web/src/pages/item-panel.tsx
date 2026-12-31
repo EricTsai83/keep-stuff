@@ -8,7 +8,17 @@ import {
 } from "@keepstuff/core";
 import { useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Code, Ellipsis, FileX, Fingerprint, Pencil, Plus, Trash2, Wrench } from "lucide-react";
+import {
+  Code,
+  Ellipsis,
+  FileX,
+  Fingerprint,
+  Pencil,
+  Plus,
+  Smartphone,
+  Trash2,
+  Wrench,
+} from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
@@ -95,6 +105,17 @@ type Props = {
   onTag: (tag: string) => void;
 };
 
+/** Goes for the next page as well, so that one after the other can be looked at. */
+let lastNarrow = false;
+/**
+ * The room for a page as on a phone, in the space that a wide page has. Not in a narrow panel, whose
+ * header has no room for the button.
+ */
+const PHONE = {
+  room: "@min-[40rem]:flex @min-[40rem]:justify-center @min-[40rem]:bg-muted",
+  page: "@min-[40rem]:box-content @min-[40rem]:aspect-auto @min-[40rem]:h-[clamp(20rem,100dvh-14rem,44rem)] @min-[40rem]:w-[390px] @min-[40rem]:border-x",
+};
+
 const isSame = (one: PreviewTarget, other: PreviewTarget) =>
   one.type === other.type && one.number === other.number;
 
@@ -173,15 +194,24 @@ export function ItemPanel({
   useEffect(() => {
     const box = content.current;
     if (!box) return;
-    let width = 0;
+    let size = "";
     const watch = new ResizeObserver(() => {
-      if (box.offsetWidth !== width) box.style.minHeight = "";
-      width = box.offsetWidth;
+      // As narrow as on a phone, the preview is as high as the window allows.
+      const now = `${box.offsetWidth} ${lastNarrow && pane.current?.offsetHeight}`;
+      if (now !== size) box.style.minHeight = "";
+      size = now;
       box.style.minHeight = `${box.offsetHeight}px`;
     });
     watch.observe(box);
+    if (pane.current) watch.observe(pane.current);
     return () => watch.disconnect();
   }, []);
+  /** After there was more in it for a while, which is over. */
+  const shrink = () => {
+    if (!content.current) return;
+    content.current.style.minHeight = "";
+    content.current.style.minHeight = `${content.current.offsetHeight}px`;
+  };
   /** Brings the preview into view, and says whether that was needed. */
   const reveal = () => {
     const box = pane.current;
@@ -354,6 +384,19 @@ export function ItemPanel({
     });
   };
 
+  const [isNarrow, setNarrow] = useState(lastNarrow);
+  /** The page in the preview goes on as it is, only in another size. */
+  const resize = () => {
+    lastNarrow = !isNarrow;
+    flushSync(() => setNarrow(lastNarrow));
+    shrink();
+    reveal();
+    // On a low screen the header goes along, and with it the button that was pressed.
+    const box = pane.current;
+    const head = box?.querySelector("header");
+    if (!box || !head) return;
+    if (head.getBoundingClientRect().top < box.getBoundingClientRect().top - 1) box.scrollTop = 0;
+  };
   const [isTagging, setTagging] = useState(false);
   const tagRow = useRef<HTMLDivElement>(null);
   const tagButton = useRef<HTMLButtonElement>(null);
@@ -366,11 +409,8 @@ export function ItemPanel({
       // The draft was saved again, and nothing is left of the one before.
       if (saved && latestVersion === 0) setHeld(null);
     });
-    // Many tags made it higher for a while, and that is over.
-    if (content.current) {
-      content.current.style.minHeight = "";
-      content.current.style.minHeight = `${content.current.offsetHeight}px`;
-    }
+    // As with many tags.
+    shrink();
     if (goesBack) {
       tagButton.current?.focus({ preventScroll: true });
       tagButton.current?.scrollIntoView({ block: "nearest" });
@@ -437,7 +477,9 @@ export function ItemPanel({
           <div
             className={cn(
               "flex max-w-full flex-wrap gap-2 max-two:shrink-0 two:@min-[36rem]:justify-end",
-              shared ? "two:@min-[36rem]:min-w-[16.5rem]" : "two:@min-[36rem]:min-w-32",
+              shared
+                ? "two:@min-[36rem]:min-w-[16.5rem] two:@min-[40rem]:min-w-[19rem]"
+                : "two:@min-[36rem]:min-w-32 two:@min-[40rem]:min-w-42",
             )}
           >
             {frozen || gone ? (
@@ -455,6 +497,20 @@ export function ItemPanel({
                 className={fixed ? "max-two:[&_svg]:hidden" : ""}
               />
             )}
+            {/* Not in a narrow panel. On a phone the preview is as narrow as that already. */}
+            <Hint label="See it as on a phone">
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label="Phone size"
+                aria-pressed={isNarrow}
+                disabled={frozen || lost}
+                className="hidden aria-pressed:bg-accent aria-pressed:text-brand dark:aria-pressed:bg-accent @min-[40rem]:inline-flex"
+                onClick={resize}
+              >
+                <Smartphone />
+              </Button>
+            </Hint>
             <DropdownMenu>
               <Hint label="More actions">
                 <DropdownMenuTrigger
@@ -509,7 +565,7 @@ export function ItemPanel({
               <p>Previews work again after the maintenance.</p>
             </div>
           ) : (
-            <div data-part="preview" className="relative">
+            <div data-part="preview" className={cn("relative", isNarrow && PHONE.room)}>
               <Page
                 calm
                 id={item.id}
@@ -518,8 +574,12 @@ export function ItemPanel({
                 onPress={onUse}
                 onLate={(renew) => setAgain(() => renew)}
                 title={`Preview of ${seen.title}`}
-                className="block aspect-[8/5] w-full bg-background"
-                wait={<Skeleton className="aspect-[8/5] w-full rounded-none" />}
+                className={cn("block aspect-[8/5] w-full bg-background", isNarrow && PHONE.page)}
+                wait={
+                  <Skeleton
+                    className={cn("aspect-[8/5] w-full rounded-none", isNarrow && PHONE.page)}
+                  />
+                }
                 failed={(error, again) => (
                   <div className="grid aspect-[8/5] w-full place-content-center justify-items-center gap-3 bg-side p-4 text-center">
                     <p className="text-muted-foreground">

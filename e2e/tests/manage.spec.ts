@@ -785,6 +785,74 @@ test("what somebody types in the preview stays theirs", async ({ page, cli, word
   await expect(preview(page)).toHaveText("筆記二");
 });
 
+test("the preview can be as narrow as on a phone, and the page in it goes on", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const input = '<input aria-label="Notes"><p style="height:200rem"></p>';
+  const { id } = await cli.create(await writePage(`${word} 一`, input));
+  await cli.create(await writePage(`${word} 二`));
+  await page.goto("/dashboard");
+  await find(page, word, 2);
+  await rows(page).filter({ hasText: "一" }).click();
+  const frame = whole(page);
+  const work = frame.contentFrame();
+  const notes = work.getByLabel("Notes");
+  const width = () => work.locator("html").evaluate(() => innerWidth);
+  const phone = panel(page).getByRole("button", { name: "Phone size" });
+  await expect(phone).toHaveAttribute("aria-pressed", "false");
+  await notes.fill("half done");
+  const wide = await frame.boundingBox();
+
+  // From far below the preview as well.
+  await panel(page).getByRole("heading", { name: "Versions" }).scrollIntoViewIfNeeded();
+  await phone.click();
+  await expect(phone).toHaveAttribute("aria-pressed", "true");
+  await expect(phone).toBeFocused();
+  await expect.poll(width).toBe(390);
+  await expect(notes).toHaveValue("half done");
+  await expect(
+    panel(page)
+      .getByText(/^Published/)
+      .first(),
+  ).toBeInViewport({ ratio: 1 });
+
+  // The next page is shown like that too.
+  await rows(page).filter({ hasText: "二" }).click();
+  await expect(preview(page)).toHaveText(`${word} 二`);
+  await expect.poll(width).toBe(390);
+  await phone.click();
+  await expect.poll(width).toBeGreaterThan(500);
+  await rows(page).filter({ hasText: "一" }).click();
+  await expect(preview(page)).toHaveText(`${word} 一`);
+  expect((await frame.boundingBox())?.height).toBe(wide?.height);
+
+  // On a low screen the button stays in sight, and there is no room left below for what was higher.
+  await phone.click();
+  const { width: across = 0, height: down = 0 } = page.viewportSize() ?? {};
+  const scrolled = () =>
+    panel(page)
+      .locator("[data-scroll]")
+      .evaluate((box) => box.scrollHeight);
+  const high = await scrolled();
+  await page.setViewportSize({ width: across, height: 400 });
+  await expect.poll(scrolled).toBeLessThan(high - 100);
+  await phone.click();
+  await phone.click();
+  await expect(phone).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: across, height: down });
+
+  // On a phone it is that narrow anyway.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(phone).toBeHidden();
+  const { width: room = 0 } = (await frame.boundingBox()) ?? {};
+  expect(room).toBeGreaterThan(300);
+  expect(room).toBeLessThan(390);
+  await expect(page).toHaveURL(new RegExp(id));
+});
+
 test("Tab leads out of a page that wants the focus back", async ({ page, cli, writePage }) => {
   const field =
     '<input aria-label="Needed"><i tabindex="-1"></i><script>const [field, other] = document.querySelectorAll("input, i"); field.onblur = () => { field.focus(); setTimeout(() => { other.focus(); field.focus() }, 120) }</script>';
