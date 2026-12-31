@@ -56,6 +56,77 @@ test("an open page offers a new version, and the reader decides when to switch",
   await expect(page.getByRole("heading")).toHaveText("第一版");
 });
 
+test("a public page leads on to others, and one that only has a link does not", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const more = page.getByRole("link", { name: "More pages" });
+  const { id } = await cli.create(await writePage(`一 ${word}`));
+  const link = await cli.share(id, "link");
+  await page.goto(link.shareUrl);
+  await expect(work(page)).toHaveText(`一 ${word}`);
+  await expect(more).toHaveCount(0);
+
+  const open = await cli.share(id, "public");
+  await page.clock.install();
+  await page.goto(open.shareUrl);
+  await more.click();
+  await expect(page).toHaveURL("/explore/");
+  await expect(page.getByRole("listitem").filter({ hasText: word })).toHaveCount(1);
+
+  // An offer takes its place at once, so that nobody who presses "Update" is led away.
+  await page.goBack();
+  await expect(work(page)).toHaveText(`一 ${word}`);
+  await page.evaluate(() => {
+    const link = [...document.querySelectorAll("a")].find((one) => one.text === "More pages");
+    const status = document.querySelector("header [role=status]");
+    if (!link || !status) throw new Error("Neither can be missing");
+    new MutationObserver(() => {
+      document.body.dataset.seen = getComputedStyle(link).visibility;
+    }).observe(status, { childList: true, characterData: true, subtree: true });
+  });
+  await cli.publish(id, await writePage(`二 ${word}`), 1);
+  await nextCheck(page);
+  await expect(update(page)).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute("data-seen", "hidden");
+  await update(page).click();
+  await expect(work(page)).toHaveText(`二 ${word}`);
+  await expect(more).toBeVisible();
+
+  // Also from one that is not there any more.
+  await cli.share(id, "private");
+  await nextCheck(page);
+  await expect(gone(page)).toBeVisible();
+  await expect(more).toBeVisible();
+});
+
+test("an offer keeps the focus, also from before the page had started", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  const { id } = await cli.create(await writePage("一"));
+  const { shareUrl } = await cli.share(id, "public");
+  let arrive = () => {};
+  const slow = new Promise<void>((resolve) => {
+    arrive = resolve;
+  });
+  await page.route("**/_keepstuff/assets/*.js", async (route) => {
+    await slow;
+    await route.continue();
+  });
+  await page.clock.install();
+  await page.goto(shareUrl, { waitUntil: "commit" });
+  await page.getByRole("link", { name: "More pages" }).focus();
+  arrive();
+  await expect(page.getByRole("button", { name: "Copy link" })).toBeEnabled();
+  await cli.publish(id, await writePage("二"), 1);
+  await nextCheck(page);
+  await expect(update(page)).toBeFocused();
+});
+
 test("the part that the address names is there from the start, and nothing typed gets lost", async ({
   page,
   cli,
@@ -255,5 +326,25 @@ test.describe("without JavaScript", () => {
     await expect(work(page)).toHaveText("沒有指令碼");
     expect((await page.locator("iframe").boundingBox())?.height).toBeGreaterThan(600);
     await expect(page.locator("header time")).toContainText("UTC");
+  });
+
+  test("a long date and the way to other pages fit on a small phone", async ({
+    page,
+    cli,
+    writePage,
+  }) => {
+    const { id } = await cli.create(await writePage("小"));
+    const { shareUrl } = await cli.share(id, "public");
+    await page.setViewportSize({ width: 320, height: 600 });
+    await page.goto(shareUrl);
+    const more = page.getByRole("link", { name: "More pages" });
+    await expect(more).toBeInViewport({ ratio: 1 });
+    // The time as the server writes it is as long as one can be. It takes two lines, which are no
+    // higher than what stands there later, or the page below would move.
+    const bar = await page.locator("header").boundingBox();
+    await page.locator("header time").evaluate((time) => {
+      time.textContent = "14:14";
+    });
+    expect(await page.locator("header").boundingBox()).toEqual(bar);
   });
 });

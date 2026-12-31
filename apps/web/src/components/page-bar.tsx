@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import type { ReactNode } from "react";
 import { Logo, ThemeButton } from "./brand.tsx";
 import { type News, Swap } from "./news.tsx";
@@ -37,8 +38,9 @@ export function PageBar(props: Props) {
         {/* On a phone as high as a button from the start. */}
         <Swap news={news} className="max-two:min-h-10 two:max-w-full two:shrink-0">
           <div className="flex items-center gap-3 max-two:justify-between">
-            <p className="text-[0.8125rem] text-muted-foreground max-[18rem]:shrink min-[18rem]:*:whitespace-nowrap two:whitespace-nowrap">
-              <span className="fact">
+            <p className="text-[0.8125rem] text-muted-foreground max-[18rem]:shrink two:whitespace-nowrap">
+              {/* Next to something else a long date takes two lines, which are no higher than that. */}
+              <span className={cn("fact", !beside && "min-[18rem]:whitespace-nowrap")}>
                 {version}
                 {at && (
                   <>
@@ -48,7 +50,12 @@ export function PageBar(props: Props) {
                 )}
                 {note && " ·"}
               </span>
-              {note && <> {note}</>}
+              {note && (
+                <>
+                  {" "}
+                  <span className="min-[18rem]:whitespace-nowrap">{note}</span>
+                </>
+              )}
             </p>
             {beside}
           </div>

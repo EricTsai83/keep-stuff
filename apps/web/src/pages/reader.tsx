@@ -196,7 +196,7 @@ function Opened({ item, versions, version }: OpenedProps) {
         note={
           alone && (
             <span>
-              Only you<span className="max-two:hidden"> can see this</span>
+              Only&nbsp;you<span className="max-two:hidden"> can see this</span>
             </span>
           )
         }
