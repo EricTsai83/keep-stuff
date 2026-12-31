@@ -4,7 +4,7 @@ type Sought = { query: string; filter: string; tag: string | null };
 export type Search = Sought & { before: (Sought & { place: string }) | null };
 
 /** The filter that lets everything through. */
-export const ALL = "All items";
+export const ALL = "All pages";
 export const EVERYTHING: Search = { query: "", filter: ALL, tag: null, before: null };
 
 /** With the tools above the list. There is no way back to what was there before then. */

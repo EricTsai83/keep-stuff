@@ -121,7 +121,7 @@ test("only public items appear in the public list, and search finds them", async
   await cli.share(hidden.id, "link");
 
   await page.goto(`${SITE_ORIGIN}/explore/`);
-  const search = page.getByLabel("Search the public list");
+  const search = page.getByLabel("Search public pages");
   await search.fill(word);
   const cards = page.getByRole("listitem");
   await expect(cards).toHaveCount(1);
@@ -196,7 +196,7 @@ test("the home page is dark for everyone, and leads the owner to the dashboard",
   await expect.poll(mark).toBe("1");
   await page.goto("/explore/");
   await expect(page.getByRole("link", { name: "About" })).toHaveCount(0);
-  await page.getByRole("link", { name: "Dashboard" }).click();
+  await page.getByRole("link", { name: "Library" }).click();
   await expect(page).toHaveURL("/dashboard");
 
   // The local sign-in needs no cookie. With one, as after a real sign-in, the home page is skipped.
@@ -297,7 +297,7 @@ test("the public list can be looked through by tag, and the address keeps it", a
   const wide = async () => (await tags.boundingBox())?.width;
   const before = await wide();
   load();
-  await expect(page.getByRole("button", { name: "Tags by name" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Browse tags" })).toBeVisible();
   expect(await wide()).toBe(before);
   await chip(both).focus();
   for (let i = 0; i < 2; i++) await page.keyboard.press("End");
@@ -306,10 +306,10 @@ test("the public list can be looked through by tag, and the address keeps it", a
   for (let i = 0; i < 2; i++) await page.keyboard.press("Home");
   await expect(chip(both)).toBeFocused();
   await expect(chip(both)).toBeInViewport({ ratio: 1 });
-  await page.getByRole("button", { name: "Tags by name" }).click();
+  await page.getByRole("button", { name: "Browse tags" }).click();
   await page.getByRole("menuitemradio", { name: both }).click();
   await expect(cards).toHaveCount(2);
-  await page.getByRole("button", { name: "Tags by name" }).click();
+  await page.getByRole("button", { name: "Browse tags" }).click();
   await page.getByRole("menuitemradio", { name: one }).click();
   await expect(cards).toHaveCount(1);
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -328,7 +328,7 @@ test("the public list can be looked through by tag, and the address keeps it", a
   await expect(cards).toHaveCount(1);
 
   // Nothing has both. The tag stays, so that it can be let go, and is gone after that.
-  const search = page.getByLabel("Search the public list");
+  const search = page.getByLabel("Search public pages");
   await search.fill(`二 ${word}`);
   await expect(page.getByRole("heading", { level: 2 })).toHaveText(
     `Nothing found for “二 ${word}” tagged “${one}”`,
@@ -373,7 +373,7 @@ test("the public list finds what was typed before the page had started", async (
     await route.continue();
   });
   await page.goto(`${SITE_ORIGIN}/explore/`, { waitUntil: "commit" });
-  const search = page.getByLabel("Search the public list");
+  const search = page.getByLabel("Search public pages");
   await search.fill(`${word} missing`);
   await expect(page.getByRole("listitem").filter({ hasText: word })).toHaveCount(1);
   start();

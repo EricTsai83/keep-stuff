@@ -35,7 +35,7 @@ export function Header() {
           Library
         </ButtonLink>
         <ButtonAnchor {...look} href="/explore/">
-          Public list
+          Explore
         </ButtonAnchor>
         <ButtonLink {...look} to="/settings">
           Settings

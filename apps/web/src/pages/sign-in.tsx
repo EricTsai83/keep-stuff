@@ -76,7 +76,7 @@ export function SignIn({ to, error, trial }: Props) {
               ? "Sign in with Google, and you get a library of your own."
               : trial === "full"
                 ? "The owner of this site and people with a trial can sign in. All places for new trials are taken right now."
-                : "Only the owner of this site can manage it."}
+                : "For the owner of this site, and anyone they’ve let in."}
           </p>
           {canTry && <Terms />}
           <p>

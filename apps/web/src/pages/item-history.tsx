@@ -130,7 +130,7 @@ export function History({ item, versions, shown, pick, restore }: HistoryProps) 
                 variant="outline"
                 className="shrink-0 rounded-md border-foreground/15 font-normal text-muted-foreground"
               >
-                Current
+                Latest
               </Badge>
             )}
           </Row>

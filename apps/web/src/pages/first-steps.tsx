@@ -14,8 +14,8 @@ export function FirstSteps() {
         Keep your first page
       </h1>
       <p className="mt-1.5 text-muted-foreground">
-        Pages your AI agent makes are kept here.{" "}
-        {isGuest ? "Only you can see them." : "They stay private until you share them."}
+        Tell your AI agent to keep a page, and it lands here.{" "}
+        {isGuest ? "Only you can see it." : "It stays private until you share it."}
       </p>
       <ol className="mt-8 flex flex-col gap-7">
         <Step number={1} title="Create an access token" done={hasToken}>
@@ -26,12 +26,10 @@ export function FirstSteps() {
         <Step number={2} title="Install KeepStuff on your computer, and sign in">
           <Command>npm install --global keepstuff</Command>
           <Command>{`keepstuff login --url ${location.origin}`}</Command>
-          <p className="text-muted-foreground">
-            Claude Code and Codex can learn how to use it. Run this for them:
-          </p>
+          <p className="text-muted-foreground">Teach Claude Code and Codex to use it:</p>
           <Command>keepstuff skill install</Command>
         </Step>
-        <Step number={3} title="Ask your agent to keep a page, or do it yourself">
+        <Step number={3} title="Ask your agent to keep a page, or publish one yourself">
           <Command>keepstuff publish ./lesson.html</Command>
         </Step>
       </ol>

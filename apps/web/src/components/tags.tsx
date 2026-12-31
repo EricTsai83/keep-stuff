@@ -70,8 +70,8 @@ function useMeasured<T>(
 }
 
 /** Said after the name, which stays the same when the tag is chosen. */
-export const itemsOf = (count: number | undefined, noun = "item") =>
-  count === undefined ? undefined : `${count} ${noun}${count === 1 ? "" : "s"}`;
+export const pagesOf = (count: number | undefined) =>
+  count === undefined ? undefined : `${count} ${count === 1 ? "page" : "pages"}`;
 
 /** With how many items it has. The number is next to the search once it is chosen. */
 export const TagText = ({
@@ -121,13 +121,10 @@ export function TagRow({
   tags,
   value,
   onChange,
-  noun,
   asked,
   action,
   menu: Menu,
 }: Props & {
-  /** What has the tags. */
-  noun?: "item" | "page";
   /** All that is looked for. The chosen one comes back into sight when that changes. */
   asked: string;
   /** What can be done with the chosen one. */
@@ -207,7 +204,7 @@ export function TagRow({
             data-tag
             value={tag}
             title={cut.includes(tag) ? tag : undefined}
-            aria-description={itemsOf(count, noun)}
+            aria-description={pagesOf(count)}
             tabIndex={tag === stop ? 0 : -1}
             onFocus={() => setAt(tag)}
             // Never wider than what can be seen of the row, or its X could be out of reach.

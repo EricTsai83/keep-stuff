@@ -25,8 +25,8 @@ export const searchFor = (version: Shown | null) => (version === null ? {} : { v
 
 export const VISIBILITY: Record<Visibility, { name: string; icon: LucideIcon; note: string }> = {
   private: { name: "Private", icon: Lock, note: "Only you, after signing in." },
-  link: { name: "Link only", icon: Link2, note: "Anyone with the link. Not in the public list." },
-  public: { name: "Public", icon: Globe, note: "Anyone. Shown in the public list." },
+  link: { name: "Link only", icon: Link2, note: "Anyone with the link. Not in Explore." },
+  public: { name: "Public", icon: Globe, note: "Anyone. Shown in Explore." },
 };
 
 export const SCOPES: Record<Scope, { name: string; note: string; forGuests?: string }> = {
@@ -38,10 +38,13 @@ export const SCOPES: Record<Scope, { name: string; note: string; forGuests?: str
   write: { name: "Save drafts", note: "Add and update private drafts." },
   publish: {
     name: "Publish",
-    note: "Add versions. Shared pages update right away.",
-    forGuests: "Add versions.",
+    note: "Publish new pages and versions. Shared pages update right away.",
+    forGuests: "Publish new pages and versions.",
   },
-  share: { name: "Change sharing", note: "Let others see a page. Safer to do that here yourself." },
+  share: {
+    name: "Change sharing",
+    note: "Change who can view a page. Safer to keep that for yourself.",
+  },
   restore: {
     name: "Import a backup",
     note: "Only works during maintenance. Also needs Read and Save drafts. Revoke it afterwards.",
@@ -77,7 +80,7 @@ export const newsOf = (next: Shown) =>
   `${next === "draft" ? "New draft saved" : `v${next} is out`}. ${RESTARTS}`;
 /** The same after the author has renamed a tag, or undone that, which saves the draft again. */
 export const RETAGGED = `Only its tags changed. ${RESTARTS}`;
-export const LATE = "Open for a while, so links may not work.";
+export const LATE = "Links in here may have expired.";
 
 /** Every version keeps the title it was published with, and a draft may have another one. */
 export const titleOf = (

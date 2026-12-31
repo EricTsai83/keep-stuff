@@ -47,7 +47,7 @@ function problemsOf(status: SystemStatus | undefined): Problem[] {
     problems.push({
       name: "behind",
       everywhere: "top",
-      title: "The database is older than the backup records.",
+      title: "The database is older than the recovery records.",
       text: maintenance ? (
         <>
           Rebuild it in <SettingsLink /> before you turn maintenance off, or pages you stopped
@@ -75,7 +75,7 @@ function problemsOf(status: SystemStatus | undefined): Problem[] {
     problems.push({
       // Only in the settings, where a restore begins. Each publication waits for a moment, too.
       name: "pending",
-      title: `${count(pendingRecords, "backup record is", "backup records are")} waiting.`,
+      title: `${count(pendingRecords, "recovery record is", "recovery records are")} waiting.`,
       text: `KeepStuff tries again every hour. Don’t restore the database until ${them} done.`,
     });
   }

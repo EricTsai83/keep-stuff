@@ -462,7 +462,7 @@ export function Library() {
         <section
           ref={side}
           data-scroll
-          aria-label="Items"
+          aria-label="Pages"
           data-part="side"
           className={cn(
             // With text twice as large, the tools would leave no room for the list if they stayed.
@@ -544,7 +544,7 @@ export function Library() {
                 className="ml-auto shrink-0 px-2.5 text-[0.8125rem] whitespace-nowrap text-muted-foreground tabular-nums"
               >
                 {items.data && (narrowed ? `${found.length} of ${all.length}` : all.length)}
-                {items.data && <span className="sr-only"> items</span>}
+                {items.data && <span className="sr-only"> pages</span>}
               </span>
             </div>
           </div>
@@ -580,7 +580,7 @@ export function Library() {
           >
             {selected && !listed && items.data && (
               <p className="px-2 pb-2 text-[0.8125rem] text-muted-foreground max-two:hidden">
-                The open item isn’t in this list.
+                The open page isn’t in this list.
               </p>
             )}
             {gone && (
@@ -607,12 +607,12 @@ export function Library() {
                 title={text ? `Nothing found for “${text}”${place}` : `Nothing${place}`}
                 text={
                   !text
-                    ? "Other items are in your library."
+                    ? "Your other pages are still here."
                     : elsewhere === 0
-                      ? "Titles, summaries, tags and IDs of all items were searched."
+                      ? "No page has it in its title, summary, tags or ID."
                       : elsewhere === 1
-                        ? "One other item matches."
-                        : `${elsewhere} other items match.`
+                        ? "One other page matches."
+                        : `${elsewhere} other pages match.`
                 }
               >
                 <Button
@@ -623,7 +623,7 @@ export function Library() {
                     search.current?.focus();
                   }}
                 >
-                  {text && elsewhere ? "Search all items" : "Show all items"}
+                  {text && elsewhere ? "Search all pages" : "Show all pages"}
                 </Button>
               </Message>
             ) : (
@@ -725,7 +725,7 @@ export function Library() {
         </section>
 
         <section
-          aria-label="Selected item"
+          aria-label="Selected page"
           data-part="panel"
           // From the first touch on, this page is meant, whatever the list shows next.
           onFocusCapture={pin}
@@ -776,7 +776,7 @@ export function Library() {
             <div className="grid h-full place-content-center justify-items-center gap-4 p-6 text-center text-muted-foreground">
               {isGone(detailed.error) ? (
                 <p tabIndex={-1} data-heading className="outline-none">
-                  This item doesn’t exist. It may have been deleted.
+                  This page doesn’t exist. It may have been deleted.
                 </p>
               ) : (
                 detailed.error && (

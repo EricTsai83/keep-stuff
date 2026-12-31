@@ -62,7 +62,7 @@ test("a public page leads on to others, and one that only has a link does not", 
   word,
   writePage,
 }) => {
-  const more = page.getByRole("link", { name: "More pages" });
+  const more = page.getByRole("link", { name: "Explore more" });
   const { id } = await cli.create(await writePage(`一 ${word}`));
   const link = await cli.share(id, "link");
   await page.goto(link.shareUrl);
@@ -80,7 +80,7 @@ test("a public page leads on to others, and one that only has a link does not", 
   await goBack(page);
   await expect(work(page)).toHaveText(`一 ${word}`);
   await page.evaluate(() => {
-    const link = [...document.querySelectorAll("a")].find((one) => one.text === "More pages");
+    const link = [...document.querySelectorAll("a")].find((one) => one.text === "Explore more");
     const status = document.querySelector("header [role=status]");
     if (!link || !status) throw new Error("Neither can be missing");
     new MutationObserver(() => {
@@ -119,7 +119,7 @@ test("an offer keeps the focus, also from before the page had started", async ({
   });
   await page.clock.install();
   await page.goto(shareUrl, { waitUntil: "commit" });
-  await page.getByRole("link", { name: "More pages" }).focus();
+  await page.getByRole("link", { name: "Explore more" }).focus();
   arrive();
   await expect(page.getByRole("button", { name: "Copy link" })).toBeEnabled();
   await cli.publish(id, await writePage("二"), 1);
@@ -337,7 +337,7 @@ test.describe("without JavaScript", () => {
     const { shareUrl } = await cli.share(id, "public");
     await page.setViewportSize({ width: 320, height: 600 });
     await page.goto(shareUrl);
-    const more = page.getByRole("link", { name: "More pages" });
+    const more = page.getByRole("link", { name: "Explore more" });
     await expect(more).toBeInViewport({ ratio: 1 });
     // The time as the server writes it is as long as one can be. It takes two lines, which are no
     // higher than what stands there later, or the page below would move.

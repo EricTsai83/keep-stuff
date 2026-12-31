@@ -118,7 +118,7 @@ export function Tokens() {
                 className="text-muted-foreground"
                 onClick={() => revoke(token)}
               >
-                Revoke
+                Revoke…
               </Button>
             </li>
           ))}
