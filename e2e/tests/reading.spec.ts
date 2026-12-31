@@ -208,6 +208,31 @@ test("the home page follows the theme, and leads the owner to the dashboard", as
   await expect(page.getByRole("link", { name: "Library" })).toBeVisible();
 });
 
+test("the examples on the home page take turns until somebody chooses one", async ({ page }) => {
+  await page.goto("/");
+  const examples = page.getByRole("region", { name: "Examples" });
+  const tab = (name: string) => examples.getByRole("button", { name, exact: true });
+  const link = examples.getByText("ks.ericts.com/a/");
+  await expect(tab("Keep")).toHaveAttribute("aria-pressed", "true");
+  await expect(tab("Share")).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
+  await expect(link).toBeVisible();
+
+  // Then it plays that one, and stays there for longer than the others would have.
+  await tab("Update").click();
+  await expect(tab("Update")).toHaveAttribute("aria-pressed", "true");
+  await page.mouse.move(0, 0);
+  const card = examples.getByText("Only you").locator("xpath=ancestor::div[1]");
+  await expect(card).toHaveCSS("opacity", "0");
+  await expect(card).toHaveCSS("opacity", "1", { timeout: 15_000 });
+  await page.waitForTimeout(6000);
+  await expect(tab("Update")).toHaveAttribute("aria-pressed", "true");
+
+  // Without motion it is all there at once.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await tab("Keep").click();
+  await expect(card).toHaveCSS("opacity", "1", { timeout: 1000 });
+});
+
 test("the page about privacy is there for everybody, on any screen and in both themes", async ({
   page,
 }) => {

@@ -300,6 +300,7 @@
 @media (forced-colors: active) {
   [data-item][aria-current],
   [aria-label="Layout"] [aria-pressed="true"],
+  [aria-label="Examples"] [aria-pressed="true"],
   [data-tag][aria-pressed="true"],
   nav [aria-current],
   li:has(> button[aria-pressed="true"]:not([data-tag])) {
@@ -350,84 +351,6 @@
 .still,
 .still * {
   transition: none !important;
-}
-
-/* The page about sunsets on the home page. What it looks like depends on the time alone, in
- * hundredths, which its slider sets. */
-.sample {
-  --time: 30;
-  container-type: inline-size;
-
-  [data-light="gold"] {
-    opacity: clamp(0, (var(--time) - 18) / 34, 1);
-  }
-  [data-light="red"] {
-    opacity: clamp(0, (var(--time) - 52) / 28, 1);
-  }
-  [data-light="dusk"] {
-    opacity: clamp(0, (var(--time) - 82) / 18, 1);
-  }
-  [data-sun] {
-    transform: translateY(calc(var(--time) * 1.76px + 24px));
-  }
-  [data-veil] {
-    opacity: clamp(0.12, (87 - var(--time)) / 70, 0.46);
-  }
-  /* The sun has to be low, and there. */
-  [data-glitter] {
-    opacity: clamp(0, min((var(--time) - 20) / 50, (100 - var(--time)) / 16), 0.75);
-  }
-  /* Where there is hardly room for both, the sun passes next to the words. */
-  @container (width < 29.375rem) {
-    [data-sun],
-    [data-glitter] {
-      translate: 55px 0;
-    }
-    [data-words] {
-      max-width: calc(100% - 5.8rem);
-      padding-right: 0;
-    }
-  }
-  @container (width < 18.75rem) {
-    h2 {
-      font-size: 1.125rem;
-    }
-  }
-  input {
-    appearance: none;
-    flex: 1;
-    min-width: 0;
-    height: 2rem;
-    margin: 0;
-    border-radius: 0.25rem;
-    background: linear-gradient(rgb(255 255 255 / 0.6) 0 0) center / 100% 2px no-repeat;
-    cursor: ew-resize;
-    &:focus-visible {
-      outline: 2px solid #ffffff;
-      outline-offset: 2px;
-    }
-    /* The line is a fill, which is removed there. */
-    @media (forced-colors: active) {
-      appearance: auto;
-      background: revert;
-    }
-  }
-  ::-webkit-slider-thumb {
-    appearance: none;
-    width: 1.125rem;
-    height: 1.125rem;
-    border-radius: 50%;
-    background: #ffffff;
-    box-shadow: 0 1px 5px rgb(10 14 40 / 0.45);
-  }
-  ::-moz-range-thumb {
-    width: 1.125rem;
-    height: 1.125rem;
-    border: 0;
-    border-radius: 50%;
-    background: #ffffff;
-    box-shadow: 0 1px 5px rgb(10 14 40 / 0.45);
-  }
 }
 
 /* Pages on a wall that leans back, next to the words of the page for signing in, or above them, where

@@ -32,6 +32,18 @@ export function Logo({ short = false }: { short?: boolean }) {
   );
 }
 
+/** The symbol alone, next to words that say what it stands for. */
+export const LogoSymbol = () =>
+  (["light", "dark"] as const).map((theme) => (
+    <img
+      key={theme}
+      data-logo={theme}
+      src={LOGOS[theme]}
+      alt=""
+      className="size-4 shrink-0 object-cover object-left"
+    />
+  ));
+
 /**
  * Follows the system until it is used for the first time. Without scripts it could do nothing. Its
  * hint is the browser's own, because ours would be a third of what a reader has to load.

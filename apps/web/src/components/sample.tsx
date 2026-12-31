@@ -1,182 +1,489 @@
-import { Link2 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { cn } from "cn";
+import { ArrowUp, Link2, Lock, Paperclip } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { ClaudeIcon, OpenAIIcon } from "./agent-icons.tsx";
+import { LogoSymbol } from "./brand.tsx";
 
-/** In minutes after four o’clock, from the afternoon to the time after sunset. */
-const [START, SUNSET, END] = [48, 125, 160];
-const ARRIVAL_MS = 1800;
-/** Each holds until the time that comes with it. The last bit of the sun is gone at 156. */
-const REASONS = [
-  [58, "Air scatters blue light in all directions. That’s why the sky looks blue."],
-  [109, "As the sun sinks, its light travels through more air."],
-  [156, "More blue light scatters away, leaving mostly reds and oranges."],
-  [END + 1, "Even after sunset, sunlight still reaches the air high above us."],
-] as const;
-const clock = (time: number) =>
-  `${16 + Math.floor(time / 60)}:${String(time % 60).padStart(2, "0")}`;
+type Scene = {
+  name: string;
+  project: string;
+  badge: { text: string; color: string };
+  thread: string;
+  /** When it takes place, if that is not right away. */
+  when?: string;
+  agent: "Opus 5.6" | "GPT-6.3";
+  turns: readonly { ask: string; answer: ReactNode }[];
+  page: { title: string; version: ReactNode; shared?: boolean; body: ReactNode };
+};
+
+/** What people do with KeepStuff, each in a conversation of its own. Agents really answer to it. */
+const SCENES: readonly Scene[] = [
+  {
+    name: "Keep",
+    project: "notes",
+    badge: {
+      text: "NO",
+      color:
+        "bg-[light-dark(#dceaf9,#0e2439)] text-[light-dark(#1e558f,#69a8e8)] forced-colors:border",
+    },
+    thread: "Phases of the moon",
+    agent: "Opus 5.6",
+    turns: [
+      {
+        ask: "Why does the moon change shape?",
+        answer: "It doesn’t. We just see more or less of its sunny side.",
+      },
+      { ask: "Nice. Keep that in KeepStuff.", answer: "Kept as a draft. Only you can open it." },
+    ],
+    page: {
+      title: "Phases of the moon",
+      version: "Draft",
+      body: (
+        <div className="grid items-center gap-2.5 @min-[14rem]:grid-cols-[minmax(0,1fr)_auto] @min-[21rem]:gap-5">
+          <div>
+            <PageTitle>Phases of the moon</PageTitle>
+            <p className="mt-1 max-w-60 text-muted-foreground">
+              Half of it is always lit. We see more or less of that half.
+            </p>
+          </div>
+          <MoonPicture />
+        </div>
+      ),
+    },
+  },
+  {
+    name: "Share",
+    project: "trips",
+    badge: {
+      text: "TR",
+      color:
+        "bg-[light-dark(#dcf9ea,#0e3924)] text-[light-dark(#1a6b43,#69e8a8)] forced-colors:border",
+    },
+    thread: "Three days in Lisbon",
+    agent: "GPT-6.3",
+    turns: [
+      {
+        ask: "Plan three days in Lisbon as a page.",
+        answer: (
+          <>
+            Here it is: <PageName title="Three days in Lisbon" version="v1" />
+          </>
+        ),
+      },
+      {
+        ask: "Give me a link for Mia.",
+        answer: (
+          <span className="block w-fit max-w-full truncate font-medium text-brand underline decoration-1 underline-offset-4">
+            ks.ericts.com/a/4rwfs8bwqfs9cgqd?sk=7n2kd9xw5hq3tm8b
+          </span>
+        ),
+      },
+    ],
+    page: {
+      title: "Three days in Lisbon",
+      version: "v1",
+      shared: true,
+      body: (
+        <>
+          <PageTitle>Three days in Lisbon</PageTitle>
+          <ol className="relative mt-1.5 before:absolute before:inset-y-3.5 before:left-[0.21875rem] before:w-px before:bg-control/60">
+            <Day day="Fri" place="Alfama" by="on foot" />
+            <Day day="Sat" place="Belém" by="tram 15" />
+            <Day day="Sun" place="Sintra" by="by train" />
+          </ol>
+        </>
+      ),
+    },
+  },
+  {
+    name: "Update",
+    project: "home",
+    badge: {
+      text: "HO",
+      color:
+        "bg-[light-dark(#f2dcf9,#2c0e39)] text-[light-dark(#701e8f,#c869e8)] forced-colors:border",
+    },
+    thread: "Our budget",
+    agent: "Opus 5.6",
+    turns: [
+      {
+        ask: "Make a page of our budget: rent 1,050, food 450, fun 250.",
+        answer: (
+          <>
+            Here it is: <PageName title="Our budget" version="v1" />
+          </>
+        ),
+      },
+      { ask: "Oh, the rent is 1,200 now.", answer: "Updated. The link stays the same." },
+    ],
+    page: {
+      title: "Our budget",
+      version: <New>v2</New>,
+      body: (
+        <>
+          <PageTitle>Our budget</PageTitle>
+          <div className="mt-2.5 flex h-5.5 gap-[3px] *:rounded-[0.3125rem] *:bg-brand forced-colors:hidden">
+            <span className="flex-[1200]" />
+            <span className="flex-[450] opacity-55" />
+            <span className="flex-[250] opacity-30" />
+          </div>
+          <dl className="mt-2.5 grid grid-cols-[minmax(0,1fr)_auto_auto] gap-3.5 @min-[21rem]:gap-7">
+            <Amount of="Rent">
+              <s className="mr-1 font-normal text-muted-foreground">1,050</s> 1,200
+            </Amount>
+            <Amount of="Food">450</Amount>
+            <Amount of="Fun">250</Amount>
+          </dl>
+        </>
+      ),
+    },
+  },
+  {
+    name: "Find again",
+    project: "shop-api",
+    badge: {
+      text: "SA",
+      color:
+        "bg-[light-dark(#f9e8dc,#391f0e)] text-[light-dark(#8f491e,#e89e69)] forced-colors:border",
+    },
+    thread: "New thread",
+    when: "One month later",
+    agent: "GPT-6.3",
+    turns: [
+      {
+        ask: "Find the page about how sign-in works.",
+        answer: (
+          <>
+            Found it: <PageName title="How sign-in works" version="v3" />
+          </>
+        ),
+      },
+      { ask: "Add the email code.", answer: "Added. It is version 4 of the same page." },
+    ],
+    page: {
+      title: "How sign-in works",
+      version: <New>v4</New>,
+      body: (
+        <>
+          <PageTitle>How sign-in works</PageTitle>
+          <div className="mt-5 flex items-center font-medium @max-[14rem]:mt-2 @max-[14rem]:flex-col @max-[14rem]:items-start @max-[14rem]:gap-1 *:data-box:rounded-[0.625rem] *:data-box:border *:data-box:border-control/60 *:data-box:bg-background *:data-box:px-2 *:data-box:py-1.75 @min-[21rem]:*:data-box:px-3">
+            <span data-box="">Browser</span>
+            <Arrow />
+            <span data-box="" className="border-primary! bg-primary/12!">
+              Email code
+            </span>
+            <Arrow />
+            <span data-box="">Server</span>
+          </div>
+        </>
+      ),
+    },
+  },
+];
+
+/** One look at a conversation, and for how long. */
+type Moment = {
+  ms: number;
+  /** How much of it is there: a question, its answer, …, the page. */
+  shown: number;
+  typed?: string;
+  sending?: boolean;
+  working?: boolean;
+};
+
+const REST_MS = 5000;
+
+const moments = ({ turns }: Scene): Moment[] => [
+  { ms: 300, shown: 0 },
+  ...turns.flatMap(({ ask }, turn): Moment[] => {
+    const before = turn * 2;
+    const last = turn === turns.length - 1;
+    return [
+      ...Array.from(ask, (_, at) => ({ ms: 24, shown: before, typed: ask.slice(0, at + 1) })),
+      { ms: 250, shown: before, typed: ask },
+      { ms: 120, shown: before, typed: ask, sending: true },
+      { ms: 250, shown: before + 1 },
+      { ms: last ? 1000 : 700, shown: before + 2, working: true },
+      ...(last ? [] : [{ ms: 1100, shown: before + 2 }]),
+    ];
+  }),
+  { ms: REST_MS, shown: turns.length * 2 + 1 },
+];
+
+const MOMENTS = SCENES.map(moments);
+const LAST = MOMENTS.map((all) => all.length - 1);
+const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
- * Somebody asks their agent to change a page, and the link stays the same. The page is a small one
- * that works, drawn without any picture. See .sample in styles.css.
+ * Conversations in which an agent uses KeepStuff. They take turns until somebody chooses one, or
+ * wait while somebody looks at one or none can be seen. All words are there at any time, only not
+ * visible yet, so that nothing moves, and nobody who listens to the page misses any.
  */
-export const Sample = () => (
-  <section aria-label="Example" className="sample flex w-full min-w-0 max-w-150 flex-col">
-    <p className="self-end rounded-xl bg-accent px-3.5 py-2 text-[0.9375rem] leading-6 text-pretty">
-      Add a time slider to my sunset page.
+export function Sample() {
+  const [{ scene, moment }, setNow] = useState({ scene: 0, moment: LAST[0] ?? 0 });
+  const [turning, setTurning] = useState(false);
+  const [watched, setWatched] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const box = useRef<HTMLElement>(null);
+  const now = MOMENTS[scene]?.[moment];
+  const resting = moment === LAST[scene];
+
+  useEffect(() => {
+    setTurning(!calm());
+    const seen = new IntersectionObserver(([entry]) => setVisible(!!entry?.isIntersecting));
+    if (box.current) seen.observe(box.current);
+    return () => seen.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!now || (resting && !(turning && visible && !watched))) return;
+    const timer = setTimeout(() => {
+      setNow(
+        resting ? { scene: (scene + 1) % SCENES.length, moment: 0 } : { scene, moment: moment + 1 },
+      );
+    }, now.ms);
+    return () => clearTimeout(timer);
+  }, [now, resting, turning, visible, watched, scene, moment]);
+
+  const choose = (chosen: number) => {
+    setTurning(false);
+    setNow({ scene: chosen, moment: calm() ? (LAST[chosen] ?? 0) : 0 });
+  };
+
+  const current = SCENES[scene];
+  if (!now || !current) return null;
+  return (
+    <section
+      ref={box}
+      aria-label="Examples"
+      className="@container w-full max-w-136 min-w-0"
+      onPointerEnter={() => setWatched(true)}
+      onPointerLeave={() => setWatched(false)}
+      onFocus={() => setWatched(true)}
+      onBlur={() => setWatched(false)}
+    >
+      {/* biome-ignore lint/a11y/useSemanticElements: a fieldset is for forms. */}
+      <div
+        role="group"
+        aria-label="What to do"
+        className="mb-3 grid grid-cols-2 gap-[3px] rounded-[0.6875rem] bg-accent p-[3px] @min-[16rem]:grid-cols-4 noscript:hidden"
+      >
+        {SCENES.map(({ name }, index) => (
+          <button
+            key={name}
+            type="button"
+            aria-pressed={index === scene}
+            onClick={() => choose(index)}
+            className="cursor-pointer rounded-md px-0.5 py-2.25 text-[0.8125rem] leading-5 whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-[light-dark(#fff,#3a3a3f)] aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-xs @min-[26.25rem]:py-1.5"
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+      <Conversation key={scene} scene={current} now={now} />
+    </section>
+  );
+}
+
+const Conversation = ({ scene, now }: { scene: Scene; now: Moment }) => (
+  <div className="flex min-h-143 flex-col overflow-hidden rounded-xl border border-field bg-[light-dark(#fff,#050505)] shadow-[0_24px_60px_-30px_light-dark(#0003,#000)] @min-[20.625rem]:min-h-132.5 @min-[26.25rem]:min-h-127">
+    <p className="flex h-11 shrink-0 items-center gap-2 border-b px-4 text-[0.8125rem] whitespace-nowrap text-muted-foreground">
+      <span
+        aria-hidden="true"
+        className={cn(
+          "grid h-[0.9375rem] w-[1.0625rem] shrink-0 place-items-center rounded-sm text-[0.5rem] leading-none font-bold",
+          scene.badge.color,
+        )}
+      >
+        {scene.badge.text}
+      </span>
+      <span className="@max-[20.625rem]:hidden">{scene.project} /</span>
+      <strong className="truncate font-medium text-foreground">{scene.thread}</strong>
+      {scene.when && <span className="ml-auto text-xs">{scene.when}</span>}
     </p>
-    <p className="mt-4 mb-3.5 flex items-center gap-2.5 text-[0.9375rem] leading-6 two:mt-5 two:mb-4">
-      <svg viewBox="0 0 24 24" className="size-4 shrink-0 fill-brand" aria-hidden="true">
-        <path d="M12 2c.9 6.2 3.8 9.1 10 10-6.2.9-9.1 3.8-10 10-.9-6.2-3.8-9.1-10-10 6.2-.9 9.1-3.8 10-10z" />
-      </svg>
-      Done. The same link now opens version 2.
-    </p>
-    <div className="overflow-hidden rounded-xl border border-field">
-      <Sunset />
-      <p className="fact flex items-center gap-4 border-t px-4 py-3 text-muted-foreground">
-        <span className="flex min-w-0 flex-1 items-center gap-2 text-foreground">
-          <Link2 className="size-3.5 shrink-0 text-brand" />
-          <span className="truncate">keep.example.com/a/4rwfs8bwqfs9cgqd</span>
-        </span>
-        <span>Public · v2</span>
-      </p>
+
+    <div className="flex grow flex-col px-3.5 pt-3.5 text-sm leading-5.5 @min-[26.25rem]:px-4.5 @min-[26.25rem]:pt-4">
+      {scene.turns.map(({ ask, answer }, turn) => {
+        const working = now.working && now.shown === turn * 2 + 2;
+        return (
+          <div key={ask} className="contents">
+            <Appearing
+              shown={now.shown > turn * 2}
+              className="max-w-full self-end rounded-xl bg-accent px-3.25 py-1.75 text-pretty forced-colors:border"
+            >
+              {ask}
+            </Appearing>
+            <Appearing shown={now.shown > turn * 2 + 1} className="relative mt-2.5 mb-3.5">
+              {working && (
+                <span className="absolute animate-pulse text-muted-foreground" aria-hidden="true">
+                  Working…
+                </span>
+              )}
+              <span className={cn("block", working && "opacity-0")}>{answer}</span>
+            </Appearing>
+          </div>
+        );
+      })}
+      <Appearing
+        shown={now.shown > scene.turns.length * 2}
+        className="overflow-hidden rounded-[0.6875rem] border border-field"
+      >
+        <PageCard {...scene.page} />
+      </Appearing>
     </div>
-  </section>
+
+    <Composer agent={scene.agent} typed={now.typed} sending={now.sending} />
+  </div>
 );
 
-/** The evening passes once, which also shows what the slider does. Then it is up to the reader. */
-function Sunset() {
-  const [time, setTime] = useState(START);
-  const page = useRef<HTMLDivElement>(null);
-  const passing = useRef(0);
-  const caption = useId();
-  // Not as an attribute, which the policy of the website forbids.
-  useEffect(() => page.current?.style.setProperty("--time", String((time / END) * 100)), [time]);
-  useEffect(() => {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return setTime(SUNSET);
-    let start = 0;
-    const pass = (now: number) => {
-      start ||= now;
-      const done = Math.min(1, (now - start) / ARRIVAL_MS);
-      setTime(Math.round(START + (SUNSET - START) * (1 - (1 - done) ** 3)));
-      if (done < 1) passing.current = requestAnimationFrame(pass);
-    };
-    passing.current = requestAnimationFrame(pass);
-    return () => cancelAnimationFrame(passing.current);
-  }, []);
-  const reason = REASONS.find(([until]) => time < until)?.[1];
-  return (
-    <div ref={page} className="relative isolate flex min-h-58 flex-col text-white two:min-h-80">
-      <Evening />
-      <div data-words className="max-w-[21rem] px-4 pt-4 two:px-6 two:pt-5.5">
-        <h2 className="text-xl leading-7 font-semibold tracking-[-0.035em] two:text-2xl two:leading-8">
-          Why sunsets are red
-        </h2>
-        <p
-          id={caption}
-          className="mt-1 text-[0.8125rem] leading-5 text-pretty two:text-[0.9375rem] two:leading-[1.375rem]"
-        >
-          {reason}
-        </p>
-      </div>
-      <label className="mt-auto flex items-center gap-3 px-4 pb-2.5 noscript:hidden two:px-6 two:pb-4">
-        <span className="sr-only">Time of day</span>
-        <input
-          type="range"
-          min={0}
-          max={END}
-          value={time}
-          aria-valuetext={clock(time)}
-          aria-describedby={caption}
-          onPointerDown={() => cancelAnimationFrame(passing.current)}
-          onChange={(event) => {
-            cancelAnimationFrame(passing.current);
-            setTime(event.target.valueAsNumber);
-          }}
-        />
-        <span className="fact w-9 text-right" aria-hidden="true">
-          {clock(time)}
+type AppearingProps = { shown: boolean; className: string; children: ReactNode };
+
+const Appearing = ({ shown, className, children }: AppearingProps) => (
+  <div
+    className={cn(
+      className,
+      shown ? "transition-[opacity,translate] duration-250 ease-out" : "translate-y-2 opacity-0",
+    )}
+  >
+    {children}
+  </div>
+);
+
+const PageCard = ({ title, version, shared, body }: Scene["page"]) => (
+  <>
+    <p className="flex h-9.25 items-center gap-2 border-b px-3 text-[0.8125rem] whitespace-nowrap">
+      <LogoSymbol />
+      <span className="truncate">{title}</span>
+      <span className="font-mono text-xs text-muted-foreground">{version}</span>
+      <span className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground [&_svg]:size-3.25">
+        {shared ? <Link2 aria-hidden="true" /> : <Lock aria-hidden="true" />}
+        <span className="@max-[20.625rem]:sr-only">
+          {shared ? (
+            <>
+              Anyone with <span className="@max-[23rem]:sr-only">the </span>link
+            </>
+          ) : (
+            "Only you"
+          )}
         </span>
-      </label>
+      </span>
+    </p>
+    <div className="min-h-37 bg-[light-dark(#f4f4f5,#111)] px-3.25 py-3.5 text-[0.8125rem] leading-[1.1875rem] @min-[21rem]:px-4.5">
+      {body}
+    </div>
+  </>
+);
+
+type ComposerProps = { agent: Scene["agent"]; typed?: string; sending?: boolean };
+
+/** Only a picture of one. What is typed there comes up in the conversation. */
+const Composer = ({ agent, typed, sending }: ComposerProps) => (
+  <div
+    aria-hidden="true"
+    className="m-2.5 rounded-xl border bg-[light-dark(#fafafb,#111113)] py-2.25 pr-2.5 pl-3.25 text-[0.8125rem] leading-5.5 text-muted-foreground @min-[26.25rem]:m-3.5 @min-[26.25rem]:mt-3"
+  >
+    {/* The end of a long text is in view, as in a real one. */}
+    <p className={cn("flex overflow-hidden whitespace-nowrap", typed && "justify-end")}>
+      <span className={cn("min-w-full shrink-0", typed && "text-foreground")}>
+        {typed ?? "Ask anything. @ files, $ skills, / commands"}
+        {typed && <span className="ml-px inline-block h-3.5 w-px bg-foreground align-[-2px]" />}
+      </span>
+    </p>
+    <p className="mt-1 flex items-center gap-2.5">
+      <Paperclip className="size-3.25" />
+      <span className="ml-auto flex items-center gap-1.5 text-xs text-foreground">
+        {agent === "Opus 5.6" ? <ClaudeIcon /> : <OpenAIIcon />}
+        {agent}
+      </span>
+      <span
+        className={cn(
+          "grid size-6.25 place-items-center rounded-full transition-[background-color,scale] duration-150",
+          typed ? "bg-primary text-primary-foreground" : "bg-accent",
+          sending && "scale-90",
+        )}
+      >
+        <ArrowUp className="size-3.5" />
+      </span>
+    </p>
+  </div>
+);
+
+function PageName({ title, version }: { title: string; version: string }) {
+  return (
+    <span className="inline-flex h-5.5 max-w-full items-center gap-1.5 rounded-md border border-field px-2 align-top text-xs whitespace-nowrap">
+      <LogoSymbol />
+      {title}
+      <span className="font-mono text-[0.6875rem] text-muted-foreground">{version}</span>
+    </span>
+  );
+}
+
+function New({ children }: { children: ReactNode }) {
+  return (
+    <mark className="rounded-[0.3125rem] bg-primary/22 px-1.5 py-0.5 text-foreground">
+      {children}
+    </mark>
+  );
+}
+
+function PageTitle({ children }: { children: ReactNode }) {
+  return (
+    <p className="text-[0.9375rem] leading-5 font-semibold tracking-[-0.03em] @min-[21rem]:text-[1.0625rem] @min-[21rem]:leading-6">
+      {children}
+    </p>
+  );
+}
+
+function Day({ day, place, by }: { day: string; place: string; by: string }) {
+  return (
+    <li className="grid h-7 grid-cols-[0.5rem_2.125rem_minmax(0,1fr)_auto] items-center gap-1.5 text-muted-foreground @min-[16rem]:gap-3">
+      <span className="relative size-2 rounded-full bg-brand" />
+      <span>{day}</span>
+      <span className="font-medium text-foreground">{place}</span>
+      <span className="@max-[14rem]:hidden">{by}</span>
+    </li>
+  );
+}
+
+function Amount({ of, children }: { of: string; children: ReactNode }) {
+  return (
+    <div>
+      <dt className="text-muted-foreground">{of}</dt>
+      <dd className="font-medium tabular-nums">{children}</dd>
     </div>
   );
 }
 
-const HORIZON = 172;
-/** What lies on top of what as the evening goes by: the colours of the sky, and of the sea. */
-const LIGHT = [
-  ["day", ["#2563a8", "#5d9fd0", "#b9dcea"], ["#3f86b5", "#123f69"]],
-  ["gold", ["#3a5a9b", "#c98f98", "#ffd28c"], ["#c98a78", "#2c3f70"]],
-  ["red", ["#2b2f68", "#a04a70", "#ff8a57"], ["#b9565c", "#1f2350"]],
-  ["dusk", ["#0f1638", "#38366c", "#a8607a"], ["#54406f", "#0b1130"]],
-] as const;
+function Arrow() {
+  return (
+    <span className="relative mx-1.5 h-px min-w-2 grow @max-[14rem]:hidden bg-control/60 after:absolute after:-top-[3px] after:right-0 after:size-1.75 after:rotate-45 after:border-t after:border-r after:border-control" />
+  );
+}
 
-const Evening = () => (
-  <svg
-    viewBox="0 0 480 256"
-    preserveAspectRatio="xMaxYMax slice"
-    className="absolute inset-0 -z-1 size-full"
-    aria-hidden="true"
-  >
-    <defs>
-      {LIGHT.map(([name, sky, sea]) => (
-        <g key={name}>
-          <linearGradient id={`sky-${name}`} x2="0" y2="1">
-            <stop stopColor={sky[0]} />
-            <stop offset=".6" stopColor={sky[1]} />
-            <stop offset="1" stopColor={sky[2]} />
-          </linearGradient>
-          <linearGradient id={`sea-${name}`} x2="0" y2="1">
-            <stop stopColor={sea[0]} />
-            <stop offset="1" stopColor={sea[1]} />
-          </linearGradient>
+function MoonPicture() {
+  return (
+    <svg
+      viewBox="-78 -78 156 156"
+      className="size-22 @max-[14rem]:hidden @min-[24rem]:size-28"
+      aria-hidden="true"
+    >
+      <defs>
+        <filter id="blurred" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="3.2" />
+        </filter>
+        <clipPath id="lit">
+          <path d="M0-76A76 76 0 0 1 0 76A53.7 76 0 0 1 0-76Z" />
+        </clipPath>
+      </defs>
+      <circle r="76" className="fill-[light-dark(#dcdce1,#1f1f22)]" />
+      <g clipPath="url(#lit)">
+        <circle r="76" className="fill-[light-dark(#fff,#ececee)]" />
+        <g filter="url(#blurred)" className="fill-[light-dark(#e9e9ed,#cfcfd4)]">
+          <path d="M-52-34C-40-56-14-52-8-36C2-46 22-48 24-34C40-36 50-20 44-8C56 0 54 20 42 20C30 20 30 4 24-6C12-8 6-20-6-22C-16-12-26-14-30-6C-26 10-34 30-48 26C-64 18-62-16-52-34Z" />
+          <ellipse cx="-20" cy="32" rx="17" ry="10" />
         </g>
-      ))}
-      <radialGradient id="glow">
-        <stop stopColor="#ffe3a1" stopOpacity=".85" />
-        <stop offset=".35" stopColor="#ffc06a" stopOpacity=".35" />
-        <stop offset="1" stopColor="#ffa24d" stopOpacity="0" />
-      </radialGradient>
-      <linearGradient id="veil" x2="0" y2="1">
-        <stop offset=".56" stopColor="#0a1036" />
-        <stop offset=".94" stopColor="#0a1036" stopOpacity="0" />
-      </linearGradient>
-      <clipPath id="sky">
-        <path d={`M0 0H480V${HORIZON}H0z`} />
-      </clipPath>
-    </defs>
-    {LIGHT.map(([name]) => (
-      <path key={name} data-light={name} fill={`url(#sky-${name})`} d={`M0 0H480V${HORIZON}H0z`} />
-    ))}
-    <g clipPath="url(#sky)">
-      <g data-sun>
-        <circle cx="352" cy="0" r="120" fill="url(#glow)" />
       </g>
-      {/* Keeps the words readable, but leaves the sun as bright as it is. */}
-      <path data-veil fill="url(#veil)" d={`M0 0H480V${HORIZON}H0z`} />
-      <g data-sun>
-        <circle cx="352" cy="0" r="23" fill="#fffae0" />
-        <circle cx="352" cy="0" r="23" fill="#ffc27a" data-light="red" />
-      </g>
-    </g>
-    {LIGHT.map(([name]) => (
-      <path
-        key={name}
-        data-light={name}
-        fill={`url(#sea-${name})`}
-        d={`M0 ${HORIZON}H480V256H0z`}
-      />
-    ))}
-    <path
-      data-glitter
-      stroke="#ffe9bd"
-      strokeLinecap="round"
-      strokeWidth="2"
-      d="M330 177h44M338 183h34M326 189h26M360 189h14M334 195h40M344 202h20M334 209h30"
-    />
-    <path
-      fill="#151a3d"
-      opacity=".55"
-      d={`M0 146c30-9 52-6 78 4s48 6 74 13 40 6 58 ${HORIZON - 163}H0z`}
-    />
-    <path fill="#0d1230" opacity=".8" d={`M0 158c24-4 44 0 62 6s34 4 52 ${HORIZON - 164}H0z`} />
-  </svg>
-);
+      <circle r="75.5" className="fill-none stroke-[light-dark(#c4c4cc,#38383d)]" />
+    </svg>
+  );
+}
