@@ -322,7 +322,7 @@ it("never changes the instructions of the agents unless somebody says so", async
   const uninstall = await runAtHome("skill", "uninstall", "--yes", "--json");
   expect(JSON.parse(uninstall.out)).toMatchObject({
     ok: true,
-    skills: [{ isLink: false }],
+    skills: [join(folder, "home/.claude/skills/keepstuff")],
     files: [{ change: "removed" }],
   });
   expect(await readFile(file, "utf8")).toBe("Mine\n");

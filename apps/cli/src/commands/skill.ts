@@ -96,16 +96,16 @@ export const uninstallSkillCommand = Effect.fn("skill uninstall")(function* (opt
 
   // This one can still fail without having changed anything, so it goes first.
   const files = yield* writeInstructions(planned);
-  yield* removeSkills(skills);
+  const removed = yield* removeSkills(skills);
   yield* forgetAnswer();
   const lines = [
-    ...removable.map(({ path }) => `Removed ${shorten(path)}`),
+    ...removed.map((path) => `Removed ${shorten(path)}`),
     ...files.map((file) => `${DONE.removed} ${label(file)}`),
     ...(isNothing ? ["Nothing to remove."] : []),
     ...links,
     'Your pages and your login stay. To remove the CLI too, run "npm uninstall --global keepstuff".',
   ];
-  yield* printResult(json, { ok: true, skills, files }, lines.join("\n"));
+  yield* printResult(json, { ok: true, skills: removed, files }, lines.join("\n"));
 });
 
 /** Never fails, because an unreadable skill must not stop the command the user asked for. */

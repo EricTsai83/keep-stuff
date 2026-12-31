@@ -27,7 +27,7 @@ keepstuff skill default                # asks
 keepstuff skill default --use never    # removes the text again
 ```
 
-To remove everything from your computer, do it in this order, because npm does not know about the skill and the text. Your pages stay online:
+To remove KeepStuff from your computer, do it in this order, because npm does not know about the skill and the text. Your pages stay online, and your login stays on the computer:
 
 ```sh
 keepstuff skill uninstall

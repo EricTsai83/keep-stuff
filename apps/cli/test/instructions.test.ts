@@ -7,6 +7,7 @@ import {
   readFile,
   realpath,
   rename,
+  rm,
   stat,
   symlink,
   writeFile,
@@ -189,6 +190,17 @@ describe("the instructions of the agents", () => {
     await symlink(elsewhere, claude);
     await expect(writeInstructions(plan)).rejects.toThrow("was changed in the meantime");
     expect((await lstat(claude)).isSymbolicLink()).toBe(true);
+  });
+
+  it("do not go where a link pointed before the question", async () => {
+    const [old, now] = [join(home, "old.md"), join(home, "now.md")];
+    for (const path of [old, now]) await writeFile(path, OWN);
+    await symlink(old, claude);
+    const plan = await planInstructions(await findInstructionFiles(), "always");
+    await rm(claude);
+    await symlink(now, claude);
+    await expect(writeInstructions(plan)).rejects.toThrow("was changed in the meantime");
+    expect(await read(old)).toBe(OWN);
   });
 
   it("are all taken back if the last file cannot be replaced", async () => {

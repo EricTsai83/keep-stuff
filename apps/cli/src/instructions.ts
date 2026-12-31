@@ -28,6 +28,8 @@ const MAX_IMPORTS = 4;
 
 /** A file with instructions for every project. More than one agent may read the same one. */
 export type InstructionFile = {
+  /** Where the agent looks. It may be a link to `path`. */
+  readonly name: string;
   readonly path: string;
   readonly agents: readonly string[];
   /** Null if there is no such file yet. */
@@ -40,7 +42,11 @@ export type Change = {
   readonly agents: readonly string[];
   readonly change: "added" | "updated" | "removed" | "unchanged";
 };
-type PlannedChange = Change & { readonly before: string | null; readonly after: string };
+type PlannedChange = Change & {
+  readonly name: string;
+  readonly before: string | null;
+  readonly after: string;
+};
 
 /**
  * Finds what the agents on this computer really read. If the file of Claude Code imports the one of
@@ -65,7 +71,7 @@ export const findInstructionFiles = Effect.fn("findInstructionFiles")(function* 
   if (older) addOld(older, "Codex");
   return files;
 
-  function addOld(file: { path: string; text: string | null }, agent: string) {
+  function addOld(file: Omit<InstructionFile, "agents">, agent: string) {
     if (!hasInstructions(file.text) || files.some(({ path }) => path === file.path)) return;
     add({ ...file, agents: [agent], isCovered: true });
   }
@@ -82,7 +88,7 @@ const readFile = Effect.fn("readFile")(function* (name: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* followLinks(name);
   const bytes = yield* orNull(fs.readFile(path));
-  if (bytes === null) return { path, text: null };
+  if (bytes === null) return { name, path, text: null };
   // Anything that would not come out again as it went in must not be written back.
   const text = yield* Effect.try({
     try: () => {
@@ -92,7 +98,7 @@ const readFile = Effect.fn("readFile")(function* (name: string) {
     },
     catch: () => invalidInput(`${path} is not UTF-8 text`),
   });
-  return { path, text };
+  return { name, path, text };
 });
 
 /** The place that a change has to go to, so that a link stays a link. */
@@ -149,7 +155,7 @@ export const planInstructions = Effect.fn("planInstructions")(function* (
 ) {
   const changes: PlannedChange[] = [];
   for (const file of files) {
-    const { path, agents, text: before } = file;
+    const { name, path, agents, text: before } = file;
     const isWanted = use !== "never" && !file.isCovered && chosen.includes(file);
     const after = replaceBlock(before ?? "", isWanted ? INSTRUCTIONS[use] : null);
     if (after === null) {
@@ -161,7 +167,7 @@ export const planInstructions = Effect.fn("planInstructions")(function* (
     if (after !== (before ?? "")) {
       change = !isWanted ? "removed" : hasInstructions(before) ? "updated" : "added";
     }
-    changes.push({ path, agents, change, before, after });
+    changes.push({ name, path, agents, change, before, after });
   }
   return changes;
 });
@@ -193,8 +199,8 @@ export const writeInstructions = Effect.fn("writeInstructions")(function* (
         if (kept !== undefined) yield* fs.chmod(copy, kept);
       }
     }
-    for (const { path, before } of planned) {
-      const now = yield* readFile(path);
+    for (const { name, path, before } of planned) {
+      const now = yield* readFile(name);
       if (now.path !== path || now.text !== before) {
         return yield* invalidInput(`${path} was changed in the meantime. Try again`);
       }

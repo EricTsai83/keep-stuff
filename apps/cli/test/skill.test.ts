@@ -4,6 +4,7 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  rename,
   rm,
   symlink,
   writeFile,
@@ -102,6 +103,15 @@ describe("the agent skill", () => {
     expect(await read(claude)).toBe(OLD);
   });
 
+  it("is not removed through a link that took its place meanwhile", async () => {
+    await installSkills(OLD);
+    const found = await findSkills(OLD);
+    await rename(join(claude, "keepstuff"), join(home, "mine"));
+    await symlink(join(home, "mine"), join(claude, "keepstuff"));
+    expect(await removeSkills(found)).toEqual([]);
+    expect(await readFile(join(home, "mine/SKILL.md"), "utf8")).toBe(OLD);
+  });
+
   it("is removed from everywhere, but nothing else is", async () => {
     await mkdir(join(home, ".codex"));
     await installSkills(OLD);
@@ -113,7 +123,11 @@ describe("the agent skill", () => {
     expect(found.map(({ path }) => path)).toEqual(
       [claude, codex, other].map((folder) => join(folder, "keepstuff")),
     );
-    await removeSkills(found);
+    expect(await removeSkills(found)).toEqual([
+      join(claude, "keepstuff/SKILL.md"),
+      join(codex, "keepstuff"),
+      join(other, "keepstuff"),
+    ]);
     expect(await findSkills(NEW)).toEqual([]);
     expect(await readdir(join(claude, "keepstuff"))).toEqual(["mine.md"]);
     expect([await readdir(codex), await readdir(other)]).toEqual([[], []]);

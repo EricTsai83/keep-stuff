@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
@@ -80,17 +80,22 @@ export const findSkills = Effect.fn("findSkills")(function* (skill: string) {
 
 /**
  * Removes what `installSkills` made, and forgets the other folders. A link was made by somebody
- * else, so it stays, and so does a folder that has more in it.
+ * else, so it stays, and so does a folder that has more in it. Returns what is really gone.
  */
 export const removeSkills = Effect.fn("removeSkills")(function* (skills: readonly FoundSkill[]) {
   const fs = yield* FileSystem.FileSystem;
-  for (const { path, isLink } of skills) {
-    if (isLink) continue;
-    yield* fs.remove(join(path, "SKILL.md"), { force: true });
-    const others = yield* orNull(fs.readDirectory(path));
-    if (others?.length === 0) yield* fs.remove(path, { recursive: true });
+  const removed: string[] = [];
+  for (const { path } of skills) {
+    // Looks again, because a link may have taken its place while a question was open.
+    if (["linked", "missing"].includes(yield* skillState(dirname(path), ""))) continue;
+    const file = join(path, "SKILL.md");
+    yield* fs.remove(file);
+    const isEmpty = (yield* fs.readDirectory(path)).length === 0;
+    if (isEmpty) yield* fs.remove(path, { recursive: true });
+    removed.push(isEmpty ? path : file);
   }
   yield* fs.remove(foldersFile(), { force: true });
+  return removed;
 });
 
 export const hasOutdatedSkill = Effect.fn("hasOutdatedSkill")(function* (skill: string) {
