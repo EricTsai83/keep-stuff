@@ -1,5 +1,12 @@
 # keepstuff
 
+## 0.4.0
+
+### Minor Changes
+
+- 987950f: `keepstuff skill install` now asks once whether Claude Code and Codex should use KeepStuff whenever you want a page or a link, in place of artifacts or Sites. It shows what it would add to `CLAUDE.md` or `AGENTS.md`, and changes nothing without a yes. `keepstuff skill default` changes your answer later.
+- ba8bbdf: `keepstuff skill uninstall` removes the skill, and what the CLI added to `CLAUDE.md` or `AGENTS.md`. It shows what goes and asks first, unless you pass `--yes`. Your pages and your login stay.
+
 ## 0.3.2
 
 ### Patch Changes
