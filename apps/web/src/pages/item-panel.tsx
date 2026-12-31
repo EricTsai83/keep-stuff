@@ -349,14 +349,19 @@ export function ItemPanel({
   const tagButton = useRef<HTMLButtonElement>(null);
   const closeTags = (saved: boolean) => {
     // Somebody may have gone on elsewhere while it was being saved.
+    const isElsewhere = !tagRow.current;
     const goesBack = isFree(tagRow.current);
     flushSync(() => {
       setTagging(false);
       // The draft was saved again, and nothing is left of the one before.
       if (saved && latestVersion === 0) setHeld(null);
     });
-    if (goesBack) tagButton.current?.focus({ preventScroll: true });
-    if (saved) toast.success("Tags saved");
+    if (goesBack) {
+      tagButton.current?.focus({ preventScroll: true });
+      tagButton.current?.scrollIntoView({ block: "nearest" });
+    }
+    // Next to another page it has to say which one it is about.
+    if (saved) toast.success("Tags saved", isElsewhere ? { description: item.title } : undefined);
   };
 
   const askDelete = () =>

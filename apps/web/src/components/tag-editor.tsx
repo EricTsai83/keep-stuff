@@ -4,8 +4,8 @@ import { cn } from "cn";
 import { Plus, X } from "lucide-react";
 import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, isConflict } from "../api.ts";
-import { changed, useMaintenance } from "../queries.ts";
+import { api, isConflict, isGone } from "../api.ts";
+import { changed, refresh, useMaintenance } from "../queries.ts";
 import { Busy } from "./busy.tsx";
 import { Marked } from "./search.tsx";
 import { itemsOf } from "./tags.tsx";
@@ -29,15 +29,19 @@ const isFull = (tags: readonly string[]) => tags.length >= LIMITS.tags;
 const isComposing = (event: KeyboardEvent) =>
   event.nativeEvent.isComposing || event.keyCode === 229;
 
-/** Those that are left to choose from. A tag just like what was typed comes first, then its start. */
+/**
+ * Those that are left to choose from. "Enter" takes the first one, so that is a tag just like what
+ * was typed, or one that starts with it, or else the new one.
+ */
 function choices(known: ReadonlyMap<string, number>, chosen: readonly string[], typed: string) {
+  if (chosen.includes(typed)) return [];
   const start = typed.toLowerCase();
   const rank = (tag: string) => (tag === typed ? 0 : tag.toLowerCase().startsWith(start) ? 1 : 2);
   const found = [...known.keys()]
     .filter((tag) => !chosen.includes(tag) && tag.toLowerCase().includes(start))
     .sort((a, b) => rank(a) - rank(b));
-  const isNew = typed !== "" && !known.has(typed) && !chosen.includes(typed);
-  return isNew ? [...found, typed] : found;
+  if (typed === "" || known.has(typed)) return found;
+  return found[0] && rank(found[0]) < 2 ? [...found, typed] : [typed, ...found];
 }
 
 /** Changes the tags in the place where they are shown. Nothing happens before they are saved. */
@@ -53,11 +57,15 @@ export function TagEditor({ item, known, close }: Props) {
   const form = useRef<HTMLFormElement>(null);
   const field = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const buttons = useRef<HTMLDivElement>(null);
   useEffect(() => {
     input.current?.focus();
-    // With "Save" below it, also on a phone, where the keyboard takes half of the screen.
-    form.current?.scrollIntoView({ block: "nearest" });
   }, []);
+  // "Save" stays in sight, also on a phone, where the keyboard takes half of the screen.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what is chosen and what there is to say move it.
+  useEffect(() => {
+    buttons.current?.scrollIntoView({ block: "nearest" });
+  }, [problem, chosen.length]);
   const typed = asTag(text);
   const left = isFull(chosen) ? [] : choices(known, chosen, typed);
 
@@ -78,11 +86,13 @@ export function TagEditor({ item, known, close }: Props) {
       const { message } = failure as Error;
       if (!form.current) {
         // Another page was opened meanwhile, so nobody would see it here.
-        toast.error(`The tags of “${item.title}” weren’t saved. ${message}`);
+        toast.error(`Tags weren’t saved. ${message}`, { description: item.title });
         return;
       }
       setProblem(message);
       if (isConflict(failure)) await look();
+      // The library should not go on showing it.
+      if (isGone(failure)) refresh();
       setBusy(false);
       // Unless somebody has gone on elsewhere.
       if (isFree(form.current)) input.current?.focus();
@@ -94,9 +104,10 @@ export function TagEditor({ item, known, close }: Props) {
       const latest = await api.getItem(item.id);
       await changed({ item: latest });
       setSeen(latest.tags);
-      const now = latest.tags.length > 0 ? latest.tags.join(", ") : "none";
+      // In quotes, as a tag can have a comma in it.
+      const now = latest.tags.map((tag) => `“${tag}”`).join(", ");
       setProblem(
-        `The tags were changed while you were here. Save again to replace them. They are now: ${now}`,
+        `The tags were changed while you were here. Save again to replace them. ${now ? `They are now ${now}.` : "There are none now."}`,
       );
     } catch {
       setProblem("The tags were changed while you were here, and the latest couldn’t be loaded.");
@@ -134,7 +145,11 @@ export function TagEditor({ item, known, close }: Props) {
         }}
         inputValue={text}
         // It also asks to empty the field when the list closes, but nothing typed should get lost.
-        onInputValueChange={(next, { reason }) => reason === "input-change" && setText(next)}
+        onInputValueChange={(next, { reason }) => {
+          if (reason !== "input-change") return;
+          setText(next);
+          if (problem === TOO_MANY) setProblem(null);
+        }}
         open={isOpen}
         onOpenChange={setOpen}
       >
@@ -182,7 +197,7 @@ export function TagEditor({ item, known, close }: Props) {
                 event.preventBaseUIHandler();
                 return;
               }
-              if (event.key === "Enter" && chosen.includes(typed) && !(isOpen && left.length)) {
+              if (event.key === "Enter" && chosen.includes(typed)) {
                 // It is there already, and nobody who types a tag wants to be done yet.
                 event.preventBaseUIHandler();
                 event.preventDefault();
@@ -204,7 +219,7 @@ export function TagEditor({ item, known, close }: Props) {
         >
           {problem ?? (item.visibility === "public" && "Also shown in the public list.")}
         </p>
-        <div className="ml-auto flex max-w-full flex-wrap justify-end gap-2">
+        <div ref={buttons} className="ml-auto flex max-w-full flex-wrap justify-end gap-2">
           <Button variant="ghost" type="button" disabled={busy} onClick={() => close(false)}>
             Cancel
           </Button>
@@ -223,6 +238,10 @@ export const isFree = (box: Element | null) => {
   const { activeElement, body } = document;
   return !activeElement || activeElement === body || !!box?.contains(activeElement);
 };
+/** How much of the list there should be room for, in pixels. */
+const ROOM = 240;
+/** The height of the row where one types, on a phone. */
+const LAST_ROW = 50;
 const TOO_MANY = `A page can have ${LIMITS.tags} tags at most.`;
 
 function Choices({
@@ -235,9 +254,25 @@ function Choices({
   chosen: readonly string[];
   typed: string;
 }) {
+  /** The field, or only the row where one types if there is too little room above the whole. */
+  const anchor = () => ({
+    contextElement: field.current ?? undefined,
+    getBoundingClientRect: () => {
+      const { x, y, width, bottom } = field.current?.getBoundingClientRect() ?? new DOMRect();
+      const hasRoom = y - (window.visualViewport?.offsetTop ?? 0) >= ROOM;
+      const top = hasRoom ? y : Math.max(y, bottom - LAST_ROW);
+      return new DOMRect(x, top, width, bottom - top);
+    },
+  });
   return (
     <Combobox.Portal>
-      <Combobox.Positioner anchor={field} sideOffset={4} className="isolate z-50 outline-none">
+      <Combobox.Positioner
+        anchor={anchor}
+        // Below it are the buttons.
+        side="top"
+        sideOffset={4}
+        className="isolate z-50 outline-none"
+      >
         <Combobox.Popup className="max-h-[min(18rem,var(--available-height))] w-(--anchor-width) max-w-(--available-width) scroll-pb-12 overflow-y-auto overscroll-contain rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-none">
           <Combobox.Empty className="px-2 py-1.5 text-muted-foreground empty:hidden">
             {isFull(chosen)
@@ -256,9 +291,10 @@ function Choices({
                   value={tag}
                   className={cn(
                     "flex min-h-8 cursor-default items-center gap-2 rounded-md px-2 py-1 outline-none select-none data-highlighted:bg-accent max-two:min-h-11 pointer-coarse:min-h-11",
-                    // Set apart from those that there are, and in sight however many that may be.
+                    // Set apart from those that there are, and in sight however many that may be,
+                    // unless there is so little room that it would cover them.
                     isNew &&
-                      "sticky -bottom-1 bg-popover text-muted-foreground not-first:mt-2.25 not-first:before:absolute not-first:before:inset-x-0 not-first:before:-top-1.25 not-first:before:h-px not-first:before:bg-border data-highlighted:text-foreground",
+                      "sticky bottom-[min(-0.25rem,calc((var(--available-height)-9rem)*999))] bg-popover text-muted-foreground not-first:mt-2.25 not-first:before:absolute not-first:before:inset-x-0 not-first:before:-top-1.25 not-first:before:h-px not-first:before:bg-border data-highlighted:text-foreground",
                   )}
                 >
                   {isNew ? (

@@ -221,16 +221,24 @@ export function shared(result: ShareResult) {
   return stands;
 }
 
-/** Writes down how an item is after a change, as in `shared`. */
+/** Grows with every change of the page, and of its tags, which do not count as an update of it. */
+const changeOf = ({ updatedAt, tagsRecord }: ItemDetail) =>
+  `${updatedAt} ${tagsRecord?.changedAt ?? ""}`;
+
+/** Writes down how an item is after a change, as in `shared`. The answers may come in any order. */
 export async function changed({ item }: { item: ItemDetail }) {
   // An answer that is still on its way may be from before, also if nobody looks at the item any more.
   await queryClient.cancelQueries({ queryKey: ["item", item.id] });
-  queryClient.setQueryData<ItemDetail>(["item", item.id], (known) => {
-    if (!known) return item;
-    const [older, newer] = known.updatedAt > item.updatedAt ? [item, known] : [known, item];
-    return { ...newest(older, newer), versions: together(older, newer).versions ?? [] };
-  });
-  learnRow(item);
+  const known = queryClient.getQueryData<ItemDetail>(["item", item.id]);
+  const [older, newer] =
+    known && changeOf(known) > changeOf(item) ? [item, known] : [known ?? item, item];
+  const now = {
+    ...newer,
+    ...newest(older, newer),
+    versions: together(older, newer).versions ?? [],
+  };
+  queryClient.setQueryData<ItemDetail>(["item", item.id], now);
+  learnRow(now);
   refresh();
 }
 
