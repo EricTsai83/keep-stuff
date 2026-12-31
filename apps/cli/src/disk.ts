@@ -33,13 +33,19 @@ export const readJson = Effect.fn("readJson")(function* <
   );
 });
 
-/** Fails if a link is at this place. What is written or removed below it would be elsewhere. */
+/** Reading a link only works with one. EISDIR is what some disks of Windows say about a folder. */
+const NO_LINK = new Set(["ENOENT", "EINVAL", "EISDIR"]);
+const isNoLink = (error: PlatformError) => {
+  const { cause } = error.reason;
+  return cause instanceof Error && "code" in cause && NO_LINK.has(String(cause.code));
+};
+
+/** Fails if a link is at this place, or if nobody can tell. What is written or removed below it would be elsewhere. */
 export const refuseLink = Effect.fn("refuseLink")(function* (path: string) {
   const fs = yield* FileSystem.FileSystem;
-  // Reading a link only works with one.
   const isLink = yield* fs.readLink(path).pipe(
     Effect.as(true),
-    Effect.orElseSucceed(() => false),
+    Effect.catchIf(isNoLink, () => Effect.succeed(false)),
   );
   if (isLink) return yield* invalidInput(`${path} is a link. Replace it by a folder`);
 });

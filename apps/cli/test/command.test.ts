@@ -211,7 +211,9 @@ it("sends no control characters of a page or the server to the terminal", async 
   const { out } = await run("validate", page);
   expect(out).toContain("\\u001b]52;c;eA==\\u0007\\u000aReady to publish\\u009b2J");
   expect(out.split("\n")).toHaveLength(3);
-  const issues = JSON.parse((await run("validate", page, "--json")).out).issues;
+  const json = (await run("validate", page, "--json")).out;
+  expect(json).toContain("\\u009b2J");
+  const { issues } = JSON.parse(json);
   expect(issues[0].message).toContain("\u001b]52;c;eA==\u0007\nReady to publish\u009b2J");
 
   title = "\u001b[2JOne\tprivate\nTwo";

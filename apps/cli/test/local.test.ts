@@ -167,6 +167,7 @@ describe("checking a page", () => {
     browser.on("error", () => {});
     browser.write(`GET ${pathname}large.txt HTTP/1.1\r\nHost: localhost\r\n\r\n`);
     await once(browser, "readable");
+    expect(String(browser.read(12))).toBe("HTTP/1.1 200");
     await server.close();
     browser.resume();
     await once(browser, "close");
@@ -194,6 +195,12 @@ describe("the local preview", async () => {
     for (const path of [".env", "..%2f..%2fetc%2fpasswd", "gone.js"]) {
       expect((await fetch(url + path)).status).toBe(404);
     }
+  });
+
+  it("finds the page without the slash at the end", async () => {
+    const response = await fetch(`${url.slice(0, -1)}?a=1`);
+    expect(response.url).toBe(`${url}?a=1`);
+    expect(await response.text()).toBe("<p>hi</p>");
   });
 
   it("answers nobody who does not know the address", async () => {

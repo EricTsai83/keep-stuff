@@ -8,4 +8,4 @@
 
 Control characters in pages, file names and answers of the server are shown as `\u001b` instead of being sent to the terminal.
 
-Titles, summaries, tags and paths that contain half of an emoji are refused, because a version with one could stop the database from being rebuilt.
+Titles, summaries and paths that contain half of an emoji are refused, because a version with one could stop the database from being rebuilt.

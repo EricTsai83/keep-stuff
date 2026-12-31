@@ -18,9 +18,12 @@ import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import type { DraftDetail, ItemDetail, VersionDetail, Visibility } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import { systemError } from "effect/PlatformError";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ApiClient } from "../src/api-client.ts";
 import { uploadMissing } from "../src/content.ts";
+import { refuseLink } from "../src/disk.ts";
 import {
   type Api,
   connect,
@@ -1573,10 +1576,25 @@ it("writes to nothing that a link in the folder leads to", async () => {
   await rm(join(out, "items/a/versions"), { recursive: true });
   await symlink(elsewhere, join(out, "items/a/versions"));
   await expect(runExport(out)).rejects.toMatchObject(incomplete);
+  await rm(join(out, "items/a"), { recursive: true });
+  await symlink(elsewhere, join(out, "items/a"));
+  await expect(runExport(out)).rejects.toMatchObject(incomplete);
   await rm(join(out, "items"), { recursive: true });
   await symlink(elsewhere, join(out, "items"));
   await expect(runExport(out)).rejects.toMatchObject({ code: "INVALID_INPUT" });
   expect(await readdir(elsewhere)).toEqual(["mine.txt"]);
+});
+
+it("takes nothing for a folder of its own when it cannot tell", async () => {
+  const check = (code: string) => {
+    const cause = Object.assign(new Error(code), { code });
+    const problem = { _tag: "Unknown", module: "FileSystem", method: "readLink", cause } as const;
+    const readLink = () => Effect.fail(systemError(problem));
+    const fs = FileSystem.makeNoop({ readLink });
+    return Effect.runPromise(Effect.provideService(refuseLink("items"), FileSystem.FileSystem, fs));
+  };
+  for (const code of ["ENOENT", "EINVAL", "EISDIR"]) await check(code);
+  for (const code of ["ETIMEDOUT", "EACCES"]) await expect(check(code)).rejects.toThrow("readLink");
 });
 
 it("records a withdrawal before anything can stop the versions that it is about", async () => {

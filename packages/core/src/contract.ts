@@ -35,20 +35,24 @@ const Timestamp = Schema.String.check(
   Schema.makeFilter((text) => isTimestamp(text) || "must be an ISO 8601 time in UTC"),
 );
 
-/**
- * Outer spaces never count, neither for the limits nor for the fingerprint. Half of an emoji cannot
- * be stored as it is, so the fingerprint would not fit what comes back, and stop every rebuild.
- */
-const text = (minimum: number, maximum: number) =>
+/** Outer spaces never count, neither for the limits nor for the fingerprint. */
+const trimmed = (minimum: number, maximum: number) =>
   Schema.String.pipe(
     Schema.decode(SchemaTransformation.trim()),
     Schema.check(
       Schema.makeFilter((value) => {
         if (value.length < minimum) return "must not be empty";
-        if (!value.isWellFormed()) return "must be valid Unicode";
         return value.length <= maximum || `must have at most ${maximum} characters`;
       }),
     ),
+  );
+/**
+ * Half of an emoji cannot be stored as it is, so the fingerprint would not fit what comes back, and
+ * stop every rebuild.
+ */
+const text = (minimum: number, maximum: number) =>
+  trimmed(minimum, maximum).check(
+    Schema.makeFilter((value) => value.isWellFormed() || "must be valid Unicode"),
   );
 const atMost = (count: number) =>
   Schema.makeFilter<{ readonly length: number }>(
@@ -102,7 +106,8 @@ const optionally = <S extends Schema.Top>(schema: S, value: S["Encoded"]) =>
   schema.pipe(Schema.withDecodingDefaultKey(Effect.succeed(value)));
 
 export const Tags = normalized(
-  Schema.Array(text(1, LIMITS.tagLength)).check(atMost(LIMITS.tags)),
+  // Stored as JSON, which keeps half of an emoji. There may be some, and they have to stay readable.
+  Schema.Array(trimmed(1, LIMITS.tagLength)).check(atMost(LIMITS.tags)),
   (tags) => [...new Set(tags)].sort(),
 );
 export const VersionContent = Schema.Struct({

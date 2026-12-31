@@ -41,6 +41,7 @@ import {
   type Store,
   saveDraft,
   setSharing,
+  setTags,
   sweepBlobs,
 } from "./promised.ts";
 
@@ -268,6 +269,23 @@ it("purges the other items when one of them fails", async () => {
   expect(await purgeDeletedItems(failing, afterRetention)).toEqual({ purged: 2, failed: 1 });
   expect(await count("versions")).toBe(1);
   expect(await purgeDeletedItems(store, afterRetention)).toEqual({ purged: 1, failed: 0 });
+});
+
+it("brings back a tag with half of an emoji, which was never refused", async () => {
+  const tags = ["half \ud83d"];
+  await publishVersion(store, actor, "half", {
+    expectedVersion: 0,
+    content: await content("half", { tags }),
+  });
+  const record = await recordOf("half");
+  await setTags(store, actor, "half", { tags: [...tags, "more"], expectedTags: tags });
+  await wipeDatabase();
+  expect(await rebuild()).toEqual({ missing: [], conflicts: [] });
+  expect((await getItem(store, actor, "half")).item.tags).toEqual([...tags, "more"]);
+  await wipeDatabase();
+  await upload("half");
+  await importRecord(store, actor, record);
+  expect((await getItem(store, actor, "half")).item.tags).toContain(tags[0]);
 });
 
 it("stops a rebuild at a record it cannot read", async () => {

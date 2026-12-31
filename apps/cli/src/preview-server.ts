@@ -52,7 +52,13 @@ const answer = (
   Effect.gen(function* () {
     const notFound = () =>
       void response.writeHead(404, { "Content-Type": "text/plain" }).end("Not found");
-    const { pathname } = yield* Effect.try(() => new URL(request.url ?? "/", "http://localhost"));
+    const { pathname, search } = yield* Effect.try(
+      () => new URL(request.url ?? "/", "http://localhost"),
+    );
+    // As for the previews of KeepStuff itself. Without the slash, links would lead elsewhere.
+    if (`${pathname}/` === folder) {
+      return void response.writeHead(307, { Location: folder + search }).end();
+    }
     if (!pathname.startsWith(folder)) return notFound();
     const requested = yield* Effect.try(() => decodeURIComponent(pathname.slice(folder.length)));
     const path = requested === "" || requested.endsWith("/") ? requested + ENTRY_FILE : requested;

@@ -60,10 +60,9 @@ describe("item IDs", () => {
   );
 });
 
-it.each(["title", "summary", "tags"])("refuses half of an emoji in the %s", (field) => {
+it.each(["title", "summary"])("refuses half of an emoji in the %s", (field) => {
   const publish = (text: string) => {
-    const value = field === "tags" ? [text] : text;
-    const input = { expectedVersion: 0, content: content({ [field]: value }) };
+    const input = { expectedVersion: 0, content: content({ [field]: text }) };
     return Exit.isSuccess(Schema.decodeUnknownExit(PublishInput)(input));
   };
   expect(publish("whole 😀")).toBe(true);
