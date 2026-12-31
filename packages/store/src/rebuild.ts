@@ -17,7 +17,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { BLOB_PREFIX, compareBlobs, DAMAGED_ITEMS } from "./blobs.ts";
+import { compareBlobs, DAMAGED_ITEMS } from "./blobs.ts";
 import { inBucket } from "./bucket.ts";
 import { all, batch, first, run, type Statement } from "./database.ts";
 import { assertFilesReady, mediaTypeOf } from "./files.ts";
@@ -27,6 +27,7 @@ import {
   findLastSharing,
   findTagsRecord,
   findVersionRecord,
+  isIntact,
   isLaterChange,
   isRecordName,
   JOURNAL,
@@ -44,7 +45,7 @@ import {
 } from "./journal.ts";
 import { finishRebuild, startRebuild } from "./maintenance.ts";
 import { setSharing } from "./sharing.ts";
-import { type Actor, findItemState, now, repeatsEarlier } from "./state.ts";
+import { type Actor, findItemState, now } from "./state.ts";
 import { confirmRebuild, rebuildBatch } from "./system-state.ts";
 
 /**
@@ -206,13 +207,6 @@ const readRecord = Effect.fn("readRecord")(function* (key: string) {
     (record.type !== "version" || (yield* isIntact(record)));
   if (!isReadable) return yield* unreadableRecord(key);
   return record;
-});
-
-const isIntact = Effect.fnUntraced(function* (record: VersionRecord) {
-  const areStored = record.files.every(({ sha256, r2Key }) =>
-    r2Key?.startsWith(`${BLOB_PREFIX}${sha256}/`),
-  );
-  return areStored && (yield* fingerprint(record)) === record.fingerprint;
 });
 
 const checkFiles = Effect.fn("checkFiles")(function* (rebuild: string, after: string) {
@@ -391,6 +385,11 @@ const replayDeletion = Effect.fn("replayDeletion")(function* (
 const HAS_VERSION = `EXISTS (SELECT 1 FROM versions
   WHERE item_id = ?1 AND version = ?2 AND fingerprint = ?3)`;
 
+/** All that tells of an old version that came back, if the record is from before that was noted. */
+const REPEATS_EARLIER = `EXISTS (
+  SELECT 1 FROM versions earlier
+  WHERE earlier.item_id = ?1 AND earlier.version < ?2 AND earlier.fingerprint = ?7)`;
+
 /**
  * Adds a version unless its number is taken. The transaction itself decides that, so the files of
  * two versions cannot mix. An item with a conflict gets nothing more: later versions belong to the
@@ -424,7 +423,7 @@ const replayVersion = Effect.fn("replayVersion")(function* (
     [
       `INSERT INTO versions (item_id, version, workspace_id, title, summary, tags, fingerprint,
                              published_by, published_at, journaled_at, is_restored)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, COALESCE(?12, ${repeatsEarlier("?7")})
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, COALESCE(?12, ${REPEATS_EARLIER})
        FROM items WHERE id = ?1 AND has_conflict = 0
          AND (deleted_at IS NULL OR (?11 AND purged_at IS NULL))
        ON CONFLICT (item_id, version) DO NOTHING`,

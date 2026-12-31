@@ -8,7 +8,7 @@ import {
   type VersionContent,
 } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
-import { batch, first } from "./database.ts";
+import { all, batch, first } from "./database.ts";
 import { getDraftContent, insertItem } from "./drafts.ts";
 import { assertFilesReady, fileRows, filesParameter } from "./files.ts";
 import { getVersion } from "./items.ts";
@@ -23,7 +23,6 @@ import {
   LATEST_TAGS,
   now,
   overtaken,
-  repeatsEarlier,
   tagsOfItem,
 } from "./state.ts";
 
@@ -75,7 +74,7 @@ type PublishOptions = {
   expectedSharing?: ExpectedSharing | null;
   /** The new version takes the tags that the item has by now, whatever the content says. */
   keepsTags?: boolean;
-  /** Whether an old version comes back. Null leaves it to the content. */
+  /** Whether an old version comes back. Null leaves it to the files, title and summary. */
   isRestored?: boolean | null;
 };
 
@@ -103,6 +102,8 @@ const tryPublish = Effect.fn("publishContent")(function* (
   const withTags = (tags: string): VersionContent => ({ ...submitted, tags: JSON.parse(tags) });
   const content = kept === null ? submitted : withTags(kept);
   const contentFingerprint = yield* fingerprint(content);
+  // The CLI brings an old version back by publishing it, often with the tags of today.
+  const bringsBack = isRestored ?? (yield* repeatsEarlier(itemId, version, withTags));
 
   /** Succeeds with the earlier result of a retry, and fails when the publish cannot go ahead. */
   const checkState = Effect.gen(function* () {
@@ -162,7 +163,7 @@ const tryPublish = Effect.fn("publishContent")(function* (
                           AND (?4 IS NULL OR i.draft_revision = ?4)
                           AND (?11 IS NULL OR (i.sharing_revision = ?11 AND i.visibility = ?12))
                           AND (?13 IS NULL OR ${tagsOfItem(LATEST_TAGS)} = ?13)),
-               ?5, ?6, ?7, ?8, ?9, ?10, COALESCE(?14, ${repeatsEarlier("?8")}))`,
+               ?5, ?6, ?7, ?8, ?9, ?10, ?14)`,
       itemId,
       version,
       actor.workspaceId,
@@ -176,7 +177,7 @@ const tryPublish = Effect.fn("publishContent")(function* (
       expectedSharing?.revision ?? null,
       expectedSharing?.visibility ?? null,
       kept,
-      isRestored === null ? null : Number(isRestored),
+      Number(bringsBack),
     ],
     [
       `INSERT INTO version_files (item_id, version, kind, path, sha256, media_type)
@@ -197,6 +198,24 @@ const tryPublish = Effect.fn("publishContent")(function* (
   const journaled = yield* tryJournal("version", itemId, journalVersion(itemId, version));
   const published: PublishedVersion = { version, publishedAt, journalPending: !journaled };
   return published;
+});
+
+/** Tells whether there is an earlier version that differs in nothing but its tags. */
+const repeatsEarlier = Effect.fnUntraced(function* (
+  itemId: string,
+  version: number,
+  withTags: (tags: string) => VersionContent,
+) {
+  const earlier = yield* all<{ tags: string; fingerprints: string }>(
+    `SELECT tags, json_group_array(fingerprint) AS fingerprints FROM versions
+     WHERE item_id = ?1 AND version < ?2 GROUP BY tags`,
+    itemId,
+    version,
+  );
+  for (const { tags, fingerprints } of earlier) {
+    if (JSON.parse(fingerprints).includes(yield* fingerprint(withTags(tags)))) return true;
+  }
+  return false;
 });
 
 const findPublished = (itemId: string, version: number) =>

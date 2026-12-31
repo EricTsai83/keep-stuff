@@ -1,6 +1,7 @@
 import {
   type DeletionRecord,
   DurableRecord,
+  fingerprint,
   Internal,
   isItemId,
   RECORD_SCHEMA_VERSION,
@@ -16,6 +17,7 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { BLOB_PREFIX } from "./blobs.ts";
 import { fromStorage, inBucket } from "./bucket.ts";
 import { all, batch, first, run } from "./database.ts";
 import { type FileRow, toStoredFile } from "./files.ts";
@@ -393,6 +395,14 @@ export const CHANGED_TAGS = `
   FROM items i JOIN versions v ON v.item_id = i.id AND v.version = i.latest_version
   WHERE i.id = ?1 AND i.tags_version = i.latest_version AND i.deleted_at IS NULL`;
 
+/** Only a version like this can be brought back. */
+export const isIntact = Effect.fnUntraced(function* (record: VersionRecord) {
+  const areStored = record.files.every(({ sha256, r2Key }) =>
+    r2Key?.startsWith(`${BLOB_PREFIX}${sha256}/`),
+  );
+  return areStored && (yield* fingerprint(record)) === record.fingerprint;
+});
+
 /** D1 may count on a version that R2 has lost since. */
 const hasVersionOf = Effect.fn("hasVersionOf")(function* (tags: TagsRecord) {
   const key = keyOfListed("versions", tags.itemId, tags.version);
@@ -401,7 +411,8 @@ const hasVersionOf = Effect.fn("hasVersionOf")(function* (tags: TagsRecord) {
   return (
     stored?.type === "version" &&
     journalKey(stored) === key &&
-    stored.fingerprint === tags.fingerprint
+    stored.fingerprint === tags.fingerprint &&
+    (yield* isIntact(stored))
   );
 });
 

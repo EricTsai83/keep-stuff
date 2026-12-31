@@ -22,7 +22,7 @@ UPDATE drafts SET changes_tags = 0
 WHERE tags = (SELECT v.tags FROM items i
               JOIN versions v ON v.item_id = i.id AND v.version = i.latest_version
               WHERE i.id = drafts.item_id)
-   -- Or the draft was nothing new when it was saved.
-   OR fingerprint = (SELECT v.fingerprint FROM versions v
-                     WHERE v.item_id = drafts.item_id AND v.published_at < drafts.updated_at
-                     ORDER BY v.version DESC LIMIT 1);
+   -- Or it only repeats those of the version of its time. Restoring another one changed them since.
+   OR tags = (SELECT v.tags FROM versions v
+              WHERE v.item_id = drafts.item_id AND v.published_at < drafts.updated_at
+              ORDER BY v.version DESC LIMIT 1);

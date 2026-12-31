@@ -486,6 +486,11 @@ it("is done with a draft that was published, also if it makes the page what it w
   await saveTagged(1, "work", ["new"], false);
   await publishTagged(3, "one", ["old"]);
   expect((await itemOf()).hasUnpublishedChanges).toBe(true);
+  await change(["old"], ["today"]);
+  const old = await content("one", { tags: ["today"] });
+  const input = { expectedVersion: 4, content: old, changesTags: false };
+  await publishVersion(store, actor, "a", input);
+  expect(await itemOf()).toMatchObject({ hasUnpublishedChanges: true, tags: ["today"] });
 });
 
 it("does not let tags of a version that is lost stand in the way", async () => {
@@ -542,4 +547,55 @@ it("finds no page by tags that only a finished draft still has", async () => {
   await publishVersion(store, actor, "a", { expectedVersion: 1, draftRevision: 1 });
   await change(["secret"], ["new"]);
   expect([await find("secret"), await find("new")]).toEqual([0, 1]);
+});
+
+it("keeps the tags of a version that was published after the first look", async () => {
+  let isPublished = false;
+  const racing: Store = {
+    bucket,
+    db: new Proxy(db, {
+      get(target, property) {
+        const value = Reflect.get(target, property);
+        if (typeof value !== "function") return value;
+        if (property !== "prepare" || isPublished) return value.bind(target);
+        return (sql: string) => lateStatement(target.prepare(sql));
+      },
+    }),
+  };
+  /** The other publish comes between the answer to the first query and the next one. */
+  const lateStatement = (statement: D1PreparedStatement): D1PreparedStatement =>
+    new Proxy(statement, {
+      get(target, property) {
+        const value = Reflect.get(target, property);
+        if (typeof value !== "function") return value;
+        if (property === "bind") {
+          return (...values: unknown[]) => lateStatement(target.bind(...values));
+        }
+        return async (...rest: unknown[]) => {
+          const answer = await value.apply(target, rest);
+          if (!isPublished) {
+            isPublished = true;
+            await publishTagged(0, "one", ["mine"]);
+          }
+          return answer;
+        };
+      },
+    });
+  const input = { expectedVersion: 1, content: await content("two", { tags: ["stale"] }) };
+  await publishVersion(racing, actor, "a", { ...input, changesTags: false });
+  expect(await itemOf()).toMatchObject({ latestVersion: 2, tags: ["mine"] });
+});
+
+it("does not replace tags for a version that a rebuild could not bring back", async () => {
+  await publishTagged(0, "one", ["one"]);
+  await change(["one"], ["mine"]);
+  await publishTagged(1, "two", ["two"]);
+  const key = "journal/versions/a/00000002.json";
+  const record = await (await bucket.get(key))?.json<object>();
+  await bucket.put(key, JSON.stringify({ ...record, title: "damaged" }));
+  expect(await change(["two"], ["other"])).toEqual({ journalPending: true });
+  await bucket.delete(key);
+  await wipeDatabase();
+  await rebuild();
+  expect(await tagsOf()).toEqual(["mine"]);
 });

@@ -140,7 +140,7 @@ SQL 集中在單一資料存取模組。第一版不另外建立多供應商抽�
 | `items.tags`、`tags_version`                           | 作者在管理介面改過的標籤，以及當時的最新版號。`tags_version` 不是最新版時不採用，改用最新版本的標籤 |
 | `items.tags_changed_at`、`tags_journaled_at`           | 標籤的修改時間，以及已寫入重建紀錄的那一次。兩者不同代表尚待補記                             |
 | `drafts.changes_tags`                                  | 0 代表草稿的標籤不是作者選的，發布時採用作品當時的標籤                                       |
-| `versions.is_restored`                                 | 1 代表舊版再次發布，不代表當時的草稿已經發布                                                 |
+| `versions.is_restored`                                 | 1 代表舊版再次發布，不論標籤，不代表當時的草稿已經發布                                                 |
 | `versions.published_at`                                | 版本時間                                                                                     |
 | `items.deleted_at`                                     | 有值即撤回。這一列會永久保留，防止 ID 重用                                                   |
 | `versions.journaled_at`、`items.tombstoned_at`         | 空值代表 R2 的重建紀錄尚未寫入，由排程補上                                                   |
