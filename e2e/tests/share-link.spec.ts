@@ -62,7 +62,7 @@ test("a public page leads on to others, and one that only has a link does not", 
   word,
   writePage,
 }) => {
-  const more = page.getByRole("link", { name: "More public pages" });
+  const more = page.getByRole("link", { name: "More pages" });
   const { id } = await cli.create(await writePage(`一 ${word}`));
   const link = await cli.share(id, "link");
   await page.goto(link.shareUrl);
@@ -76,9 +76,26 @@ test("a public page leads on to others, and one that only has a link does not", 
   await expect(page).toHaveURL("/explore/");
   await expect(page.getByRole("listitem").filter({ hasText: word })).toHaveCount(1);
 
-  // Also from one that is not there any more.
+  // An offer takes its place at once, so that nobody who presses "Update" is led away.
   await page.goBack();
   await expect(work(page)).toHaveText(`一 ${word}`);
+  await page.evaluate(() => {
+    const link = [...document.querySelectorAll("a")].find((one) => one.text === "More pages");
+    const status = document.querySelector("header [role=status]");
+    if (!link || !status) throw new Error("Neither can be missing");
+    new MutationObserver(() => {
+      document.body.dataset.seen = getComputedStyle(link).visibility;
+    }).observe(status, { childList: true, characterData: true, subtree: true });
+  });
+  await cli.publish(id, await writePage(`二 ${word}`), 1);
+  await nextCheck(page);
+  await expect(update(page)).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute("data-seen", "hidden");
+  await update(page).click();
+  await expect(work(page)).toHaveText(`二 ${word}`);
+  await expect(more).toBeVisible();
+
+  // Also from one that is not there any more.
   await cli.share(id, "private");
   await nextCheck(page);
   await expect(gone(page)).toBeVisible();
@@ -295,7 +312,7 @@ test.describe("without JavaScript", () => {
     const { shareUrl } = await cli.share(id, "public");
     await page.setViewportSize({ width: 320, height: 600 });
     await page.goto(shareUrl);
-    const more = page.getByRole("link", { name: "More public pages" });
+    const more = page.getByRole("link", { name: "More pages" });
     await expect(more).toBeInViewport({ ratio: 1 });
     // The time as the server writes it is as long as one can be. It takes two lines, which are no
     // higher than what stands there later, or the page below would move.

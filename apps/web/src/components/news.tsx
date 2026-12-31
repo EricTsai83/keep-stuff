@@ -41,7 +41,10 @@ export function Swap({
         </span>
         {news && <span className="shrink-0">{news.button}</span>}
       </div>
-      <div className={cn("min-w-0", news && "invisible")}>{news ? before.current : children}</div>
+      {/* At once. A button that only fades away would still be pressed instead of the new one. */}
+      <div className={cn("min-w-0", news && "invisible **:transition-none")}>
+        {news ? before.current : children}
+      </div>
     </div>
   );
 }

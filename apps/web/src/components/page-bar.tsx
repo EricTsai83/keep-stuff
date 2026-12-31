@@ -37,15 +37,10 @@ export function PageBar(props: Props) {
         </h1>
         {/* On a phone as high as a button from the start. */}
         <Swap news={news} className="max-two:min-h-10 two:max-w-full two:shrink-0">
-          <div className="flex items-center gap-3 max-two:justify-between max-[18rem]:flex-wrap max-[18rem]:gap-y-0">
-            <p
-              className={cn(
-                "text-[0.8125rem] text-muted-foreground two:whitespace-nowrap",
-                // Next to something else a long date takes two lines, which are no higher than that.
-                !beside && "max-[18rem]:shrink min-[18rem]:*:whitespace-nowrap",
-              )}
-            >
-              <span className="fact">
+          <div className="flex items-center gap-3 max-two:justify-between">
+            <p className="text-[0.8125rem] text-muted-foreground max-[18rem]:shrink two:whitespace-nowrap">
+              {/* Next to something else a long date takes two lines, which are no higher than that. */}
+              <span className={cn("fact", !beside && "min-[18rem]:whitespace-nowrap")}>
                 {version}
                 {at && (
                   <>
@@ -55,7 +50,12 @@ export function PageBar(props: Props) {
                 )}
                 {note && " ·"}
               </span>
-              {note && <> {note}</>}
+              {note && (
+                <>
+                  {" "}
+                  <span className="min-[18rem]:whitespace-nowrap">{note}</span>
+                </>
+              )}
             </p>
             {beside}
           </div>
