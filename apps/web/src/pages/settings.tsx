@@ -25,9 +25,10 @@ export function Settings() {
           <h1 className="title-page">Settings</h1>
           <Tokens />
           {maintenance && <Rebuild />}
-          {isOwner && <Trials />}
           {isOwner && <System />}
           <SignedIn />
+          {/* The list of people can arrive later and grow while the settings are in use. */}
+          {isOwner && <Trials />}
         </div>
       </main>
     </Shell>

@@ -145,6 +145,10 @@ test("the owner opens trials, sees who tries KeepStuff, and ends one", async ({
 
   await page.goto(settings);
   const trials = page.locator("section", { has: page.getByRole("heading", { name: "Trials" }) });
+  await expect(page.getByRole("heading", { name: /^(System|Trials)$/ })).toHaveText([
+    "System",
+    "Trials",
+  ]);
   await trials.getByRole("button", { name: "Open trials" }).click();
   await expect(trials.getByText("New people can start.")).toBeVisible();
   await page.goto("/sign-in");
