@@ -611,12 +611,13 @@ export function Library() {
                       {view === "grid" ? (
                         <Thumbnail
                           item={item}
-                          className="aspect-[8/5] w-full rounded-md border flat:aspect-[3/1] two:group-aria-[current]:outline-2 two:group-aria-[current]:outline-foreground"
+                          hasTray
+                          className="aspect-[8/5] w-full rounded-md flat:aspect-[3/1] transition-colors group-hover:group-not-aria-[current]:bg-accent two:group-aria-[current]:outline-2 two:group-aria-[current]:outline-foreground"
                         />
                       ) : (
                         <Thumbnail
                           item={item}
-                          className="h-10 w-16 shrink-0 rounded-sm border max-[14rem]:hidden"
+                          className="h-10 w-16 shrink-0 rounded-sm max-[14rem]:hidden"
                         />
                       )}
                       <span

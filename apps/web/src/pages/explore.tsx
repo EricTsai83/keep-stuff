@@ -156,8 +156,9 @@ const Card = memo(function Card({ item, query }: CardProps) {
     <li className="group relative min-w-0">
       <Picture
         {...{ box, turn }}
+        hasTray
         url={on ? versionUrl : null}
-        className="aspect-[8/5] rounded-lg border transition-colors group-hover:border-ring"
+        className="aspect-[8/5] rounded-xl transition-colors group-hover:bg-accent"
       />
       <h2 className="mt-3 leading-6 font-medium group-hover:text-brand">
         {/* The whole card leads there. */}
