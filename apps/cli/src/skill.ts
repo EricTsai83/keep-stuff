@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
@@ -10,15 +10,24 @@ import { invalidInput } from "./errors.ts";
 /** `linked` is a symbolic link, so it follows whatever it points to. */
 export type SkillState = "missing" | "linked" | "current" | "outdated";
 export type InstalledSkill = { path: string; before: SkillState };
+export type FoundSkill = { path: string; isLink: boolean };
 
-/** Where the agents on this computer look for skills that work in every project. */
-const detectSkillsFolders = Effect.fn("detectSkillsFolders")(function* () {
+/** Where agents look for skills that work in every project. */
+const knownAgents = () => {
   const claude = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
   const codex = process.env.CODEX_HOME || join(homedir(), ".codex");
+  return [
+    { home: claude, skillsFolder: join(claude, "skills") },
+    // Codex shares this folder with other agents. Its own `~/.codex/skills` is deprecated.
+    { home: codex, skillsFolder: join(homedir(), ".agents/skills") },
+  ];
+};
+
+const detectSkillsFolders = Effect.fn("detectSkillsFolders")(function* () {
   const folders: string[] = [];
-  if (yield* exists(claude)) folders.push(join(claude, "skills"));
-  // Codex shares this folder with other agents. Its own `~/.codex/skills` is deprecated.
-  if (yield* exists(codex)) folders.push(join(homedir(), ".agents/skills"));
+  for (const { home, skillsFolder } of knownAgents()) {
+    if (yield* exists(home)) folders.push(skillsFolder);
+  }
   return folders;
 });
 
@@ -56,6 +65,37 @@ export const installSkills = Effect.fn("installSkills")(function* (skill: string
     installed.push(yield* installSkill(target, skill));
   }
   return installed;
+});
+
+/** Everywhere the skill is, also for an agent that has been removed since then. */
+export const findSkills = Effect.fn("findSkills")(function* (skill: string) {
+  const folders = [...knownAgents().map((agent) => agent.skillsFolder), ...(yield* readFolders())];
+  const found: FoundSkill[] = [];
+  for (const folder of new Set(folders)) {
+    const state = yield* skillState(folder, skill);
+    if (state !== "missing") found.push({ path: skillFolder(folder), isLink: state === "linked" });
+  }
+  return found;
+});
+
+/**
+ * Removes what `installSkills` made, and forgets the other folders. A link was made by somebody
+ * else, so it stays, and so does a folder that has more in it. Returns what is really gone.
+ */
+export const removeSkills = Effect.fn("removeSkills")(function* (skills: readonly FoundSkill[]) {
+  const fs = yield* FileSystem.FileSystem;
+  const removed: string[] = [];
+  for (const { path } of skills) {
+    // Looks again, because a link may have taken its place while a question was open.
+    if (["linked", "missing"].includes(yield* skillState(dirname(path), ""))) continue;
+    const file = join(path, "SKILL.md");
+    yield* fs.remove(file);
+    const isEmpty = (yield* fs.readDirectory(path)).length === 0;
+    if (isEmpty) yield* fs.remove(path, { recursive: true });
+    removed.push(isEmpty ? path : file);
+  }
+  yield* fs.remove(foldersFile(), { force: true });
+  return removed;
 });
 
 export const hasOutdatedSkill = Effect.fn("hasOutdatedSkill")(function* (skill: string) {

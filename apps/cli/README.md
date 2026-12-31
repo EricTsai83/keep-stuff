@@ -20,6 +20,20 @@ Teach Claude Code and Codex to use it. Run this again after every update:
 keepstuff skill install
 ```
 
+The first time, it also asks whether they should use KeepStuff whenever you want a page or a link, in place of artifacts or Sites. It shows the text and the files that it would go into, `CLAUDE.md` or `AGENTS.md`, and changes nothing without a yes. Change your answer at any time:
+
+```sh
+keepstuff skill default                # asks
+keepstuff skill default --use never    # removes the text again
+```
+
+To remove KeepStuff from your computer, do it in this order, because npm does not know about the skill and the text. Your pages stay online, and your login stays on the computer:
+
+```sh
+keepstuff skill uninstall
+npm uninstall --global keepstuff
+```
+
 `keepstuff --help` lists all commands. Add `--json` for output that scripts can read.
 
 [Changes](https://github.com/EricTsai83/keepstuff/blob/main/apps/cli/CHANGELOG.md) · [MIT](https://github.com/EricTsai83/keepstuff/blob/main/LICENSE)

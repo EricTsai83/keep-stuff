@@ -3,13 +3,15 @@ import type { FileKind, VersionContent, Visibility } from "@keepstuff/core";
 import * as core from "@keepstuff/core";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import type { FileSystem } from "effect/FileSystem";
+import { FileSystem } from "effect/FileSystem";
+import { systemError } from "effect/PlatformError";
 import * as Scope from "effect/Scope";
 import { ApiClient } from "../src/api-client.ts";
 import * as backup from "../src/commands/backup.ts";
 import * as library from "../src/commands/library.ts";
 import * as content from "../src/content.ts";
 import type { Connection } from "../src/credentials.ts";
+import * as instructions from "../src/instructions.ts";
 import * as preview from "../src/preview-server.ts";
 import * as skill from "../src/skill.ts";
 
@@ -60,7 +62,32 @@ export async function startPreview(input: string) {
 
 export const installSkills = (text: string, folder?: string) =>
   run(skill.installSkills(text, folder));
+export const findSkills = (text: string) => run(skill.findSkills(text));
+export const removeSkills = (...args: Parameters<typeof skill.removeSkills>) =>
+  run(skill.removeSkills(...args));
 export const hasOutdatedSkill = (text: string) => run(skill.hasOutdatedSkill(text));
+
+export const findInstructionFiles = () => run(instructions.findInstructionFiles());
+export const planInstructions = (...args: Parameters<typeof instructions.planInstructions>) =>
+  run(instructions.planInstructions(...args));
+export const writeInstructions = (...args: Parameters<typeof instructions.writeInstructions>) =>
+  run(instructions.writeInstructions(...args));
+/** On a computer where nothing can take the place of this file. */
+export const writeInstructionsExcept = (
+  locked: string,
+  ...args: Parameters<typeof instructions.writeInstructions>
+) =>
+  run(
+    Effect.updateService(instructions.writeInstructions(...args), FileSystem, (fs) => ({
+      ...fs,
+      rename: (from, to) =>
+        to === locked
+          ? Effect.fail(
+              systemError({ _tag: "PermissionDenied", module: "FileSystem", method: "rename" }),
+            )
+          : fs.rename(from, to),
+    })),
+  );
 
 export const sha256Hex = (data: string) => Effect.runPromise(core.sha256Hex(data));
 export const fingerprint = (version: VersionContent) =>
