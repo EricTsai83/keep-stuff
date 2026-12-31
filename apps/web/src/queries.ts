@@ -152,14 +152,21 @@ function newest(one: ItemSummary, other: ItemSummary): ItemSummary {
   return { ...latest, visibility, sharingRevision, shareUrl };
 }
 
+const isSame = ({ tags }: ItemSummary, other: ItemSummary) =>
+  tags.length === other.tags.length && tags.every((tag) => other.tags.includes(tag));
+
 /** Everything that is known about an item, and what is behind and has to be asked for again. */
 export function together(summary: ItemSummary | undefined, detail: ItemDetail | undefined) {
   const item = summary && detail ? newest(summary, detail) : (detail ?? summary);
   const isOutdated = !!detail && !!item && detail.sharingRevision !== item.sharingRevision;
   /** Without versions that are only in the list so far. */
   const isComplete = !!detail && detail.latestVersion === item?.latestVersion;
+  // Changing the tags is no update, so nothing says which of the two is the newer one.
+  const differs =
+    !!summary && !!detail && summary.updatedAt === detail.updatedAt && !isSame(summary, detail);
   return {
     item,
+    differs: differs && `${detail.id} ${summary.tags.join()} | ${detail.tags.join()}`,
     // A version stays what it is, but its link may not work any more.
     versions: isOutdated
       ? detail.versions.map((version) => ({ ...version, versionUrl: null }))
@@ -182,6 +189,16 @@ export function useCatchUp(
     asked.current = state;
     refetch();
   }, [state, isFetching, refetch]);
+}
+
+/** Asks for both again if the list and the item differ, but only once about the same difference. */
+export function useAgreement(differs: string | false) {
+  const asked = useRef<string | false>(false);
+  useEffect(() => {
+    if (asked.current === differs) return;
+    asked.current = differs;
+    if (differs) refresh();
+  }, [differs]);
 }
 
 /** Writes what is newer about an item into the list, which is fetched on its own. */

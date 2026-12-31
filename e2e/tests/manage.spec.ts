@@ -1488,6 +1488,30 @@ test("a page without tags gets some, also if it is only a draft so far", async (
   await expect(panel(page).getByText("New draft saved")).toHaveCount(0);
 });
 
+test("tags that another window has changed can be looked for as soon as they are shown", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const [old, fresh] = [`舊 ${word}`, `新 ${word}`];
+  const { id } = await cli.create(await writePage(`一 ${word}`), "--tag", old);
+  await cli.create(await writePage(`二 ${word}`));
+  await page.goto("/");
+  await find(page, word, 2);
+  await rows(page)
+    .filter({ hasText: `二 ${word}` })
+    .click();
+  await expect(preview(page)).toContainText("二");
+  await changeTags(page, id, [old], [fresh]);
+  // The list has not been asked again, but the page is asked for the first time.
+  await rows(page)
+    .filter({ hasText: `一 ${word}` })
+    .click();
+  await panel(page).getByRole("button", { name: fresh }).click();
+  await expect(rows(page)).toHaveCount(1);
+});
+
 /** Whether a click there would reach it. */
 const isOnTop = (it: Locator, part: "start" | "middle" | "end" = "middle") =>
   it.evaluate((element, part) => {
@@ -1596,8 +1620,10 @@ test("choosing tags leaves the way to the buttons free, and the first tag is the
   // A pointer that only passes over the list changes nothing about "Enter".
   await page.getByRole("option").nth(2).hover();
   await field.hover();
-  await expect(page.locator("[role=option][data-highlighted]")).toHaveCount(0);
-  await field.press("Enter");
+  const highlighted = page.locator("[role=option][data-highlighted]");
+  await expect(highlighted).toHaveText(`${word}er1 page`);
+  // Somebody who types a capital letter may not have let go of "Shift" yet.
+  await field.press("Shift+Enter");
   await expect(chips).toHaveCount(2);
   await expect(chips.last()).toHaveAttribute("aria-label", `Remove ${word}er`);
   await chips.last().click();

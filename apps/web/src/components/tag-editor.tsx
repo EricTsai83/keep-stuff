@@ -65,7 +65,7 @@ export function TagEditor({ item, known, close }: Props) {
   const field = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const buttons = useRef<HTMLDivElement>(null);
-  const highlighted = useRef(false);
+  const highlighted = useRef<string>(undefined);
   useEffect(() => {
     input.current?.focus();
   }, []);
@@ -160,14 +160,14 @@ export function TagEditor({ item, known, close }: Props) {
         // What is on its way is what will be saved.
         readOnly={busy}
         autoHighlight
+        // It always shows what "Enter" would take, wherever the pointer has been.
+        highlightItemOnHover={false}
         value={chosen}
-        onValueChange={(next: string[], { event }) => {
+        onValueChange={(next: string[]) => {
           setChosen(next);
           setProblem(null);
           // Taking one away has nothing to do with what is being typed.
           if (next.length > chosen.length) setText("");
-          // So that the next "Enter" saves. Whoever clicks may want to click on more of them.
-          if (next.length > chosen.length && event.type === "keydown") setOpen(false);
         }}
         inputValue={text}
         // It also asks to empty the field when the list closes, but nothing typed should get lost.
@@ -177,7 +177,7 @@ export function TagEditor({ item, known, close }: Props) {
           if (problem === TOO_MANY) setProblem(null);
         }}
         onItemHighlighted={(tag) => {
-          highlighted.current = tag !== undefined;
+          highlighted.current = tag;
         }}
         open={isOpen}
         onOpenChange={setOpen}
@@ -226,14 +226,15 @@ export function TagEditor({ item, known, close }: Props) {
                 event.preventBaseUIHandler();
                 return;
               }
-              const isChoosing = isOpen && typed !== "" && left[0] !== undefined;
-              if (event.key === "Enter" && isChoosing && !highlighted.current) {
-                // The pointer was over the list and left it. It would save what is half typed.
+              const tag = left.find((one) => one === highlighted.current) ?? (typed && left[0]);
+              if (event.key === "Enter" && isOpen && tag && !busy) {
+                // Also with "Shift" still down, which would save what is half typed.
                 event.preventBaseUIHandler();
                 event.preventDefault();
-                setChosen([...chosen, left[0] as string]);
+                setChosen([...chosen, tag]);
                 setText("");
                 setProblem(null);
+                // So that the next one saves. Whoever clicks may want to click on more of them.
                 setOpen(false);
               }
               if (event.key === "Enter" && chosen.includes(typed)) {
@@ -336,7 +337,7 @@ function Choices({
                   key={tag}
                   value={tag}
                   className={cn(
-                    "flex min-h-8 cursor-default items-center gap-2 rounded-md px-2 py-1 outline-none select-none data-highlighted:bg-accent max-two:min-h-11 pointer-coarse:min-h-11",
+                    "flex min-h-8 cursor-default items-center gap-2 rounded-md px-2 py-1 outline-none select-none hover:bg-accent/50 data-highlighted:bg-accent max-two:min-h-11 pointer-coarse:min-h-11",
                     // The number goes below a long name.
                     !isNew && "flex-wrap",
                     // Set apart from those that there are, and in sight however many that may be,
