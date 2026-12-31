@@ -76,23 +76,8 @@ test("a public page leads on to others, and one that only has a link does not", 
   await expect(page).toHaveURL("/explore/");
   await expect(page.getByRole("listitem").filter({ hasText: word })).toHaveCount(1);
 
-  // An offer takes its place at once, so that nobody who presses "Update" is led away.
   await goBack(page);
   await expect(work(page)).toHaveText(`一 ${word}`);
-  await page.evaluate(() => {
-    const link = [...document.querySelectorAll("a")].find((one) => one.text === "Explore more");
-    const status = document.querySelector("header [role=status]");
-    if (!link || !status) throw new Error("Neither can be missing");
-    new MutationObserver(() => {
-      document.body.dataset.seen = getComputedStyle(link).visibility;
-    }).observe(status, { childList: true, characterData: true, subtree: true });
-  });
-  await cli.publish(id, await writePage(`二 ${word}`), 1);
-  await nextCheck(page);
-  await expect(update(page)).toBeVisible();
-  await expect(page.locator("body")).toHaveAttribute("data-seen", "hidden");
-  await update(page).click();
-  await expect(work(page)).toHaveText(`二 ${word}`);
   await expect(more).toBeVisible();
 
   // Also from one that is not there any more.
@@ -102,30 +87,91 @@ test("a public page leads on to others, and one that only has a link does not", 
   await expect(more).toBeVisible();
 });
 
-test("an offer keeps the focus, also from before the page had started", async ({
+test("on a phone the bar is one row without the title, and its owner gets back from there", async ({
   page,
   cli,
   writePage,
 }) => {
-  const { id } = await cli.create(await writePage("一"));
+  const { id } = await cli.create(await writePage("只出現一次"));
   const { shareUrl } = await cli.share(id, "public");
-  let arrive = () => {};
-  const slow = new Promise<void>((resolve) => {
-    arrive = resolve;
-  });
-  await page.route("**/_keepstuff/assets/*.js", async (route) => {
-    await slow;
-    await route.continue();
-  });
-  await page.clock.install();
-  await page.goto(shareUrl, { waitUntil: "commit" });
-  await page.getByRole("link", { name: "Explore more" }).focus();
-  arrive();
-  await expect(page.getByRole("button", { name: "Copy link" })).toBeEnabled();
-  await cli.publish(id, await writePage("二"), 1);
-  await nextCheck(page);
-  await expect(update(page)).toBeFocused();
+  const bar = page.locator("header");
+  const title = bar.getByRole("heading", { name: "只出現一次" });
+  const more = page.getByRole("link", { name: "Explore more" });
+  const manage = page.getByRole("link", { name: "Manage" });
+  await page.goto(shareUrl);
+  expect((await title.boundingBox())?.width).toBeGreaterThan(50);
+  for (const link of [more, manage]) {
+    for (const width of [320, 375, 699]) {
+      await page.setViewportSize({ width, height: 700 });
+      await expect(link).toBeInViewport({ ratio: 1 });
+      expect((await bar.boundingBox())?.height, `at ${width}`).toBeLessThan(60);
+      // Still there for whoever has the page read out.
+      await expect(title).toHaveCount(1);
+      expect((await title.boundingBox())?.width, `at ${width}`).toBeLessThan(2);
+    }
+    // The longest day there is takes two lines on the smallest phone, and stays clear of the buttons.
+    await page.setViewportSize({ width: 320, height: 700 });
+    const time = bar.locator("time");
+    await time.evaluate((one) => {
+      one.textContent = "Dec 26, 2025";
+    });
+    const day = await time.boundingBox();
+    const copy = await page.getByRole("button", { name: "Copy link" }).boundingBox();
+    if (!day || !copy) throw new Error("Neither can be missing");
+    expect(day.x + day.width).toBeLessThanOrEqual(copy.x);
+    expect((await bar.boundingBox())?.height).toBeLessThan(60);
+    if (link === manage) break;
+    // From now on this is the browser of the owner, who finds the way to others in the library.
+    await page.goto("/dashboard");
+    await expect(page.getByRole("link", { name: "Explore" })).toBeVisible();
+    await page.goto(shareUrl);
+    await expect(manage).toBeVisible();
+    await expect(more).toHaveCount(0);
+  }
 });
+
+for (const width of [320, 1000])
+  test(`an offer takes nothing away, and stays closed until there is another, ${width} wide`, async ({
+    page,
+    cli,
+    writePage,
+  }) => {
+    const { id } = await cli.create(await writePage("一"));
+    const { shareUrl } = await cli.share(id, "public");
+    const more = page.getByRole("link", { name: "Explore more" });
+    const close = page.getByRole("button", { name: "Close" });
+    await page.setViewportSize({ width, height: 700 });
+    await page.clock.install();
+    await page.goto(shareUrl);
+    await expect(page.getByRole("button", { name: "Copy link" })).toBeEnabled();
+    await more.focus();
+    const bar = await page.locator("header").boundingBox();
+
+    await cli.publish(id, await writePage("二"), 1);
+    await nextCheck(page);
+    await expect(update(page)).toBeInViewport({ ratio: 1 });
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await expect(more).toBeFocused();
+    await expect(more).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("button", { name: "Copy link" })).toBeInViewport({ ratio: 1 });
+    expect(await page.locator("header").boundingBox()).toEqual(bar);
+
+    await close.click();
+    await expect(update(page)).toHaveCount(0);
+    await expect(page.locator("iframe")).toBeFocused();
+    const checked = page.waitForResponse(/versions\.json/);
+    await nextCheck(page);
+    await checked;
+    await expect(update(page)).toHaveCount(0);
+    await expect(work(page)).toHaveText("一");
+
+    await cli.publish(id, await writePage("三"), 2);
+    // Each check without news doubles the wait for the next one.
+    await page.clock.fastForward(600_000);
+    await expect(page.getByRole("status").getByText("v3 is out")).toBeVisible();
+    await update(page).click();
+    await expect(work(page)).toHaveText("三");
+  });
 
 test("the part that the address names is there from the start, and nothing typed gets lost", async ({
   page,

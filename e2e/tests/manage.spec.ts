@@ -637,12 +637,14 @@ test("a reader on a low screen stays where they are", async ({ page, cli, writeP
   await page.clock.install();
   await page.setViewportSize({ width: 660, height: 320 });
   await page.goto(shareUrl);
-  await page.getByRole("link", { name: "v1", exact: true }).focus();
+  const link = page.getByRole("link", { name: "v1", exact: true });
+  await link.focus();
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   const box = await whole(page).boundingBox();
   await cli.publish(id, await writePage("二"), 1);
   await later(page);
-  await expect(update(page)).toBeFocused();
+  await expect(update(page)).toBeInViewport({ ratio: 1 });
+  await expect(link).toBeFocused();
   expect(await whole(page).boundingBox()).toEqual(box);
 });
 
