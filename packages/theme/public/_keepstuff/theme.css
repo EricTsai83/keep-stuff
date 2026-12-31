@@ -45,12 +45,12 @@
 @font-face {
   font-family: "Geist Variable";
   font-weight: 100 900;
-  src: url("/_keepstuff/geist.woff2") format("woff2");
+  src: url("./geist.woff2") format("woff2");
 }
 @font-face {
   font-family: "Geist Mono Variable";
   font-weight: 100 900;
-  src: url("/_keepstuff/geist-mono.woff2") format("woff2");
+  src: url("./geist-mono.woff2") format("woff2");
 }
 
 /* Versions and dates are set in the letters of a terminal. */

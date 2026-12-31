@@ -253,6 +253,8 @@ for (const place of ["the list", "the panel", "full size", "the share link"])
     await expect(work.getByRole("heading")).toHaveText("二");
     await expect(news).toHaveCount(0);
     await expect(page.getByTitle("v2 is out")).toHaveCount(0);
+    // Until it has loaded, it is out of sight and has no place yet.
+    await expect(frame).toHaveCSS("opacity", "1");
     expect(await frame.boundingBox()).toEqual(box);
   });
 
@@ -1841,6 +1843,8 @@ test("a token is shown once and stops working when it is revoked", async ({ page
 
   await page.getByRole("button", { name: `Revoke ${name}`, exact: true }).click();
   await answer(page, "Revoke");
+  // The button has no role behind the question, so only this says that it is done.
+  await expect(question(page)).toHaveCount(0);
   await expect(page.getByRole("button", { name: `Revoke ${name}`, exact: true })).toHaveCount(0);
   expect((await list()).status()).toBe(401);
 });

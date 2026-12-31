@@ -4,15 +4,7 @@
   Strict-Transport-Security: max-age=31536000
   X-Content-Type-Options: nosniff
 
-# The website's own files, whose names change with their content.
+# What the website is built with, typefaces and logos too: the names change with the content. Browsers
+# ask for new ones of everything else each time.
 /_keepstuff/assets/*
   Cache-Control: public, max-age=31536000, immutable
-
-# Typefaces and pictures hardly ever change, and an old one does no harm. The styles and scripts next
-# to them have to fit the page, so browsers go on asking whether there are new ones.
-/_keepstuff/*.woff2
-  Cache-Control: public, max-age=2592000
-/_keepstuff/*.svg
-  Cache-Control: public, max-age=2592000
-/_keepstuff/*.ico
-  Cache-Control: public, max-age=2592000
