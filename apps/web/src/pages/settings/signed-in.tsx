@@ -38,7 +38,10 @@ export function SignedIn() {
       title="Account"
       text={
         <>
-          {data.email && <span className="block text-foreground">{data.email}</span>}
+          {data.name && <span className="block text-foreground">{data.name}</span>}
+          {data.email && (
+            <span className={data.name ? "block" : "block text-foreground"}>{data.email}</span>
+          )}
           Signed in with Google.{" "}
           {data.guest?.endsAt
             ? `Your trial ends ${inline(data.guest.endsAt)}.`

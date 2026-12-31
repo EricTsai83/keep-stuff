@@ -213,7 +213,7 @@ export const setTrialSettings = Effect.fn("setTrialSettings")(function* ({
 /** All trials that are not erased yet, the latest first. */
 export const listTrials = Effect.fn("listTrials")(function* () {
   return yield* all<TrialSummary>(
-    `SELECT g.workspace_id AS id, u."email", g.started_at AS startedAt, g.ends_at AS endsAt,
+    `SELECT g.workspace_id AS id, u."email", u."name", g.started_at AS startedAt, g.ends_at AS endsAt,
             g.uploaded_bytes AS uploadedBytes,
             (SELECT COUNT(*) FROM items i
              WHERE i.workspace_id = g.workspace_id AND i.deleted_at IS NULL) AS pages

@@ -1,6 +1,6 @@
 import type { BrowserContext } from "@playwright/test";
 import { Cli, createToken, expect, SITE_ORIGIN, test } from "../support/keepstuff.ts";
-import { emailOf, signInAs } from "../support/visitor.ts";
+import { emailOf, nameOf, signInAs } from "../support/visitor.ts";
 
 const SCOPES = ["read", "write", "publish"];
 const settings = "/settings";
@@ -56,6 +56,7 @@ test("somebody who tries KeepStuff has a library of their own, and nothing of th
   await page.goto(settings);
   await expect(page.getByRole("heading", { name: "Account" })).toBeVisible();
   // Which of their accounts it is.
+  await expect(page.getByText(nameOf(`${browserName}-library`))).toBeVisible();
   await expect(page.getByText(emailOf(`${browserName}-library`))).toBeVisible();
   await expect(page.getByRole("heading", { name: "System" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Trials" })).toHaveCount(0);
@@ -125,6 +126,7 @@ test("the owner opens trials, sees who tries KeepStuff, and ends one", async ({
   await trials.getByRole("combobox", { name: "People at once" }).click();
   await page.getByRole("option", { name: "50", exact: true }).click();
   await expect(trials.getByText(/of 50 places taken/)).toBeVisible();
+  await expect(trials.getByText(nameOf(`${browserName}-ended`))).toBeVisible();
   await trials.getByRole("button", { name: `End the trial of ${email}` }).click();
   await page.getByRole("button", { name: "End trial" }).click();
   await expect(trials.getByText(email)).toHaveCount(0);

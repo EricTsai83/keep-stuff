@@ -489,6 +489,8 @@ export const OwnerSession = Schema.Struct({
   signIn: SignIn,
   /** Of the Google account, for nobody but the one who signed in with it. */
   email: Schema.optional(Schema.String),
+  /** The same. Not there for a sign-in from before KeepStuff asked for it. */
+  name: Schema.optional(Schema.String),
   /** Without it, this is the owner. A trial ends, and for a member `endsAt` is null. */
   guest: Schema.optional(Schema.Struct({ id: Schema.String, endsAt: NullableString })),
 });
@@ -505,6 +507,8 @@ export type TrialNotice = { readonly state: TrialState };
 const TrialSummary = Schema.Struct({
   id: Schema.String,
   email: Schema.String,
+  /** What Google calls them. Empty for a sign-in from before KeepStuff asked for it. */
+  name: Schema.String,
   startedAt: Schema.String,
   endsAt: Schema.String,
   pages: Schema.Int,

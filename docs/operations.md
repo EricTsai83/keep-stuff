@@ -51,7 +51,9 @@ pnpm wrangler r2 bucket create keepstuff --location apac
 
 第 4 節會把它們存進 Cloudflare。部署後開啟 `https://ks.ericts.com/sign-in`，按 Continue with Google。Google 顯示沒有存取權時，在同意畫面的「目標對象」把自己加入測試使用者。
 
-除非你依第 10 節開放試用，否則只有 `OWNER_EMAIL` 能登入，其他人的資料不會留下。登入維持 30 天，資料庫只存 Email 與 Google 帳號代號，不存姓名、頭像、IP 或 Google 的權杖。
+不必另外加權限：KeepStuff 只用 Google 登入[預設的](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid) `openid`、`email` 與 `profile`。
+
+除非你依第 10 節開放試用，否則只有 `OWNER_EMAIL` 能登入，其他人的資料不會留下。登入維持 30 天，資料庫只存姓名、Email、頭像網址與 Google 帳號代號，不存 IP 或 Google 的權杖。姓名與頭像每次登入時更新，這項功能之前就登入的人，下次登入後才有。
 
 **要換成另一個 Email 時**，再執行一次 `pnpm run secrets`。原本的帳號立刻失去權限。這也會更換預覽金鑰，開啟中的預覽會失效，作品不受影響。
 
@@ -341,7 +343,7 @@ keepstuff export --out ~/Backups/keepstuff
 1. 依第 3 節設定 Google 登入。使用 Cloudflare Access 的網站要先拿掉 Access，否則試用者到不了登入頁。
 2. 看一次你網站的 `/privacy`。它說明會存哪些資料、存多久、誰看得到，登入頁與首頁都連到這裡。內容依程式的行為寫成，也說明這裡只供體驗、沒有客服，不會列出你的姓名或聯絡方式。改過程式或限制時要一起改，文字在 `apps/web/src/pages/privacy.tsx`。它不是法律意見，你所在的地方另有規定時請自行補充。
 3. 在 Google Cloud 的[品牌設定](https://console.developers.google.com/auth/branding)填入首頁 `https://ks.ericts.com`、隱私權政策 `https://ks.ericts.com/privacy`，並把 `ericts.com` 列為已授權網域。[Google 要求](https://support.google.com/cloud/answer/15549049)對外的正式版都要有。同一頁的支援 Email 會顯示給登入的人。
-4. 建議在 Google Cloud 同意畫面的「目標對象」把應用程式發布為正式版，它才是給所有人用的狀態。KeepStuff 只要求 Email 與基本登入，依 [Google 的說明](https://support.google.com/cloud/answer/15549945)，測試狀態下使用者也不必在測試名單內。先用名單外的帳號登入一次確認。
+4. 建議在 Google Cloud 同意畫面的「目標對象」把應用程式發布為正式版，它才是給所有人用的狀態。KeepStuff 只要求姓名、頭像、Email 與基本登入，依 [Google 的說明](https://support.google.com/cloud/answer/15549945)，測試狀態下使用者也不必在測試名單內。先用名單外的帳號登入一次確認。
 5. 到 Settings 的 Trials 按 Open trials。登入頁與首頁這時才會出現試用的入口。
 
 **停止試用時**，按 Close trials，新的人就進不來，已經開始的人可以用到時間結束。要立刻結束所有人，再按 End all。頁面、檔案和帳號資料會馬上刪除。
@@ -376,7 +378,7 @@ pnpm wrangler d1 execute DB --env production --remote --command \
 
 **作品 ID 不能重複。** 所有人共用同一組 ID。你想用的 ID 被別人占用時，換一個，或先結束他的試用。
 
-**留下的資料。** 試用期間會保存 Email 與 Google 帳號代號，用來登入，以及讓你在 Settings 看到是誰。結束後資料庫只留一個由帳號代號算出的代碼 30 天，防止同一個人重複試用。D1 的時光回溯可能保留已刪除的資料最多 30 天，Workers Logs 的紀錄最多 7 天，裡面有作品 ID，沒有 Email。
+**留下的資料。** 試用期間會保存姓名、Email、頭像網址與 Google 帳號代號，用來登入，以及讓對方和你在 Settings 看到是誰。頭像目前不顯示，留給日後標示作者。結束後資料庫只留一個由帳號代號算出的代碼 30 天，防止同一個人重複試用。D1 的時光回溯可能保留已刪除的資料最多 30 天，Workers Logs 的紀錄最多 7 天，裡面有作品 ID，沒有姓名與 Email。
 
 **費用。** 上表的限制讓每個人的用量很小，但擋不住惡意的大量請求：Worker 執行後才拒絕的請求也會計次。Workers 免費方案每天 10 萬次，用完就停到隔天（台灣時間早上 8 點），不會收費，但你的網站也會停。開放前建議在 Cloudflare 後台設定：
 

@@ -61,7 +61,7 @@ const asOwner = async <T = TrialsStatus>(method: string, path: string, body?: un
   );
 const open = (seats: number = TRIAL.seats) => asOwner("PUT", "/trials", { isOpen: true, seats });
 
-const ANN: Person = { sub: "g-ann", email: "ann@example.com" };
+const ANN: Person = { sub: "g-ann", email: "ann@example.com", name: "Ann Example" };
 const BOB: Person = { sub: "g-bob", email: "bob@example.com" };
 
 const errorOf = ({ back }: { back: Response }) =>
@@ -186,11 +186,11 @@ describe("coming in", () => {
 
     const again = await signIn(ANN, site);
     const { body } = await visit({ Cookie: again.cookie }, "GET", "/admin/api/session");
-    const guestSession = { signIn: "google", email: "ann@example.com", guest: { id, endsAt } };
-    expect(body).toEqual({ ok: true, ...guestSession });
+    const known = { email: "ann@example.com", name: "Ann Example" };
+    expect(body).toEqual({ ok: true, signIn: "google", ...known, guest: { id, endsAt } });
     expect(await count("guests")).toBe(1);
 
-    // The address is in one place only, which is where the sign-ins are.
+    // The address and the name are in one place only, which is where the sign-ins are.
     await ann.publish("lesson", 0, "one");
     const elsewhere = await Promise.all(
       [...TABLES, "api_tokens", "workspaces", "guests"].map(
@@ -198,9 +198,10 @@ describe("coming in", () => {
       ),
     );
     expect(JSON.stringify(elsewhere)).not.toContain("ann@");
+    expect(JSON.stringify(elsewhere)).not.toContain("Ann Example");
     expect(JSON.stringify(elsewhere)).not.toContain("g-ann");
     expect((await asOwner("GET", "/trials")).body.trials).toMatchObject([
-      { id, email: "ann@example.com", pages: 1, endsAt },
+      { id, ...known, pages: 1, endsAt },
     ]);
   });
 
@@ -208,7 +209,8 @@ describe("coming in", () => {
     await open();
     const { cookie } = await signIn({}, site);
     const { body } = await visit({ Cookie: cookie }, "GET", "/admin/api/session");
-    expect(body).toEqual({ ok: true, signIn: "google", email: "owner@example.com" });
+    expect(body).toMatchObject({ signIn: "google", email: "owner@example.com" });
+    expect(body).not.toHaveProperty("guest");
     expect(await count("guests")).toBe(0);
   });
 
@@ -293,7 +295,8 @@ describe("coming in", () => {
       limited = state;
       const { cookie } = await signIn({}, site);
       const { body } = await visit({ Cookie: cookie }, "GET", "/admin/api/session");
-      expect(body).toEqual({ ok: true, signIn: "google", email: "owner@example.com" });
+      expect(body).toMatchObject({ signIn: "google", email: "owner@example.com" });
+      expect(body).not.toHaveProperty("guest");
       expect(errorOf(await signIn(ANN, site))).toBe("unavailable");
     }
     expect(await count("user")).toBe(1);
@@ -696,6 +699,7 @@ it("lets a member stay, who still is not the owner", async () => {
     ok: true,
     signIn: "google",
     email: "ann@example.com",
+    name: "Ann Example",
     guest: { id: ann.id, endsAt: null },
   });
   for (const id of ["two", "three", "four"]) {
