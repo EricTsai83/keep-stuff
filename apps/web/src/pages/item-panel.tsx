@@ -292,6 +292,8 @@ export function ItemPanel({
     const late = setTimeout(() => {
       setLeaving(null);
       toast.error("The page couldn’t be loaded. Try again.");
+      // Or the next try would wait for the same answer.
+      refresh();
     }, RENEW_LIMIT_MS);
     return () => clearTimeout(late);
   }, [leaving, isUpdating, isReady]);
@@ -590,7 +592,12 @@ export function ItemPanel({
               <p>Previews work again after the maintenance.</p>
             </div>
           ) : (
-            <div data-part="preview" className={cn("relative", isNarrow && PHONE.room)}>
+            <div
+              data-part="preview"
+              // Nobody should type in a page that is about to go.
+              inert={isUpdating}
+              className={cn("relative", isNarrow && PHONE.room)}
+            >
               <Page
                 calm
                 id={item.id}

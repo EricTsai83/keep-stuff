@@ -1778,16 +1778,24 @@ test("an update that takes long replaces nothing that somebody has gone on with"
     await answers.isOpen;
     await route.continue().catch(() => {}); // Nobody may be waiting any more.
   });
+  const isIt = (request: Request) => new RegExp(`/admin/api/items/${id}$`).test(request.url());
   const askAgain = async () => {
     await page.clock.fastForward("01:00"); // Longer than nothing is asked for again.
-    const asked = page.waitForRequest(new RegExp(`/admin/api/items/${id}$`));
+    const asked = page.waitForRequest(isIt);
     await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
     await asked;
+  };
+  /** Until it was, nothing else is asked for. */
+  const answered = async (act: () => unknown) => {
+    const answer = page.waitForEvent("requestfinished", isIt);
+    await act();
+    await answer;
+    await page.waitForTimeout(500);
   };
   const news = panel(page).getByText("New draft saved");
   const waiting = panel(page).getByText("Updating…");
   await save("二", 1);
-  await askAgain();
+  await answered(askAgain);
   await expect(news).toBeVisible();
 
   // After a while it is given up.
@@ -1795,11 +1803,16 @@ test("an update that takes long replaces nothing that somebody has gone on with"
   await askAgain();
   await update(page).click();
   await expect(waiting).toBeVisible();
+  // Until then it cannot be used, as what is typed would be lost.
+  const work = panel(page).locator("[data-part=preview]");
+  await expect(work).toHaveAttribute("inert");
+  const next = page.waitForRequest(isIt);
   await page.clock.fastForward("00:10");
   await expect(page.getByText("The page couldn’t be loaded. Try again.")).toBeVisible();
+  await expect(work).not.toHaveAttribute("inert");
+  await next;
   await expect(news).toBeVisible();
-  answers.open();
-  await page.waitForTimeout(500);
+  await answered(answers.open);
   await expect(notes).toHaveValue("half done");
 
   // Or as soon as something else is opened.
