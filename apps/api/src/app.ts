@@ -177,7 +177,10 @@ const callApi = Effect.fn("callApi")(function* <E>(
       Effect.mapError((error) => (error.reason._tag === "RouteNotFound" ? NO_ENDPOINT : error)),
       Effect.provideService(HttpServerRequest.HttpServerRequest, yield* readRequest(visit)),
       Effect.provideService(CurrentActor, session.actor),
-      Effect.provideService(CurrentSignIn, session.signIn ?? "access"),
+      Effect.provideService(CurrentSignIn, {
+        signIn: session.signIn ?? "access",
+        email: session.email,
+      }),
       Effect.provideService(CurrentGuest, guest),
       Effect.provideService(Caller, {
         scopes: session.scopes,

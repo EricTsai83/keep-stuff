@@ -186,7 +186,8 @@ describe("coming in", () => {
 
     const again = await signIn(ANN, site);
     const { body } = await visit({ Cookie: again.cookie }, "GET", "/admin/api/session");
-    expect(body).toEqual({ ok: true, signIn: "google", guest: { id, endsAt } });
+    const guestSession = { signIn: "google", email: "ann@example.com", guest: { id, endsAt } };
+    expect(body).toEqual({ ok: true, ...guestSession });
     expect(await count("guests")).toBe(1);
 
     // The address is in one place only, which is where the sign-ins are.
@@ -207,7 +208,7 @@ describe("coming in", () => {
     await open();
     const { cookie } = await signIn({}, site);
     const { body } = await visit({ Cookie: cookie }, "GET", "/admin/api/session");
-    expect(body).toEqual({ ok: true, signIn: "google" });
+    expect(body).toEqual({ ok: true, signIn: "google", email: "owner@example.com" });
     expect(await count("guests")).toBe(0);
   });
 
@@ -292,7 +293,7 @@ describe("coming in", () => {
       limited = state;
       const { cookie } = await signIn({}, site);
       const { body } = await visit({ Cookie: cookie }, "GET", "/admin/api/session");
-      expect(body).toEqual({ ok: true, signIn: "google" });
+      expect(body).toEqual({ ok: true, signIn: "google", email: "owner@example.com" });
       expect(errorOf(await signIn(ANN, site))).toBe("unavailable");
     }
     expect(await count("user")).toBe(1);
@@ -692,6 +693,7 @@ it("lets a member stay, who still is not the owner", async () => {
   expect((await ann.web("GET", "/session")).body).toEqual({
     ok: true,
     signIn: "google",
+    email: "ann@example.com",
     guest: { id: ann.id, endsAt: null },
   });
   for (const id of ["two", "three", "four"]) {

@@ -4,13 +4,7 @@ import { Logo } from "../components/brand.tsx";
 import { ButtonAnchor } from "../components/button-link.tsx";
 import { CopyButton } from "../components/copy-button.tsx";
 import { MANAGE, ManageLink } from "../components/public-frame.tsx";
-import contrast from "../wall/contrast.webp";
-import grid from "../wall/grid.webp";
-import kana from "../wall/kana.webp";
-import room from "../wall/room.webp";
-import search from "../wall/search.webp";
-import tcp from "../wall/tcp.webp";
-import waterfall from "../wall/waterfall.webp";
+import { Wall } from "../components/wall.tsx";
 
 const REPOSITORY = "https://github.com/EricTsai83/keepstuff";
 const SETUP_GUIDE = `${REPOSITORY}/blob/main/docs/operations.md`;
@@ -18,14 +12,6 @@ const TRY_IT = `git clone ${REPOSITORY}.git
 cd keepstuff
 pnpm install
 pnpm dev`;
-
-/** By column. The same page never has itself as a neighbour. */
-const WALL = [
-  [room, grid, kana, tcp],
-  [tcp, contrast, waterfall, room],
-  [kana, search, grid, contrast],
-  [waterfall, room, tcp, search],
-];
 
 const MARGIN = "mx-auto w-full max-w-[100rem] px-5 two:px-10 lg:px-14";
 const LARGE = "h-12 rounded-[0.625rem] px-5 text-base";
@@ -152,21 +138,6 @@ export function Welcome({ canTry }: { canTry: boolean }) {
     </div>
   );
 }
-
-/** Only to look at: what such pages can be, in pictures that are part of the website. */
-const Wall = () => (
-  <div className="wall" aria-hidden="true">
-    <div>
-      {WALL.map((column) => (
-        <div key={column.join()}>
-          {column.map((picture) => (
-            <img key={picture} src={picture} alt="" width={960} height={707} decoding="async" />
-          ))}
-        </div>
-      ))}
-    </div>
-  </div>
-);
 
 type QuietProps = { href: string; className?: string; children: ReactNode };
 

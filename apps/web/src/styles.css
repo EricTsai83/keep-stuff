@@ -248,6 +248,15 @@
   }
 }
 
+/* Google wants its own typeface on the button that leads to it. It only has the letters of what the
+ * button says. See google-button.tsx. */
+@font-face {
+  font-family: "Google Sans";
+  font-weight: 500;
+  font-display: swap;
+  src: url("./google/google-sans.woff2") format("woff2");
+}
+
 /* Below menus and dialogs, whose buttons it must not cover. */
 [data-sonner-toast],
 [data-sonner-toast] [data-button] {
@@ -340,8 +349,9 @@
   color-scheme: dark;
 }
 
-/* Pages on a wall that leans back, behind the first words of the welcome page. Its measures are those
- * of a window 1440 or 390 pixels wide, and grow and shrink with it. */
+/* Pages on a wall that leans back, behind the first words of the welcome page and next to those of
+ * the page for signing in, which can also be light. Its measures are those of a window 1440 or 390
+ * pixels wide, and grow and shrink with it. */
 .wall {
   --unit: max(0.7px, 100vw / 1440);
   position: absolute;
@@ -379,14 +389,16 @@
     height: auto;
     border-radius: calc(12 * var(--unit));
     box-shadow:
-      calc(-26 * var(--unit)) calc(30 * var(--unit)) calc(40 * var(--unit)) #000c,
-      0 0 0 1px #fff2;
+      calc(-26 * var(--unit)) calc(30 * var(--unit)) calc(40 * var(--unit))
+      light-dark(#27272a2e, #000c),
+      0 0 0 1px light-dark(#27272a22, #fff2);
   }
   /* One has been picked out. */
   > div > div:nth-child(2) > img:nth-child(2) {
     position: relative;
     box-shadow:
-      calc(-70 * var(--unit)) calc(90 * var(--unit)) calc(70 * var(--unit)) #000d,
+      calc(-70 * var(--unit)) calc(90 * var(--unit)) calc(70 * var(--unit))
+      light-dark(#27272a33, #000d),
       0 0 0 3px var(--ring);
   }
   /* The words, the logo and the links stay readable, and the wall ends in the dark. */
@@ -415,6 +427,40 @@
       background:
         linear-gradient(rgb(10 10 10 / 0.96), rgb(10 10 10 / 0.6) 4.5rem, transparent 9.5rem),
         linear-gradient(transparent 12rem, var(--background) 24rem);
+    }
+  }
+
+  /* The words are not on it but next to it, or below it, where they bring their own ground. */
+  &[data-beside] {
+    bottom: auto;
+    height: max(100svh, 40rem);
+    mask-image: linear-gradient(#000 80%, transparent);
+    /* Fills are removed there, and with them the ground of the words. */
+    @media (forced-colors: active) {
+      display: none;
+    }
+    &::after {
+      background: linear-gradient(
+        color-mix(in srgb, var(--background) 94%, transparent),
+        color-mix(in srgb, var(--background) 50%, transparent) 4.5rem,
+        transparent 9rem
+      );
+    }
+    @media (width >= 64rem) {
+      > div {
+        left: calc(50% - 360 * var(--unit));
+      }
+      &::after {
+        background:
+          linear-gradient(color-mix(in srgb, var(--background) 92%, transparent), transparent 9rem),
+          linear-gradient(transparent 60%, var(--background)),
+          linear-gradient(
+            90deg,
+            var(--background) 52%,
+            color-mix(in srgb, var(--background) 80%, transparent) 60%,
+            transparent 80%
+          );
+      }
     }
   }
 
