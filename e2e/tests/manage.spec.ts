@@ -2470,6 +2470,9 @@ test("on a phone the chosen tag stays in sight, and its list starts at the top",
   await page.getByRole("button", { name: "Thumbnails" }).click();
   await rows(page).last().scrollIntoViewIfNeeded();
   await expect(rows(page).first()).not.toBeInViewport();
+  await expect(rows(page).last().frameLocator("iframe").getByRole("heading")).toHaveText(
+    `一 ${word}`,
+  );
   await chip(often).click();
   await expect(rows(page)).toHaveCount(4);
   await expect(rows(page).first()).toBeInViewport();

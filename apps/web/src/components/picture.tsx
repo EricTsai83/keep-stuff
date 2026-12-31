@@ -1,6 +1,14 @@
 import { cn } from "cn";
 import { FileText } from "lucide-react";
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { addThumbnail, calmly, HEIGHT, onTrouble, WIDTH } from "../thumbnails.ts";
 
 /** When a picture may load its page, as only a few do so at the same moment. */
@@ -16,19 +24,16 @@ export function useTurn() {
   return { box, turn, on };
 }
 
-type Turn = ReturnType<typeof useTurn>;
-type Props = Pick<Turn, "box" | "turn"> & {
-  /** The page, once it is its turn and the address is known. */
-  url: string | null;
-  /** It was the draft of an item, and there is a newer one. */
-  onReplaced?: (frame: HTMLIFrameElement) => void;
+export type Turn = Pick<ReturnType<typeof useTurn>, "box" | "turn">;
+type Props = Pick<Turn, "box"> & {
+  children: ReactNode;
   /** Where there is room for it, the page looks out from a tray like a sheet of paper. */
   hasTray?: boolean;
   className?: string;
 };
 
 /** A page made small, or a plain sheet while there is none. */
-export function Picture({ box, turn, url, onReplaced, hasTray, className }: Props) {
+export function Picture({ box, children, hasTray, className }: Props) {
   return (
     <span
       // Nothing in there can be pressed, read out, or take the focus.
@@ -46,14 +51,14 @@ export function Picture({ box, turn, url, onReplaced, hasTray, className }: Prop
             : "inset-0",
         )}
       >
-        {url ? <Frame key={url} {...{ box, turn, url, onReplaced }} /> : <Sheet />}
+        {children || <Sheet />}
       </span>
     </span>
   );
 }
 
 /** Goes away slowly, so that the page does not jump out of it. */
-const Sheet = ({ isOver }: { isOver?: boolean }) => (
+export const Sheet = ({ isOver }: { isOver?: boolean }) => (
   <span
     className={cn(
       "absolute inset-0 grid place-items-center bg-background text-muted-foreground transition-opacity duration-300",
@@ -64,7 +69,13 @@ const Sheet = ({ isOver }: { isOver?: boolean }) => (
   </span>
 );
 
-function Frame({ box, turn, url, onReplaced }: Props & { url: string }) {
+type FrameProps = Turn & {
+  url: string;
+  /** It was the draft of an item, and there is a newer one. */
+  onReplaced?: (frame: HTMLIFrameElement) => void;
+};
+
+export function Frame({ box, turn, url, onReplaced }: FrameProps) {
   const [loaded, setLoaded] = useState(false);
   const scale = useScale(box);
   const replaced = useRef(onReplaced);
