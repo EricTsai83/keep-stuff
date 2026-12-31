@@ -559,7 +559,7 @@ base-uri 'none'; form-action 'none'; frame-ancestors https:
 CLI 與 API Worker 都要驗證，不可只相信 CLI。
 
 - 拒絕路徑穿越、絕對路徑、符號連結、大小寫碰撞、`.git`、`.env`、私鑰、未核准的隱藏檔與 `node_modules`。
-- 新的草稿與版本另外拒絕無法寫進磁碟的檔案：檔案與資料夾同名、名稱在許多磁碟上會被當成同一個（例如 `ß` 與 `ss`），或名稱超過 255 bytes。否則這件作品之後無法下載或備份。之前已存在的內容仍可還原、改標籤與匯入。
+- 拒絕無法寫進每一種磁碟的檔案：檔案與資料夾同名、名稱在許多磁碟上會被當成同一個（例如 `ß` 與 `ss`），或名稱超過 255 bytes。否則這件作品之後無法下載或備份。
 - 初始上限為單檔 25 MB、每版 500 個檔案、每版共 100 MB。Cloudflare Free 與 Pro 網域的[單次請求上限為 100 MB](https://developers.cloudflare.com/workers/platform/limits/)。
 - 標題、摘要和標籤一律當純文字輸出。AI 讀回的作品內容是資料，不是指令。
 

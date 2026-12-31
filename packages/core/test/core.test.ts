@@ -6,8 +6,8 @@ import {
   CreateTokenInput,
   createItemId,
   createShareKey,
-  findPathCollision,
-  findUnwritable,
+  type FileKind,
+  findPathConflict,
   fingerprint,
   hasWords,
   isItemId,
@@ -18,7 +18,7 @@ import {
   signPreviewToken,
   siteMediaType,
   toInvalidInput,
-  type VersionContent,
+  VersionContent,
   verifyPreviewToken,
   versionsUrl,
   workHeaders,
@@ -107,21 +107,35 @@ describe("paths", () => {
     expect(pathProblem("source", ".gitignore")).toBeNull();
     expect(pathProblem("source", ".env")).not.toBeNull();
   });
-  it("finds letter-case collisions", () => {
-    expect(findPathCollision(["a/B.js", "a/b.js"])).toEqual(["a/B.js", "a/b.js"]);
-    expect(findPathCollision(["a", "b"])).toBeNull();
+  it("allows no name that is too long for a disk", () => {
+    for (const name of ["x".repeat(255), "圖".repeat(85)]) {
+      expect(pathProblem("source", name)).toBeNull();
+      expect(pathProblem("source", `${name}/a.js`)).toBeNull();
+      expect(pathProblem("source", `${name}x`)).not.toBeNull();
+      expect(pathProblem("source", `${name}x/a.js`)).not.toBeNull();
+    }
   });
   it("finds files that could not be written next to the others", () => {
-    const pathOf = (...paths: string[]) => findUnwritable(paths)?.path ?? null;
+    const pathOf = (...paths: string[]) => findPathConflict(paths)?.path ?? null;
+    expect(pathOf("a/B.js", "a/b.js")).toBe("a/b.js");
+    expect(pathOf("straße.js", "strasse.js")).toBe("strasse.js");
     expect(pathOf("data.json", "data.json/part.json")).toBe("data.json/part.json");
     expect(pathOf("a/b/c.js", "A/B")).toBe("a/b/c.js");
-    expect(pathOf("a/b.js", "a/c.js", "a.js", "ab/a")).toBeNull();
     expect(pathOf("store", "ſtore/part.json")).toBe("ſtore/part.json");
-    expect(pathOf("straße.js", "strasse.js")).not.toBeNull();
-    expect(pathOf(`${"x".repeat(252)}.js`)).toBeNull();
-    expect(pathOf(`${"x".repeat(253)}.js`)).not.toBeNull();
-    expect(pathOf(`${"圖".repeat(85)}/a.js`)).toBeNull();
-    expect(pathOf(`${"圖".repeat(86)}/a.js`)).not.toBeNull();
+    expect(pathOf("a/b.js", "a/c.js", "a.js", "ab/a")).toBeNull();
+  });
+  it("refuses such files in a page, but keeps the page and its source apart", () => {
+    const accepts = (...files: [FileKind, string][]) => {
+      const list = [["site", "index.html"] as const, ...files].map(([kind, path]) => ({
+        kind,
+        path,
+        sha256: "a".repeat(64),
+      }));
+      return Exit.isSuccess(Schema.decodeUnknownExit(VersionContent)(content({ files: list })));
+    };
+    expect(accepts(["source", "data"], ["source", "data/part.json"])).toBe(false);
+    expect(accepts(["source", "x".repeat(256)])).toBe(false);
+    expect(accepts(["source", "data"], ["site", "data/part.json"])).toBe(true);
   });
   it("only serves known file types", () => {
     expect(siteMediaType("a/B.HTML")).toBe("text/html; charset=utf-8");

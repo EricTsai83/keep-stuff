@@ -3,8 +3,7 @@ import {
   ENTRY_FILE,
   type FileKind,
   type FileRef,
-  findPathCollision,
-  findUnwritable,
+  findPathConflict,
   LIMITS,
   pathProblem,
   sha256Hex,
@@ -104,14 +103,8 @@ const findFiles = Effect.fn("findFiles")(function* (kind: FileKind, root: string
   }
   yield* visit(start.absolutePath, "");
 
-  const paths = files.map((file) => file.path);
-  const collision = findPathCollision(paths);
-  if (collision)
-    issues.push(
-      error("PATH_COLLISION", collision[1], `differs from ${collision[0]} only by letter case`),
-    );
-  const unwritable = collision ? null : findUnwritable(paths);
-  if (unwritable) issues.push(error("UNWRITABLE_PATH", unwritable.path, unwritable.reason));
+  const conflict = findPathConflict(files.map((file) => file.path));
+  if (conflict) issues.push(error("PATH_COLLISION", conflict.path, conflict.reason));
   issues.push(...sizeIssues(files));
   return { files, issues };
 });

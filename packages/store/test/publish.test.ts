@@ -19,7 +19,6 @@ import {
   restoreVersion,
   saveDraft,
   setSharing,
-  setTags,
 } from "./promised.ts";
 
 useDatabase();
@@ -302,34 +301,6 @@ it("searches a library that is too large to be read at once", async () => {
     expect(await ids({ sort: "id", limit })).toEqual(sought);
     expect(await ids({ sort: "updated", limit })).toEqual(sought.toReversed());
   }
-});
-
-it("takes no new files that no disk could hold, but leaves those that are there", async () => {
-  const sha256 = await upload("x");
-  const files = ["data", "data/part.json"].map((path) => ({
-    kind: "source" as const,
-    path,
-    sha256,
-  }));
-  const bad = await content("bad", { files });
-  const draft = { expectedRevision: 0, baseVersion: 0, content: bad };
-  const publishing = publishVersion(store, actor, "bad", { expectedVersion: 0, content: bad });
-  await expectCode(publishing, "INVALID_INPUT");
-  await expectCode(saveDraft(store, actor, "bad", draft), "INVALID_INPUT");
-  // As from a backup.
-  await saveDraft(store, actor, "bad", { ...draft, savedAt: "2026-01-02T03:04:05.000Z" });
-  // The answer to a retry got lost, and meanwhile the rule came.
-  expect(await saveDraft(store, actor, "bad", draft)).toMatchObject({ revision: 1 });
-  const published = { expectedVersion: 0, draftRevision: 1 };
-  await publishVersion(store, actor, "bad", published);
-  const again = publishVersion(store, actor, "bad", { expectedVersion: 0, content: bad });
-  expect(await again).toMatchObject({ version: 1 });
-  await restoreVersion(store, actor, "bad", 1, 1);
-  await setTags(store, actor, "bad", { tags: ["new"], expectedTags: [] });
-  expect((await getItem(store, actor, "bad")).item).toMatchObject({
-    latestVersion: 2,
-    tags: ["new"],
-  });
 });
 
 it("accepts a version with the maximum number of files", async () => {

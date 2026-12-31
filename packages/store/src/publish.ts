@@ -10,7 +10,7 @@ import {
 import * as Effect from "effect/Effect";
 import { all, batch, first } from "./database.ts";
 import { getDraftContent, insertItem } from "./drafts.ts";
-import { assertFilesReady, assertWritable, fileRows, filesParameter } from "./files.ts";
+import { assertFilesReady, fileRows, filesParameter } from "./files.ts";
 import { getVersion } from "./items.ts";
 import { journalVersion, tryJournal } from "./journal.ts";
 import {
@@ -40,7 +40,6 @@ export const publishVersion = Effect.fn("publishVersion")(function* (
   if ("content" in input) {
     return yield* publishContent(actor, itemId, input.expectedVersion, input.content, {
       keepsTags: input.changesTags === false,
-      isNew: true,
     });
   }
   const { draftRevision, expectedVersion } = input;
@@ -77,8 +76,6 @@ type PublishOptions = {
   keepsTags?: boolean;
   /** Whether an old version comes back. Null leaves it to the files, title and summary. */
   isRestored?: boolean | null;
-  /** Whether the content comes from outside, and was neither published nor saved before. */
-  isNew?: boolean;
 };
 
 const publishContent = (...input: Parameters<typeof tryPublish>) =>
@@ -98,7 +95,6 @@ const tryPublish = Effect.fn("publishContent")(function* (
     expectedSharing = null,
     keepsTags = false,
     isRestored = null,
-    isNew = false,
   }: PublishOptions = {},
 ) {
   const version = expectedVersion + 1;
@@ -144,7 +140,6 @@ const tryPublish = Effect.fn("publishContent")(function* (
       const message = "The tags were changed at the same time. Try again";
       return yield* new Unavailable({ message });
     }
-    if (isNew) yield* assertWritable(content.files);
     yield* assertFilesReady(content.files);
     return null;
   });

@@ -114,8 +114,11 @@ describe("checking a page", () => {
     const files = { "index.html": "", [`${"x".repeat(252)}.js`]: "" };
     expect(await codes(files)).toEqual([]);
     // Linux takes no such name, and a Mac no such folder next to the file.
-    const other = process.platform === "darwin" ? `${"圖".repeat(90)}.js` : "INDEX.HTML/a.js";
-    expect(await codes({ ...files, [other]: "" })).toEqual(["error UNWRITABLE_PATH"]);
+    const [other, code] =
+      process.platform === "darwin"
+        ? [`${"圖".repeat(90)}.js`, "FORBIDDEN_FILE"]
+        : ["INDEX.HTML/a.js", "PATH_COLLISION"];
+    expect(await codes({ ...files, [other]: "" })).toEqual([`error ${code}`]);
   });
 
   it("leaves private files out of the source with a warning", async () => {
