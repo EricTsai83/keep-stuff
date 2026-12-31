@@ -89,7 +89,7 @@ export const uninstallSkillCommand = Effect.fn("skill uninstall")(function* (opt
     ];
     yield* show(`\nThis would be removed:\n\n${[...parts, ...links].join("\n")}\n`);
     const isSure = yield* Prompt.run(
-      Prompt.Confirm({ message: "Remove it?", initial: false }),
+      Prompt.Confirm({ message: "Remove it?", initial: true }),
     ).pipe(Effect.catchTag("QuitError", () => Effect.succeed(false)));
     if (!isSure) return yield* printChanges(false, null);
   }
