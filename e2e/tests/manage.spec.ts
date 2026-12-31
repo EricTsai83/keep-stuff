@@ -1488,12 +1488,13 @@ test("a page without tags gets some, also if it is only a draft so far", async (
   await expect(panel(page).getByText("New draft saved")).toHaveCount(0);
 });
 
-/** Whether a click in its middle would reach it. */
-const isOnTop = (it: Locator) =>
-  it.evaluate((element) => {
-    const { x, y, width, height } = element.getBoundingClientRect();
-    return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
-  });
+/** Whether a click there would reach it. */
+const isOnTop = (it: Locator, part: "start" | "middle" | "end" = "middle") =>
+  it.evaluate((element, part) => {
+    const { x, top, bottom, width } = element.getBoundingClientRect();
+    const y = { start: top + 4, middle: (top + bottom) / 2, end: bottom - 4 }[part];
+    return element.contains(document.elementFromPoint(x + width / 2, y));
+  }, part);
 
 /** Something that waits until it is let go. */
 function gate() {
@@ -1567,6 +1568,13 @@ test("choosing tags leaves the way to the buttons free, and the first tag is the
   await field.fill(word.slice(0, -1));
   await expect(page.getByRole("option")).toHaveCount(3);
   expect(await isOnTop(page.locator("form button[type=submit]"))).toBe(true);
+  // However a tag is found, the next "Enter" would save.
+  await field.fill("");
+  await field.press("ArrowDown");
+  await field.press("Enter");
+  await expect(chips).toHaveCount(2);
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await chips.last().click();
   // It is there already, so no other one takes its place.
   await field.fill(word);
   await field.press("Enter");
@@ -1601,6 +1609,38 @@ test("choosing tags leaves the way to the buttons free, and the first tag is the
   await expect(field).not.toHaveAttribute("aria-invalid", "true");
   await field.press("Escape");
   await expect(panel(page).getByRole("button", { name: "Edit tags" })).toBeInViewport();
+});
+
+test("with large text and long tags, what is highlighted is in sight", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const start = `${"很長的".repeat(5)}${word.slice(-8)}`;
+  const names = ["甲", "乙", "丙"].map((end) => start + end);
+  await cli.create(await writePage(`一 ${word}`), ...names.flatMap((name) => ["--tag", name]));
+  const { id } = await cli.create(await writePage(`二 ${word}`));
+  for (const height of [420, 740]) {
+    await page.setViewportSize({ width: 390, height });
+    await page.goto(`/artifact/${id}`);
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    await panel(page).getByRole("button", { name: "Add tags" }).click();
+    const field = panel(page).getByRole("combobox", { name: "Add a tag" });
+    await field.fill(start);
+    for (const _ of names) {
+      const highlighted = page.locator("[role=option][data-highlighted]");
+      await expect(highlighted).toContainText(start);
+      // Its end is what tells it from the others.
+      await expect.poll(() => isOnTop(highlighted, "end")).toBe(true);
+      await field.press("ArrowDown");
+    }
+    // Nor does the list cover what is typed.
+    expect(await isOnTop(field)).toBe(true);
+    expect(await isOnTop(field, "start")).toBe(true);
+  }
 });
 
 test("an answer from before the tags were saved does not bring the old ones back", async ({
@@ -1651,58 +1691,66 @@ test("an answer from before the tags were saved does not bring the old ones back
   await expect(tags).toContainText(mine);
 });
 
-test("an earlier change of the tags that is answered late does not undo a later one", async ({
-  page,
-  cli,
-  word,
-  writePage,
-}) => {
-  const [old, first, second] = [`舊 ${word}`, `一 ${word}`, `二 ${word}`];
-  const { id } = await cli.create(await writePage(`甲 ${word}`), "--tag", old);
-  await cli.create(await writePage(`乙 ${word}`));
-  const open = (name: string) =>
-    rows(page)
-      .filter({ hasText: `${name} ${word}` })
-      .click();
-  const [late, saved] = [gate(), gate()];
-  await page.route(
-    `**/admin/api/items/${id}/tags`,
-    async (route) => {
-      const response = await route.fetch();
-      saved.open();
-      await late.isOpen;
-      await route.fulfill({ response });
-    },
-    { times: 1 },
-  );
-  await page.goto("/");
-  await find(page, word, 2);
-  await open("甲");
-  const tags = panel(page).getByLabel("Tags", { exact: true });
-  const add = async (tag: string) => {
-    await panel(page).getByRole("button", { name: "Edit tags" }).click();
-    const field = panel(page).getByRole("combobox", { name: "Add a tag" });
-    await field.fill(tag);
-    await field.press("Enter");
-    await field.press("Enter");
-  };
-  await add(first);
-  await saved.isOpen;
-  // Back at the page, whose answer is not there yet. It has been changed, so this asks twice.
-  await open("乙");
-  await open("甲");
-  await add(second);
-  await expect(panel(page).getByText("while you were here")).toBeVisible();
-  await panel(page).getByRole("button", { name: "Save", exact: true }).click();
-  await expect(tags).toContainText(second);
-  // Nothing else may put it right.
-  await page.route(`**/admin/api/items/${id}`, () => {});
-  late.open();
-  const toast = page.locator("[data-sonner-toast]").filter({ hasText: "Tags saved" });
-  await expect(toast.filter({ hasText: `甲 ${word}` })).toBeVisible();
-  await expect(tags).toContainText(second);
-  await expect(tags).not.toContainText(first);
-});
+for (const kind of ["page", "draft"])
+  test(`an earlier change of the tags of a ${kind} that is answered late does not undo a later one`, async ({
+    page,
+    cli,
+    word,
+    writePage,
+  }) => {
+    const [old, first, second] = [`舊 ${word}`, `一 ${word}`, `二 ${word}`];
+    const file = await writePage(`甲 ${word}`);
+    const { id } = await (kind === "draft"
+      ? cli.run("save", file, "--tag", old)
+      : cli.create(file, "--tag", old));
+    await cli.create(await writePage(`乙 ${word}`));
+    const open = (name: string) =>
+      rows(page)
+        .filter({ hasText: `${name} ${word}` })
+        .click();
+    const [late, saved] = [gate(), gate()];
+    await page.route(
+      `**/admin/api/items/${id}/tags`,
+      async (route) => {
+        const response = await route.fetch();
+        saved.open();
+        await late.isOpen;
+        await route.fulfill({ response });
+      },
+      { times: 1 },
+    );
+    await page.goto("/");
+    await find(page, word, 2);
+    await open("甲");
+    const tags = panel(page).getByLabel("Tags", { exact: true });
+    const add = async (tag: string) => {
+      await panel(page).getByRole("button", { name: "Edit tags" }).click();
+      const field = panel(page).getByRole("combobox", { name: "Add a tag" });
+      await field.fill(tag);
+      await field.press("Enter");
+      await field.press("Enter");
+    };
+    await add(first);
+    await saved.isOpen;
+    // Back at the page, whose answer is not there yet. It has been changed, so this asks twice.
+    await open("乙");
+    await open("甲");
+    await add(second);
+    await expect(panel(page).getByText("while you were here")).toBeVisible();
+    await panel(page).getByRole("button", { name: "Save", exact: true }).click();
+    await expect(tags).toContainText(second);
+    const address = () => panel(page).locator("iframe").getAttribute("src");
+    await expect(preview(page)).toContainText(word);
+    const shown = await address();
+    // Nothing else may put it right.
+    await page.route(`**/admin/api/items/${id}`, () => {});
+    late.open();
+    const toast = page.locator("[data-sonner-toast]").filter({ hasText: "Tags saved" });
+    await expect(toast.filter({ hasText: `甲 ${word}` })).toBeVisible();
+    await expect(tags).toContainText(second);
+    await expect(tags).not.toContainText(first);
+    expect(await address()).toBe(shown);
+  });
 
 test("tags lead through the library, from the list and from an item", async ({
   page,

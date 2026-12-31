@@ -84,6 +84,8 @@ export function TagEditor({ item, known, close }: Props) {
       close(true);
     } catch (failure) {
       const { message } = failure as Error;
+      // The library should not go on showing it.
+      if (isGone(failure)) refresh();
       if (!form.current) {
         // Another page was opened meanwhile, so nobody would see it here.
         toast.error(`Tags weren’t saved. ${message}`, { description: item.title });
@@ -91,8 +93,6 @@ export function TagEditor({ item, known, close }: Props) {
       }
       setProblem(message);
       if (isConflict(failure)) await look();
-      // The library should not go on showing it.
-      if (isGone(failure)) refresh();
       setBusy(false);
       // Unless somebody has gone on elsewhere.
       if (isFree(form.current)) input.current?.focus();
@@ -137,11 +137,13 @@ export function TagEditor({ item, known, close }: Props) {
         readOnly={busy}
         autoHighlight
         value={chosen}
-        onValueChange={(next: string[]) => {
+        onValueChange={(next: string[], { event }) => {
           setChosen(next);
           setProblem(null);
           // Taking one away has nothing to do with what is being typed.
           if (next.length > chosen.length) setText("");
+          // So that the next "Enter" saves, however the tag was found.
+          if (next.length > chosen.length && event.type === "keydown") setOpen(false);
         }}
         inputValue={text}
         // It also asks to empty the field when the list closes, but nothing typed should get lost.
@@ -206,7 +208,7 @@ export function TagEditor({ item, known, close }: Props) {
             }}
           />
         </Combobox.Chips>
-        <Choices {...{ field, known, chosen, typed }} />
+        <Choices {...{ field, input, known, chosen, typed }} />
       </Combobox.Root>
       <div className="flex flex-wrap items-center justify-end gap-2">
         <p
@@ -214,7 +216,10 @@ export function TagEditor({ item, known, close }: Props) {
           className={cn(
             "min-w-0 text-[0.8125rem]",
             // Whatever has to be read first gets a line of its own.
-            problem ? "basis-full text-destructive" : "flex-[1_1_9rem] text-muted-foreground",
+            // Twenty long tags in it must not push away where one types.
+            problem
+              ? "max-h-[30dvh] basis-full overflow-y-auto text-destructive"
+              : "flex-[1_1_9rem] text-muted-foreground",
           )}
         >
           {problem ?? (item.visibility === "public" && "Also shown in the public list.")}
@@ -240,17 +245,17 @@ export const isFree = (box: Element | null) => {
 };
 /** How much of the list there should be room for, in pixels. */
 const ROOM = 240;
-/** The height of the row where one types, on a phone. */
-const LAST_ROW = 50;
 const TOO_MANY = `A page can have ${LIMITS.tags} tags at most.`;
 
 function Choices({
   field,
+  input,
   known,
   chosen,
   typed,
 }: Pick<Props, "known"> & {
   field: RefObject<HTMLDivElement | null>;
+  input: RefObject<HTMLInputElement | null>;
   chosen: readonly string[];
   typed: string;
 }) {
@@ -259,8 +264,10 @@ function Choices({
     contextElement: field.current ?? undefined,
     getBoundingClientRect: () => {
       const { x, y, width, bottom } = field.current?.getBoundingClientRect() ?? new DOMRect();
+      const row = input.current?.getBoundingClientRect() ?? new DOMRect();
       const hasRoom = y - (window.visualViewport?.offsetTop ?? 0) >= ROOM;
-      const top = hasRoom ? y : Math.max(y, bottom - LAST_ROW);
+      // With as much around the text as there is below it.
+      const top = hasRoom ? y : Math.max(y, row.top - (bottom - row.bottom));
       return new DOMRect(x, top, width, bottom - top);
     },
   });
@@ -273,7 +280,7 @@ function Choices({
         sideOffset={4}
         className="isolate z-50 outline-none"
       >
-        <Combobox.Popup className="max-h-[min(18rem,var(--available-height))] w-(--anchor-width) max-w-(--available-width) scroll-pb-12 overflow-y-auto overscroll-contain rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-none">
+        <Combobox.Popup className="max-h-[min(18rem,var(--available-height))] w-(--anchor-width) max-w-(--available-width) scroll-pb-[clamp(0rem,calc((var(--available-height)-14rem)*999),3rem)] overflow-y-auto overscroll-contain rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-none">
           <Combobox.Empty className="px-2 py-1.5 text-muted-foreground empty:hidden">
             {isFull(chosen)
               ? TOO_MANY
@@ -294,13 +301,14 @@ function Choices({
                     // Set apart from those that there are, and in sight however many that may be,
                     // unless there is so little room that it would cover them.
                     isNew &&
-                      "sticky bottom-[min(-0.25rem,calc((var(--available-height)-9rem)*999))] bg-popover text-muted-foreground not-first:mt-2.25 not-first:before:absolute not-first:before:inset-x-0 not-first:before:-top-1.25 not-first:before:h-px not-first:before:bg-border data-highlighted:text-foreground",
+                      "sticky bottom-[min(-0.25rem,calc((var(--available-height)-14rem)*999))] bg-popover text-muted-foreground not-first:mt-2.25 not-first:before:absolute not-first:before:inset-x-0 not-first:before:-top-1.25 not-first:before:h-px not-first:before:bg-border data-highlighted:text-foreground",
                   )}
                 >
                   {isNew ? (
                     <>
                       <Plus className="size-4 shrink-0" />
-                      <span className="min-w-0">New tag “{tag}”</span>
+                      {/* On one line, or it could cover the others. The field has all of it. */}
+                      <span className="min-w-0 truncate">New tag “{tag}”</span>
                     </>
                   ) : (
                     <>

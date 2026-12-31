@@ -221,17 +221,20 @@ export function shared(result: ShareResult) {
   return stands;
 }
 
-/** Grows with every change of the page, and of its tags, which do not count as an update of it. */
-const changeOf = ({ updatedAt, tagsRecord }: ItemDetail) =>
-  `${updatedAt} ${tagsRecord?.changedAt ?? ""}`;
+/** Whether `one` is the later state. Changing the tags does not count as an update of the page. */
+function isLater(one: ItemDetail, other: ItemDetail) {
+  if (one.updatedAt !== other.updatedAt) return one.updatedAt > other.updatedAt;
+  const [its, others] = [one.tagsRecord?.changedAt ?? "", other.tagsRecord?.changedAt ?? ""];
+  // As long as there is only a draft, that is what the tags belong to.
+  return its === others ? one.draftRevision > other.draftRevision : its > others;
+}
 
 /** Writes down how an item is after a change, as in `shared`. The answers may come in any order. */
 export async function changed({ item }: { item: ItemDetail }) {
   // An answer that is still on its way may be from before, also if nobody looks at the item any more.
   await queryClient.cancelQueries({ queryKey: ["item", item.id] });
   const known = queryClient.getQueryData<ItemDetail>(["item", item.id]);
-  const [older, newer] =
-    known && changeOf(known) > changeOf(item) ? [item, known] : [known ?? item, item];
+  const [older, newer] = known && isLater(known, item) ? [item, known] : [known ?? item, item];
   const now = {
     ...newer,
     ...newest(older, newer),
