@@ -7,7 +7,7 @@ import {
   type RestoreResult,
   type ShareResult,
 } from "@keepstuff/core";
-import { QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
+import { QueryClient, queryOptions, usePrefetchQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { ApiError, api } from "./api.ts";
 
@@ -44,13 +44,18 @@ export const useItem = (id: string | null) =>
 
 export const useTokens = () => useQuery({ queryKey: ["tokens"], queryFn: api.listTokens });
 
-export const useSystem = () =>
-  useQuery({
-    queryKey: ["system"],
-    queryFn: api.getSystem,
-    staleTime: 60_000,
-    refetchInterval: 5 * 60_000,
-  });
+const SYSTEM = queryOptions({
+  queryKey: ["system"],
+  queryFn: api.getSystem,
+  staleTime: 60_000,
+});
+export const useSystem = () => useQuery({ ...SYSTEM, refetchInterval: 5 * 60_000 });
+
+/** On the first visit, asks while the library is being drawn, and not only afterwards. */
+export function useLibraryAhead() {
+  usePrefetchQuery(ITEMS);
+  usePrefetchQuery(SYSTEM);
+}
 
 /** While it is on, readers see nothing, and the owner can only stop sharing. */
 export const useMaintenance = () => useSystem().data?.maintenance ?? false;

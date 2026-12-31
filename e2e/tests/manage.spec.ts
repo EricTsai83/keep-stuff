@@ -1586,6 +1586,18 @@ test("a token is shown once and stops working when it is revoked", async ({ page
   expect((await list()).status()).toBe(401);
 });
 
+test("the library needs no file that the page does not name from the start", async ({ page }) => {
+  const response = await page.goto("/");
+  const start = await response?.text();
+  await expect(page.locator("[data-item]").or(page.getByRole("heading")).first()).toBeVisible();
+  const scripts = await page.evaluate(() =>
+    performance.getEntriesByType("resource").map(({ name }) => new URL(name).pathname),
+  );
+  // One that is only found out about later makes everybody wait for another round trip.
+  const late = scripts.filter((path) => path.endsWith(".js") && !start?.includes(path));
+  expect(late).toEqual([]);
+});
+
 test("an unknown address says so instead of showing the library", async ({ page }) => {
   for (const path of ["/nothing", "/artifact/lesson/nothing", "/artifact/Not-an-ID"]) {
     expect((await page.goto(path))?.status(), path).toBe(404);

@@ -46,6 +46,7 @@ import {
   useCatchUp,
   useItem,
   useItems,
+  useLibraryAhead,
   useMaintenance,
   useRow,
 } from "../queries.ts";
@@ -99,6 +100,7 @@ let left: string | null = null;
 let fromRow = false;
 
 export function Library() {
+  useLibraryAhead();
   const navigate = useNavigate();
   const address = useMatch({ from: "/_owner/_library/artifact/$id", shouldThrow: false });
   /** The address names the item. On a narrow screen it then covers the list. */

@@ -10,6 +10,7 @@ import { landWhereLeft } from "./components/place.ts";
 import { NARROW } from "./components/screen.ts";
 import { Toaster } from "./components/ui/sonner.tsx";
 import { TooltipProvider } from "./components/ui/tooltip.tsx";
+import { Library } from "./pages/library.tsx";
 import { queryClient } from "./queries.ts";
 
 // Only the owner gets this far. Share pages look for the mark to offer the owner a way back here.
@@ -36,6 +37,7 @@ export function App() {
       return isLibrary ? "library" : `${last?.pathname} ${JSON.stringify(last?.search)}`;
     },
   });
+  const isLibrary = !!useMatch({ from: "/_owner/_library", shouldThrow: false });
   const detail = !!useMatch({ from: "/_owner/_library/artifact/$id", shouldThrow: false });
   const before = useRef(shown);
   useEffect(() => {
@@ -56,7 +58,9 @@ export function App() {
     <CSPProvider disableStyleElements>
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
-          <Outlet />
+          {/* Nearly every visit starts there. The server can only name the files of this route ahead of
+              time, so with a component of its own the library would have to wait for another one. */}
+          {isLibrary ? <Library /> : <Outlet />}
           <CopyByHand />
           <Toaster position="bottom-left" />
         </TooltipProvider>
