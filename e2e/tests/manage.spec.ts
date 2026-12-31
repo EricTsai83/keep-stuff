@@ -1786,8 +1786,8 @@ test("an update that takes long replaces nothing that somebody has gone on with"
     await asked;
   };
   /** Until it was, nothing else is asked for. */
-  const answered = async (act: () => unknown) => {
-    const answer = page.waitForEvent("requestfinished", isIt);
+  const answered = async (act: () => unknown, which = isIt) => {
+    const answer = page.waitForEvent("requestfinished", which);
     await act();
     await answer;
     await page.waitForTimeout(500);
@@ -1810,9 +1810,9 @@ test("an update that takes long replaces nothing that somebody has gone on with"
   await page.clock.fastForward("00:10");
   await expect(page.getByText("The page couldn’t be loaded. Try again.")).toBeVisible();
   await expect(work).not.toHaveAttribute("inert");
-  await next;
+  const latest = await next;
   await expect(news).toBeVisible();
-  await answered(answers.open);
+  await answered(answers.open, (request) => request === latest);
   await expect(notes).toHaveValue("half done");
 
   // Or as soon as something else is opened.
