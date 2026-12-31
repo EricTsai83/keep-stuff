@@ -33,7 +33,7 @@ const isSame = (one: readonly string[], other: readonly string[]) =>
 const isFull = (tags: readonly string[]) => tags.length >= LIMITS.tags;
 
 /** These keys choose the characters while typing Chinese or Japanese. */
-const isComposing = (event: KeyboardEvent) =>
+export const isComposing = (event: KeyboardEvent) =>
   event.nativeEvent.isComposing || event.keyCode === 229;
 
 /**

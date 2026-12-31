@@ -248,6 +248,41 @@ describe("managing items", () => {
     expect((await agent.call("PUT", "/items/tagged/tags", {})).status).toBe(404);
   });
 
+  it("renames a tag on all pages, and tells how to undo it", async () => {
+    await publish(agent, "first", 0, "one");
+    await publish(agent, "second", 0, "two");
+    await owner("PUT", "/items/first/tags", { tags: ["Old", "old"], expectedTags: [] });
+    await owner("PUT", "/items/second/tags", { tags: ["Old"], expectedTags: [] });
+    const names = { from: "Old", to: "old" };
+    const rename = (change: object, env = {}) => {
+      const input = { ...names, pages: ["first", "second"], publicPages: [], merges: true };
+      return owner("POST", "/tags/rename", { ...input, ...change }, env);
+    };
+    expect((await rename({ to: " Old " })).status).toBe(422);
+    expect((await rename({ to: " " })).status).toBe(422);
+    expect((await rename({ pages: ["first"] })).status).toBe(409);
+    expect((await rename({ merges: false })).status).toBe(409);
+    expect((await rename({ publicPages: ["first"] })).status).toBe(409);
+    expect((await rename({}, { MAINTENANCE: "true" })).status).toBe(503);
+    expect((await agent.call("POST", "/tags/rename", {})).status).toBe(404);
+
+    const { status, body } = await rename({});
+    expect(status).toBe(200);
+    const { ok, journalPending, ...receipt } = body as Record<string, unknown>;
+    expect({ ok, journalPending }).toEqual({ ok: true, journalPending: false });
+    expect(receipt).toEqual({
+      renamedAt: expect.any(String),
+      pages: [
+        { id: "first", version: 1, draftRevision: 0, isPublic: false, tags: "merged" },
+        { id: "second", version: 1, draftRevision: 0, isPublic: false, tags: "renamed" },
+      ],
+    });
+    expect((await agent.call("GET", "/items/second")).body).toMatchObject({ tags: ["old"] });
+    const undone = await owner("POST", "/tags/rename/undo", { ...names, ...receipt });
+    expect(undone.body).toEqual({ ok: true, pages: ["first", "second"], journalPending: false });
+    expect((await agent.call("GET", "/items/first")).body).toMatchObject({ tags: ["Old", "old"] });
+  });
+
   it("deletes only what the owner saw", async () => {
     await publish(agent, "deletable", 0, "one");
     await publish(agent, "deletable", 1, "two");

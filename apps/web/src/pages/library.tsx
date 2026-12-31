@@ -21,6 +21,7 @@ import { Thumbnail } from "../components/page-frame.tsx";
 import { land, scrollerOf, usePlace } from "../components/place.ts";
 import { ListPlaceholder, PanelPlaceholder } from "../components/placeholder.tsx";
 import { Reason, State } from "../components/reason.tsx";
+import { RenameTag } from "../components/rename-tag.tsx";
 import { NARROW, useNarrow } from "../components/screen.ts";
 import { Marked, SearchField } from "../components/search.tsx";
 import { Shell } from "../components/shell.tsx";
@@ -51,6 +52,7 @@ import {
   together,
   useAgreement,
   useCatchUp,
+  useGuest,
   useItem,
   useItems,
   useLibraryAhead,
@@ -104,6 +106,28 @@ type Look = Search & { order: string; view: View };
 /** Still the same after a visit to another page. */
 let lastLook: Look = { ...EVERYTHING, order: LAST, view: savedView() };
 
+/** Of the library that is on the screen. */
+let showLook: ((look: Look) => void) | null = null;
+/** The tag has another name now, which may be long after somebody went on elsewhere. */
+function followTag(from: string, to: string) {
+  const follow = <S extends { tag: string | null }>(sought: S): S =>
+    sought.tag === from ? { ...sought, tag: to } : sought;
+  lastLook = { ...follow(lastLook), before: lastLook.before && follow(lastLook.before) };
+  showLook?.(lastLook);
+}
+
+/** Revisions of drafts that only differ in a tag which was renamed here. */
+type Retagged = ReadonlyMap<string, { readonly first: number; readonly last: number }>;
+let retagged: Retagged = new Map();
+function noteRetagged(drafts: ReadonlyMap<string, number>) {
+  const next = new Map(retagged);
+  for (const [id, before] of drafts) {
+    const known = retagged.get(id);
+    next.set(id, { first: known?.last === before ? known.first : before, last: before + 1 });
+  }
+  retagged = next;
+}
+
 /** The step in the history of this tab that is shown. */
 const stepOf = () => String(history.state?.__TSR_key);
 
@@ -144,9 +168,16 @@ export function Library() {
   const items = useItems();
   const all = items.data ?? [];
   const closed = useMaintenance();
+  const isGuest = !!useGuest();
   const narrow = useNarrow();
   const [look, setLook] = useState(lastLook);
   const { query, filter, tag, order, view } = look;
+  useEffect(() => {
+    showLook = setLook;
+    return () => {
+      showLook = null;
+    };
+  }, []);
   const change = (next: Partial<Look>) => {
     lastLook = { ...look, ...next };
     setLook(lastLook);
@@ -521,7 +552,24 @@ export function Library() {
             ? hadTags() && <TagRowPlaceholder />
             : // Also when nothing with a tag was found, so that the list stays in place.
               (tag !== null || hasTags) && (
-                <TagRow tags={tags} value={tag} asked={asked} onChange={chooseTag} menu={TagMenu} />
+                <TagRow
+                  tags={tags}
+                  value={tag}
+                  asked={asked}
+                  onChange={chooseTag}
+                  menu={TagMenu}
+                  action={
+                    // For guests the server refuses it, as they have few pages.
+                    tag !== null &&
+                    !isGuest && (
+                      <RenameTag
+                        {...{ tag, items: all, known: uses }}
+                        follow={followTag}
+                        onSavedAgain={noteRetagged}
+                      />
+                    )
+                  }
+                />
               )}
           {/* biome-ignore lint/a11y/noStaticElementInteractions: the keys come from the items inside. */}
           <div
@@ -700,6 +748,7 @@ export function Library() {
               // Of all items, so not next to the numbers of what is looked for.
               uses={text || filter !== ALL ? null : uses}
               allTags={uses}
+              retagged={retagged.get(selected.id)}
               onTag={pickTag}
               remove={() => {
                 const at = found.findIndex((item) => item.id === selected.id);

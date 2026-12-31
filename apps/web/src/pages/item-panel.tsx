@@ -51,6 +51,7 @@ import {
   latestOf,
   nameOf,
   newsOf,
+  RETAGGED,
   type Shown,
   searchFor,
   targetOf,
@@ -88,6 +89,8 @@ type Props = {
   uses: ReadonlyMap<string, number> | null;
   /** The same for all items, whatever is looked for. The most used one comes first. */
   allTags: ReadonlyMap<string, number>;
+  /** From which revision of its draft to which one only a tag was renamed here. */
+  retagged: { readonly first: number; readonly last: number } | undefined;
   /** Shows what else has it. */
   onTag: (tag: string) => void;
 };
@@ -114,6 +117,7 @@ export function ItemPanel({
   tag,
   uses,
   allTags,
+  retagged,
   onTag,
 }: Props) {
   const navigate = useNavigate();
@@ -249,12 +253,17 @@ export function ItemPanel({
       {label}
     </Button>
   );
+  const isDraftOf = ({ type, number }: PreviewTarget) =>
+    !!retagged && type === "draft" && number >= retagged.first && number <= retagged.last;
   /** What the bar says instead. */
   const news = frozen
     ? null
     : isBehind
       ? {
-          text: newsOf(gone ? latest : shown),
+          text:
+            !gone && isDraftOf(held.target) && isDraftOf(target)
+              ? RETAGGED
+              : newsOf(gone ? latest : shown),
           button: inBar("Update", () => {
             if (gone) setPicked(null);
             setHeld(null);

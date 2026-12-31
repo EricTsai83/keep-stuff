@@ -1465,6 +1465,175 @@ test("nothing happens to the tags before they are saved, or if somebody else was
   await expect(tags.getByRole("listitem")).toHaveText([`${mine}1`]);
 });
 
+test("the author renames a tag on all pages, or makes one of two, and can undo it", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const [upper, lower, fresh] = [`CSS ${word}`, `css ${word}`, `樣式 ${word}`];
+  const shared = await cli.create(await writePage(`一 ${word}`), "--tag", upper);
+  await cli.share(shared.id, "public");
+  const both = await cli.create(await writePage(`二 ${word}`), "--tag", upper, "--tag", lower);
+  await cli.create(await writePage(`三 ${word}`), "--tag", lower);
+  const draft = await cli.run("save", await writePage(`四 ${word}`), "--tag", upper);
+  await page.goto("/dashboard");
+  await find(page, word, 4);
+  const tags = page.getByRole("group", { name: "Tags", exact: true });
+  const rename = page.getByRole("button", { name: /^Rename tag/ });
+  await expect(rename).toHaveCount(0);
+  await tags.getByRole("button", { name: upper, exact: true }).click();
+  await expect(rename).toHaveAccessibleName(`Rename tag “${upper}”`);
+  await rename.click();
+
+  const dialog = page.getByRole("dialog");
+  const name = dialog.getByRole("textbox", { name: "New name" });
+  const effect = dialog.getByRole("status");
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue(upper);
+  // Another tag that may be the same is offered right away.
+  await dialog.getByRole("group", { name: "Merge into" }).getByRole("button").click();
+  await expect(name).toHaveValue(lower);
+  await expect(name).toBeFocused();
+  await expect(effect).toContainText(`“${lower}” is a tag already, on 2 pages.`);
+  await expect(effect).toContainText(`On 3 pages, “${upper}” will become “${lower}”`);
+  await expect(effect).toContainText("1 of them has both now.");
+  await expect(effect).toContainText("1 of them is public, so the public list changes too.");
+  await name.press("Enter");
+  const undo = page.getByRole("button", { name: "Undo" });
+  await expect(undo).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect(rename).toBeFocused();
+  // The list goes on with them, by their new name.
+  await expect(tags.locator("[aria-pressed='true']")).toHaveAccessibleName(lower);
+  await expect(rows(page)).toHaveCount(4);
+  await expect(tags.getByRole("button", { name: upper, exact: true })).toHaveCount(0);
+  expect(await cli.run("history", both.id)).toMatchObject({ tags: [lower], latestVersion: 1 });
+  expect(await cli.run("history", draft.id)).toMatchObject({ tags: [lower] });
+
+  await undo.click();
+  await expect(tags.locator("[aria-pressed='true']")).toHaveAccessibleName(upper);
+  await expect(rows(page)).toHaveCount(3);
+  expect(await cli.run("history", both.id)).toMatchObject({ tags: [upper, lower] });
+  expect(await cli.run("history", shared.id)).toMatchObject({ tags: [upper] });
+
+  // A name that nothing has yet.
+  await rename.click();
+  await name.fill(` ${fresh} `);
+  await expect(effect).toContainText("This changes 3 pages, without new versions.");
+  await dialog.getByRole("button", { name: "Rename" }).click();
+  await expect(tags.locator("[aria-pressed='true']")).toHaveAccessibleName(fresh);
+  await expect(rows(page)).toHaveCount(3);
+  await page.reload();
+  await expect(tags.getByRole("button", { name: fresh })).toBeVisible();
+  const list = await (await page.request.get("/explore/index.json")).json();
+  const listed = list.items.find(({ id }: { id: string }) => id === shared.id);
+  expect(listed.tags).toEqual([fresh]);
+});
+
+test("no page changes if a tag is not where the author saw it, or the server is away", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const [old, next] = [`舊 ${word}`, `新 ${word}`];
+  const first = await cli.create(await writePage(`一 ${word}`), "--tag", old);
+  await page.goto("/dashboard");
+  await find(page, word, 1);
+  await page
+    .getByRole("group", { name: "Tags", exact: true })
+    .getByRole("button", { name: old })
+    .click();
+  await page.getByRole("button", { name: `Rename tag “${old}”` }).click();
+  const dialog = page.getByRole("dialog");
+  const name = dialog.getByRole("textbox", { name: "New name" });
+  await name.fill(next);
+  await expect(dialog.getByRole("status")).toContainText("This changes 1 page");
+
+  // By now another page has it, and yet another one has the new name.
+  const second = await cli.create(await writePage(`二 ${word}`), "--tag", old);
+  await cli.create(await writePage(`三 ${word}`), "--tag", next);
+  await name.press("Enter");
+  await expect(dialog.getByRole("alert")).toContainText("Look again.");
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue(next);
+  await expect(dialog.getByRole("status")).toContainText("is a tag already, on 1 page.");
+  await expect(dialog.getByRole("status")).toContainText("On 2 pages,");
+  expect(await cli.run("history", first.id)).toMatchObject({ tags: [old] });
+
+  // The change arrives, but the answer does not.
+  const answer = gate();
+  await page.route(
+    "**/admin/api/tags/rename",
+    async (route) => {
+      await route.fetch();
+      await answer.isOpen;
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await name.press("Enter");
+  // Meanwhile nothing can be deleted, and it is not the way back either.
+  await expect(name).toHaveAttribute("readonly");
+  await name.press("Backspace");
+  await expect(name).toHaveValue(next);
+  answer.open();
+  await expect(dialog.getByRole("alert")).toContainText("KeepStuff can’t be reached.");
+  await name.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("so it can’t be undone here.")).toBeVisible();
+  await expect(rows(page)).toHaveCount(3);
+  for (const { id } of [first, second])
+    expect(await cli.run("history", id)).toMatchObject({ tags: [next] });
+});
+
+test("renaming a tag takes nothing away from a draft that is open", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const [old, next] = [`舊 ${word}`, `新 ${word}`];
+  const input = '<input aria-label="Notes">';
+  const draft = ["--title", word, "--tag", old];
+  const { id } = await cli.run("save", await writePage("一", input), ...draft);
+  await page.goto(`/artifact/${id}`);
+  const notes = panel(page).frameLocator("iframe").getByLabel("Notes");
+  await notes.fill("half done");
+  const retagged = panel(page).getByText("Only its tags changed.");
+  const news = panel(page).getByText("New draft saved");
+  const own = (name: string) => panel(page).getByRole("button", { name });
+  const pencil = page.getByRole("button", { name: /^Rename tag/ });
+  const rename = async (name: string) => {
+    await pencil.click();
+    await page.getByRole("textbox", { name: "New name" }).fill(name);
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  };
+  await own(old).click();
+  await rename(next);
+  await expect(own(next)).toBeVisible();
+  await expect(retagged).toBeVisible();
+  await expect(notes).toHaveValue("half done");
+  await page.getByRole("button", { name: "Undo" }).press("Enter");
+  await expect(own(old)).toBeVisible();
+  await expect(retagged).toBeVisible();
+  await expect(notes).toHaveValue("half done");
+  // The button went with its message.
+  await expect(pencil).toBeFocused();
+
+  // It is more than that if the draft was saved elsewhere too.
+  const names = ["--id", id, "--expected-revision", "3"];
+  await cli.run("save", await writePage("二", input), ...draft, ...names);
+  await rename(next);
+  await expect(news).toBeVisible();
+  await expect(notes).toHaveValue("half done");
+  await panel(page).getByRole("button", { name: "Update" }).click();
+  await expect(preview(page)).toContainText("二");
+  await expect(notes).toHaveValue("");
+});
+
 test("a page without tags gets some, also if it is only a draft so far", async ({
   page,
   cli,
@@ -1905,10 +2074,16 @@ test("tags lead through the library, from the list and from an item", async ({
   await expect(tags.getByRole("button", { name: one })).toBeInViewport({ ratio: 1 });
   // The arrow keys go along the line, and one press on Tab leaves it, from wherever that is.
   await expect(menu).toBeFocused();
+  // What can be done with the chosen one is between them.
+  const rename = page.getByRole("button", { name: `Rename tag “${one}”` });
+  await page.keyboard.press("Shift+Tab");
+  await expect(rename).toBeFocused();
   await page.keyboard.press("Shift+Tab");
   await expect(tags.getByRole("button", { name: one })).toBeFocused();
   await page.keyboard.press("Home");
   await expect(tags.getByRole("button", { name: one })).not.toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(rename).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(menu).toBeFocused();
   // Neither the line nor the menu leaves the chosen one out of sight.

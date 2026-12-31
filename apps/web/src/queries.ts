@@ -292,6 +292,27 @@ export async function changed({ item }: { item: ItemDetail }) {
   refresh();
 }
 
+type Retagged = { readonly tags?: readonly string[]; readonly draft?: readonly string[] };
+/**
+ * Writes down which tags a change of many items has left them with, and asks for all of it again.
+ * Returns whether the list is up to date, or without a change, as soon as that is known.
+ */
+export async function retagged(change?: (item: ItemSummary) => Retagged | undefined) {
+  if (!change) return (await Promise.all([renew("items"), renew("item")])).every(Boolean);
+  // What is still on its way may be from before.
+  await Promise.all(
+    [["items"], ["item"]].map((queryKey) => queryClient.cancelQueries({ queryKey })),
+  );
+  const learn = <Item extends ItemSummary>(item: Item): Item => {
+    const { tags = item.tags, draft } = change(item) ?? {};
+    return { ...item, tags, ...(item.draft && draft && { draft: { ...item.draft, tags: draft } }) };
+  };
+  queryClient.setQueryData<ItemSummary[]>(["items"], (all) => all?.map(learn));
+  queryClient.setQueriesData<ItemDetail>({ queryKey: ["item"] }, (item) => item && learn(item));
+  refresh();
+  return true;
+}
+
 const changeTokens = (change: (tokens: ApiTokenSummary[]) => ApiTokenSummary[]) => {
   queryClient.setQueryData<{ tokens: ApiTokenSummary[] }>(
     ["tokens"],

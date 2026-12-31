@@ -52,6 +52,7 @@ export const purgeDeletedItems = promised((at?: number) => store.purgeDeletedIte
 export const putBlob = promised(store.putBlob);
 export const rebuildStep = promised(store.rebuildStep);
 export const recordBackup = promised(store.recordBackup);
+export const renameTag = promised(store.renameTag);
 export const restoreVersion = promised(store.restoreVersion);
 export const retryPendingJournal = promised(store.retryPendingJournal);
 export const revokeToken = promised(store.revokeToken);
@@ -61,6 +62,7 @@ export const saveDraft = promised(store.saveDraft);
 export const setSharing = promised(store.setSharing);
 export const setTags = promised(store.setTags);
 export const sweepBlobs = promised((at?: number) => store.sweepBlobs(at));
+export const undoRename = promised(store.undoRename);
 
 export const findPreviewFile = promisedRead(store.findPreviewFile);
 export const isDraftReplaced = promisedRead(store.isDraftReplaced);

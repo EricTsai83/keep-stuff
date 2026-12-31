@@ -69,6 +69,9 @@ const TAGS = tagsOfItem("v.tags");
 /** What publishing the draft would leave the item with. */
 const DRAFT_TAGS = `CASE WHEN d.changes_tags = 0 THEN COALESCE(${TAGS}, d.tags) ELSE d.tags END`;
 
+/** The tags of a version may have been changed since, which a draft that is the same would undo. */
+const CHANGES_NO_TAGS = `(d.changes_tags = 0 OR d.tags = ${TAGS})`;
+
 /**
  * An item shows its latest version's details, or its draft's while nothing is published. A draft is
  * done with if it was the same as the version of its time, once it is published, or once something
@@ -87,11 +90,12 @@ const ITEMS = `
              SELECT fingerprint FROM versions
              WHERE item_id = i.id AND published_at < d.updated_at ORDER BY version DESC LIMIT 1)
              -- Or it brings back the tags of that version, which were changed since.
-             OR (d.changes_tags = 1 AND d.tags <> ${TAGS}))
+             OR NOT ${CHANGES_NO_TAGS})
            AND NOT EXISTS (
              SELECT 1 FROM versions later
              WHERE later.item_id = i.id AND later.published_at >= d.updated_at
-               AND (later.is_restored = 0 OR later.fingerprint = d.fingerprint)
+               AND (later.is_restored = 0
+                 OR (later.fingerprint = d.fingerprint AND ${CHANGES_NO_TAGS}))
            ) AS has_unpublished_changes
   FROM items i
   LEFT JOIN versions v ON v.item_id = i.id AND v.version = i.latest_version

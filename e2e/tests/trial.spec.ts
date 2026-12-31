@@ -30,7 +30,15 @@ test("somebody who tries KeepStuff has a library of their own, and nothing of th
   await expect(page).toHaveURL("/dashboard");
 
   const theirs = new Cli(SITE_ORIGIN, await createToken(page.request, SITE_ORIGIN, SCOPES));
-  const { id } = await theirs.create(await writePage(`${word} of a visitor`));
+  const { id } = await theirs.create(await writePage(`${word} of a visitor`), "--tag", word);
+  await page.reload();
+  const tag = page.getByRole("group", { name: "Tags", exact: true }).getByRole("button", {
+    name: word,
+    exact: true,
+  });
+  await tag.click();
+  await expect(tag).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: /^Rename tag/ })).toHaveCount(0);
   await page.goto(`/artifact/${id}`);
   const preview = page.locator("[data-part=preview] iframe").contentFrame();
   await expect(preview.getByRole("heading")).toHaveText(`${word} of a visitor`);

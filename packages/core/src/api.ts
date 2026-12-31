@@ -29,6 +29,8 @@ import {
   PublishInput,
   PublishResult,
   RebuildStep,
+  RenameTagInput,
+  RenameTagResult,
   RestoreResult,
   RestoreVersionInput,
   SaveDraftInput,
@@ -42,6 +44,8 @@ import {
   SharingRecord,
   SystemStatus,
   TrialsStatus,
+  UndoRenameInput,
+  UndoRenameResult,
   VersionDetail,
   WithdrawItemInput,
 } from "./contract.ts";
@@ -285,6 +289,15 @@ export class OwnerApi extends HttpApi.make("keepstuff-owner")
           payload: SetTagsInput,
           success: SetTagsResult,
         }).annotateMerge(anyone("closed", "counted")),
+        // On all pages at once, or on none.
+        HttpApiEndpoint.post("renameTag", "/tags/rename", {
+          payload: RenameTagInput,
+          success: RenameTagResult,
+        }).annotateMerge(owner("closed")),
+        HttpApiEndpoint.post("undoRename", "/tags/rename/undo", {
+          payload: UndoRenameInput,
+          success: UndoRenameResult,
+        }).annotateMerge(owner("closed")),
         HttpApiEndpoint.post("createPreview", "/items/:id/previews", {
           params: item,
           payload: CreatePreviewInput,

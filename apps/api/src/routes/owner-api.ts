@@ -20,10 +20,12 @@ import {
   getVersion,
   listTokens,
   rebuildStep,
+  renameTag,
   restoreVersion,
   revokeToken,
   setTags,
   setTrialSettings,
+  undoRename,
 } from "@keepstuff/store";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -89,6 +91,18 @@ const management = HttpApiBuilder.group(OwnerApi, "management", (handlers) =>
           const { journalPending } = yield* setTags(actor, id, payload);
           const item = new Presenter(yield* WorkerEnv).itemDetail(yield* getItem(actor, id));
           return { ...done, item, journalPending };
+        }),
+      ),
+    renameTag: ({ payload }) =>
+      answer(
+        Effect.gen(function* () {
+          return { ...done, ...(yield* renameTag(yield* CurrentActor, payload)) };
+        }),
+      ),
+    undoRename: ({ payload }) =>
+      answer(
+        Effect.gen(function* () {
+          return { ...done, ...(yield* undoRename(yield* CurrentActor, payload)) };
         }),
       ),
     createPreview: ({ params, payload }) => answer(createPreview(params.id, payload)),
