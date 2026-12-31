@@ -1,9 +1,10 @@
+import { History, Lock, type LucideIcon, MessagesSquare } from "lucide-react";
 import type { ReactNode } from "react";
 import { DASHBOARD, HOME, PRIVACY } from "../addresses.ts";
-import { Logo } from "../components/brand.tsx";
+import { Logo, ThemeButton } from "../components/brand.tsx";
 import { ButtonAnchor } from "../components/button-link.tsx";
 import { CopyButton } from "../components/copy-button.tsx";
-import { Wall } from "../components/wall.tsx";
+import { Sample } from "../components/sample.tsx";
 
 const REPOSITORY = "https://github.com/EricTsai83/keepstuff";
 const SETUP_GUIDE = `${REPOSITORY}/blob/main/docs/operations.md`;
@@ -12,122 +13,137 @@ cd keepstuff
 pnpm install
 pnpm dev`;
 
-const MARGIN = "mx-auto w-full max-w-[100rem] px-5 two:px-10 lg:px-14";
-const LARGE = "h-12 rounded-[0.625rem] px-5 text-base";
-const MAIN = `${LARGE} bg-foreground text-background hover:bg-white`;
-const OTHER = `${LARGE} bg-white/12 text-foreground hover:bg-white/20`;
+/** Room at the sides, the same for everything below the menu bar. */
+const SIDES = "px-5 two:px-8 xl:px-[4.6vw]";
+/** Like the list and the selected item in the dashboard. */
+const SPLIT = "lg:grid lg:grid-cols-[minmax(0,45fr)_minmax(0,55fr)]";
+const LARGE = "h-10 px-4 text-[0.9375rem]";
+const QUIET = "text-muted-foreground hover:bg-hover max-two:hidden";
 
-/** Always dark, whatever the reader chose for the rest. See .wall in styles.css. */
+/** Looks like the dashboard, which it leads to: the same bar, lines, buttons and themes. */
 export function Home({ canTry }: { canTry: boolean }) {
   return (
-    <div data-theme="dark" data-always-dark className="bg-background text-foreground">
-      <div className="relative isolate flex min-h-[min(100svh,50rem)] flex-col overflow-clip two:min-h-[clamp(40rem,100svh,60rem)]">
-        <Wall />
-        <header className={`${MARGIN} flex min-h-18 flex-wrap items-center gap-1 py-3 two:gap-2`}>
-          <a href={HOME} className="mr-auto">
-            <Logo />
-          </a>
-          <Quiet href="/explore/" className="max-two:hidden">
+    <>
+      <header className="flex min-h-14 flex-wrap items-center gap-2 border-b px-3 py-1.5 two:px-5">
+        <a href={HOME}>
+          <Logo />
+        </a>
+        <nav aria-label="Main" className="mr-auto flex gap-0.5 two:ml-3">
+          <ButtonAnchor variant="ghost" size="sm" href="/explore/" className={QUIET}>
             Explore
-          </Quiet>
-          <Quiet href={REPOSITORY} className="max-two:hidden">
+          </ButtonAnchor>
+          <ButtonAnchor variant="ghost" size="sm" href={REPOSITORY} className={QUIET}>
             GitHub
-          </Quiet>
-          <Quiet href={DASHBOARD}>Sign in</Quiet>
-        </header>
-        <div className={`${MARGIN} mt-auto pt-[19rem] pb-9 two:pt-10 two:pb-16`}>
-          <h1 className="text-[min(14.5vw,3.625rem)] leading-[0.95] font-semibold tracking-[-0.055em] max-w-[6.1em] two:text-[clamp(4rem,7.2vw,7.5rem)]">
-            Create with AI. Keep <span className="whitespace-nowrap">what matters.</span>
-          </h1>
-          <p className="mt-5 max-w-[32rem] text-[1.0625rem] leading-[1.5] text-balance text-[#b4b8c0] two:mt-7 two:text-xl">
-            Every tutorial, diagram and prototype your agent makes gets a page of its own. Share it,
-            embed it, come back to it.
-          </p>
-          <div className="mt-6 flex flex-wrap gap-2.5 two:mt-8">
-            {canTry && (
-              <ButtonAnchor href="/sign-in" className={MAIN}>
-                Try it for a day
+          </ButtonAnchor>
+        </nav>
+        <ThemeButton />
+        <ButtonAnchor variant="outline" href={DASHBOARD}>
+          Sign in
+        </ButtonAnchor>
+      </header>
+
+      <main>
+        <div className={`${SPLIT} lg:min-h-[clamp(34rem,71svh,43rem)]`}>
+          <div
+            className={`${SIDES} flex flex-col justify-center pt-10 pb-8 two:py-14 lg:border-r lg:py-10`}
+          >
+            <h1 className="text-[min(10.8vw,3.75rem)] leading-[1.04] font-semibold tracking-[-0.055em] lg:text-[clamp(2.75rem,4.45vw,4.25rem)]">
+              Good AI answers <br />
+              deserve{" "}
+              {/* biome-ignore lint/a11y/noAmbiguousAnchorText: the title is about a link, so it has one. */}
+              <a
+                href="/explore/"
+                title="Explore pages"
+                className="text-brand underline decoration-[0.05em] underline-offset-[0.11em]"
+              >
+                a link.
+              </a>
+            </h1>
+            <p className="mt-4.5 max-w-108 text-base text-pretty text-muted-foreground two:mt-6 two:text-[1.0625rem] two:leading-[1.625rem]">
+              A home for the web pages you make with Claude Code, Codex or another agent. Share one
+              link that always opens the latest version.
+            </p>
+            <div className="mt-5.5 flex flex-wrap gap-2 two:mt-7">
+              {canTry && (
+                <ButtonAnchor href="/sign-in" className={LARGE}>
+                  Try it for a day
+                </ButtonAnchor>
+              )}
+              <ButtonAnchor variant={canTry ? "outline" : "default"} href="#host" className={LARGE}>
+                Host your own
               </ButtonAnchor>
-            )}
-            <ButtonAnchor href="#host" className={canTry ? OTHER : MAIN}>
-              Host your own
-            </ButtonAnchor>
-            <ButtonAnchor href="/explore/" className={OTHER}>
-              Explore pages
-            </ButtonAnchor>
+              {/* With a trial, the menu bar and the title are enough to get there. */}
+              {!canTry && (
+                <ButtonAnchor variant="outline" href="/explore/" className={LARGE}>
+                  Explore pages
+                </ButtonAnchor>
+              )}
+            </div>
+            <p className="mt-4 text-[0.8125rem] text-muted-foreground">
+              {canTry
+                ? "Pages from a trial stay private. To share, host your own: it’s open source."
+                : "Open source · Runs on your own Cloudflare account"}
+            </p>
+          </div>
+          <div
+            className={`${SIDES} flex items-center py-7 lg:justify-center max-lg:border-t two:py-12 lg:py-10`}
+          >
+            <Sample />
           </div>
         </div>
-      </div>
 
-      <main className={`${MARGIN} pb-24 two:pb-32`}>
-        <Part title="One sentence to your agent, and it’s on the wall.">
-          <ol className="grid gap-x-14 gap-y-10 lg:grid-cols-3">
-            <Step says="“Keep this in KeepStuff.”" title="Say it in any conversation">
-              Claude Code, Codex, or any other agent that can run a command. It saves a private
-              draft to your library.
-            </Step>
-            <Step says="v1 → v2 → v3" title="One link, always the latest">
-              Publish when it’s ready. Ask for a change next month, from any conversation. The link
-              stays the same and shows the new version.
-            </Step>
-            <Step says="private → link → public" title="Shared when you say so">
-              With whoever has the link, or with everyone. Stop sharing, and all links and embeds
-              stop working right away.
-            </Step>
-          </ol>
-        </Part>
+        <ul className="border-t max-lg:divide-y lg:grid lg:grid-cols-3 lg:divide-x">
+          <Fact icon={Lock} title="Private by default">
+            Only you can see a new page. Share it by link or make it public, and stop whenever you
+            like.
+          </Fact>
+          <Fact icon={MessagesSquare} title="Pick up where you left off">
+            Say “keep this in KeepStuff” in any conversation. Start a new one next month, and ask
+            your agent to update the page.
+          </Fact>
+          <Fact icon={History} title="Link to a fixed version">
+            Cite or embed the exact version you saw. Later changes leave it as it is.
+          </Fact>
+        </ul>
 
-        <Part title="Kept means kept.">
-          <dl className="grid gap-x-14 gap-y-10 two:grid-cols-2">
-            <Fact title="Pages keep working">
-              They bring everything along and load nothing from other sites, so nothing they depend
-              on can disappear.
-            </Fact>
-            <Fact title="Versions never change">
-              Cite or embed one, and it stays exactly as it was, however many come after it.
-            </Fact>
-            <Fact title="Pages are kept apart">
-              Each runs in a sandbox on a separate host name. It can’t reach your account or your
-              other pages.
-            </Fact>
-            <Fact title="You can always leave">
-              Export everything as plain files with one command, and import it elsewhere.
-            </Fact>
-          </dl>
-        </Part>
-
-        <Part id="host" title="Put up a wall of your own.">
-          <div className="grid items-start gap-x-14 gap-y-10 lg:grid-cols-2">
-            <div className="max-w-[36rem] text-[1.0625rem] leading-7 text-pretty text-muted-foreground *:mb-4">
+        <Part
+          id="host"
+          title="Host your own."
+          text={
+            <>
               <p>
-                KeepStuff is open source under the MIT license, and runs on your own Cloudflare
-                account. Your pages, your database, your domain.
+                Your pages, your database, your domain. KeepStuff costs nothing under the MIT
+                license. Cloudflare’s paid Workers plan starts at US$5 a month, and the first 10 GB
+                of files are free.
               </p>
-              <p>
-                KeepStuff itself costs nothing. Cloudflare’s paid Workers plan starts at US$5 a
-                month, and the first 10 GB of files are free. The AI is the agent that you already
-                use.
-              </p>
-              <div className="flex flex-wrap gap-2.5 pt-3">
-                <ButtonAnchor href={REPOSITORY} className={MAIN}>
+              <p>You can always leave: one command exports everything as plain files.</p>
+              <div className="flex flex-wrap gap-2 pt-2">
+                <ButtonAnchor href={REPOSITORY} className={LARGE}>
                   View on GitHub
                 </ButtonAnchor>
-                <ButtonAnchor href={SETUP_GUIDE} className={OTHER}>
+                <ButtonAnchor
+                  variant="outline"
+                  href={SETUP_GUIDE}
+                  className={`${LARGE} text-foreground`}
+                >
                   Setup guide (in Chinese)
                 </ButtonAnchor>
               </div>
-            </div>
-            <div className="min-w-0 rounded-2xl bg-muted p-5 two:p-7">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h3 className="text-base font-medium tracking-[-0.02em] two:text-lg">
+            </>
+          }
+        >
+          <div className={`${SIDES} py-10 two:py-14`}>
+            <div className="overflow-hidden rounded-xl border border-field">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b py-2.5 pr-2.5 pl-4 two:pl-4.5">
+                <h3 className="text-base font-semibold tracking-[-0.022em]">
                   Try it on your computer first
                 </h3>
                 <CopyButton text={TRY_IT} label="Copy" className="noscript:hidden" />
               </div>
-              <pre className="mt-4 overflow-x-auto font-mono text-sm leading-7 text-brand">
+              <pre className="bg-muted/60 px-4 py-4 font-mono text-[0.8125rem] leading-6 break-all whitespace-pre-wrap two:px-4.5">
                 <code>{TRY_IT}</code>
               </pre>
-              <p className="mt-4 text-muted-foreground">
+              <p className="fact border-t px-4 py-3 text-muted-foreground two:px-4.5">
                 Needs Node.js 22.18 or later and pnpm. No Cloudflare account.
               </p>
             </div>
@@ -135,53 +151,41 @@ export function Home({ canTry }: { canTry: boolean }) {
         </Part>
       </main>
 
-      <footer className={`${MARGIN} pb-10`}>
-        <p className="border-t border-white/20 pt-5">
-          <a href={PRIVACY} className="text-muted-foreground underline underline-offset-3">
-            Privacy
-          </a>
-        </p>
+      <footer className={`${SIDES} border-t py-6`}>
+        <a href={PRIVACY} className="text-muted-foreground underline underline-offset-3">
+          Privacy
+        </a>
       </footer>
-    </div>
+    </>
   );
 }
 
-type QuietProps = { href: string; className?: string; children: ReactNode };
+type PartProps = { id: string; title: string; text: ReactNode; children: ReactNode };
 
-const Quiet = ({ href, className = "", children }: QuietProps) => (
-  <ButtonAnchor variant="ghost" href={href} className={`text-[0.9375rem] ${className}`}>
-    {children}
-  </ButtonAnchor>
-);
-
-type PartProps = { id?: string; title: string; children: ReactNode };
-
-const Part = ({ id, title, children }: PartProps) => (
-  <section id={id} className="scroll-mt-10 pt-20 two:pt-32">
-    <h2 className="mb-10 max-w-[16em] text-4xl leading-[1.05] font-semibold tracking-[-0.045em] text-balance two:mb-14 two:text-[3.25rem]">
-      {title}
-    </h2>
+const Part = ({ id, title, text, children }: PartProps) => (
+  <section id={id} className={`${SPLIT} border-t`}>
+    <div className={`${SIDES} pt-10 two:pt-14 lg:border-r lg:pb-14`}>
+      <h2 className="text-3xl leading-[1.1] font-semibold tracking-[-0.04em] two:text-4xl two:leading-[1.1]">
+        {title}
+      </h2>
+      <div className="mt-4 max-w-120 space-y-3 text-base text-pretty text-muted-foreground">
+        {text}
+      </div>
+    </div>
     {children}
   </section>
 );
 
-const BELOW_LINE = "border-t border-white/20 pt-5";
-const NAME = "text-xl leading-7 font-medium tracking-[-0.02em]";
-const TEXT = "mt-2 max-w-[36rem] text-base leading-6 text-pretty text-muted-foreground";
+type FactProps = { icon: LucideIcon; title: string; children: ReactNode };
 
-type StepProps = { says: string; title: string; children: ReactNode };
-
-const Step = ({ says, title, children }: StepProps) => (
-  <li className={BELOW_LINE}>
-    <p className="mb-5 font-mono text-[0.9375rem] tracking-[-0.03em] text-brand">{says}</p>
-    <h3 className={NAME}>{title}</h3>
-    <p className={TEXT}>{children}</p>
+const Fact = ({ icon: Icon, title, children }: FactProps) => (
+  <li className={`${SIDES} py-6 lg:py-8`}>
+    <h2 className="flex items-center gap-2.5 text-[1.0625rem] leading-7 font-semibold tracking-[-0.022em]">
+      <Icon className="size-4.5 shrink-0" aria-hidden="true" />
+      {title}
+    </h2>
+    <p className="mt-1.5 max-w-[26rem] text-[0.9375rem] leading-6 text-pretty text-muted-foreground">
+      {children}
+    </p>
   </li>
-);
-
-const Fact = ({ title, children }: { title: string; children: ReactNode }) => (
-  <div className={BELOW_LINE}>
-    <dt className={NAME}>{title}</dt>
-    <dd className={TEXT}>{children}</dd>
-  </div>
 );

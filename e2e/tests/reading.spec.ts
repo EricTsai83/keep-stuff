@@ -146,7 +146,7 @@ test("only public items appear in the public list, and search finds them", async
   await expect(cards.filter({ hasText: word })).toHaveCount(1);
 });
 
-test("the home page is dark for everyone, and leads the owner to the dashboard", async ({
+test("the home page follows the theme, and leads the owner to the dashboard", async ({
   page,
   cli,
   word,
@@ -163,20 +163,22 @@ test("the home page is dark for everyone, and leads the owner to the dashboard",
   await expect(page).toHaveURL("/");
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
   const ground = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-  for (const colorScheme of ["light", "dark"] as const) {
+  const [light, dark] = ["rgb(252, 252, 252)", "rgb(10, 10, 10)"];
+  for (const [colorScheme, color] of [
+    ["dark", dark],
+    ["light", light],
+  ] as const) {
     await page.emulateMedia({ colorScheme });
-    expect(await ground()).toBe("rgb(10, 10, 10)");
+    expect(await ground()).toBe(color);
     await expect(page.getByRole("img", { name: "KeepStuff" })).toHaveCount(1);
   }
-  const pictures = page.locator(".wall img");
-  await expect(pictures).toHaveCount(16);
-  await expect
-    .poll(() =>
-      pictures.evaluateAll((all) =>
-        all.every((one) => one instanceof HTMLImageElement && one.naturalWidth > 0),
-      ),
-    )
-    .toBe(true);
+  // Only once React has started does anybody listen to it.
+  await expect(async () => {
+    await page.getByRole("button", { name: "Switch to dark mode" }).click({ timeout: 500 });
+    expect(await ground()).toBe(dark);
+  }).toPass();
+  await page.reload();
+  expect(await ground()).toBe(dark);
 
   for (const width of [1920, 1280, 800, 375, 320]) {
     await page.setViewportSize({ width, height: 700 });
@@ -204,6 +206,67 @@ test("the home page is dark for everyone, and leads the owner to the dashboard",
   await page.goto("/");
   await expect(page).toHaveURL("/dashboard");
   await expect(page.getByRole("link", { name: "Library" })).toBeVisible();
+});
+
+test("the examples on the home page take turns until somebody chooses one", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/");
+  const examples = page.getByRole("region", { name: "Examples" });
+  const example = (name: string) => examples.getByRole("button", { name, exact: true });
+  const shown = (name: string) => expect(example(name)).toHaveAttribute("aria-pressed", "true");
+  /** Everything is in the page from the start, only not to be seen. */
+  const card = examples
+    .getByText(/^(Only you|Anyone with the link)$/)
+    .locator("xpath=ancestor::div[1]");
+  /** In steps, because each moment starts the timer for the next only once it is on the screen. */
+  const seconds = async (count: number) => {
+    for (let second = 0; second < count; second++) await page.clock.runFor(1000);
+  };
+  const rest = () => seconds(6);
+  /** Longer than any of them takes, with the rest after it. */
+  const play = () => seconds(120);
+
+  await shown("Keep");
+  await expect(card).toHaveCSS("opacity", "1");
+  await expect(async () => {
+    await page.clock.runFor(1000);
+    await expect(example("Share")).toHaveAttribute("aria-pressed", "true", { timeout: 200 });
+  }).toPass();
+  await expect(card).toHaveCSS("opacity", "0");
+
+  // It waits for somebody who looks at it, also with the keyboard alone.
+  await example("Share").focus();
+  await examples.hover();
+  await page.mouse.move(0, 0);
+  await play();
+  await shown("Share");
+  await expect(card).toHaveCSS("opacity", "1");
+  await examples.hover();
+  await example("Share").blur();
+  await rest();
+  await shown("Share");
+  await page.mouse.move(0, 0);
+  await rest();
+  await shown("Update");
+
+  // The chosen one plays, and stays.
+  await example("Find again").click();
+  await expect(card).toHaveCSS("opacity", "0");
+  await example("Find again").blur();
+  await page.mouse.move(0, 0);
+  await play();
+  await shown("Find again");
+  await expect(card).toHaveCSS("opacity", "1");
+
+  // Without motion everything is there at once, even in the middle of one.
+  await example("Update").click();
+  await expect(card).toHaveCSS("opacity", "0");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(card).toHaveCSS("opacity", "1");
+  await example("Keep").click();
+  await shown("Keep");
+  await expect(examples.getByText("Draft", { exact: true })).toBeVisible();
+  await expect(card).toHaveCSS("opacity", "1");
 });
 
 test("the page about privacy is there for everybody, on any screen and in both themes", async ({
@@ -246,7 +309,7 @@ test("the page about privacy is there for everybody, on any screen and in both t
   expect(refused).toEqual([]);
 
   await page.getByRole("link", { name: "host your own" }).click();
-  await expect(page.getByRole("heading", { name: "Put up a wall of your own." })).toBeInViewport();
+  await expect(page.getByRole("heading", { name: "Host your own." })).toBeInViewport();
   // WebKit may load this page again if it is left while its scripts are still loading.
   await expect(async () => {
     await page.getByRole("contentinfo").getByRole("link", { name: "Privacy" }).click();

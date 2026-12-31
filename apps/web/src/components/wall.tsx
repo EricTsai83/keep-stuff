@@ -15,11 +15,11 @@ const WALL = [
 ];
 
 /**
- * Only to look at: what such pages can be, in pictures that are part of the website. It lies behind
- * the words, or `beside` them where there is room. See .wall in styles.css.
+ * Only to look at: what such pages can be, in pictures that are part of the website. It lies beside
+ * the words where there is room, and above them where there is not. See .wall in styles.css.
  */
-export const Wall = ({ beside = false }: { beside?: boolean }) => (
-  <div className="wall" data-beside={beside || undefined} aria-hidden="true">
+export const Wall = () => (
+  <div className="wall" aria-hidden="true">
     <div>
       {WALL.map((column) => (
         <div key={column.join()}>

@@ -1,6 +1,6 @@
 # KeepStuff
 
-Create with AI. Keep what matters.
+Good AI answers deserve a link.
 
 KeepStuff turns AI-made HTML tutorials, diagrams and prototypes into standalone pages you can share, embed and revisit. It runs on your own Cloudflare account.
 

@@ -7,7 +7,7 @@ export const previewOf = (origin: string | undefined) =>
         { property: "og:image", content: origin + picture },
         { property: "og:image:width", content: "1200" },
         { property: "og:image:height", content: "630" },
-        { property: "og:image:alt", content: "KeepStuff. Create with AI. Keep what matters." },
+        { property: "og:image:alt", content: "KeepStuff. Good AI answers deserve a link." },
         { name: "twitter:card", content: "summary_large_image" },
       ]
     : [];

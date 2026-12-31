@@ -300,6 +300,7 @@
 @media (forced-colors: active) {
   [data-item][aria-current],
   [aria-label="Layout"] [aria-pressed="true"],
+  [aria-label="Examples"] [aria-pressed="true"],
   [data-tag][aria-pressed="true"],
   nav [aria-current],
   li:has(> button[aria-pressed="true"]:not([data-tag])) {
@@ -352,22 +353,22 @@
   transition: none !important;
 }
 
-/* The home page is dark for everyone. This is for what lies around it: scrollbars, and the ground
- * that shows when somebody pulls the page beyond its end. */
-:root:has([data-always-dark]) {
-  color-scheme: dark;
-}
-
-/* Pages on a wall that leans back, behind the first words of the home page and next to those of
- * the page for signing in, which can also be light. Its measures are those of a window 1440 or 390
- * pixels wide, and grow and shrink with it. */
+/* Pages on a wall that leans back, next to the words of the page for signing in, or above them, where
+ * they bring their own ground. Its measures are those of a window 1440 or 390 pixels wide, and grow
+ * and shrink with it. */
 .wall {
   --unit: max(0.7px, 100vw / 1440);
   position: absolute;
-  inset: 0;
+  inset: 0 0 auto;
   z-index: -1;
+  height: max(100svh, 40rem);
   perspective: calc(2600 * var(--unit));
   pointer-events: none;
+  mask-image: linear-gradient(#000 80%, transparent);
+  /* Fills are removed there, and with them the ground of the words. */
+  @media (forced-colors: active) {
+    display: none;
+  }
 
   > div {
     position: absolute;
@@ -410,15 +411,16 @@
       light-dark(#27272a33, #000d),
       0 0 0 3px var(--ring);
   }
-  /* The words, the logo and the links stay readable, and the wall ends in the dark. */
+  /* The logo and the links stay readable. */
   &::after {
     content: "";
     position: absolute;
     inset: 0;
-    background:
-      linear-gradient(rgb(10 10 10 / 0.96), rgb(10 10 10 / 0.7) 4.5rem, transparent 10.5rem),
-      linear-gradient(transparent 45%, var(--background) 88%),
-      linear-gradient(80deg, var(--background) 22%, rgb(10 10 10 / 0.88) 38%, transparent 64%);
+    background: linear-gradient(
+      color-mix(in srgb, var(--background) 94%, transparent),
+      color-mix(in srgb, var(--background) 50%, transparent) 4.5rem,
+      transparent 9rem
+    );
   }
 
   @media (width < 43.75rem) {
@@ -432,44 +434,21 @@
     > div > div {
       gap: calc(18 * var(--unit));
     }
+  }
+  @media (width >= 64rem) {
+    > div {
+      left: calc(50% - 360 * var(--unit));
+    }
     &::after {
       background:
-        linear-gradient(rgb(10 10 10 / 0.96), rgb(10 10 10 / 0.6) 4.5rem, transparent 9.5rem),
-        linear-gradient(transparent 12rem, var(--background) 24rem);
-    }
-  }
-
-  /* The words are not on it but next to it, or below it, where they bring their own ground. */
-  &[data-beside] {
-    bottom: auto;
-    height: max(100svh, 40rem);
-    mask-image: linear-gradient(#000 80%, transparent);
-    /* Fills are removed there, and with them the ground of the words. */
-    @media (forced-colors: active) {
-      display: none;
-    }
-    &::after {
-      background: linear-gradient(
-        color-mix(in srgb, var(--background) 94%, transparent),
-        color-mix(in srgb, var(--background) 50%, transparent) 4.5rem,
-        transparent 9rem
-      );
-    }
-    @media (width >= 64rem) {
-      > div {
-        left: calc(50% - 360 * var(--unit));
-      }
-      &::after {
-        background:
-          linear-gradient(color-mix(in srgb, var(--background) 92%, transparent), transparent 9rem),
-          linear-gradient(transparent 60%, var(--background)),
-          linear-gradient(
-            90deg,
-            var(--background) 52%,
-            color-mix(in srgb, var(--background) 80%, transparent) 60%,
-            transparent 80%
-          );
-      }
+        linear-gradient(color-mix(in srgb, var(--background) 92%, transparent), transparent 9rem),
+        linear-gradient(transparent 60%, var(--background)),
+        linear-gradient(
+          90deg,
+          var(--background) 52%,
+          color-mix(in srgb, var(--background) 80%, transparent) 60%,
+          transparent 80%
+        );
     }
   }
 

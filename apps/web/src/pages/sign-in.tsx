@@ -59,7 +59,7 @@ export function SignIn({ to, error, trial }: Props) {
   const canTry = trial === "open" && error !== "trial_over";
   return (
     <div className="relative isolate overflow-clip">
-      <Wall beside />
+      <Wall />
       <PublicFrame className="max-w-[100rem]">
         {/* On its own ground, which covers the wall from here on. With more room the wall ends beside it. */}
         <main className="mt-auto flex flex-col items-start gap-5 [--fade:8rem] bg-[linear-gradient(transparent,var(--background)_var(--fade))] px-5 pt-36 pb-8 two:px-8 two:pb-14 lg:my-auto lg:w-[min(50%,45rem)] lg:bg-none lg:pt-4 lg:pb-20 [@media(height<32rem)]:[--fade:2.5rem] [@media(height<32rem)]:pt-10">
