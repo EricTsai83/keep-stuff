@@ -1,5 +1,24 @@
 # keepstuff
 
+## 0.3.0
+
+### Minor Changes
+
+- efab029: `keepstuff export` also saves tags that you changed without publishing a new version, and `keepstuff import` restores them. `keepstuff save` and `publish` leave the tags of a published page as they are now, unless you pass `--tag`.
+
+### Patch Changes
+
+- f4fdabf: `keepstuff preview` now serves the page below an address that is new and impossible to guess each time, so that other websites open in the browser cannot read it. Use the address that it prints, also with `--port`.
+  
+  `keepstuff export` no longer writes through links that somebody left in the backup folder. It refuses a backup whose `items` folder, or a folder in it, is a link.
+  
+  Control characters in pages, file names and answers of the server are shown as `\u001b` instead of being sent to the terminal.
+  
+  Titles, summaries and paths that contain half of an emoji are refused, because a version with one could stop the database from being rebuilt.
+- 726cd42: `keepstuff validate`, `save` and `publish` refuse files that many disks cannot hold next to each other, such as `data` and `data/part.json`, and names longer than 255 bytes. Pages with such files could not be downloaded or backed up everywhere.
+  
+  `keepstuff save` and `publish` say which files have a problem, also without `--json`.
+
 ## 0.2.2
 
 ### Patch Changes
