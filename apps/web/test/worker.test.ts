@@ -119,6 +119,9 @@ it("lists what is public before any script runs, and never as markup", async () 
   expect(none).toContain("Nothing found for “2026”");
   expect(none).not.toContain('href="https://site.example/a/');
   expect(none).toMatch(/<a [^>]*href="\/explore\/"[^>]*>Show all pages/);
+  // A field would drop the break, and look for one word.
+  const { headers } = await get("/explore/?q=2026%0A2027");
+  expect(headers.get("Location")).toBe("/explore/?q=2026+2027");
 });
 
 it("has the page behind a share link ready before any script runs", async () => {

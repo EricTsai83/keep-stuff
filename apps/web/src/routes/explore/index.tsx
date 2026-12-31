@@ -8,7 +8,9 @@ const TITLE = "Public list · KeepStuff";
 const DESCRIPTION = "Pages worth keeping, made with AI.";
 
 export const Route = createFileRoute("/explore/")({
-  validateSearch: ({ q }: Record<string, unknown>): { q?: string } => (q ? { q: String(q) } : {}),
+  // A field has one line. It would drop the breaks, and join the words around them.
+  validateSearch: ({ q }: Record<string, unknown>): { q?: string } =>
+    q ? { q: String(q).replace(/[\r\n]+/g, " ") } : {},
   loader: () => readPublic<PublicList>("/explore/index.json"),
   // Looking for something changes the address, but not the list.
   staleTime: Number.POSITIVE_INFINITY,
