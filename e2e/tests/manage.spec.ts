@@ -1702,6 +1702,124 @@ test("renaming a tag takes nothing away from a draft that is open", async ({
   await expect(notes).toHaveValue("");
 });
 
+test("a draft that a tag is renamed in once more is opened as it is by then", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const [old, next, last] = [`舊 ${word}`, `新 ${word}`, `最新 ${word}`];
+  const input = '<input aria-label="Notes">';
+  const { id } = await cli.run("save", await writePage("一", input), "--title", word, "--tag", old);
+  await page.goto(`/artifact/${id}`);
+  const notes = panel(page).frameLocator("iframe").getByLabel("Notes");
+  await notes.fill("half done");
+  await panel(page).getByRole("button", { name: old }).click();
+  const button = (name: string) => panel(page).getByRole("button", { name });
+  const rename = async (name: string) => {
+    await page.getByRole("button", { name: /^Rename tag/ }).click();
+    await page.getByRole("textbox", { name: "New name" }).fill(name);
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  };
+  /** What the website asks for after the change takes a while. */
+  const updateAfter = async (change: () => Promise<unknown>, text: string) => {
+    await expect(button("Update")).toBeVisible();
+    const answers = gate();
+    const items = /\/admin\/api\/items(\?|\/[^/]+$)/;
+    await page.route(items, async (route) => {
+      await answers.isOpen;
+      await route.fallback().catch(() => {}); // Nobody may be waiting any more.
+    });
+    await change();
+    await button("Update").click();
+    await expect(panel(page).getByText("Updating…")).toBeVisible();
+    await expect(notes).toHaveValue("half done");
+    answers.open();
+    await expect(notes).toHaveValue("");
+    await expect(preview(page)).toContainText(text);
+  };
+  const undo = async () => {
+    await page.getByRole("button", { name: "Undo" }).press("Enter");
+    await expect(page.getByText(`“${old}” is back`)).toBeVisible();
+  };
+  await rename(next);
+  await updateAfter(undo, "一");
+
+  // It was saved elsewhere too, which only the answer tells.
+  await notes.fill("half done");
+  await rename(next);
+  await expect(button("Update")).toBeVisible();
+  const names = ["--title", word, "--tag", next, "--id", id, "--expected-revision", "4"];
+  await cli.run("save", await writePage("二", input), ...names);
+  await updateAfter(() => rename(last), "二");
+});
+
+test("an update that takes long replaces nothing that somebody has gone on with", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const input = '<input aria-label="Notes">';
+  const { id } = await cli.run("save", await writePage("一", input), "--title", word);
+  const save = async (text: string, revision: number) =>
+    cli.run(
+      ...["save", await writePage(text, input), "--title", word],
+      ...["--id", id, "--expected-revision", String(revision)],
+    );
+  await page.clock.install();
+  await page.goto(`/artifact/${id}`);
+  const notes = panel(page).frameLocator("iframe").getByLabel("Notes");
+  await notes.fill("half done");
+  let answers = gate();
+  answers.open();
+  await page.route(new RegExp(`/admin/api/items/${id}$`), async (route) => {
+    await answers.isOpen;
+    await route.continue().catch(() => {}); // Nobody may be waiting any more.
+  });
+  const askAgain = async () => {
+    await page.clock.fastForward("01:00"); // Longer than nothing is asked for again.
+    const asked = page.waitForRequest(new RegExp(`/admin/api/items/${id}$`));
+    await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+    await asked;
+  };
+  const news = panel(page).getByText("New draft saved");
+  const waiting = panel(page).getByText("Updating…");
+  await save("二", 1);
+  await askAgain();
+  await expect(news).toBeVisible();
+
+  // After a while it is given up.
+  answers = gate();
+  await askAgain();
+  await update(page).click();
+  await expect(waiting).toBeVisible();
+  await page.clock.fastForward("00:10");
+  await expect(page.getByText("The page couldn’t be loaded. Try again.")).toBeVisible();
+  await expect(news).toBeVisible();
+  answers.open();
+  await page.waitForTimeout(500);
+  await expect(notes).toHaveValue("half done");
+
+  // Or as soon as something else is opened.
+  answers = gate();
+  await askAgain();
+  await update(page).click();
+  await expect(waiting).toBeVisible();
+  await panel(page)
+    .getByRole("button", { name: /^Draft/ })
+    .click();
+  await expect(preview(page)).toContainText("二");
+  await notes.fill("half done");
+  await save("三", 2);
+  answers.open();
+  await expect(news).toBeVisible();
+  await expect(notes).toHaveValue("half done");
+  await update(page).click();
+  await expect(preview(page)).toContainText("三");
+});
+
 test("a page without tags gets some, also if it is only a draft so far", async ({
   page,
   cli,

@@ -739,6 +739,7 @@ export function Library() {
               picked={version}
               versions={versions}
               isComplete={isComplete}
+              isAsking={detailed.isFetching}
               failure={detailed.error}
               retry={() => detailed.refetch()}
               onTitle={setHeading}
