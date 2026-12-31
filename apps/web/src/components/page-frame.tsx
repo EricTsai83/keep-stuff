@@ -16,8 +16,10 @@ function learnOnce(frame: HTMLIFrameElement) {
   refresh();
 }
 
+type ThumbnailProps = { item: ItemSummary; hasTray?: boolean; className?: string };
+
 /** The latest of an item as a small picture. */
-export function Thumbnail({ item, className }: { item: ItemSummary; className?: string }) {
+export function Thumbnail({ item, hasTray, className }: ThumbnailProps) {
   const { box, turn, on } = useTurn();
   const closed = useMaintenance();
   const target = targetOf(item, latestOf(item));
@@ -40,7 +42,7 @@ export function Thumbnail({ item, className }: { item: ItemSummary; className?: 
     else turn.current?.failed();
   }, [failed, error]);
   const shown = on && !closed && url ? url : null;
-  return <Picture {...{ box, turn, className }} url={shown} onReplaced={learnOnce} />;
+  return <Picture {...{ box, turn, hasTray, className }} url={shown} onReplaced={learnOnce} />;
 }
 
 const RENEW_LIMIT_MS = 10_000;

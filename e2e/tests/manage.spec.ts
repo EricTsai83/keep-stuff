@@ -1566,6 +1566,35 @@ test("a thumbnail is the page itself, and never takes the focus", async ({
   );
 });
 
+test("a thumbnail fills its sheet in both views, and does not load again in between", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const once =
+    "<output></output><script>document.querySelector('output').append(Math.random())</script>";
+  await cli.create(await writePage(word, once));
+  await page.goto("/");
+  await find(page, word, 1);
+  const frame = rows(page).locator("iframe");
+  const loaded = frame.contentFrame().locator("output");
+  await expect(loaded).toHaveText(/\d/);
+  const first = await loaded.innerText();
+  const uncovered = () =>
+    frame.evaluate((frame) => {
+      const sheet = frame.parentElement as HTMLElement;
+      const [page, box] = [frame.getBoundingClientRect(), sheet.getBoundingClientRect()];
+      // It has a border on both sides, and may go on below.
+      return [box.width - page.width, box.height - page.height].some((rest) => rest > 2.5);
+    });
+  await expect.poll(uncovered).toBe(false);
+  await page.getByRole("button", { name: "Thumbnails" }).click();
+  await expect.poll(async () => (await frame.boundingBox())?.width).toBeGreaterThan(100);
+  await expect.poll(uncovered).toBe(false);
+  await expect(loaded).toHaveText(first);
+});
+
 test("on a phone the chosen tag stays in sight, and its list starts at the top", async ({
   page,
   cli,
