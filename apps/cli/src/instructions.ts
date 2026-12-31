@@ -1,10 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 import { configDirectory } from "./credentials.ts";
-import { orNull, readJson, writeJson, writeText } from "./disk.ts";
+import { orNull, readJson, writeJson } from "./disk.ts";
 import { invalidInput } from "./errors.ts";
 
 /** When agents use KeepStuff although nobody names it. */
@@ -31,12 +32,15 @@ export type InstructionFile = {
   readonly agents: readonly string[];
   /** Null if there is no such file yet. */
   readonly text: string | null;
+  /** Its agent reads the text in another of the files, so here it can only be removed. */
+  readonly isCovered?: boolean;
 };
 export type Change = {
-  path: string;
-  agents: readonly string[];
-  change: "added" | "updated" | "removed" | "unchanged";
+  readonly path: string;
+  readonly agents: readonly string[];
+  readonly change: "added" | "updated" | "removed" | "unchanged";
 };
+type PlannedChange = Change & { readonly before: string | null; readonly after: string };
 
 /**
  * Finds what the agents on this computer really read. If the file of Claude Code imports the one of
@@ -52,7 +56,14 @@ export const findInstructionFiles = Effect.fn("findInstructionFiles")(function* 
   if (yield* fs.exists(claude)) {
     const own = yield* readFile(join(claude, "CLAUDE.md"));
     const isShared = forCodex !== null && (yield* findImports(own)).has(forCodex.path);
-    if (isShared) return [{ ...forCodex, agents: ["Claude Code", "Codex"] }];
+    if (isShared) {
+      files.push({ ...forCodex, agents: ["Claude Code", "Codex"] });
+      // From before the one file imported the other.
+      if (own.path !== forCodex.path && hasInstructions(own.text)) {
+        files.push({ ...own, agents: ["Claude Code"], isCovered: true });
+      }
+      return files;
+    }
     files.push({ ...own, agents: ["Claude Code"] });
   }
   if (forCodex) files.push({ ...forCodex, agents: ["Codex"] });
@@ -69,7 +80,14 @@ const findCodexFile = Effect.fn("findCodexFile")(function* (folder: string) {
 const readFile = Effect.fn("readFile")(function* (name: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* followLinks(name);
-  return { path, text: yield* orNull(fs.readFileString(path)) };
+  const bytes = yield* orNull(fs.readFile(path));
+  if (bytes === null) return { path, text: null };
+  // Anything that would not come out again as it went in must not be written back.
+  const text = yield* Effect.try({
+    try: () => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
+    catch: () => invalidInput(`${path} is not UTF-8 text`),
+  });
+  return { path, text };
 });
 
 /** The place that a change has to go to, so that a link stays a link. */
@@ -118,54 +136,96 @@ export function readImports(text: string): string[] {
   );
 }
 
-/** Changes these files and leaves everything else in them as it is. Checks all of them first. */
-export const writeInstructions = Effect.fn("writeInstructions")(function* (
-  files: readonly (InstructionFile & { use: Use })[],
+/** What would change if only the chosen files had the text. Fails if one cannot be changed safely. */
+export const planInstructions = Effect.fn("planInstructions")(function* (
+  files: readonly InstructionFile[],
+  use: Use,
+  chosen: readonly InstructionFile[] = files,
 ) {
-  const changes: (Change & { before: string | null; after: string })[] = [];
-  for (const { path, agents, text: before, use } of files) {
-    const after = replaceBlock(before ?? "", use === "never" ? null : INSTRUCTIONS[use]);
+  const changes: PlannedChange[] = [];
+  for (const file of files) {
+    const { path, agents, text: before } = file;
+    const isWanted = use !== "never" && !file.isCovered && chosen.includes(file);
+    const after = replaceBlock(before ?? "", isWanted ? INSTRUCTIONS[use] : null);
     if (after === null) {
       return yield* invalidInput(
-        `${path} should have one "${START}" and one "${END}" behind it. Remove what is left of them, then try again`,
+        `${path} should have one line "${START}" and one line "${END}" behind it. Remove what is left of them, then try again`,
       );
     }
-    const change =
-      after === (before ?? "")
-        ? "unchanged"
-        : use === "never"
-          ? "removed"
-          : hasInstructions(before)
-            ? "updated"
-            : "added";
+    let change: Change["change"] = "unchanged";
+    if (after !== (before ?? "")) {
+      change = !isWanted ? "removed" : hasInstructions(before) ? "updated" : "added";
+    }
     changes.push({ path, agents, change, before, after });
   }
-  for (const { path, change, after } of changes) {
-    if (change !== "unchanged") yield* writeText(path, after);
-  }
-  return changes.map(({ path, agents, change }): Change => ({ path, agents, change }));
+  return changes;
 });
 
-export const hasInstructions = (text: string | null) => text?.includes(START) ?? false;
+/** Writes what somebody agreed to: all of it, or nothing if a file is different by now. */
+export const writeInstructions = Effect.fn("writeInstructions")(function* (
+  planned: readonly PlannedChange[],
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const changes = planned
+    .filter(({ change }) => change !== "unchanged")
+    .map((change) => ({ ...change, partial: `${change.path}.${randomUUID()}.partial` }));
 
-/** Puts the text between the two marks, or removes them with it. Null if the marks do not match. */
+  yield* Effect.gen(function* () {
+    for (const { path, partial, after } of changes) {
+      const mode = (yield* orNull(fs.stat(path)))?.mode;
+      const kept = mode === undefined ? undefined : mode & 0o777;
+      yield* fs.writeFileString(partial, after, {
+        flag: "wx",
+        ...(kept !== undefined && { mode: kept }),
+      });
+      if (kept !== undefined) yield* fs.chmod(partial, kept);
+    }
+    for (const { path, before } of changes) {
+      if ((yield* readFile(path)).text !== before) {
+        return yield* invalidInput(`${path} was changed in the meantime. Try again`);
+      }
+    }
+    for (const { path, partial } of changes) yield* fs.rename(partial, path);
+  }).pipe(
+    Effect.ensuring(
+      Effect.forEach(changes, ({ partial }) => Effect.ignore(fs.remove(partial, { force: true }))),
+    ),
+  );
+  return planned.map(({ path, agents, change }): Change => ({ path, agents, change }));
+}, Effect.uninterruptible);
+
+/** Where the mark is a line of its own. In a sentence it is only mentioned. */
+const findMarks = (text: string, mark: string) =>
+  [...text.matchAll(new RegExp(`(?<=^\\uFEFF?|\\n)${mark}(?=\\r?\\n|$)`, "g"))].map(
+    ({ index }) => index,
+  );
+
+export const hasInstructions = (text: string | null) => findMarks(text ?? "", START).length > 0;
+
+/**
+ * Puts the text between the two marks, or removes them with it. Everything else stays as it is.
+ * Null if the marks do not match.
+ */
 export function replaceBlock(text: string, instructions: string | null): string | null {
-  const start = text.indexOf(START);
-  const end = text.indexOf(END);
-  const isUnique = start === text.lastIndexOf(START) && end === text.lastIndexOf(END);
-  if (!isUnique || (start === -1) !== (end === -1) || end < start) return null;
-
+  const [start, ...otherStarts] = findMarks(text, START);
+  const [end, ...otherEnds] = findMarks(text, END);
   const newline = text.includes("\r\n") ? "\r\n" : "\n";
   const block = [START, instructions, END].join(newline);
-  if (start === -1) {
+
+  if (start === undefined && end === undefined) {
     if (instructions === null) return text;
-    const before = text.trimEnd();
-    return `${before && before + newline + newline}${block}${newline}`;
+    const isEmpty = text === "" || text === "\uFEFF";
+    const gap = isEmpty ? "" : text.endsWith("\n") ? newline : newline + newline;
+    return text + gap + block + newline;
   }
+  if (start === undefined || end === undefined || end < start) return null;
+  if (otherStarts.length + otherEnds.length > 0) return null;
+
+  const before = text.slice(0, start);
   const rest = text.slice(end + END.length);
-  if (instructions !== null) return text.slice(0, start) + block + rest;
-  const before = text.slice(0, start).trimEnd();
-  return `${before && before + newline}${before ? rest.replace(/^\r?\n/, "") : rest.trimStart()}`;
+  if (instructions !== null) return before + block + rest;
+  // With the end of its last line, and the empty line that was put before it.
+  return before.replace(/(?<=\n)\r?\n$/, "") + rest.replace(/^\r?\n/, "");
 }
 
 // ── The answer ───────────────────────────────────────────────────────────────────────────────

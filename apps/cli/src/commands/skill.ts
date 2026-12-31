@@ -12,6 +12,7 @@ import {
   hasInstructions,
   INSTRUCTIONS,
   type InstructionFile,
+  planInstructions,
   saveAnswer,
   type Use,
   writeInstructions,
@@ -36,7 +37,8 @@ export const installSkillCommand = Effect.fn("skill install")(function* (options
   const text = skills.map(({ path, before }) => `${MESSAGES[before]} ${path}`).join("\n");
   yield* printResult(options.json, { ok: true, skills }, text);
   if (options.json || dir !== undefined || (yield* hasAnswered())) return;
-  const files = yield* findInstructionFiles();
+  // The skill is installed, so a file that nobody can read is no reason to fail.
+  const files = yield* findInstructionFiles().pipe(Effect.catch(() => Effect.succeed([])));
   if (files.length === 0 || files.some((file) => hasInstructions(file.text))) return;
   if (canAsk()) return yield* printChanges(false, yield* ask(files));
   yield* progress(
@@ -55,7 +57,9 @@ export const defaultUseCommand = Effect.fn("skill default")(function* (options: 
   }
   const files = yield* findInstructionFiles();
   if (files.length === 0) return yield* invalidInput("Found neither Claude Code nor Codex");
-  yield* printChanges(json, use === undefined ? yield* ask(files) : yield* apply(files, use));
+  const result =
+    use === undefined ? yield* ask(files) : yield* apply(yield* planInstructions(files, use), use);
+  yield* printChanges(json, result);
 });
 
 /** Never fails, because an unreadable skill must not stop the command the user asked for. */
@@ -67,32 +71,44 @@ export const warnAboutOldSkill = Effect.fn("warnAboutOldSkill")(function* () {
 
 // ── Asking ───────────────────────────────────────────────────────────────────────────────────
 
-/** An agent or a script would wait for an answer forever. */
-const canAsk = () => process.stdin.isTTY && process.stdout.isTTY && !process.env.CI;
+/** What agents set for the commands they run. Some of them give a command a terminal. */
+const AGENTS = ["AI_AGENT", "CLAUDECODE", "CODEX_THREAD_ID", "CURSOR_AGENT", "GEMINI_CLI"];
 
-/** Shows everything that would change before anything does. Null if nobody answered. */
+/** An agent or a script might wait for an answer forever, and must not give it either. */
+const canAsk = () =>
+  process.stdin.isTTY &&
+  process.stdout.isTTY &&
+  !["CI", ...AGENTS].some((name) => process.env[name]);
+
+/** Shows everything that would change before anything does. Null if nobody agreed. */
 const ask = Effect.fn("ask")(
   function* (files: readonly InstructionFile[]) {
-    yield* progress(`
+    const isInUse = files.some((file) => hasInstructions(file.text));
+    const suggested = yield* planInstructions(files, "always");
+    yield* show(`
 Agents use KeepStuff when you name it. It can also be what they use by default,
-in place of artifacts or Sites.
+in place of artifacts or Sites. For that, it needs a text in the instructions that
+they read in every project.
 
-${describe(files, "always")}
+${describe(suggested, "always")}
 `);
     const answer = yield* Prompt.run(
       Prompt.Select({
         message: "Use KeepStuff every time you ask for a page or a link?",
         choices: [
-          { title: "Yes", value: "yes" },
+          { title: "Yes, change these files", value: "yes" },
           { title: "Let me choose", value: "choose" },
-          {
-            title: files.some((file) => hasInstructions(file.text)) ? "No, remove it" : "No",
-            value: "no",
-          },
+          // Whoever only presses Enter has not agreed to anything.
+          isInUse
+            ? { title: "Leave everything as it is", value: "leave", selected: true }
+            : { title: "No, change nothing", value: "never", selected: true },
+          ...(isInUse ? [{ title: "No, remove the text", value: "never" }] : []),
         ],
       }),
     );
-    if (answer !== "choose") return yield* apply(files, answer === "yes" ? "always" : "never");
+    if (answer === "leave") return null;
+    if (answer === "yes") return yield* apply(suggested, "always");
+    if (answer === "never") return yield* apply(yield* planInstructions(files, "never"), "never");
 
     const use = yield* Prompt.run(
       Prompt.Select<"always" | "sharing">({
@@ -103,36 +119,57 @@ ${describe(files, "always")}
         ],
       }),
     );
-    const chosen = yield* Prompt.run(
-      Prompt.MultiSelect({
-        message: "Which files? Space selects, Enter continues",
-        choices: files.map((file) => ({ title: label(file), value: file, selected: true })),
-        min: 1,
-      }),
+    const possible = files.filter((file) => !file.isCovered);
+    const chosen =
+      possible.length === 1
+        ? possible
+        : yield* Prompt.run(
+            Prompt.MultiSelect({
+              message: "Which files? Space selects, Enter continues",
+              choices: possible.map((file) => ({
+                title: label(file),
+                value: file,
+                selected: !isInUse || hasInstructions(file.text),
+              })),
+              min: 1,
+            }),
+          );
+    const planned = yield* planInstructions(files, use, chosen);
+    yield* show(`\n${describe(planned, use)}\n`);
+    const isSure = yield* Prompt.run(
+      Prompt.Confirm({ message: "Change these files?", initial: true }),
     );
-    yield* progress(`\n${describe(chosen, use)}\n`);
-    const isSure = yield* Prompt.run(Prompt.Confirm({ message: "Add this?", initial: true }));
-    return isSure ? yield* apply(files, use, chosen) : null;
+    return isSure ? yield* apply(planned, use) : null;
   },
   Effect.catchTag("QuitError", () => Effect.succeed(null)),
 );
 
-/** What was not chosen loses the text, if it had any. */
-const apply = Effect.fn("apply")(function* (
-  files: readonly InstructionFile[],
-  use: Use,
-  chosen = files,
-) {
-  const changes = yield* writeInstructions(
-    files.map((file) => ({ ...file, use: chosen.includes(file) ? use : "never" })),
-  );
-  yield* saveAnswer(use);
-  return { use, files: changes };
-});
+/** Where the questions are, so that nobody sees one without what it is about. */
+const show = (text: string) => printResult(false, null, text);
 
-const describe = (files: readonly InstructionFile[], use: "always" | "sharing") =>
-  `This text would be in
-${files.map((file) => `  ${label(file)}${file.text === null ? ", a new file" : ""}`).join("\n")}
+const apply = Effect.fn("apply")(function* (planned: Planned, use: Use) {
+  const files = yield* writeInstructions(planned);
+  yield* saveAnswer(use);
+  return { use, files };
+});
+type Planned = Parameters<typeof writeInstructions>[0];
+
+const PLANS = {
+  added: "Add to",
+  updated: "Replace in",
+  removed: "Remove from",
+  unchanged: "Leave",
+};
+
+const describe = (planned: Planned, use: "always" | "sharing") =>
+  `${planned
+    .map((file) => {
+      const isNew = file.change === "added" && file.before === null;
+      return `  ${PLANS[file.change]} ${label(file)}${isNew ? " (a new file)" : ""}`;
+    })
+    .join("\n")}
+
+The text:
 
 ${wrap(INSTRUCTIONS[use])}`;
 
@@ -143,11 +180,10 @@ const shorten = (path: string) =>
 const wrap = (text: string) =>
   text.replace(/(.{1,76})(?: |$)/g, (_, line: string) => `  ${line}\n`).trimEnd();
 
-const CHANGES = {
+const DONE = {
   added: "Added to",
   updated: "Updated in",
   removed: "Removed from",
-  unchanged: "Nothing to change in",
 };
 
 const printChanges = Effect.fn("printChanges")(function* (
@@ -155,7 +191,15 @@ const printChanges = Effect.fn("printChanges")(function* (
   result: { use: Use; files: Change[] } | null,
 ) {
   if (result === null) return yield* progress("\nNothing was changed.");
-  const lines = result.files.map((file) => `${CHANGES[file.change]} ${label(file)}`);
-  const next = 'New conversations follow this. Change it with "keepstuff skill default".';
-  yield* printResult(json, { ok: true, ...result }, [...lines, next].join("\n"));
+  const lines = result.files.flatMap((file) =>
+    file.change === "unchanged" ? [] : `${DONE[file.change]} ${label(file)}`,
+  );
+  const text = lines.length
+    ? [...lines, "New conversations follow this."].join("\n")
+    : "Nothing was changed.";
+  yield* printResult(
+    json,
+    { ok: true, ...result },
+    `${text} To decide again, run "keepstuff skill default".`,
+  );
 });

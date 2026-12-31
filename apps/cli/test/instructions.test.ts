@@ -3,6 +3,7 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   realpath,
   stat,
@@ -13,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { INSTRUCTIONS, readImports, replaceBlock, type Use } from "../src/instructions.ts";
-import { findInstructionFiles, writeInstructions } from "./promised.ts";
+import { findInstructionFiles, planInstructions, writeInstructions } from "./promised.ts";
 
 const OWN = "# Mine\n\nBe brief.\n";
 
@@ -23,8 +24,9 @@ describe("the instructions of the agents", () => {
   let codex: string;
   const read = (path: string) => readFile(path, "utf8");
   const use = async (use: Use) => {
-    const files = await findInstructionFiles();
-    const changes = await writeInstructions(files.map((file) => ({ ...file, use })));
+    const changes = await writeInstructions(
+      await planInstructions(await findInstructionFiles(), use),
+    );
     return changes.map(({ path, agents, change }) => [path, agents.join("+"), change]);
   };
 
@@ -127,6 +129,50 @@ describe("the instructions of the agents", () => {
     expect(await read(claude)).toBe(OWN);
   });
 
+  it("go into the chosen files only, and leave the others", async () => {
+    await use("always");
+    const files = await findInstructionFiles();
+    const plan = await planInstructions(files, "sharing", files.slice(1));
+    expect(plan.map(({ change }) => change)).toEqual(["removed", "updated"]);
+  });
+
+  it("are not left behind where a later import makes them needless", async () => {
+    await use("always");
+    await writeFile(claude, `@../.codex/AGENTS.md\n\n${await read(claude)}`);
+    expect(await use("always")).toEqual([
+      [codex, "Claude Code+Codex", "unchanged"],
+      [claude, "Claude Code", "removed"],
+    ]);
+    expect(await read(claude)).toBe("@../.codex/AGENTS.md\n");
+  });
+
+  it("never replace what somebody wrote while the question was open", async () => {
+    await writeFile(claude, OWN);
+    await writeFile(codex, OWN);
+    const plan = await planInstructions(await findInstructionFiles(), "always");
+    await writeFile(codex, "Newer\n");
+    await expect(writeInstructions(plan)).rejects.toThrow("was changed in the meantime");
+    expect([await read(claude), await read(codex)]).toEqual([OWN, "Newer\n"]);
+    expect(await readdir(join(home, ".claude"))).toEqual(["CLAUDE.md"]);
+  });
+
+  it("change nothing if one folder cannot be written to", async () => {
+    await writeFile(claude, OWN);
+    await writeFile(codex, OWN);
+    await chmod(join(home, ".codex"), 0o500);
+    await expect(use("always")).rejects.toThrow();
+    await chmod(join(home, ".codex"), 0o700);
+    expect(await read(claude)).toBe(OWN);
+    expect(await readdir(join(home, ".claude"))).toEqual(["CLAUDE.md"]);
+  });
+
+  it("do not go into a file that is not UTF-8", async () => {
+    const text = Buffer.from("\uFEFFMine", "utf16le");
+    await writeFile(claude, text);
+    await expect(use("always")).rejects.toThrow("is not UTF-8");
+    expect(await readFile(claude)).toEqual(text);
+  });
+
   it("do not follow a link to nothing", async () => {
     await symlink(join(home, "gone.md"), claude);
     await expect(use("always")).rejects.toThrow("does not exist");
@@ -156,4 +202,21 @@ it("replaces only its own part", () => {
   expect(replaceBlock(more, "New")).toBe(more.replace("Text", "New"));
   expect(replaceBlock(more, null)).toBe("Before\r\n\r\nAfter\r\n");
   expect(replaceBlock(added + added, "New")).toBeNull();
+});
+
+it.each([
+  "Mine\n",
+  "Mine  \n\n\n",
+  "\uFEFFMine\n",
+  "\uFEFF",
+  "Mine\r\n",
+  "",
+  "Mentions <!-- keepstuff:start --> in a sentence\n",
+])("leaves nothing behind in %j", (text) => {
+  expect(replaceBlock(replaceBlock(text, "Text") ?? "", null)).toBe(text);
+});
+
+it("keeps the spaces of what follows", () => {
+  const added = replaceBlock("", "Text");
+  expect(replaceBlock(`${added}    code\n`, null)).toBe("    code\n");
 });

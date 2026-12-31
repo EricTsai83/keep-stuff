@@ -162,7 +162,7 @@ npm install --global keepstuff@latest && keepstuff skill install
 - 有 `~/.claude` 就裝到 `~/.claude/skills`，有 `~/.codex` 就裝到 `~/.agents/skills`。後者也有其他 Agent 會讀。
 - 用 `--dir` 裝過的資料夾記在 `~/.config/keepstuff/skills.json`，之後不帶 `--dir` 執行也會一起更新。不想再更新就刪除裡面的 `keepstuff` 資料夾。
 - 第一次安裝後會問要不要把 KeepStuff 設為預設。只有 Skill 時，使用者沒說「KeepStuff」，Agent 常改用自己內建的 artifact 或 Sites。同意後，CLI 在 `~/.claude/CLAUDE.md` 與 `~/.codex/AGENTS.md` 加上一段說明，所有專案都有效。沒有同意就不會更改，回答過也不會再問。
-- 要改變決定就執行 `keepstuff skill default`，或加上 `--use always`、`--use sharing`（只用於要給別人看的內容）或 `--use never`（移除）。Agent 與 CI 執行 `skill install` 時不會被問，也不會更改這些檔案。
+- 要改變決定就執行 `keepstuff skill default`，或加上 `--use always`、`--use sharing`（只用於要給別人看的內容）或 `--use never`（移除）。CI、沒有終端機的程式，以及 CLI 認得的 Agent（例如 Claude Code 與 Codex）執行 `skill install` 時不會被問，也不會更改這些檔案。
 - 任何一處的 Skill 過期時，CLI 會在 stderr 提醒。
 - 安裝的 Skill 由 CLI 管理，更新時直接取代。要修改就改 `skills/keepstuff`，不要改安裝後的檔案。
 - 開發 Skill 時可以把 `skills/keepstuff` 連結到 skills 資料夾，修改立即生效。CLI 不會改動連結。

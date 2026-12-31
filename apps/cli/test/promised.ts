@@ -64,6 +64,8 @@ export const installSkills = (text: string, folder?: string) =>
 export const hasOutdatedSkill = (text: string) => run(skill.hasOutdatedSkill(text));
 
 export const findInstructionFiles = () => run(instructions.findInstructionFiles());
+export const planInstructions = (...args: Parameters<typeof instructions.planInstructions>) =>
+  run(instructions.planInstructions(...args));
 export const writeInstructions = (...args: Parameters<typeof instructions.writeInstructions>) =>
   run(instructions.writeInstructions(...args));
 

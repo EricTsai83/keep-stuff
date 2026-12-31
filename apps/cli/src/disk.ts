@@ -53,21 +53,18 @@ export const refuseLink = Effect.fn("refuseLink")(function* (path: string) {
 /**
  * Replaces the file in one step, so that nobody ever reads half of it. The folder may be from
  * somebody else, so nothing that is there already is written to: it could be a link to any file.
- * Without a mode, a file that is there keeps the one it has.
  */
-export const writeText = Effect.fn("writeText")(function* (
+export const writeJson = Effect.fn("writeJson")(function* (
   path: string,
-  text: string,
+  value: unknown,
   mode?: number,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const partial = `${path}.partial`;
-  const kept = mode ?? (yield* orNull(fs.stat(path)))?.mode;
   yield* fs.remove(partial, { force: true });
-  yield* fs.writeFileString(partial, text, { flag: "wx", ...(mode && { mode }) });
-  if (kept !== undefined) yield* fs.chmod(partial, kept & 0o777);
+  yield* fs.writeFileString(partial, `${JSON.stringify(value, null, 2)}\n`, {
+    flag: "wx",
+    ...(mode && { mode }),
+  });
   yield* fs.rename(partial, path);
 }, Effect.uninterruptible);
-
-export const writeJson = (path: string, value: unknown, mode?: number) =>
-  writeText(path, `${JSON.stringify(value, null, 2)}\n`, mode);
