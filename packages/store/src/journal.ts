@@ -135,6 +135,7 @@ export type VersionRow = {
   fingerprint: string;
   published_at: string;
   published_by: string;
+  is_restored: number;
 };
 export type SharingRow = {
   id: string;
@@ -192,7 +193,7 @@ export const journalVersion = Effect.fn("journalVersion")(function* (
   // Read at once. If D1 goes back in time and uses the number again, the files are of another one.
   const [versions, files] = yield* batch([
     [
-      `SELECT title, summary, tags, fingerprint, published_at, published_by
+      `SELECT title, summary, tags, fingerprint, published_at, published_by, is_restored
        FROM versions WHERE item_id = ?1 AND version = ?2`,
       itemId,
       version,
@@ -219,6 +220,7 @@ export const journalVersion = Effect.fn("journalVersion")(function* (
     fingerprint: row.fingerprint,
     publishedAt: row.published_at,
     publishedBy: row.published_by,
+    ...(row.is_restored === 1 && { isRestored: true }),
     files: ((files ?? []) as (FileRow & { r2_key: string })[]).map((file) => ({
       ...toStoredFile(file),
       r2Key: file.r2_key,
@@ -390,6 +392,19 @@ export const CHANGED_TAGS = `
   FROM items i JOIN versions v ON v.item_id = i.id AND v.version = i.latest_version
   WHERE i.id = ?1 AND i.tags_version = i.latest_version AND i.deleted_at IS NULL`;
 
+/** The record is null if there is none, or none that makes sense. */
+export const findTagsRecord = Effect.fn("findTagsRecord")(function* (itemId: string) {
+  const existing = yield* inBucket((bucket) => bucket.get(keyOfTags(itemId)));
+  const record = existing && (yield* parseRecord(existing));
+  return { existing, stored: record?.type === "tags" ? record : null };
+});
+
+/** One of the same version that has other content is about another history, and does not count. */
+export const isLaterChange = (a: TagsRecord, b: TagsRecord) =>
+  a.version === b.version
+    ? a.fingerprint === b.fingerprint && a.changedAt > b.changedAt
+    : a.version > b.version;
+
 /**
  * Writes the current tags, in place of the ones before. Not before the version that they belong to,
  * because without it they would mean nothing, and the ones before would be lost. If the journal has
@@ -401,18 +416,15 @@ export const journalTags = Effect.fn("journalTags")(function* (itemId: string) {
     itemId,
   );
   if (!row) return;
-  if (!row.journaled_at) {
-    return yield* new StoreFault({ message: "The version of the tags is not in the journal yet" });
+  // D1 may count on a record that R2 has lost since.
+  const versionKey = keyOfListed("versions", itemId, row.version);
+  if (!row.journaled_at || !(yield* inBucket((bucket) => bucket.head(versionKey)))) {
+    return yield* new StoreFault({ message: `${versionKey} has to be written first` });
   }
   const record = recordOf.tags(row);
   const key = journalKey(record);
-  const existing = yield* inBucket((bucket) => bucket.get(key));
-  const stored = existing && (yield* parseRecord(existing));
-  const isLater =
-    stored?.type === "tags" &&
-    (stored.version > record.version ||
-      (stored.fingerprint === record.fingerprint && stored.changedAt > record.changedAt));
-  if (isLater) {
+  const { existing, stored } = yield* findTagsRecord(itemId);
+  if (stored && isLaterChange(stored, record)) {
     return yield* new StoreFault({ message: `${key} is later than the tags in the database` });
   }
   const unchanged = existing ? { etagMatches: existing.etag } : IF_ABSENT;

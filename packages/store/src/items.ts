@@ -90,10 +90,10 @@ const ITEMS = `
            AND NOT EXISTS (
              SELECT 1 FROM versions later
              WHERE later.item_id = i.id AND later.published_at >= d.updated_at
-               AND (later.fingerprint = d.fingerprint OR NOT EXISTS (
+               AND (later.fingerprint = d.fingerprint OR (later.is_restored = 0 AND NOT EXISTS (
                  SELECT 1 FROM versions earlier
                  WHERE earlier.item_id = i.id AND earlier.version < later.version
-                   AND earlier.fingerprint = later.fingerprint))
+                   AND earlier.fingerprint = later.fingerprint)))
            ) AS has_unpublished_changes
   FROM items i
   LEFT JOIN versions v ON v.item_id = i.id AND v.version = i.latest_version

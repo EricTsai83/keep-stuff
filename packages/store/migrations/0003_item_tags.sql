@@ -8,6 +8,9 @@ ALTER TABLE items ADD COLUMN tags_journaled_at TEXT;
 CREATE INDEX items_tags_pending ON items(id)
 WHERE tags_changed_at IS NOT tags_journaled_at AND deleted_at IS NULL;
 
+-- An old version that was published again. It says nothing about the draft.
+ALTER TABLE versions ADD COLUMN is_restored INTEGER NOT NULL DEFAULT 0;
+
 -- Whether publishing the draft changes the tags of the item. Otherwise it leaves them as they are
 -- by then, also if they were changed since the draft was saved.
 ALTER TABLE drafts ADD COLUMN changes_tags INTEGER NOT NULL DEFAULT 1;

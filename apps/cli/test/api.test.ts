@@ -350,12 +350,15 @@ it("downloads the latest version with the tags that the page has now", async () 
 
 it("tells the server whether the tags were chosen", async () => {
   const sent: unknown[] = [];
+  let draft: DraftDetail | null = null;
   const { api } = await serveRoutes({
     "GET /items/a": () => ({
       ...{ id: "a", title: "A", versions: [] },
       latestVersion: 1,
       tags: ["old"],
+      ...(draft && { draftRevision: 1, hasUnpublishedChanges: true }),
     }),
+    "GET /items/a/draft": () => draft,
     "POST /blobs/missing": () => ({ missing: [] }),
     "PUT /items/a/draft": (_, body) => {
       sent.push(JSON.parse(body));
@@ -374,6 +377,13 @@ it("tells the server whether the tags were chosen", async () => {
     const publish = publishCommand(api, folder, { ...options, expectedVersion: 1 });
     await expect(publish).rejects.toMatchObject({ code: "VERSION_CONFLICT" });
   }
+  // Those of a draft that is still open stay chosen.
+  draft = { ...(await draftOf("a", 1, "a")), tags: ["mine"], changesTags: true };
+  await saveCommand(api, folder, { id: "a", json: true, expectedRevision: 1 });
+  expect(sent.pop()).toMatchObject({ changesTags: true, content: { tags: ["mine"] } });
+  draft = { ...draft, changesTags: false };
+  await saveCommand(api, folder, { id: "a", json: true, expectedRevision: 1 });
+  expect(sent.pop()).toMatchObject({ changesTags: false });
   const kept = { changesTags: false, content: { tags: ["old"] } };
   const chosen = { changesTags: true, content: { tags: ["new"] } };
   expect(sent).toMatchObject([kept, kept, chosen, chosen]);

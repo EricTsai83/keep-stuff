@@ -9,15 +9,7 @@ import {
 import * as Effect from "effect/Effect";
 import { batch, first, type Statement } from "./database.ts";
 import { assertFilesReady, type FileRow, fileRows, filesParameter, toStoredFile } from "./files.ts";
-import {
-  type Actor,
-  explainFailure,
-  findItemState,
-  getItemState,
-  LATEST_TAGS,
-  now,
-  tagsOfItem,
-} from "./state.ts";
+import { type Actor, explainFailure, findItemState, getItemState, now } from "./state.ts";
 
 type DraftRow = {
   revision: number;
@@ -29,16 +21,13 @@ type DraftRow = {
   updated_at: string;
   updated_by: string;
   changes_tags: number;
-  keeps_other_tags: number;
 };
-/** Null while nothing is published. */
-const TAGS_OF_ITEM = `(SELECT ${tagsOfItem(LATEST_TAGS)} FROM items i WHERE i.id = ?1)`;
 
 /** Replaces the draft, unless someone else saved since the caller last read it. */
 export const saveDraft = Effect.fn("saveDraft")(function* (
   actor: Actor,
   itemId: string,
-  { expectedRevision, baseVersion, content, savedAt, changesTags }: SaveDraftInput,
+  { expectedRevision, baseVersion, content, savedAt, changesTags = true }: SaveDraftInput,
   /** Saves nothing once the item has another latest version. */
   onlyAtVersion: number | null = null,
 ) {
@@ -53,13 +42,14 @@ export const saveDraft = Effect.fn("saveDraft")(function* (
       // An import may bring the same content from another time, which can mean something else.
       if (
         draft?.fingerprint === contentFingerprint &&
-        !(changesTags && draft.keeps_other_tags) &&
+        changesTags === (draft.changes_tags === 1) &&
         (savedAt === undefined || savedAt === draft.updated_at)
       ) {
         return { revision: draft.revision, updatedAt: draft.updated_at };
       }
     }
-    if (current !== expectedRevision) {
+    const isMoved = onlyAtVersion !== null && item?.latest_version !== onlyAtVersion;
+    if (current !== expectedRevision || isMoved) {
       return yield* new DraftConflict({
         message: "The draft was saved by someone else",
         details: { currentRevision: current },
@@ -77,23 +67,15 @@ export const saveDraft = Effect.fn("saveDraft")(function* (
   return yield* batch([
     insertItem(actor, itemId, updatedAt),
     ["DELETE FROM draft_files WHERE item_id = ?1", itemId],
-    // The subquery is NULL when the revision is stale, which fails NOT NULL and rolls back. The CLI
-    // repeats the tags of the draft before, so those alone do not mean that the author wants them.
+    ["DELETE FROM drafts WHERE item_id = ?1", itemId],
+    // The subquery is NULL when the revision is stale, which fails NOT NULL and rolls back.
     [
       `INSERT INTO drafts (item_id, workspace_id, revision, base_version, title, summary, tags,
                            fingerprint, updated_by, updated_at, changes_tags)
        VALUES (?1, (SELECT workspace_id FROM items
                     WHERE id = ?1 AND workspace_id = ?2 AND deleted_at IS NULL
                       AND draft_revision = ?3 AND (?12 IS NULL OR latest_version = ?12)),
-               ?3 + 1, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
-               ?11 IS NOT 0 AND ?7 IS NOT ${TAGS_OF_ITEM})
-       ON CONFLICT (item_id) DO UPDATE SET
-         workspace_id = excluded.workspace_id, revision = excluded.revision,
-         base_version = excluded.base_version, title = excluded.title, summary = excluded.summary,
-         tags = excluded.tags, fingerprint = excluded.fingerprint,
-         updated_by = excluded.updated_by, updated_at = excluded.updated_at,
-         changes_tags = excluded.tags IS NOT ${TAGS_OF_ITEM}
-                        AND (?11 IS 1 OR changes_tags OR tags <> excluded.tags)`,
+               ?3 + 1, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`,
       itemId,
       actor.workspaceId,
       expectedRevision,
@@ -104,7 +86,7 @@ export const saveDraft = Effect.fn("saveDraft")(function* (
       contentFingerprint,
       actor.name,
       updatedAt,
-      changesTags === undefined ? null : Number(changesTags),
+      Number(changesTags),
       onlyAtVersion,
     ],
     [
@@ -134,7 +116,7 @@ export const insertItem = (actor: Actor, itemId: string, at: string): Statement 
 
 const selectDraft = (itemId: string): Statement => [
   `SELECT revision, base_version, title, summary, tags, fingerprint, updated_at, updated_by,
-          changes_tags, changes_tags = 0 AND tags IS NOT ${TAGS_OF_ITEM} AS keeps_other_tags
+          changes_tags
    FROM drafts WHERE item_id = ?1`,
   itemId,
 ];
@@ -182,7 +164,8 @@ export const getDraftContent = Effect.fn("getDraftContent")(function* (
       details: { currentRevision: draft.revision },
     });
   }
-  const { title, summary, tags } = draft;
+  const { title, summary, tags, changesTags } = draft;
   const files = draft.files.map(({ kind, path, sha256 }) => ({ kind, path, sha256 }));
-  return { title, summary, tags, files } satisfies VersionContent;
+  const content: VersionContent = { title, summary, tags, files };
+  return { content, changesTags };
 });

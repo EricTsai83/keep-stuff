@@ -25,7 +25,9 @@ import {
   applyRevocations,
   confirmWithdrawals,
   findLastSharing,
+  findTagsRecord,
   findVersionRecord,
+  isLaterChange,
   isRecordName,
   JOURNAL,
   journalDeletion,
@@ -41,7 +43,7 @@ import {
 } from "./journal.ts";
 import { finishRebuild, startRebuild } from "./maintenance.ts";
 import { setSharing } from "./sharing.ts";
-import { type Actor, findItemState, now, settleDraftTags } from "./state.ts";
+import { type Actor, findItemState, now } from "./state.ts";
 import { confirmRebuild, rebuildBatch } from "./system-state.ts";
 
 /**
@@ -324,7 +326,11 @@ const importVersion = Effect.fn("importVersion")(function* (actor: Actor, record
 /** What D1 has may be later, or belong to another version. Then it stays. */
 const importTags = Effect.fn("importTags")(function* (actor: Actor, record: TagsRecord) {
   yield* withdrawForImport(actor, record.itemId);
-  yield* replayTags(record, "backup");
+  // If D1 was lost, the journal may know a later change than the backup, or even a later version. A
+  // rebuild brings that one back with its tags.
+  const { stored } = yield* findTagsRecord(record.itemId);
+  if (stored && stored.version > record.version) return;
+  yield* replayTags(stored && isLaterChange(stored, record) ? stored : record, "backup");
   yield* journalTags(record.itemId);
 });
 
@@ -413,8 +419,8 @@ const replayVersion = Effect.fn("replayVersion")(function* (
     ],
     [
       `INSERT INTO versions (item_id, version, workspace_id, title, summary, tags, fingerprint,
-                             published_by, published_at, journaled_at)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
+                             published_by, published_at, journaled_at, is_restored)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?12
        FROM items WHERE id = ?1 AND has_conflict = 0
          AND (deleted_at IS NULL OR (?11 AND purged_at IS NULL))
        ON CONFLICT (item_id, version) DO NOTHING`,
@@ -429,6 +435,7 @@ const replayVersion = Effect.fn("replayVersion")(function* (
       record.publishedAt,
       origin === "backup" ? null : restoredAt,
       origin === "backup" ? 0 : 1,
+      record.isRestored ? 1 : 0,
     ],
     [
       `UPDATE items SET has_conflict = 1
@@ -468,7 +475,6 @@ const replayVersion = Effect.fn("replayVersion")(function* (
       ...identity,
       record.publishedAt,
     ],
-    settleDraftTags(itemId),
     [
       `SELECT i.deleted_at, v.fingerprint, v.journaled_at FROM items i
        LEFT JOIN versions v ON v.item_id = i.id AND v.version = ?2 WHERE i.id = ?1`,
@@ -500,7 +506,6 @@ const replayTags = (record: TagsRecord, origin: Origin) =>
       record.changedAt,
       origin === "backup" ? null : record.changedAt,
     ],
-    settleDraftTags(record.itemId),
   ]);
 
 /** The item was made private, and the journal does not know that yet. */

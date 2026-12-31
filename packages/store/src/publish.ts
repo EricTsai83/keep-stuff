@@ -3,26 +3,26 @@ import {
   type ExpectedSharing,
   fingerprint,
   type PublishInput,
+  Unavailable,
   VersionConflict,
   type VersionContent,
 } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
-import { batch, first, type Statement } from "./database.ts";
+import { batch, first } from "./database.ts";
 import { getDraftContent, insertItem } from "./drafts.ts";
 import { assertFilesReady, fileRows, filesParameter } from "./files.ts";
 import { getVersion } from "./items.ts";
-import { journalTags, journalVersion, tryJournal } from "./journal.ts";
+import { journalVersion, tryJournal } from "./journal.ts";
 import {
   type Actor,
   explainFailure,
   findItemState,
+  findTags,
   getItemState,
   isAsSeen,
   LATEST_TAGS,
-  laterChange,
   now,
   overtaken,
-  settleDraftTags,
   tagsOfItem,
 } from "./state.ts";
 
@@ -39,14 +39,14 @@ export const publishVersion = Effect.fn("publishVersion")(function* (
 ) {
   if ("content" in input) {
     return yield* publishContent(actor, itemId, input.expectedVersion, input.content, {
-      keepsTags: input.changesTags === false ? "TRUE" : null,
+      keepsTags: input.changesTags === false,
     });
   }
   const { draftRevision, expectedVersion } = input;
-  const content = yield* getDraftContent(actor, itemId, draftRevision);
+  const { content, changesTags } = yield* getDraftContent(actor, itemId, draftRevision);
   return yield* publishContent(actor, itemId, expectedVersion, content, {
     draftRevision,
-    keepsTags: "EXISTS (SELECT 1 FROM drafts WHERE item_id = ?1 AND changes_tags = 0)",
+    keepsTags: !changesTags,
   });
 });
 
@@ -63,47 +63,56 @@ export const restoreVersion = Effect.fn("restoreVersion")(function* (
   const content = { title, summary, tags, files };
   return yield* publishContent(actor, itemId, expectedVersion, content, {
     expectedSharing,
-    keepsTags: "TRUE",
+    keepsTags: true,
+    isRestored: true,
   });
 });
 
 type PublishOptions = {
   draftRevision?: number | null;
   expectedSharing?: ExpectedSharing | null;
-  /** SQL that tells whether the item keeps its tags, whatever the content says. */
-  keepsTags?: string | null;
+  /** The new version takes the tags that the item has by now, whatever the content says. */
+  keepsTags?: boolean;
+  isRestored?: boolean;
 };
 
-/**
- * Keeps the tags of an item, if those of its new version are others. The version itself stays what
- * the author has reviewed. Comes before the item gets its new version number.
- */
-const keepTags = (itemId: string, version: number, at: string, condition: string): Statement => [
-  `UPDATE items AS i SET tags = ${tagsOfItem(LATEST_TAGS)}, tags_version = ?2,
-                         tags_changed_at = ${laterChange("?3")}
-   WHERE i.id = ?1 AND ${condition}
-     AND ${tagsOfItem(LATEST_TAGS)} <> (SELECT tags FROM versions WHERE item_id = ?1 AND version = ?2)`,
-  itemId,
-  version,
-  at,
-];
+const publishContent = (...input: Parameters<typeof tryPublish>) =>
+  Effect.retry(tryPublish(...input), {
+    times: 3,
+    while: (error) => error._tag === "UNAVAILABLE",
+  });
 
-const publishContent = Effect.fn("publishContent")(function* (
+/** Fails with UNAVAILABLE if the tags it was to keep were changed at the same time. */
+const tryPublish = Effect.fn("publishContent")(function* (
   actor: Actor,
   itemId: string,
   expectedVersion: number,
-  content: VersionContent,
-  { draftRevision = null, expectedSharing = null, keepsTags = null }: PublishOptions = {},
+  submitted: VersionContent,
+  {
+    draftRevision = null,
+    expectedSharing = null,
+    keepsTags = false,
+    isRestored = false,
+  }: PublishOptions = {},
 ) {
   const version = expectedVersion + 1;
+  const kept = keepsTags ? yield* findTags(itemId) : null;
+  const withTags = (tags: string): VersionContent => ({ ...submitted, tags: JSON.parse(tags) });
+  const content = kept === null ? submitted : withTags(kept);
   const contentFingerprint = yield* fingerprint(content);
 
   /** Succeeds with the earlier result of a retry, and fails when the publish cannot go ahead. */
   const checkState = Effect.gen(function* () {
     const item = yield* findItemState(actor, itemId);
     const earlier = yield* findPublished(itemId, version);
-    if (earlier?.fingerprint === contentFingerprint) {
-      const journalPending = earlier.is_journaled === 0;
+    // The tags may have been changed since, and then a retry that keeps them would find others.
+    const isRetry =
+      earlier?.fingerprint === contentFingerprint ||
+      (earlier &&
+        keepsTags &&
+        earlier.fingerprint === (yield* fingerprint(withTags(earlier.tags))));
+    if (isRetry) {
+      const journalPending = earlier.journaled_at === null;
       const original: PublishedVersion = {
         version,
         publishedAt: earlier.published_at,
@@ -125,6 +134,10 @@ const publishContent = Effect.fn("publishContent")(function* (
       });
     }
     if (item && expectedSharing && !isAsSeen(item, expectedSharing)) return yield* overtaken(item);
+    if (kept !== null && (yield* findTags(itemId)) !== kept) {
+      const message = "The tags were changed at the same time. Try again";
+      return yield* new Unavailable({ message });
+    }
     yield* assertFilesReady(content.files);
     return null;
   });
@@ -139,13 +152,14 @@ const publishContent = Effect.fn("publishContent")(function* (
     // expectations no longer hold, which fails NOT NULL and rolls back every statement.
     [
       `INSERT INTO versions (item_id, version, workspace_id, title, summary, tags, fingerprint,
-                             published_by, published_at)
-       VALUES (?1, ?2, (SELECT workspace_id FROM items
-                        WHERE id = ?1 AND workspace_id = ?3 AND deleted_at IS NULL
-                          AND latest_version = ?2 - 1
-                          AND (?4 IS NULL OR draft_revision = ?4)
-                          AND (?11 IS NULL OR (sharing_revision = ?11 AND visibility = ?12))),
-               ?5, ?6, ?7, ?8, ?9, ?10)`,
+                             published_by, published_at, is_restored)
+       VALUES (?1, ?2, (SELECT i.workspace_id FROM items i
+                        WHERE i.id = ?1 AND i.workspace_id = ?3 AND i.deleted_at IS NULL
+                          AND i.latest_version = ?2 - 1
+                          AND (?4 IS NULL OR i.draft_revision = ?4)
+                          AND (?11 IS NULL OR (i.sharing_revision = ?11 AND i.visibility = ?12))
+                          AND (?13 IS NULL OR ${tagsOfItem(LATEST_TAGS)} = ?13)),
+               ?5, ?6, ?7, ?8, ?9, ?10, ?14)`,
       itemId,
       version,
       actor.workspaceId,
@@ -158,6 +172,8 @@ const publishContent = Effect.fn("publishContent")(function* (
       publishedAt,
       expectedSharing?.revision ?? null,
       expectedSharing?.visibility ?? null,
+      kept,
+      Number(isRestored),
     ],
     [
       `INSERT INTO version_files (item_id, version, kind, path, sha256, media_type)
@@ -166,31 +182,23 @@ const publishContent = Effect.fn("publishContent")(function* (
       version,
       filesParameter(content.files),
     ],
-    ...(keepsTags ? [keepTags(itemId, version, publishedAt, keepsTags)] : []),
     [
       "UPDATE items SET latest_version = ?2, updated_at = ?3 WHERE id = ?1",
       itemId,
       version,
       publishedAt,
     ],
-    settleDraftTags(itemId),
   ]).pipe(Effect.as(null), explainFailure(checkState));
   if (retried) return retried;
 
-  const hasVersion = yield* tryJournal("version", itemId, journalVersion(itemId, version));
-  const hasTags = !keepsTags || (yield* tryJournal("tags", itemId, journalTags(itemId)));
-  const journaled = hasVersion && hasTags;
+  const journaled = yield* tryJournal("version", itemId, journalVersion(itemId, version));
   const published: PublishedVersion = { version, publishedAt, journalPending: !journaled };
   return published;
 });
 
 const findPublished = (itemId: string, version: number) =>
-  first<{ fingerprint: string; published_at: string; is_journaled: number }>(
-    `SELECT fingerprint, published_at,
-            journaled_at IS NOT NULL AND NOT EXISTS (
-              SELECT 1 FROM items WHERE id = ?1 AND tags_version = ?2
-                AND tags_changed_at IS NOT tags_journaled_at) AS is_journaled
-     FROM versions
+  first<{ fingerprint: string; tags: string; published_at: string; journaled_at: string | null }>(
+    `SELECT fingerprint, tags, published_at, journaled_at FROM versions
      WHERE item_id = ?1 AND version = ?2`,
     itemId,
     version,

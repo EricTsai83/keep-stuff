@@ -109,8 +109,8 @@ export const VersionContent = Schema.Struct({
 });
 
 /**
- * Whether the author chose the tags. If not, they only repeat those that the CLI knew of, and do not
- * undo what the owner has changed since. Older CLIs do not say.
+ * Whether the author chose the tags, which is so unless the CLI says otherwise. If not, publishing
+ * leaves the tags of the page as they are by then.
  */
 const changesTags = Schema.optionalKey(Schema.Boolean);
 export const MissingBlobsInput = Schema.Struct({
@@ -226,6 +226,8 @@ export const VersionRecord = Schema.Struct({
   fingerprint: Sha256,
   publishedAt: Timestamp,
   publishedBy: Schema.String,
+  /** An old version that was published again, which says nothing about the draft of its time. */
+  isRestored: Schema.optionalKey(Schema.Boolean),
   files: Schema.Array(Schema.Struct({ ...storedFile, r2Key: Schema.optionalKey(Schema.String) })),
 });
 export const SharingRecord = Schema.Struct({
@@ -256,7 +258,7 @@ export const TagsRecord = Schema.Struct({
   tags: Tags,
   /** Always with milliseconds, so that the order of the texts is that of the times. */
   changedAt: Timestamp.check(
-    Schema.makeFilter((time) => /\.\d{3}Z$/.test(time) || "must have milliseconds"),
+    Schema.makeFilter((time) => /^[0-8].*\.\d{3}Z$/.test(time) || "must have milliseconds"),
   ),
 });
 /** Sharing decisions belong exclusively to the live journal. */

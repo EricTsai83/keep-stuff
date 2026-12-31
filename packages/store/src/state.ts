@@ -9,7 +9,7 @@ import {
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { first, type Statement } from "./database.ts";
+import { first } from "./database.ts";
 
 /** Who performs a write, and in which workspace. */
 export type Actor = { readonly workspaceId: string; readonly name: string };
@@ -43,20 +43,22 @@ export const tagsOfItem = (latest: string) =>
 export const LATEST_TAGS = `(SELECT v.tags FROM versions v
   WHERE v.item_id = i.id AND v.version = i.latest_version)`;
 
+/** Null while nothing is published. */
+export const findTags = (itemId: string) =>
+  Effect.map(
+    first<{ tags: string | null }>(
+      `SELECT ${tagsOfItem(LATEST_TAGS)} AS tags FROM items i WHERE i.id = ?1`,
+      itemId,
+    ),
+    (row) => row?.tags ?? null,
+  );
+
 /**
  * SQL for the time of a change of the tags. The journal keeps the latest one, so each has to be
  * later than the one before, whatever the clock says.
  */
 export const laterChange = (time: string) => `CASE WHEN tags_changed_at >= ${time}
   THEN strftime('%Y-%m-%dT%H:%M:%fZ', tags_changed_at, '+0.001 seconds') ELSE ${time} END`;
-
-/** Comes after every change of the tags. A draft with the same ones has none to change any more. */
-export const settleDraftTags = (itemId: string): Statement => [
-  `UPDATE drafts SET changes_tags = 0
-   WHERE item_id = ?1
-     AND tags = (SELECT ${tagsOfItem(LATEST_TAGS)} FROM items i WHERE i.id = ?1)`,
-  itemId,
-];
 
 const ITEM_STATE = `
   SELECT workspace_id, public_id, visibility, sharing_revision, sharing_journaled, latest_version,
