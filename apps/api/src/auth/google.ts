@@ -106,7 +106,9 @@ export const googleUser = Effect.fn("googleUser")(function* (request: Request, e
     // Signing in again would not help.
     catch: () => new Unavailable({ message: "The sign-in could not be checked. Try again" }),
   });
-  return session ? { id: session.user.id, email: session.user.email } : null;
+  if (!session) return null;
+  const { id, email, name } = session.user;
+  return { id, email, name };
 });
 
 /**

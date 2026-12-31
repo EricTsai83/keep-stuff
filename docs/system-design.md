@@ -572,6 +572,7 @@ base-uri 'none'; form-action 'none'; frame-ancestors https:
 - **登入。** 擁有者用 Google 登入，由 [Better Auth](https://www.better-auth.com/) 在 API Worker 執行。網站前面沒有另一道關卡，所以每個請求都由 API Worker 自己判斷身分。
   - Better Auth 只開放三個動作：開始登入、從 Google 返回、登出。它的其他端點都是 404。
   - 每次登入都先檢查 Email 已驗證，而且是 `OWNER_EMAIL`、`guests` 裡的人或能開始試用的人，才寫入資料庫。之後每個請求也會再比對一次。
+  - 向 Google 要求姓名、Email、頭像與帳號代號，不存 Google 的權杖。姓名只顯示給本人與擁有者，不會出現在作品裡。頭像只存 Google 的圖片網址，目前沒有任何頁面顯示它，因為頁面的安全標頭不允許外部圖片。兩者留給日後標示作者。它們每次登入都跟著 Google 更新，日後讓人自訂時，要存在另外的欄位，並以它們為預設值。
   - 登入狀態存在 D1，刪除後下一次請求就失效。Cookie 內的代碼有簽章，只拿到資料庫不能登入。Cookie 使用 `__Host-` 前綴，只屬於網站，作品的主機名稱收不到也不能覆寫。
   - 前往 Google 途中的狀態加密存在瀏覽器，所以陌生人按登入不會寫入資料庫。
   - 它的四個資料表由 Better Auth 自己讀寫，是「SQL 集中在 `packages/store`」的例外。以後升級或加外掛時不必改寫它的查詢。測試會確認資料表符合安裝的版本。
@@ -581,7 +582,7 @@ base-uri 'none'; form-action 'none'; frame-ancestors https:
 - **跨站請求。** 管理端的寫入要求檢查 `Origin` 並要求自訂標頭，不開放 CORS。
 - **禁止嵌入。** 管理介面設定 `frame-ancestors 'none'`，作品預覽只透過 `ksusercontent.ericts.com` 的沙箱 iframe。
 - **介面的程式是公開的。** 管理介面的 JavaScript 和樣式放在開放的 `/_keepstuff/assets/`，由 Cloudflare 直接送出並長期快取。裡面只有開源的程式，不能放任何秘密或資料。資料只來自要求登入的 API。
-- **紀錄。** 每個寫入要求記錄操作、作品 ID、token 名稱、結果與耗時，不記錄內容、token、作者的 Email 或讀者身分。
+- **紀錄。** 每個寫入要求記錄操作、作品 ID、token 名稱、結果與耗時，不記錄內容、token、作者的姓名與 Email 或讀者身分。
 
 ### 9.5 其他使用者
 

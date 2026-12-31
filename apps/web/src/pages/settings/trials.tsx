@@ -140,7 +140,10 @@ function Manage({ isOpen, seats, trials }: TrialsStatus) {
               {trials.map((trial) => (
                 <li key={trial.id} className="flex items-center gap-4 py-3 pr-2 pl-4">
                   <div className="min-w-0 flex-1">
-                    <p className="font-medium break-words">{trial.email}</p>
+                    <p className="font-medium break-words">{trial.name || trial.email}</p>
+                    {trial.name && (
+                      <p className="break-words text-muted-foreground">{trial.email}</p>
+                    )}
                     <p className="mt-0.5 text-[0.8125rem] leading-[1.1875rem] text-muted-foreground">
                       {factsOf(trial)}
                     </p>

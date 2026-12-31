@@ -10,6 +10,7 @@ export const VISITORS = ["chromium", "webkit"].flatMap((browser) =>
   ["library", "limits", "leaving", "ended"].map((purpose) => `${browser}-${purpose}`),
 );
 export const emailOf = (visitor: string) => `${visitor}@example.com`;
+export const nameOf = (visitor: string) => `Visitor ${visitor}`;
 
 /** For the API Worker. None of them is worth anything outside these tests. */
 export const SIGN_IN = {
@@ -24,7 +25,7 @@ const at = (hours: number) => `'${new Date(Date.now() + hours * HOUR).toISOStrin
 export const visitorsSql = () =>
   VISITORS.map(
     (id) => `
-      INSERT INTO "user" VALUES ('${id}', '', '${emailOf(id)}', 1, NULL, ${at(0)}, ${at(0)});
+      INSERT INTO "user" VALUES ('${id}', '${nameOf(id)}', '${emailOf(id)}', 1, NULL, ${at(0)}, ${at(0)});
       INSERT INTO "session" ("id", "expiresAt", "token", "createdAt", "updatedAt", "userId")
       VALUES ('${id}', ${at(720)}, '${id}', ${at(0)}, ${at(0)}, '${id}');
       INSERT INTO workspaces (id, name, created_at) VALUES ('guest-${id}', 'Guest', ${at(0)});

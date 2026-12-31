@@ -4,7 +4,16 @@ import { getMigrations } from "better-auth/db/migration";
 import { expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
 import { optionsFor } from "../src/auth/better-auth.ts";
-import { cookiesOf, exchanged, google, signIn, start, useGoogle, WEBSITE } from "./google.ts";
+import {
+  cookiesOf,
+  exchanged,
+  google,
+  PICTURE,
+  signIn,
+  start,
+  useGoogle,
+  WEBSITE,
+} from "./google.ts";
 import { accessToken, inStore, ORIGIN, send } from "./helpers.ts";
 
 useGoogle();
@@ -17,7 +26,7 @@ const rows = async (table: string) =>
 it("signs the owner in with Google, and keeps no more about them than it needs", async () => {
   const { back, url, cookie, started } = await signIn();
   expect(url.origin).toBe("https://accounts.google.com");
-  expect(url.searchParams.get("scope")).toBe("openid email");
+  expect(url.searchParams.get("scope")).toBe("openid email profile");
   expect(url.searchParams.get("redirect_uri")).toBe(`${ORIGIN}/api/auth/callback/google`);
   expect(url.searchParams.get("code_challenge_method")).toBe("S256");
   expect(exchanged[0]?.get("code_verifier")).toBeTruthy();
@@ -42,10 +51,11 @@ it("signs the owner in with Google, and keeps no more about them than it needs",
     ok: true,
     signIn: "google",
     email: "owner@example.com",
+    name: "Olivia Owner",
   });
 
   expect(await rows("user")).toMatchObject([
-    { email: "owner@example.com", name: "", image: null, emailVerified: 1 },
+    { email: "owner@example.com", name: "Olivia Owner", image: PICTURE, emailVerified: 1 },
   ]);
   expect(await rows("account")).toMatchObject([
     { accountId: "g-1", accessToken: null, refreshToken: null, idToken: null },
@@ -85,7 +95,18 @@ it("goes on with the owner's Google account when both get a new address", async 
   const moved = { ...google, OWNER_EMAIL: "new@example.com" };
   const { cookie } = await signIn({ email: "new@example.com" }, moved);
   expect((await session({ Cookie: cookie }, moved)).status).toBe(200);
-  expect(await rows("user")).toMatchObject([{ email: "new@example.com", name: "", image: null }]);
+  expect(await rows("user")).toMatchObject([{ email: "new@example.com" }]);
+});
+
+it("learns the name and picture of whoever signed in before it asked, and follows a new name", async () => {
+  const { cookie } = await signIn();
+  await env.DB.prepare(`UPDATE "user" SET "name" = '', "image" = NULL`).run();
+  // Until they sign in again, there is none.
+  expect(await (await session({ Cookie: cookie })).json()).not.toHaveProperty("name");
+  for (const name of ["Olivia Owner", "Olivia Other"]) {
+    await signIn({ name });
+    expect(await rows("user")).toMatchObject([{ name, image: PICTURE }]);
+  }
 });
 
 it("recovers from sign-ins that broke off or came at the same time", async () => {

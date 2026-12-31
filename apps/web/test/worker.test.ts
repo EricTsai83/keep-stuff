@@ -140,7 +140,7 @@ it("tells everybody what is stored about them, also while nothing else works", a
       const text = await page.text();
       expect(text).toContain("<title>Privacy · KeepStuff</title>");
       expect(text).toContain(`<link rel="canonical" href="${SITE}/privacy"`);
-      expect(text).toContain("From Google: your email address and account number");
+      expect(text).toContain("From Google: your name, email address and account number");
       expect(text).toContain("two things remain");
       expect(text).not.toContain(" style=");
       // Everybody who hosts KeepStuff has this page, so nothing in it may be about one of them.

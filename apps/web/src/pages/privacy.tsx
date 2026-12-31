@@ -43,8 +43,13 @@ export function Privacy() {
 
         <Part title="What a trial stores">
           <p>
-            From Google: your email address and account number. They let you in, and the address
-            shows the owner who is trying KeepStuff.
+            From Google: your name, email address and account number, and the address of your
+            picture. The email address and the number let you in. The name shows you which account
+            you are using, and the owner who is trying KeepStuff.
+          </p>
+          <p>
+            The picture isn’t shown anywhere yet. It is kept, like the name, so that pages can say
+            who made them if others than the owner can share theirs one day.
           </p>
           <p>
             What you make: your pages, and the tokens you create for your agent. Also when you
@@ -62,7 +67,7 @@ export function Privacy() {
             For up to {REMAINS_DAYS} days, two things remain: a code made from your Google account
             number, so that the same account can’t start over right away, and Cloudflare’s automatic
             backups of the database. Logs remain for up to {LOG_DAYS} days. They say what was
-            changed and when, without your email address or what is on your pages.
+            changed and when, without your name, your email address or what is on your pages.
           </p>
           <p>
             If the owner lets you stay longer, all of it is kept until they delete your account.
@@ -71,8 +76,8 @@ export function Privacy() {
 
         <Part title="Who can see it">
           <p>
-            The owner of this site sees your email address and how much you use, and could open the
-            database and your files. Don’t keep anything confidential here.
+            The owner of this site sees your name, your email address and how much you use, and
+            could open the database and your files. Don’t keep anything confidential here.
           </p>
           <p>
             Cloudflare hosts this site and sees the IP address of everyone who visits. Google knows

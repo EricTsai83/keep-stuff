@@ -128,13 +128,13 @@ const Terms = () => (
       deleted for good within the hour.
     </Term>
     <Term name="What is stored about you">
-      Your email address and Google account number, until your pages are deleted. After that, for{" "}
-      {TRIAL.memoryDays} days, a code that stops the same account from starting over. Automatic
-      database backups may hold deleted data for up to 30 days.
+      Your name, picture, email address and Google account number, until your pages are deleted.
+      After that, for {TRIAL.memoryDays} days, a code that stops the same account from starting
+      over. Automatic database backups may hold deleted data for up to 30 days.
     </Term>
     <Term name="Who runs this">
-      The owner of this site, who sees your address and how much you use, and could look into the
-      database and your files. Don’t keep anything confidential here.
+      The owner of this site, who sees your name, address and how much you use, and could look into
+      the database and your files. Don’t keep anything confidential here.
     </Term>
   </dl>
 );

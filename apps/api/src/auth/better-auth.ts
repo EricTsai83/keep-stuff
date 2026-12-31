@@ -46,16 +46,19 @@ export function optionsFor({
       google: {
         clientId,
         clientSecret,
-        // Who it is, and nothing about them.
+        // Who it is, what they are called, and what they look like.
         disableDefaultScope: true,
-        scope: ["openid", "email"],
+        scope: ["openid", "email", "profile"],
         includeGrantedScopes: false,
         // Whoever was refused with one account can choose another.
         prompt: "select_account",
         // Google knows people by a number and may give them a new address. Without this, the old one
-        // would stay here, and nobody with it is the owner any more.
+        // would stay here, and nobody with it is the owner any more. The name follows Google as well,
+        // so one that somebody chooses here will need a place of its own.
         overrideUserInfoOnSignIn: true,
-        mapProfileToUser: () => ({ name: "", image: undefined }),
+        // Of the picture only its address at Google is kept. Nothing shows it yet: the policies of the
+        // pages let none load from there. Both are for saying who made a page, once others can share.
+        mapProfileToUser: ({ name, picture }) => ({ name: name ?? "", image: picture }),
       },
     },
     user: {

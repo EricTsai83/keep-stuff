@@ -12,7 +12,9 @@ export const google = {
 export const WEBSITE = { Origin: ORIGIN, "X-KeepStuff": "1" };
 const TOKEN_ADDRESS = "https://oauth2.googleapis.com/token";
 
-export type Person = { sub?: string; email?: string; email_verified?: boolean };
+export const PICTURE = "https://pictures.example/olivia";
+
+export type Person = { sub?: string; email?: string; email_verified?: boolean; name?: string };
 /** Who chooses an account at Google next. */
 let person: Person;
 export const exchanged: URLSearchParams[] = [];
@@ -31,12 +33,13 @@ export function useGoogle() {
       if (request.url !== TOKEN_ADDRESS) throw new Error(`Asked ${request.url}`);
       exchanged.push(new URLSearchParams(await request.text()));
       const { sub = "g-1", email = "Owner@example.com", email_verified = true } = person;
+      const { name = "Olivia Owner" } = person;
       const claims = {
         sub,
         email,
         email_verified,
-        name: "Olivia Owner",
-        picture: "https://x.example/p",
+        name,
+        picture: PICTURE,
       };
       const idToken = await new SignJWT(claims)
         .setProtectedHeader({ alg: "HS256" })
@@ -51,7 +54,7 @@ export function useGoogle() {
         id_token: idToken,
         expires_in: 3600,
         token_type: "Bearer",
-        scope: "openid email",
+        scope: "openid email profile",
       });
     });
   });

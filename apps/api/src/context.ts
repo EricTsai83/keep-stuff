@@ -28,6 +28,8 @@ export type Session = {
   readonly signIn?: SignIn;
   /** Of whoever signed in with Google. It is only there to be shown to them. */
   readonly email?: string;
+  /** The same. Empty for a sign-in from before KeepStuff asked for it. */
+  readonly name?: string;
   /** Set for everybody but the owner. */
   readonly guest?: Guest;
 };
@@ -38,6 +40,7 @@ export const CurrentGuest = Context.Reference<Guest | null>("keepstuff/Guest", {
 export const CurrentSignIn = Context.Reference<{
   readonly signIn: SignIn;
   readonly email?: string | undefined;
+  readonly name?: string | undefined;
 }>("keepstuff/SignIn", {
   defaultValue: () => ({ signIn: "access" }),
 });
