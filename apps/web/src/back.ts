@@ -66,19 +66,22 @@ export function closePopupsFirst(history: RouterHistory): () => void {
   return () => stop.abort();
 }
 
-/** How long a browser without the API may take for one step, before it is clear that nothing comes. */
+/** How long one step may take, before it is clear that nothing comes. */
 const PATIENCE_MS = 500;
 
 /** Goes one step back if that is where the list was, and does `otherwise` if it was not. */
 export function stepBackToList(otherwise: () => void) {
   if (!window.history.state?.fromList) return otherwise();
+  // The browser can keep what an entry says about itself, and still have lost the one before it.
+  if (steps && !steps.canGoBack) return otherwise();
   closing = true;
-  if (steps) return void steps.back();
-  window.history.back();
-  setTimeout(() => {
+  const giveUp = () => {
     if (!closing) return;
-    // The step was one of the page in the preview.
+    // The step was one of the page in the preview, or the browser did not take it.
     closing = false;
     otherwise();
-  }, PATIENCE_MS);
+  };
+  if (steps) steps.back().committed?.catch(giveUp);
+  else window.history.back();
+  setTimeout(giveUp, PATIENCE_MS);
 }

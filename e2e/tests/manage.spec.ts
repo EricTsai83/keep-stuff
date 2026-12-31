@@ -2488,6 +2488,37 @@ test.describe("on a phone", () => {
     await expect(page).toHaveURL(`${SITE_ORIGIN}/`);
   });
 
+  for (const [what, breakIt] of [
+    ["is gone", () => {}],
+    [
+      "cannot be reached",
+      () => {
+        // A browser that says there is a way back, and then does not take it.
+        const never = new Promise<never>(() => {});
+        const stuck = { canGoBack: true, back: () => ({ committed: never, finished: never }) };
+        for (const [name, value] of Object.entries(stuck))
+          Object.defineProperty(window.navigation, name, { value });
+      },
+    ],
+  ] as const)
+    test(`the button leads to the list when the step before ${what}`, async ({
+      page,
+      cli,
+      word,
+      writePage,
+    }) => {
+      const { id } = await cli.create(await writePage(word));
+      await page.goto(`/artifact/${id}`);
+      const button = panel(page).getByRole("button", { name: "Library" });
+      await expect(button).toBeVisible();
+      await page.evaluate(() => history.replaceState({ ...history.state, fromList: true }, ""));
+      await page.addInitScript(breakIt);
+      await page.reload();
+      await button.click();
+      await expect(page.locator(`[data-item="${id}"]`)).toBeVisible();
+      await expect(page).toHaveURL(`${SITE_ORIGIN}/`);
+    });
+
   test("looking at an older version does not get in the way back to the list", async ({
     page,
     cli,
