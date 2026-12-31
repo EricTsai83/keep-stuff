@@ -1575,6 +1575,17 @@ test("choosing tags leaves the way to the buttons free, and the first tag is the
   await expect(chips).toHaveCount(2);
   await expect(page.getByRole("listbox")).toHaveCount(0);
   await chips.last().click();
+  // Also with the field at the top of the window, where there is no room for the list above it.
+  await field.press("Escape");
+  await page.setViewportSize({ width: 390, height: 568 });
+  await panel(page)
+    .locator("[data-scroll]")
+    .evaluate((box) => box.scrollTo(0, box.scrollHeight));
+  await panel(page).getByRole("button", { name: "Edit tags" }).click();
+  await field.fill(word.slice(0, -1));
+  await expect(page.getByRole("option")).toHaveCount(3);
+  await expect.poll(() => isOnTop(page.locator("form button[type=submit]"))).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 720 });
   // It is there already, so no other one takes its place.
   await field.fill(word);
   await field.press("Enter");
@@ -1617,11 +1628,15 @@ test("with large text and long tags, what is highlighted is in sight", async ({
   word,
   writePage,
 }) => {
-  const start = `${"很長的".repeat(5)}${word.slice(-8)}`;
-  const names = ["甲", "乙", "丙"].map((end) => start + end);
-  await cli.create(await writePage(`一 ${word}`), ...names.flatMap((name) => ["--tag", name]));
   const { id } = await cli.create(await writePage(`二 ${word}`));
-  for (const height of [420, 740]) {
+  // The longest that there can be, and what a low window has room for.
+  for (const [height, start] of [
+    [740, `${"很長的".repeat(10)}${word.slice(-8)}`],
+    [640, `${"很長的".repeat(10)}${word.slice(-8)}`],
+    [420, `${"很長的".repeat(5)}${word.slice(-8)}`],
+  ] as const) {
+    const names = ["甲", "乙", "丙"].map((end) => start + end);
+    await cli.create(await writePage(`一 ${word}`), ...names.flatMap((name) => ["--tag", name]));
     await page.setViewportSize({ width: 390, height });
     await page.goto(`/artifact/${id}`);
     await page.evaluate(() => {
@@ -1637,7 +1652,7 @@ test("with large text and long tags, what is highlighted is in sight", async ({
       await expect.poll(() => isOnTop(highlighted, "end")).toBe(true);
       await field.press("ArrowDown");
     }
-    // Nor does the list cover what is typed.
+    // Nor does anything cover what is typed.
     expect(await isOnTop(field)).toBe(true);
     expect(await isOnTop(field, "start")).toBe(true);
   }
@@ -1708,17 +1723,15 @@ for (const kind of ["page", "draft"])
       rows(page)
         .filter({ hasText: `${name} ${word}` })
         .click();
-    const [late, saved] = [gate(), gate()];
-    await page.route(
-      `**/admin/api/items/${id}/tags`,
-      async (route) => {
-        const response = await route.fetch();
-        saved.open();
-        await late.isOpen;
-        await route.fulfill({ response });
-      },
-      { times: 1 },
-    );
+    const [late, saved, again] = [gate(), gate(), gate()];
+    let changes = 0;
+    await page.route(`**/admin/api/items/${id}/tags`, async (route) => {
+      const isFirst = ++changes === 1;
+      const response = await route.fetch();
+      (isFirst ? saved : again).open();
+      if (isFirst) await late.isOpen;
+      await route.fulfill({ response });
+    });
     await page.goto("/");
     await find(page, word, 2);
     await open("甲");
@@ -1732,7 +1745,11 @@ for (const kind of ["page", "draft"])
     };
     await add(first);
     await saved.isOpen;
-    // Back at the page, whose answer is not there yet. It has been changed, so this asks twice.
+    // Back at the page, which does not know of that yet, so the next change has to be confirmed.
+    await page.route(`**/admin/api/items/${id}`, async (route) => {
+      await again.isOpen;
+      await route.continue();
+    });
     await open("乙");
     await open("甲");
     await add(second);

@@ -65,7 +65,14 @@ export function TagEditor({ item, known, close }: Props) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: what is chosen and what there is to say move it.
   useEffect(() => {
     buttons.current?.scrollIntoView({ block: "nearest" });
+    // If there is not enough room for both, this matters more.
+    input.current?.scrollIntoView({ block: "nearest" });
   }, [problem, chosen.length]);
+  // With too little room above, the list would turn around and cover the buttons.
+  useEffect(() => {
+    const top = input.current?.getBoundingClientRect().top ?? ROOM;
+    if (isOpen && top < ROOM) buttons.current?.scrollIntoView({ block: "end" });
+  }, [isOpen]);
   const typed = asTag(text);
   const left = isFull(chosen) ? [] : choices(known, chosen, typed);
 
@@ -109,7 +116,8 @@ export function TagEditor({ item, known, close }: Props) {
       setProblem(
         `The tags were changed while you were here. Save again to replace them. ${now ? `They are now ${now}.` : "There are none now."}`,
       );
-    } catch {
+    } catch (failure) {
+      if (isGone(failure)) refresh();
       setProblem("The tags were changed while you were here, and the latest couldn’t be loaded.");
     }
   };
@@ -142,7 +150,7 @@ export function TagEditor({ item, known, close }: Props) {
           setProblem(null);
           // Taking one away has nothing to do with what is being typed.
           if (next.length > chosen.length) setText("");
-          // So that the next "Enter" saves, however the tag was found.
+          // So that the next "Enter" saves. Whoever clicks may want to click on more of them.
           if (next.length > chosen.length && event.type === "keydown") setOpen(false);
         }}
         inputValue={text}
@@ -243,7 +251,7 @@ export const isFree = (box: Element | null) => {
   const { activeElement, body } = document;
   return !activeElement || activeElement === body || !!box?.contains(activeElement);
 };
-/** How much of the list there should be room for, in pixels. */
+/** How much room the list should have above the text, in pixels. */
 const ROOM = 240;
 const TOO_MANY = `A page can have ${LIMITS.tags} tags at most.`;
 
@@ -259,15 +267,14 @@ function Choices({
   chosen: readonly string[];
   typed: string;
 }) {
-  /** The field, or only the row where one types if there is too little room above the whole. */
+  /** The row where one types, as wide as the field. Other tags above it may be covered. */
   const anchor = () => ({
     contextElement: field.current ?? undefined,
     getBoundingClientRect: () => {
-      const { x, y, width, bottom } = field.current?.getBoundingClientRect() ?? new DOMRect();
+      const { x, width, bottom } = field.current?.getBoundingClientRect() ?? new DOMRect();
       const row = input.current?.getBoundingClientRect() ?? new DOMRect();
-      const hasRoom = y - (window.visualViewport?.offsetTop ?? 0) >= ROOM;
       // With as much around the text as there is below it.
-      const top = hasRoom ? y : Math.max(y, row.top - (bottom - row.bottom));
+      const top = row.top - (bottom - row.bottom);
       return new DOMRect(x, top, width, bottom - top);
     },
   });
@@ -298,6 +305,8 @@ function Choices({
                   value={tag}
                   className={cn(
                     "flex min-h-8 cursor-default items-center gap-2 rounded-md px-2 py-1 outline-none select-none data-highlighted:bg-accent max-two:min-h-11 pointer-coarse:min-h-11",
+                    // The number goes below a long name.
+                    !isNew && "flex-wrap",
                     // Set apart from those that there are, and in sight however many that may be,
                     // unless there is so little room that it would cover them.
                     isNew &&
