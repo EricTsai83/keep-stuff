@@ -2,7 +2,8 @@ import { Combobox } from "@base-ui/react/combobox";
 import { type ItemDetail, LIMITS } from "@keepstuff/core";
 import { cn } from "cn";
 import { Plus, X } from "lucide-react";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { api, isConflict } from "../api.ts";
 import { changed, useMaintenance } from "../queries.ts";
 import { Busy } from "./busy.tsx";
@@ -11,7 +12,7 @@ import { itemsOf } from "./tags.tsx";
 import { Button } from "./ui/button.tsx";
 
 type Props = {
-  item: Pick<ItemDetail, "id" | "tags" | "visibility">;
+  item: Pick<ItemDetail, "id" | "title" | "tags" | "visibility">;
   /** All tags of the library with how many pages have each, the most used first. */
   known: ReadonlyMap<string, number>;
   /** Without a change if nothing was saved. */
@@ -24,14 +25,19 @@ const isSame = (one: readonly string[], other: readonly string[]) =>
   one.length === other.length && one.every((tag) => other.includes(tag));
 const isFull = (tags: readonly string[]) => tags.length >= LIMITS.tags;
 
-/** Those that are left to choose from. What was typed comes first if there is a tag just like it. */
+/** These keys choose the characters while typing Chinese or Japanese. */
+const isComposing = (event: KeyboardEvent) =>
+  event.nativeEvent.isComposing || event.keyCode === 229;
+
+/** Those that are left to choose from. A tag just like what was typed comes first, then its start. */
 function choices(known: ReadonlyMap<string, number>, chosen: readonly string[], typed: string) {
-  const found = [...known.keys()].filter(
-    (tag) => !chosen.includes(tag) && tag.toLowerCase().includes(typed.toLowerCase()),
-  );
+  const start = typed.toLowerCase();
+  const rank = (tag: string) => (tag === typed ? 0 : tag.toLowerCase().startsWith(start) ? 1 : 2);
+  const found = [...known.keys()]
+    .filter((tag) => !chosen.includes(tag) && tag.toLowerCase().includes(start))
+    .sort((a, b) => rank(a) - rank(b));
   const isNew = typed !== "" && !known.has(typed) && !chosen.includes(typed);
-  const [exact, others] = [found.filter((tag) => tag === typed), found.filter((t) => t !== typed)];
-  return [...exact, ...others, ...(isNew ? [typed] : [])];
+  return isNew ? [...found, typed] : found;
 }
 
 /** Changes the tags in the place where they are shown. Nothing happens before they are saved. */
@@ -44,14 +50,16 @@ export function TagEditor({ item, known, close }: Props) {
   const [isOpen, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const form = useRef<HTMLFormElement>(null);
   const field = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     input.current?.focus();
     // With "Save" below it, also on a phone, where the keyboard takes half of the screen.
-    input.current?.form?.scrollIntoView({ block: "nearest" });
+    form.current?.scrollIntoView({ block: "nearest" });
   }, []);
   const typed = asTag(text);
+  const left = isFull(chosen) ? [] : choices(known, chosen, typed);
 
   const save = async () => {
     if (busy || frozen) return;
@@ -64,24 +72,32 @@ export function TagEditor({ item, known, close }: Props) {
     setProblem(null);
     setBusy(true);
     try {
-      changed(await api.setTags(item.id, next, seen));
+      await changed(await api.setTags(item.id, next, seen));
       close(true);
     } catch (failure) {
-      setProblem((failure as Error).message);
+      const { message } = failure as Error;
+      if (!form.current) {
+        // Another page was opened meanwhile, so nobody would see it here.
+        toast.error(`The tags of “${item.title}” weren’t saved. ${message}`);
+        return;
+      }
+      setProblem(message);
       if (isConflict(failure)) await look();
       setBusy(false);
-      input.current?.focus();
+      // Unless somebody has gone on elsewhere.
+      if (isFree(form.current)) input.current?.focus();
     }
   };
   /** Somebody else changed them. What was chosen here stays, and is only saved over them on request. */
   const look = async () => {
     try {
       const latest = await api.getItem(item.id);
-      changed({ item: latest });
+      await changed({ item: latest });
       setSeen(latest.tags);
-      const now =
-        latest.tags.length > 0 ? `to ${latest.tags.join(", ")}` : "and there are none now";
-      setProblem(`The tags were changed while you were here, ${now}. Save again to replace them.`);
+      const now = latest.tags.length > 0 ? latest.tags.join(", ") : "none";
+      setProblem(
+        `The tags were changed while you were here. Save again to replace them. They are now: ${now}`,
+      );
     } catch {
       setProblem("The tags were changed while you were here, and the latest couldn’t be loaded.");
     }
@@ -89,24 +105,32 @@ export function TagEditor({ item, known, close }: Props) {
 
   return (
     <form
+      ref={form}
       className="flex flex-col gap-2"
       aria-label="Edit tags"
       onSubmit={(event) => {
         event.preventDefault();
         save();
       }}
+      // From anywhere in it. The first one closes the list, if that is open.
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !isOpen && !busy && !isComposing(event)) close(false);
+      }}
     >
       <Combobox.Root
         multiple
         // They are looked for above, so that a new one can be among them.
         filter={null}
-        items={isFull(chosen) ? [] : choices(known, chosen, typed)}
+        items={left}
+        // What is on its way is what will be saved.
+        readOnly={busy}
         autoHighlight
         value={chosen}
         onValueChange={(next: string[]) => {
           setChosen(next);
-          setText("");
           setProblem(null);
+          // Taking one away has nothing to do with what is being typed.
+          if (next.length > chosen.length) setText("");
         }}
         inputValue={text}
         // It also asks to empty the field when the list closes, but nothing typed should get lost.
@@ -153,14 +177,12 @@ export function TagEditor({ item, known, close }: Props) {
             enterKeyHint="done"
             className="h-6.5 min-w-24 flex-1 bg-transparent px-1.5 text-base outline-none placeholder:text-muted-foreground max-two:h-10 md:text-sm pointer-coarse:h-10"
             onKeyDown={(event) => {
-              // These keys choose the characters while typing Chinese or Japanese.
-              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-              if (event.key === "Escape" && !isOpen) {
-                // It would remove all tags.
+              // It would remove tags, all of them with Escape.
+              if (isComposing(event) || (event.key === "Escape" && !isOpen)) {
                 event.preventBaseUIHandler();
-                close(false);
+                return;
               }
-              if (event.key === "Enter" && chosen.includes(typed)) {
+              if (event.key === "Enter" && chosen.includes(typed) && !(isOpen && left.length)) {
                 // It is there already, and nobody who types a tag wants to be done yet.
                 event.preventBaseUIHandler();
                 event.preventDefault();
@@ -175,13 +197,14 @@ export function TagEditor({ item, known, close }: Props) {
         <p
           role="status"
           className={cn(
-            "min-w-0 flex-[1_1_9rem] text-[0.8125rem]",
-            problem ? "text-destructive" : "text-muted-foreground",
+            "min-w-0 text-[0.8125rem]",
+            // Whatever has to be read first gets a line of its own.
+            problem ? "basis-full text-destructive" : "flex-[1_1_9rem] text-muted-foreground",
           )}
         >
           {problem ?? (item.visibility === "public" && "Also shown in the public list.")}
         </p>
-        <div className="ml-auto flex max-w-full gap-2">
+        <div className="ml-auto flex max-w-full flex-wrap justify-end gap-2">
           <Button variant="ghost" type="button" disabled={busy} onClick={() => close(false)}>
             Cancel
           </Button>
@@ -195,6 +218,11 @@ export function TagEditor({ item, known, close }: Props) {
     </form>
   );
 }
+/** Whether the focus is nowhere else than in there. */
+export const isFree = (box: Element | null) => {
+  const { activeElement, body } = document;
+  return !activeElement || activeElement === body || !!box?.contains(activeElement);
+};
 const TOO_MANY = `A page can have ${LIMITS.tags} tags at most.`;
 
 function Choices({

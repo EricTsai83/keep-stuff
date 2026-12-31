@@ -24,7 +24,7 @@ import { Swap } from "../components/news.tsx";
 import { Page } from "../components/page-frame.tsx";
 import { usePlace } from "../components/place.ts";
 import { Line } from "../components/placeholder.tsx";
-import { TagEditor } from "../components/tag-editor.tsx";
+import { isFree, TagEditor } from "../components/tag-editor.tsx";
 import { itemsOf, TAG, TagText } from "../components/tags.tsx";
 import { Button } from "../components/ui/button.tsx";
 import {
@@ -345,14 +345,17 @@ export function ItemPanel({
   };
 
   const [isTagging, setTagging] = useState(false);
+  const tagRow = useRef<HTMLDivElement>(null);
   const tagButton = useRef<HTMLButtonElement>(null);
   const closeTags = (saved: boolean) => {
+    // Somebody may have gone on elsewhere while it was being saved.
+    const goesBack = isFree(tagRow.current);
     flushSync(() => {
       setTagging(false);
       // The draft was saved again, and nothing is left of the one before.
       if (saved && latestVersion === 0) setHeld(null);
     });
-    tagButton.current?.focus({ preventScroll: true });
+    if (goesBack) tagButton.current?.focus({ preventScroll: true });
     if (saved) toast.success("Tags saved");
   };
 
@@ -595,7 +598,7 @@ export function ItemPanel({
           </figcaption>
         </figure>
 
-        <div className="flex flex-col gap-3">
+        <div ref={tagRow} className="flex flex-col gap-3">
           {item.summary && <p className="max-w-prose leading-6">{item.summary}</p>}
           {isTagging ? (
             <TagEditor item={item} known={allTags} close={closeTags} />

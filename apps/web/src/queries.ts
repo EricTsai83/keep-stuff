@@ -222,7 +222,9 @@ export function shared(result: ShareResult) {
 }
 
 /** Writes down how an item is after a change, as in `shared`. */
-export function changed({ item }: { item: ItemDetail }) {
+export async function changed({ item }: { item: ItemDetail }) {
+  // An answer that is still on its way may be from before, also if nobody looks at the item any more.
+  await queryClient.cancelQueries({ queryKey: ["item", item.id] });
   queryClient.setQueryData<ItemDetail>(["item", item.id], (known) => {
     if (!known) return item;
     const [older, newer] = known.updatedAt > item.updatedAt ? [item, known] : [known, item];

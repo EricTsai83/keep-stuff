@@ -298,6 +298,10 @@
   [role="listbox"] {
     outline: 1px solid CanvasText !important;
   }
+  [role="option"][data-highlighted] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
   :focus-visible {
     outline: 3px solid CanvasText !important;
     outline-offset: 1px;
