@@ -3,7 +3,9 @@
     let theme = null;
     try {
       theme = localStorage.getItem("keepstuff-theme");
-    } catch {}
+    } catch {
+      return;
+    }
     const { dataset } = document.documentElement;
     if (theme === "light" || theme === "dark") dataset.theme = theme;
     else delete dataset.theme;

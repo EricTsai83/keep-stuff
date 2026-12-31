@@ -159,12 +159,22 @@ const WORK = "min-h-0 w-full flex-1 border-0 tight:h-dvh tight:flex-none";
  * React leaves alone what is in here. Without scripts, the page is there at once.
  */
 function FirstWork({ title, url }: WorkProps) {
+  const room = useRef<HTMLDivElement>(null);
   const frame = `<iframe class="${WORK}" src="${inAttribute(url)}" title="${inAttribute(title)}" sandbox="${WORK_SANDBOX}" allow="fullscreen" referrerpolicy="no-referrer"></iframe>`;
   const [html] = useState({
     __html: `<template>${frame}</template><noscript class="noscript:contents">${frame}</noscript>`,
   });
+  // Still there if React had to make this page anew, for example because an extension changed it.
+  useEffect(() => {
+    const template = room.current?.querySelector("template");
+    const work = template?.content.firstElementChild;
+    if (!(work instanceof HTMLIFrameElement)) return;
+    work.src += location.hash;
+    template?.replaceWith(work);
+  }, []);
   return (
     <div
+      ref={room}
       data-work
       className="contents"
       suppressHydrationWarning

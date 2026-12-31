@@ -100,6 +100,31 @@ test("the part that the address names is there from the start, and nothing typed
   await expect(page).toHaveURL("/explore/");
 });
 
+test("a share link works when React has to make the page anew", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  const { id } = await cli.create(await writePage("一"));
+  const { shareUrl } = await cli.share(id, "link");
+  // As an extension may do it: what React finds is not what the server has sent.
+  await page.addInitScript(() => {
+    const change = new MutationObserver(() => {
+      const main = document.querySelector("main");
+      if (!main) return;
+      change.disconnect();
+      main.before(document.createElement("aside"));
+    });
+    change.observe(document, { childList: true, subtree: true });
+  });
+  const started = page.waitForEvent("pageerror").catch(() => null);
+  await page.goto(shareUrl);
+  await expect(page.getByRole("button", { name: "Copy link" })).toBeEnabled();
+  await expect(work(page)).toHaveText("一");
+  await expect(page.locator("iframe")).toHaveCount(1);
+  expect(String(await started)).toContain("418");
+});
+
 test("the page behind a share link does not wait for the look of what is around it", async ({
   page,
   cli,

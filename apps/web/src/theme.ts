@@ -6,6 +6,8 @@ export type Theme = "light" | "dark" | "system";
 const page = () => document.documentElement;
 const system = () => matchMedia("(prefers-color-scheme: dark)");
 
+const usually = () => (system().matches ? "dark" : "light");
+
 /** first.js has read it from the storage before anything was painted, and follows other tabs. */
 const read = () => (page().dataset.theme ?? "system") as Theme;
 
@@ -14,7 +16,7 @@ const read = () => (page().dataset.theme ?? "system") as Theme;
  * press always does what it says.
  */
 const following = (): Theme => {
-  const usual = system().matches ? "dark" : "light";
+  const usual = usually();
   const other = usual === "dark" ? "light" : "dark";
   return { system: other, [other]: usual, [usual]: "system" }[read()] as Theme;
 };
@@ -30,8 +32,10 @@ const subscribe = (listener: () => void) => {
   };
 };
 
-/** On the server nobody knows it. */
-export const useTheme = () => useSyncExternalStore<Theme>(subscribe, read, () => "system");
+const shown = () => (read() === "system" ? usually() : read()) as "light" | "dark";
+
+/** What the page looks like now. On the server nobody knows it. */
+export const useTheme = () => useSyncExternalStore(subscribe, shown, () => "light" as const);
 export const useNextTheme = () => useSyncExternalStore<Theme>(subscribe, following, () => "dark");
 
 export function setTheme(next: Theme) {

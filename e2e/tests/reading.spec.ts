@@ -217,11 +217,14 @@ test("a page looks as chosen, or as the system does", async ({ page, context }) 
   const ground = (of = page) => of.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const [light, dark] = ["rgb(252, 252, 252)", "rgb(10, 10, 10)"];
   const press = (mode: string) =>
-    page.getByRole("button", { name: `Switch to ${mode} mode` }).press("Enter");
+    page.getByRole("button", { name: `Switch to ${mode} mode` }).press("Enter", { timeout: 5000 });
   expect(await ground()).toBe(light);
 
-  await press("dark");
-  await expect.poll(() => ground()).toBe(dark);
+  // Only once React has started does anybody listen to the button.
+  await expect(async () => {
+    await press("dark");
+    await expect.poll(() => ground(), { timeout: 200 }).toBe(dark);
+  }).toPass();
   // Before React is there, and in another tab as well.
   const other = await context.newPage();
   await other.emulateMedia({ colorScheme: "light" });
@@ -235,9 +238,11 @@ test("a page looks as chosen, or as the system does", async ({ page, context }) 
   await page.emulateMedia({ colorScheme: "dark" });
   expect(await ground()).toBe(light);
 
-  // What looks different comes first, so now the system comes last.
-  await press("system");
+  // What looks different comes first, and the system last.
+  await press("dark");
   await expect.poll(() => ground()).toBe(dark);
+  await press("system");
+  expect(await ground()).toBe(dark);
   await page.emulateMedia({ colorScheme: "light" });
   await expect.poll(() => ground()).toBe(light);
   await page.reload();
