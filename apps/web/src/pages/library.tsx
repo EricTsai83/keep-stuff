@@ -229,7 +229,9 @@ export function Library() {
   const asked = [filter, tag, order, text].join();
   const [first, setFirst] = useState({ asked, id: "" });
   if (!all.some((item) => item.id === first.id) || first.asked !== asked) {
-    const next = found[0]?.id ?? "";
+    // On a phone the panel is hidden. Only prepare a page if it is the sole match.
+    // A page that was already open stays open, also when the window gets narrower.
+    const next = narrow && found.length > 1 ? "" : (found[0]?.id ?? "");
     if (first.id !== next || first.asked !== asked) setFirst({ asked, id: next });
   }
   // Stays open when it no longer fits the list, so nobody acts on another item by mistake.

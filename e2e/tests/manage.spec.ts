@@ -2341,6 +2341,12 @@ test("on a phone, back leads from a tag to its item, and to the search before th
   await cli.create(await writePage(`二 ${word}`), "--tag", tag);
   await page.setViewportSize({ width: 375, height: 700 });
   await page.goto("/dashboard");
+  await find(page, word, 2);
+  // Thumbnails work without running a second copy of the first page behind the list.
+  await expect(rows(page).first().frameLocator("iframe").getByRole("heading")).toHaveText(
+    `二 ${word}`,
+  );
+  await expect(page.locator("[data-part=panel] iframe")).toHaveCount(0);
   await find(page, `一 ${word}`);
   await rows(page).click();
   const own = panel(page).getByRole("button", { name: tag });
