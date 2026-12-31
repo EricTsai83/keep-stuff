@@ -123,8 +123,10 @@ test("only public items appear in the public list, and search finds them", async
   await page.goto(`${SITE_ORIGIN}/explore/`);
   const search = page.getByLabel("Search public pages");
   await search.fill(word);
+  await search.press("Enter");
   const cards = page.getByRole("listitem");
   await expect(cards).toHaveCount(1);
+  await expect(cards.getByRole("link")).toBeFocused();
   await expect(page.getByRole("status")).toHaveText("1 page");
   // The page itself is the picture, and does not get in the way of the link.
   const picture = cards.locator("iframe");
@@ -141,6 +143,8 @@ test("only public items appear in the public list, and search finds them", async
   await expect(page.getByRole("heading", { level: 2 })).toHaveText(
     `Nothing found for “${word} missing”`,
   );
+  await search.press("ArrowDown");
+  await expect(page.getByRole("link", { name: "Show all pages" })).toBeFocused();
   await page.getByRole("link", { name: "Show all pages" }).click();
   await expect(search).toBeFocused();
   await expect(cards.filter({ hasText: word })).toHaveCount(1);

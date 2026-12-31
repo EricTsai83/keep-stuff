@@ -33,6 +33,10 @@ type Props = {
   onChange: (sought: Sought) => void;
 };
 
+function focusFirst(list: HTMLElement | null) {
+  list?.querySelector<HTMLElement>("li a, [data-way-out]")?.focus();
+}
+
 export function Explore({ description, items, initial, onChange }: Props) {
   const [{ q: query = "", tag = null }, setSought] = useState(initial);
   const change = (query: string, tag: string | null) => {
@@ -52,13 +56,19 @@ export function Explore({ description, items, initial, onChange }: Props) {
       tagsOf(items, fits, tag),
     ];
   }, [items, text, tag]);
+  // Enter can arrive before the results for the last letter. Stay in the field until they arrive.
+  const pending = useRef(false);
+  useLayoutEffect(() => {
+    if (text !== query.trim() || !pending.current) return;
+    pending.current = false;
+    if (document.activeElement === search.current) focusFirst(list.current);
+  }, [query, text]);
   const chooseTag = (next: string | null) => {
     const used = document.activeElement;
     flushSync(() => change(query, next));
     // The one that was let go is gone if nothing that is looked for has it, and the focus with it.
     // The search would open a keyboard on a phone.
-    if (!used?.isConnected)
-      list.current?.querySelector<HTMLElement>("li a, [data-way-out]")?.focus();
+    if (!used?.isConnected) focusFirst(list.current);
   };
   return (
     <PublicFrame links={<AboutLink />}>
@@ -74,6 +84,10 @@ export function Explore({ description, items, initial, onChange }: Props) {
               label="Search public pages"
               value={query}
               onChange={(next) => change(next, tag)}
+              onLeave={() => {
+                if (text === query.trim()) focusFirst(list.current);
+                else pending.current = true;
+              }}
               className="noscript:hidden two:w-72"
             />
           )}
