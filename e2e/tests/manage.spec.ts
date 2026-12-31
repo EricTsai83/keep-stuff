@@ -1558,7 +1558,9 @@ test("choosing tags leaves the way to the buttons free, and the first tag is the
   word,
   writePage,
 }) => {
-  await cli.create(await writePage(`一 ${word}`), "--tag", `${word}er`, "--tag", `x${word}`);
+  // Enough for a list that is as high as it gets.
+  const others = [`${word}er`, ...Array.from({ length: 6 }, (_, at) => `${at}${word}`)];
+  await cli.create(await writePage(`一 ${word}`), ...others.flatMap((tag) => ["--tag", tag]));
   const { id } = await cli.create(await writePage(`二 ${word}`), "--tag", word);
   await page.goto(`/artifact/${id}`);
   const field = panel(page).getByRole("combobox", { name: "Add a tag" });
@@ -1566,7 +1568,7 @@ test("choosing tags leaves the way to the buttons free, and the first tag is the
   const chips = panel(page).locator("[aria-label^='Remove ']");
   await panel(page).getByRole("button", { name: "Edit tags" }).click();
   await field.fill(word.slice(0, -1));
-  await expect(page.getByRole("option")).toHaveCount(3);
+  await expect(page.getByRole("option")).toHaveCount(8);
   expect(await isOnTop(page.locator("form button[type=submit]"))).toBe(true);
   // However a tag is found, the next "Enter" would save.
   await field.fill("");
@@ -1583,9 +1585,19 @@ test("choosing tags leaves the way to the buttons free, and the first tag is the
     .evaluate((box) => box.scrollTo(0, box.scrollHeight));
   await panel(page).getByRole("button", { name: "Edit tags" }).click();
   await field.fill(word.slice(0, -1));
-  await expect(page.getByRole("option")).toHaveCount(3);
+  await expect(page.getByRole("option")).toHaveCount(8);
   await expect.poll(() => isOnTop(page.locator("form button[type=submit]"))).toBe(true);
   await page.setViewportSize({ width: 1280, height: 720 });
+  // In high contrast, a browser has its own colors for what was found.
+  await page.emulateMedia({ forcedColors: "active", colorScheme: "dark" });
+  const colors = await page
+    .getByRole("option")
+    .first()
+    .evaluate((option) =>
+      [option, option.querySelector("mark")].map((it) => it && getComputedStyle(it).color),
+    );
+  expect(colors[1]).toBe(colors[0]);
+  await page.emulateMedia({ forcedColors: null, colorScheme: null });
   // It is there already, so no other one takes its place.
   await field.fill(word);
   await field.press("Enter");
@@ -1593,6 +1605,10 @@ test("choosing tags leaves the way to the buttons free, and the first tag is the
   await expect(chips).toHaveCount(1);
   await field.press("Escape");
 
+  const height = () =>
+    panel(page)
+      .locator("[data-scroll]")
+      .evaluate((box) => box.scrollHeight);
   const names = Array.from({ length: 19 }, (_, at) => `這是一個很長的標籤名稱 ${at}`);
   await page.setViewportSize({ width: 390, height: 420 });
   for (const name of names) {
@@ -1600,6 +1616,7 @@ test("choosing tags leaves the way to the buttons free, and the first tag is the
     await field.press("Enter");
   }
   await expect(chips).toHaveCount(20);
+  const highest = await height();
   await chips.last().click();
   // Even in such a tall field on a small screen, what "Enter" takes is in sight.
   await field.fill(word.slice(0, -1));
@@ -1620,6 +1637,8 @@ test("choosing tags leaves the way to the buttons free, and the first tag is the
   await expect(field).not.toHaveAttribute("aria-invalid", "true");
   await field.press("Escape");
   await expect(panel(page).getByRole("button", { name: "Edit tags" })).toBeInViewport();
+  // Nothing is left of the room that they took.
+  expect(await height()).toBeLessThan(highest - 400);
 });
 
 test("with large text and long tags, what is highlighted is in sight", async ({

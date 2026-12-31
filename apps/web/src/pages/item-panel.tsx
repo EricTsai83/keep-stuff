@@ -356,6 +356,11 @@ export function ItemPanel({
       // The draft was saved again, and nothing is left of the one before.
       if (saved && latestVersion === 0) setHeld(null);
     });
+    // Many tags made it higher for a while, and that is over.
+    if (content.current) {
+      content.current.style.minHeight = "";
+      content.current.style.minHeight = `${content.current.offsetHeight}px`;
+    }
     if (goesBack) {
       tagButton.current?.focus({ preventScroll: true });
       tagButton.current?.scrollIntoView({ block: "nearest" });

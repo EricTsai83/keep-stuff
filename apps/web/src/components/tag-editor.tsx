@@ -2,7 +2,14 @@ import { Combobox } from "@base-ui/react/combobox";
 import { type ItemDetail, LIMITS } from "@keepstuff/core";
 import { cn } from "cn";
 import { Plus, X } from "lucide-react";
-import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 import { api, isConflict, isGone } from "../api.ts";
 import { changed, refresh, useMaintenance } from "../queries.ts";
@@ -68,10 +75,16 @@ export function TagEditor({ item, known, close }: Props) {
     // If there is not enough room for both, this matters more.
     input.current?.scrollIntoView({ block: "nearest" });
   }, [problem, chosen.length]);
-  // With too little room above, the list would turn around and cover the buttons.
-  useEffect(() => {
-    const top = input.current?.getBoundingClientRect().top ?? ROOM;
-    if (isOpen && top < ROOM) buttons.current?.scrollIntoView({ block: "end" });
+  /** Below the text the list covers the buttons, so it only goes there if there is no other way. */
+  const [isAbove, setAbove] = useState(true);
+  useLayoutEffect(() => {
+    const room = () => input.current?.getBoundingClientRect().top ?? 0;
+    if (!isOpen) return;
+    if (room() < ROOM) {
+      buttons.current?.scrollIntoView({ block: "end" });
+      input.current?.scrollIntoView({ block: "nearest" });
+    }
+    setAbove(room() >= ROOM / 2);
   }, [isOpen]);
   const typed = asTag(text);
   const left = isFull(chosen) ? [] : choices(known, chosen, typed);
@@ -216,7 +229,7 @@ export function TagEditor({ item, known, close }: Props) {
             }}
           />
         </Combobox.Chips>
-        <Choices {...{ field, input, known, chosen, typed }} />
+        <Choices {...{ field, input, isAbove, known, chosen, typed }} />
       </Combobox.Root>
       <div className="flex flex-wrap items-center justify-end gap-2">
         <p
@@ -258,12 +271,14 @@ const TOO_MANY = `A page can have ${LIMITS.tags} tags at most.`;
 function Choices({
   field,
   input,
+  isAbove,
   known,
   chosen,
   typed,
 }: Pick<Props, "known"> & {
   field: RefObject<HTMLDivElement | null>;
   input: RefObject<HTMLInputElement | null>;
+  isAbove: boolean;
   chosen: readonly string[];
   typed: string;
 }) {
@@ -282,8 +297,9 @@ function Choices({
     <Combobox.Portal>
       <Combobox.Positioner
         anchor={anchor}
-        // Below it are the buttons.
         side="top"
+        // It rather gets shorter.
+        collisionAvoidance={{ side: isAbove ? "none" : "flip" }}
         sideOffset={4}
         className="isolate z-50 outline-none"
       >
@@ -321,7 +337,7 @@ function Choices({
                     </>
                   ) : (
                     <>
-                      <span className="min-w-0 [&_mark]:bg-transparent [&_mark]:font-semibold">
+                      <span className="min-w-0 [&_mark]:bg-transparent [&_mark]:font-semibold forced-colors:[&_mark]:text-[CanvasText]">
                         <Marked text={tag} query={typed} />
                       </span>
                       <span className="fact ml-auto shrink-0 text-muted-foreground">
