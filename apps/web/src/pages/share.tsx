@@ -8,6 +8,7 @@ import {
 } from "@keepstuff/core";
 import { FileX } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { ButtonAnchor } from "../components/button-link.tsx";
 import { CopyButton } from "../components/copy-button.tsx";
 import { Message } from "../components/message.tsx";
 import { PageBar } from "../components/page-bar.tsx";
@@ -80,16 +81,28 @@ function useLatest(first: SharedPageVersion, shareUrl: string): SharedPageVersio
  * files from two versions can never mix, and offers newer versions as they appear.
  */
 export function Share({ page }: { page: SharedPage }) {
-  const { id, shareUrl } = page;
+  const { id, shareUrl, visibility } = page;
   const [first] = useState<SharedPageVersion>({ ...page, url: page.versionUrl });
   const latest = useLatest(first, shareUrl);
   // Readers choose when to switch, because switching resets whatever they were doing.
   const [shown, setShown] = useState(first);
   const { version, title, publishedAt, url } = shown;
+  // Who got a link that only some people have was not sent here to look around.
+  const more = visibility === "public" && (
+    <ButtonAnchor
+      variant="ghost"
+      size="sm"
+      href="/explore/"
+      // Its text ends where the button above it does on a phone.
+      className="shrink-0 max-two:-mr-2.5"
+    >
+      More public pages
+    </ButtonAnchor>
+  );
   if (!latest) {
     return (
       <Room>
-        <PageBar title={title} version={null} at={null} news={null}>
+        <PageBar title={title} version={null} at={null} beside={more} news={null}>
           <ManageLink to={managePath(id)} />
         </PageBar>
         <main role="status" className="grid flex-1 place-items-center">
@@ -131,6 +144,7 @@ export function Share({ page }: { page: SharedPage }) {
           </a>
         }
         at={publishedAt}
+        beside={more}
         news={news || null}
       >
         <CopyButton text={shareUrl} label="Copy link" className="noscript:hidden" />

@@ -56,6 +56,35 @@ test("an open page offers a new version, and the reader decides when to switch",
   await expect(page.getByRole("heading")).toHaveText("第一版");
 });
 
+test("a public page leads on to others, and one that only has a link does not", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const more = page.getByRole("link", { name: "More public pages" });
+  const { id } = await cli.create(await writePage(`一 ${word}`));
+  const link = await cli.share(id, "link");
+  await page.goto(link.shareUrl);
+  await expect(work(page)).toHaveText(`一 ${word}`);
+  await expect(more).toHaveCount(0);
+
+  const open = await cli.share(id, "public");
+  await page.clock.install();
+  await page.goto(open.shareUrl);
+  await more.click();
+  await expect(page).toHaveURL("/explore/");
+  await expect(page.getByRole("listitem").filter({ hasText: word })).toHaveCount(1);
+
+  // Also from one that is not there any more.
+  await page.goBack();
+  await expect(work(page)).toHaveText(`一 ${word}`);
+  await cli.share(id, "private");
+  await nextCheck(page);
+  await expect(gone(page)).toBeVisible();
+  await expect(more).toBeVisible();
+});
+
 test("the part that the address names is there from the start, and nothing typed gets lost", async ({
   page,
   cli,
