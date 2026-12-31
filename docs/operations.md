@@ -83,7 +83,7 @@ pnpm wrangler r2 bucket create keepstuff --location apac
 
 **KeepStuff 自己的 Google 登入（選用）**
 
-KeepStuff 也能自己處理 Google 登入，不靠 Cloudflare Access。兩者只要通過一個就能進入管理介面。**目前仍要保留 Access**，這個登入是為了日後開放其他人試用而準備。沒有設定時，一切照舊。
+KeepStuff 也能自己處理 Google 登入，為日後開放其他人試用而準備。**目前仍要保留 Access。** Access 擋在網站前面，所以一定要先通過它，才到得了 KeepStuff 的登入頁。KeepStuff 收到請求後，則只要其中一個登入有效就會放行，因此平常不必再登入一次 Google。沒有設定時，一切照舊。
 
 1. 在 Google Cloud 的「用戶端」新增一個「網頁應用程式」。可以和上面用同一個專案，但用戶端要分開，已授權的重新導向 URI 填 `https://ks.ericts.com/api/auth/callback/google`。
 2. 完成第 4 節的部署後，執行 `pnpm run google`，貼上用戶端 ID 與密鑰。不需要重新部署。

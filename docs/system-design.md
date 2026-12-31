@@ -523,7 +523,7 @@ base-uri 'none'; form-action 'none'; frame-ancestors https:
 ### 9.4 管理端
 
 - **登入。** `ks.ericts.com` 由 Cloudflare Access 保護，只允許作者的帳號。例外是使用 token 的 `/api/v1`，以及開放給讀者的 `/a`、`/explore` 與 `/_keepstuff`。API Worker 仍要[驗證 `Cf-Access-Jwt-Assertion`](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/) 的簽章、`aud`、`iss` 與期限。
-- **Google 登入。** KeepStuff 也能自己處理 Google 登入，由 [Better Auth](https://www.better-auth.com/) 執行，是選用功能。和 Access 兩者通過一個即可。
+- **Google 登入。** KeepStuff 也能自己處理 Google 登入，由 [Better Auth](https://www.better-auth.com/) 執行，是選用功能。API 只要求 Access 或 Google 其中一個登入有效。Access 仍在網站前面時，請求還是要先通過它。
   - 只開放三個動作：開始登入、從 Google 返回、登出。Better Auth 的其他端點都是 404。
   - 每次登入都先檢查 Email 已驗證且等於 `OWNER_EMAIL`，才寫入資料庫。之後每個請求也會再比對一次。
   - 登入狀態存在 D1，刪除後下一次請求就失效。Cookie 內的代碼有簽章，只拿到資料庫不能登入。Cookie 使用 `__Host-` 前綴，只屬於網站，作品的主機名稱收不到也不能覆寫。
