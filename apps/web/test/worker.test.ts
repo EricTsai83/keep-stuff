@@ -71,15 +71,20 @@ it("changes nothing itself", async () => {
 });
 
 it("sends its files as safely as its pages", async () => {
-  const page = await (await get("/", "owner")).text();
-  const script = /src="(\/_keepstuff\/assets\/[^"]+)"/.exec(page)?.[1];
+  const page = await (await get("/explore/")).text();
+  // Named after their content, so that a new one is never taken for the old one.
+  const named = (file: string) =>
+    new RegExp(`"(/_keepstuff/assets/${file}-[\\w-]{8}\\.\\w+)"`).exec(page)?.[1];
   const hashed = "public, max-age=31536000, immutable";
+  const asked = "public, max-age=0, must-revalidate";
   for (const [path, cached] of [
-    [script, hashed],
-    ["/_keepstuff/theme.css", "public, max-age=0, must-revalidate"],
-    ["/_keepstuff/geist.woff2", "public, max-age=2592000"],
-    ["/_keepstuff/logo-dark.svg", "public, max-age=2592000"],
-    ["/_keepstuff/favicon.ico", "public, max-age=2592000"],
+    [named("index"), hashed],
+    [named("styles"), hashed],
+    [named("geist"), hashed],
+    [named("logo-light"), hashed],
+    [named("logo-dark"), hashed],
+    ["/_keepstuff/theme.css", asked],
+    ["/_keepstuff/favicon.ico", asked],
   ]) {
     // Files are sent before the Worker is asked, so this goes the way a browser does.
     const response = await server.fetch(String(path));

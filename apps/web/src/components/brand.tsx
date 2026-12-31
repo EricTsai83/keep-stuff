@@ -1,6 +1,10 @@
+import logoDark from "@keepstuff/theme/logo-dark.svg";
+import logoLight from "@keepstuff/theme/logo-light.svg";
 import { Monitor, Moon, Sun } from "lucide-react";
 import { setTheme, useNextTheme } from "../theme.ts";
 import { Button } from "./ui/button.tsx";
+
+const LOGOS = { light: logoLight, dark: logoDark };
 
 /**
  * Narrow screens only have room for the symbol, which is the left end of the logo. The server does
@@ -19,7 +23,7 @@ export function Logo({ short = false }: { short?: boolean }) {
         <img
           key={theme}
           data-logo={theme}
-          src={`/_keepstuff/logo-${theme}.svg`}
+          src={LOGOS[theme]}
           alt="KeepStuff"
           className="h-[1.625rem] w-28 max-w-none"
         />

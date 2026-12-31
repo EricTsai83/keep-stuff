@@ -1,3 +1,4 @@
+import geist from "@keepstuff/theme/geist.woff2";
 import { createRootRoute, HeadContent, Outlet, ScriptOnce, Scripts } from "@tanstack/react-router";
 import first from "../first.js?raw";
 import styles from "../styles.css?url";
@@ -13,7 +14,7 @@ export const Route = createRootRoute({
     links: [
       {
         rel: "preload",
-        href: "/_keepstuff/geist.woff2",
+        href: geist,
         as: "font",
         type: "font/woff2",
         crossOrigin: "anonymous",
