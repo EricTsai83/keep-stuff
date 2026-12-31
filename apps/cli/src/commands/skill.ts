@@ -88,9 +88,9 @@ export const uninstallSkillCommand = Effect.fn("skill uninstall")(function* (opt
       ...planned.map((file) => `  The text about KeepStuff in ${label(file)}`),
     ];
     yield* show(`\nThis would be removed:\n\n${[...parts, ...links].join("\n")}\n`);
-    const isSure = yield* Prompt.run(
-      Prompt.Confirm({ message: "Remove it?", initial: true }),
-    ).pipe(Effect.catchTag("QuitError", () => Effect.succeed(false)));
+    const isSure = yield* Prompt.run(Prompt.Confirm({ message: "Remove it?", initial: true })).pipe(
+      Effect.catchTag("QuitError", () => Effect.succeed(false)),
+    );
     if (!isSure) return yield* printChanges(false, null);
   }
 
