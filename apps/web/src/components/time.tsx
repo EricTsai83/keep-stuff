@@ -1,9 +1,9 @@
-import { exact, inline, moment } from "../time.ts";
+import { clock, day, exact, inline, moment } from "../time.ts";
 import { useInBrowser } from "./in-browser.ts";
 
 type Props = {
   at: string;
-  /** What happened then. Said only where there is room for a sentence. */
+  /** What happened then. Said only where there is room for a sentence. A phone shows only the day. */
   what?: string;
 };
 
@@ -11,7 +11,6 @@ type Props = {
 export function Time({ at, what }: Props) {
   const here = useInBrowser();
   const universal = `${at.slice(0, 16).replace("T", " ")} UTC`;
-  const short = here ? moment(at) : universal;
   return (
     <time dateTime={at} title={here ? exact(at) : undefined}>
       {what ? (
@@ -19,10 +18,15 @@ export function Time({ at, what }: Props) {
           <span className="max-lg:hidden">
             {what} {here ? inline(at) : universal}
           </span>
-          <span className="lg:hidden">{short}</span>
+          <span className="lg:hidden">
+            {here ? day(at) : at.slice(0, 10)}
+            <span className="max-two:hidden">{here ? `, ${clock(at)}` : universal.slice(10)}</span>
+          </span>
         </>
+      ) : here ? (
+        moment(at)
       ) : (
-        short
+        universal
       )}
     </time>
   );

@@ -306,9 +306,16 @@ for (const [title, place] of TITLES.flatMap((title) =>
       expect((await news.boundingBox())?.width, at).toBeGreaterThan(width < 300 ? 40 : 150);
       // Neither cut off nor over the next button.
       const press = await button.boundingBox();
-      const other = await page.getByRole("button", { name: /^Copy/ }).first().boundingBox();
+      const next = page.getByRole("button", { name: place ? "Close" : /^Copy/ }).first();
+      const other = await next.boundingBox();
       if (!press || !other) throw new Error("There is no button.");
       const isBeside = Math.abs(other.y - press.y) < 20 && other.x > press.x;
+      if (place) {
+        expect(isBeside, at).toBe(true);
+        await button.click({ trial: true });
+        await next.click({ trial: true });
+        expect(other.x + other.width, at).toBeLessThanOrEqual(width);
+      }
       expect(press.x + press.width, at).toBeLessThanOrEqual(isBeside ? other.x : width);
     }
     await page.close();
@@ -637,12 +644,14 @@ test("a reader on a low screen stays where they are", async ({ page, cli, writeP
   await page.clock.install();
   await page.setViewportSize({ width: 660, height: 320 });
   await page.goto(shareUrl);
-  await page.getByRole("link", { name: "v1", exact: true }).focus();
+  const link = page.getByRole("link", { name: "v1", exact: true });
+  await link.focus();
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   const box = await whole(page).boundingBox();
   await cli.publish(id, await writePage("二"), 1);
   await later(page);
-  await expect(update(page)).toBeFocused();
+  await expect(update(page)).toBeInViewport({ ratio: 1 });
+  await expect(link).toBeFocused();
   expect(await whole(page).boundingBox()).toEqual(box);
 });
 
@@ -748,8 +757,23 @@ for (const place of ["", "/read"])
     // The next address has expired as well by now, so the page is all there is.
     await failToRenew();
     await reload.click();
-    await expect(page.getByText("The page couldn’t be loaded. Try again.")).toBeVisible();
+    const failure = page.locator("[data-sonner-toast]");
+    await expect(failure).toHaveText("The page couldn’t be loaded. Try again.");
     await expect(notes).toHaveValue("half done");
+    // On a phone both are at the bottom, and it must not cover what can be pressed.
+    if (place)
+      for (const width of [188, 320, 650, 720]) {
+        await page.setViewportSize({ width, height: 700 });
+        await expect(async () => {
+          const said = await failure.boundingBox();
+          const news = await page.locator("[data-news-toast] > div").boundingBox();
+          if (!said || !news) throw new Error("Neither can be missing");
+          const isAbove = said.y + said.height <= news.y;
+          expect(isAbove || said.x + said.width <= news.x, `at ${width}`).toBe(true);
+        }).toPass({ timeout: 5000 });
+        await reload.click({ trial: true });
+        await page.getByRole("button", { name: "Close", exact: true }).click({ trial: true });
+      }
     await page.unroute(own);
     await reload.click();
     await expect(reload).toHaveCount(0);

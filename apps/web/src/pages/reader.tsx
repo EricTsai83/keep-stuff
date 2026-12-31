@@ -149,7 +149,7 @@ function Opened({ item, versions, version }: OpenedProps) {
         ? latest
         : null;
   const [again, setAgain] = useState<(() => void) | null>(null);
-  /** Said in the header instead of the date, so that the page below never moves. */
+  /** Said on top of the page, so that nothing moves. */
   const news = signedOut
     ? {
         text: "Your sign-in has expired.",
@@ -226,6 +226,7 @@ function Opened({ item, versions, version }: OpenedProps) {
             key={link}
             text={link}
             label={version === null ? "Copy link" : `Copy v${shown} link`}
+            short
           />
         )}
         <ButtonLink

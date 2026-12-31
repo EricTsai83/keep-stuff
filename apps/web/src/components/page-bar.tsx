@@ -1,7 +1,7 @@
 import { cn } from "cn";
 import type { ReactNode } from "react";
 import { Logo, ThemeButton } from "./brand.tsx";
-import { type News, Swap } from "./news.tsx";
+import { type News, NewsToast } from "./news.tsx";
 import { Time } from "./time.tsx";
 
 type Props = {
@@ -14,41 +14,54 @@ type Props = {
   isDraft?: boolean;
   /** Who can see it, if that is not everyone with the link. */
   note?: ReactNode;
-  /** Where else to go from this version. */
+  /** Where else to go from this version. On a phone it takes a row of its own, with the version. */
   beside?: ReactNode;
-  /** Said instead of the date, so that the page below never moves. */
+  /** Said on top of the page, so that nothing moves. */
   news: News | null;
   /** What can be done with it. */
   children: ReactNode;
 };
 
-/** The line above a page at its full size: the same for its owner and for readers. */
+/**
+ * The line above a page at its full size: the same for its owner and for readers. On a phone it does
+ * not show the title, which nearly every page begins with, to leave more room for the page itself.
+ */
 export function PageBar(props: Props) {
   const { title, home, version, at, isDraft, note, beside, news, children } = props;
+  const isOneRow = !beside;
   return (
-    <header className="flex min-h-12 shrink-0 items-center gap-3 border-b px-4 py-2 max-two:flex-wrap max-two:gap-y-1">
-      {home ? (
-        <a href={home} title="What is KeepStuff?" className="block w-6 overflow-hidden">
-          <Logo />
-        </a>
-      ) : (
-        <span className="block w-6 overflow-hidden">
-          <Logo />
-        </span>
-      )}
-      <div className="flex min-w-0 flex-1 gap-x-3 max-two:order-1 max-two:basis-full max-two:flex-col two:items-center">
-        <h1
-          className="font-medium break-words outline-none max-two:line-clamp-2 two:truncate"
-          title={title}
+    <>
+      <header
+        className={cn(
+          "flex min-h-12 shrink-0 items-center gap-3 border-b px-4 py-2 max-two:gap-y-1",
+          // Any narrower, the date as the server writes it would take three lines, and move the page.
+          isOneRow ? "max-[20rem]:flex-wrap" : "max-two:flex-wrap",
+        )}
+      >
+        {home ? (
+          <a href={home} title="What is KeepStuff?" className="block w-6 overflow-hidden">
+            <Logo />
+          </a>
+        ) : (
+          <span className="block w-6 overflow-hidden">
+            <Logo />
+          </span>
+        )}
+        <div
+          className={cn(
+            "flex min-w-0 flex-1 items-center gap-x-3",
+            isOneRow
+              ? "max-[20rem]:order-1 max-[20rem]:basis-full"
+              : "max-two:order-1 max-two:basis-full",
+          )}
         >
-          {title}
-        </h1>
-        {/* On a phone as high as a button from the start. */}
-        <Swap news={news} className="max-two:min-h-10 two:max-w-full two:shrink-0">
-          <div className="flex items-center gap-3 max-two:justify-between">
+          <h1 className="truncate font-medium outline-none max-two:sr-only" title={title}>
+            {title}
+          </h1>
+          <div className="flex items-center gap-3 max-two:min-h-10 max-two:flex-1 max-two:justify-between two:max-w-full two:shrink-0">
             <p className="text-[0.8125rem] text-muted-foreground max-[18rem]:shrink two:whitespace-nowrap">
-              {/* Next to something else a long date takes two lines, which are no higher than that. */}
-              <span className={cn("fact", !beside && "min-[18rem]:whitespace-nowrap")}>
+              {/* On a phone a long date takes two lines, which are no higher than a button. */}
+              <span className="fact">
                 {version}
                 {at && (
                   <>
@@ -67,12 +80,13 @@ export function PageBar(props: Props) {
             </p>
             {beside}
           </div>
-        </Swap>
-      </div>
-      <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1">
-        {children}
-        <ThemeButton />
-      </div>
-    </header>
+        </div>
+        <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1">
+          {children}
+          <ThemeButton />
+        </div>
+      </header>
+      <NewsToast news={news} />
+    </>
   );
 }
