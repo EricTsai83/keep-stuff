@@ -63,14 +63,15 @@ KeepStuff 也接受 [Cloudflare Access](https://developers.cloudflare.com/cloudf
 
 1. 在 Zero Trust 新增一個 self-hosted 應用程式，網址填 `ks.ericts.com`，路徑留空。`ksusercontent.ericts.com` 不需要設定。
 2. 政策選擇 Allow，條件為 Emails，只填 `OWNER_EMAIL` 的 Email。
-3. 加上四個[公開路徑](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/#make-specific-paths-public)，結尾的 `/*` 不可省略。少加一個，讀者或 CLI 會遇到登入頁：
+3. 加上五個[公開路徑](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/#make-specific-paths-public)，表中的 `/*` 不可省略。少加一個，讀者或 CLI 會遇到登入頁：
 
    | 路徑            | 用途                     |
    | --------------- | ------------------------ |
    | `/api/v1/*`     | CLI，用自己的 token 驗證 |
    | `/a/*`          | 共同連結                 |
    | `/explore/*`    | 公開清單                 |
-   | `/_keepstuff/*` | 上面兩種頁面的樣式與程式 |
+   | `/privacy`      | 隱私權說明，沒有 `/*`    |
+   | `/_keepstuff/*` | 公開頁面的樣式與程式     |
 
    想讓陌生人也看到首頁時，再加上 `/`，**後面不可加 `*`**，否則整個網站都不再經過 Access。加上後用無痕視窗確認：首頁打得開，`/dashboard` 仍要求登入。公開後 Access 不再檢查首頁的身分，所以你自己開啟首頁時可能不會自動轉到後台，按 Sign in 即可。
 
@@ -338,8 +339,10 @@ keepstuff export --out ~/Backups/keepstuff
 **開放試用時：**
 
 1. 依第 3 節設定 Google 登入。使用 Cloudflare Access 的網站要先拿掉 Access，否則試用者到不了登入頁。
-2. 建議在 Google Cloud 同意畫面的「目標對象」把應用程式發布為正式版，它才是給所有人用的狀態。KeepStuff 只要求 Email 與基本登入，依 [Google 的說明](https://support.google.com/cloud/answer/15549945)，測試狀態下使用者也不必在測試名單內。先用名單外的帳號登入一次確認。
-3. 到 Settings 的 Trials 按 Open trials。登入頁與首頁這時才會出現試用的入口。
+2. 看一次你網站的 `/privacy`。它說明會存哪些資料、存多久、誰看得到，登入頁與首頁都連到這裡。內容依程式的行為寫成，也說明這裡只供體驗、沒有客服，不會列出你的姓名或聯絡方式。改過程式或限制時要一起改，文字在 `apps/web/src/pages/privacy.tsx`。它不是法律意見，你所在的地方另有規定時請自行補充。
+3. 在 Google Cloud 的[品牌設定](https://console.developers.google.com/auth/branding)填入首頁 `https://ks.ericts.com`、隱私權政策 `https://ks.ericts.com/privacy`，並把 `ericts.com` 列為已授權網域。[Google 要求](https://support.google.com/cloud/answer/15549049)對外的正式版都要有。同一頁的支援 Email 會顯示給登入的人。
+4. 建議在 Google Cloud 同意畫面的「目標對象」把應用程式發布為正式版，它才是給所有人用的狀態。KeepStuff 只要求 Email 與基本登入，依 [Google 的說明](https://support.google.com/cloud/answer/15549945)，測試狀態下使用者也不必在測試名單內。先用名單外的帳號登入一次確認。
+5. 到 Settings 的 Trials 按 Open trials。登入頁與首頁這時才會出現試用的入口。
 
 **停止試用時**，按 Close trials，新的人就進不來，已經開始的人可以用到時間結束。要立刻結束所有人，再按 End all。頁面、檔案和帳號資料會馬上刪除。
 
@@ -373,7 +376,7 @@ pnpm wrangler d1 execute DB --env production --remote --command \
 
 **作品 ID 不能重複。** 所有人共用同一組 ID。你想用的 ID 被別人占用時，換一個，或先結束他的試用。
 
-**留下的資料。** 試用期間會保存 Email 與 Google 帳號代號，只用來登入，以及讓你在 Settings 看到是誰。結束後只留一個看不出是誰的代碼 30 天，防止同一個人重複試用。D1 的時光回溯可能保留已刪除的資料最多 30 天。
+**留下的資料。** 試用期間會保存 Email 與 Google 帳號代號，用來登入，以及讓你在 Settings 看到是誰。結束後資料庫只留一個由帳號代號算出的代碼 30 天，防止同一個人重複試用。D1 的時光回溯可能保留已刪除的資料最多 30 天，Workers Logs 的紀錄最多 7 天，裡面有作品 ID，沒有 Email。
 
 **費用。** 上表的限制讓每個人的用量很小，但擋不住惡意的大量請求：Worker 執行後才拒絕的請求也會計次。Workers 免費方案每天 10 萬次，用完就停到隔天（台灣時間早上 8 點），不會收費，但你的網站也會停。開放前建議在 Cloudflare 後台設定：
 

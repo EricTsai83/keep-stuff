@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { DASHBOARD, HOME } from "../addresses.ts";
+import { DASHBOARD, HOME, PRIVACY } from "../addresses.ts";
 import { Logo } from "../components/brand.tsx";
 import { ButtonAnchor } from "../components/button-link.tsx";
 import { CopyButton } from "../components/copy-button.tsx";
@@ -134,6 +134,14 @@ export function Home({ canTry }: { canTry: boolean }) {
           </div>
         </Part>
       </main>
+
+      <footer className={`${MARGIN} pb-10`}>
+        <p className="border-t border-white/20 pt-5">
+          <a href={PRIVACY} className="text-muted-foreground underline underline-offset-3">
+            Privacy
+          </a>
+        </p>
+      </footer>
     </div>
   );
 }
