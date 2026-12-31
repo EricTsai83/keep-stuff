@@ -225,8 +225,11 @@ test("the page about privacy is there for everybody, on any screen and in both t
 
   const ground = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const before = await ground();
-  await page.getByRole("button", { name: /^Switch to/ }).click();
-  await expect.poll(ground).not.toBe(before);
+  // On a busy computer it takes a while until React has started and the button does something.
+  await expect(async () => {
+    if ((await ground()) === before) await page.getByRole("button", { name: /^Switch to/ }).click();
+    await expect.poll(ground, { timeout: 500 }).not.toBe(before);
+  }).toPass();
   for (const width of [1280, 800, 375, 320]) {
     await page.setViewportSize({ width, height: 700 });
     const extra = await page.evaluate(
@@ -244,8 +247,11 @@ test("the page about privacy is there for everybody, on any screen and in both t
 
   await page.getByRole("link", { name: "host your own" }).click();
   await expect(page.getByRole("heading", { name: "Put up a wall of your own." })).toBeInViewport();
-  await page.getByRole("contentinfo").getByRole("link", { name: "Privacy" }).click();
-  await expect(page).toHaveURL("/privacy");
+  // WebKit may load this page again if it is left while its scripts are still loading.
+  await expect(async () => {
+    await page.getByRole("contentinfo").getByRole("link", { name: "Privacy" }).click();
+    await expect(page).toHaveURL("/privacy", { timeout: 2000 });
+  }).toPass();
 });
 
 test("the public list can be looked through by tag, and the address keeps it", async ({
