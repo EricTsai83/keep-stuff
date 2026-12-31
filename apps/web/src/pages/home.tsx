@@ -53,6 +53,7 @@ export function Home({ canTry }: { canTry: boolean }) {
               {/* biome-ignore lint/a11y/noAmbiguousAnchorText: the title is about a link, so it has one. */}
               <a
                 href="/explore/"
+                title="Explore pages"
                 className="text-brand underline decoration-[0.05em] underline-offset-[0.11em]"
               >
                 a link.
@@ -79,7 +80,9 @@ export function Home({ canTry }: { canTry: boolean }) {
               )}
             </div>
             <p className="mt-4 text-[0.8125rem] text-muted-foreground">
-              Open source · Runs on your own Cloudflare account
+              {canTry
+                ? "Pages from a trial stay private. To share, host your own: it’s open source."
+                : "Open source · Runs on your own Cloudflare account"}
             </p>
           </div>
           <div

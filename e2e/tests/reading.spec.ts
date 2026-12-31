@@ -209,28 +209,57 @@ test("the home page follows the theme, and leads the owner to the dashboard", as
 });
 
 test("the examples on the home page take turns until somebody chooses one", async ({ page }) => {
+  await page.clock.install();
   await page.goto("/");
   const examples = page.getByRole("region", { name: "Examples" });
-  const tab = (name: string) => examples.getByRole("button", { name, exact: true });
-  const link = examples.getByText("ks.ericts.com/a/");
-  await expect(tab("Keep")).toHaveAttribute("aria-pressed", "true");
-  await expect(tab("Share")).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
-  await expect(link).toBeVisible();
+  const example = (name: string) => examples.getByRole("button", { name, exact: true });
+  const shown = (name: string) => expect(example(name)).toHaveAttribute("aria-pressed", "true");
+  /** Everything is in the page from the start, only not to be seen. */
+  const card = examples
+    .getByText(/^(Only you|Anyone with the link)$/)
+    .locator("xpath=ancestor::div[1]");
+  const rest = () => page.clock.runFor(6000);
+  const play = () => page.clock.runFor(10_000);
 
-  // Then it plays that one, and stays there for longer than the others would have.
-  await tab("Update").click();
-  await expect(tab("Update")).toHaveAttribute("aria-pressed", "true");
-  await page.mouse.move(0, 0);
-  const card = examples.getByText("Only you").locator("xpath=ancestor::div[1]");
+  await shown("Keep");
+  await expect(card).toHaveCSS("opacity", "1");
+  await expect(async () => {
+    await page.clock.runFor(1000);
+    await expect(example("Share")).toHaveAttribute("aria-pressed", "true", { timeout: 200 });
+  }).toPass();
   await expect(card).toHaveCSS("opacity", "0");
-  await expect(card).toHaveCSS("opacity", "1", { timeout: 15_000 });
-  await page.waitForTimeout(6000);
-  await expect(tab("Update")).toHaveAttribute("aria-pressed", "true");
 
-  // Without motion it is all there at once.
+  // It waits for somebody who looks at it, also with the keyboard alone.
+  await example("Share").focus();
+  await examples.hover();
+  await page.mouse.move(0, 0);
+  await play();
+  await rest();
+  await shown("Share");
+  await expect(card).toHaveCSS("opacity", "1");
+  await example("Share").blur();
+  await rest();
+  await shown("Update");
+
+  // The chosen one plays, and stays.
+  await example("Find again").click();
+  await expect(card).toHaveCSS("opacity", "0");
+  await example("Find again").blur();
+  await page.mouse.move(0, 0);
+  await play();
+  await expect(card).toHaveCSS("opacity", "1");
+  await play();
+  await shown("Find again");
+
+  // Without motion everything is there at once, even in the middle of one.
+  await example("Update").click();
+  await expect(card).toHaveCSS("opacity", "0");
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await tab("Keep").click();
-  await expect(card).toHaveCSS("opacity", "1", { timeout: 1000 });
+  await expect(card).toHaveCSS("opacity", "1");
+  await example("Keep").click();
+  await shown("Keep");
+  await expect(examples.getByText("Draft", { exact: true })).toBeVisible();
+  await expect(card).toHaveCSS("opacity", "1");
 });
 
 test("the page about privacy is there for everybody, on any screen and in both themes", async ({

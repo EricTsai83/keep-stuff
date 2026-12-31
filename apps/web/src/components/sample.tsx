@@ -166,7 +166,7 @@ const SCENES: readonly Scene[] = [
       body: (
         <>
           <PageTitle>How sign-in works</PageTitle>
-          <div className="mt-5 flex items-center font-medium @max-[14rem]:mt-2 @max-[14rem]:flex-col @max-[14rem]:items-start @max-[14rem]:gap-1 *:data-box:rounded-[0.625rem] *:data-box:border *:data-box:border-control/60 *:data-box:bg-background *:data-box:px-2 *:data-box:py-1.75 @min-[21rem]:*:data-box:px-3">
+          <div className="mt-5 flex items-center font-medium @max-[20rem]:mt-2 @max-[20rem]:flex-col @max-[20rem]:items-start @max-[20rem]:gap-1 *:data-box:rounded-[0.625rem] *:data-box:border *:data-box:border-control/60 *:data-box:bg-background *:data-box:px-2 *:data-box:py-1.75 @min-[21rem]:*:data-box:px-3">
             <span data-box="">Browser</span>
             <Arrow />
             <span data-box="" className="border-primary! bg-primary/12!">
@@ -212,7 +212,6 @@ const moments = ({ turns }: Scene): Moment[] => [
 
 const MOMENTS = SCENES.map(moments);
 const LAST = MOMENTS.map((all) => all.length - 1);
-const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
  * Conversations in which an agent uses KeepStuff. They take turns until somebody chooses one, or
@@ -221,33 +220,43 @@ const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
  */
 export function Sample() {
   const [{ scene, moment }, setNow] = useState({ scene: 0, moment: LAST[0] ?? 0 });
-  const [turning, setTurning] = useState(false);
-  const [watched, setWatched] = useState(false);
+  const [calm, setCalm] = useState(false);
+  const [chosen, setChosen] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
   const [visible, setVisible] = useState(false);
   const box = useRef<HTMLElement>(null);
-  const now = MOMENTS[scene]?.[moment];
-  const resting = moment === LAST[scene];
+  const last = LAST[scene] ?? 0;
+  const now = MOMENTS[scene]?.[calm ? last : moment];
+  const resting = moment === last;
+  const waiting = calm || (resting && (chosen || hovered || focused || !visible));
 
   useEffect(() => {
-    setTurning(!calm());
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    const follow = () => setCalm(reduced.matches);
+    follow();
+    reduced.addEventListener("change", follow);
     const seen = new IntersectionObserver(([entry]) => setVisible(!!entry?.isIntersecting));
     if (box.current) seen.observe(box.current);
-    return () => seen.disconnect();
+    return () => {
+      reduced.removeEventListener("change", follow);
+      seen.disconnect();
+    };
   }, []);
 
   useEffect(() => {
-    if (!now || (resting && !(turning && visible && !watched))) return;
+    if (!now || waiting) return;
     const timer = setTimeout(() => {
       setNow(
         resting ? { scene: (scene + 1) % SCENES.length, moment: 0 } : { scene, moment: moment + 1 },
       );
     }, now.ms);
     return () => clearTimeout(timer);
-  }, [now, resting, turning, visible, watched, scene, moment]);
+  }, [now, resting, waiting, scene, moment]);
 
-  const choose = (chosen: number) => {
-    setTurning(false);
-    setNow({ scene: chosen, moment: calm() ? (LAST[chosen] ?? 0) : 0 });
+  const choose = (scene: number) => {
+    setChosen(true);
+    setNow({ scene, moment: calm ? (LAST[scene] ?? 0) : 0 });
   };
 
   const current = SCENES[scene];
@@ -257,15 +266,15 @@ export function Sample() {
       ref={box}
       aria-label="Examples"
       className="@container w-full max-w-136 min-w-0"
-      onPointerEnter={() => setWatched(true)}
-      onPointerLeave={() => setWatched(false)}
-      onFocus={() => setWatched(true)}
-      onBlur={() => setWatched(false)}
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
     >
       {/* biome-ignore lint/a11y/useSemanticElements: a fieldset is for forms. */}
       <div
         role="group"
-        aria-label="What to do"
+        aria-label="These take turns until you choose one"
         className="mb-3 grid grid-cols-2 gap-[3px] rounded-[0.6875rem] bg-accent p-[3px] @min-[16rem]:grid-cols-4 noscript:hidden"
       >
         {SCENES.map(({ name }, index) => (
@@ -385,7 +394,12 @@ const Composer = ({ agent, typed, sending }: ComposerProps) => (
     {/* The end of a long text is in view, as in a real one. */}
     <p className={cn("flex overflow-hidden whitespace-nowrap", typed && "justify-end")}>
       <span className={cn("min-w-full shrink-0", typed && "text-foreground")}>
-        {typed ?? "Ask anything. @ files, $ skills, / commands"}
+        {typed ?? (
+          <>
+            Ask anything
+            <span className="@max-[20rem]:hidden">. @ files, $ skills, / commands</span>
+          </>
+        )}
         {typed && <span className="ml-px inline-block h-3.5 w-px bg-foreground align-[-2px]" />}
       </span>
     </p>
@@ -456,7 +470,7 @@ function Amount({ of, children }: { of: string; children: ReactNode }) {
 
 function Arrow() {
   return (
-    <span className="relative mx-1.5 h-px min-w-2 grow @max-[14rem]:hidden bg-control/60 after:absolute after:-top-[3px] after:right-0 after:size-1.75 after:rotate-45 after:border-t after:border-r after:border-control" />
+    <span className="relative mx-1.5 h-px min-w-2 grow @max-[20rem]:hidden bg-control/60 after:absolute after:-top-[3px] after:right-0 after:size-1.75 after:rotate-45 after:border-t after:border-r after:border-control" />
   );
 }
 
