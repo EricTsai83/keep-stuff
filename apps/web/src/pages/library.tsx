@@ -4,9 +4,11 @@ import { cn } from "cn";
 import { ChevronDown, ChevronLeft, FileX, LayoutGrid, List, SearchX } from "lucide-react";
 import {
   type KeyboardEvent,
+  memo,
   type ReactNode,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -61,7 +63,7 @@ import {
 } from "../queries.ts";
 import { select, useSelected } from "../selection.ts";
 import { ALL, EVERYTHING, goBack, pick, type Search, seek } from "../sought.ts";
-import { day, moment } from "../time.ts";
+import { clock, day } from "../time.ts";
 import { FirstSteps } from "./first-steps.tsx";
 import { ItemPanel } from "./item-panel.tsx";
 
@@ -203,13 +205,24 @@ export function Library() {
   const shell = useRef<HTMLDivElement>(null);
   usePlace(shell, "shell");
   const text = query.trim();
-  const fits = (item: ItemSummary) => FILTERS[filter]?.(item) && matches(item, text);
-  const isTagged = (item: ItemSummary) => tag === null || tagsIn(item).includes(tag);
   const compare = ORDERS[order];
-  const found = all.filter((item) => fits(item) && isTagged(item)).sort(compare);
-  const tags = tagsOf(all, fits, tag);
+  // Opening a page leaves the search alone. The filter counts use the same matches as the list.
+  const { found, tags, counts, elsewhere } = useMemo(() => {
+    const matching = new Set(text ? all.filter((item) => matches(item, text)) : all);
+    const tagged = [...matching].filter((item) => tag === null || tagsIn(item).includes(tag));
+    const fits = (item: ItemSummary) => FILTERS[filter]?.(item) && matching.has(item);
+    const found = tagged.filter(fits).sort(compare);
+    return {
+      found,
+      tags: tagsOf(all, fits, tag),
+      counts: Object.entries(FILTERS).map(
+        ([name, keep]) => [name, tagged.filter(keep).length] as const,
+      ),
+      elsewhere: matching.size - found.length,
+    };
+  }, [all, text, filter, tag, compare]);
   /** Whatever is looked for, as an item says it. */
-  const uses = new Map(tagsOf(all, () => true, null));
+  const uses = useMemo(() => new Map(tagsOf(all, () => true, null)), [all]);
   const hasTags = uses.size > 0;
   // The first one, and still that one when something newer comes in above it, or when a new version
   // does not fit the search any more.
@@ -262,8 +275,6 @@ export function Library() {
       // Storage is blocked. The choice then lasts until the page is closed.
     }
   };
-  /** Found by the words, but hidden by the filter or the tag. */
-  const elsewhere = all.filter((item) => matches(item, text)).length - found.length;
   const narrowed = text !== "" || filter !== ALL || tag !== null;
   const focusSelected = useCallback(
     () =>
@@ -515,15 +526,10 @@ export function Library() {
                 onChange={(next) => change(seek(look, { filter: next }))}
                 align="start"
               >
-                {Object.entries(FILTERS).map(([name, kept]) => (
+                {counts.map(([name, count]) => (
                   <DropdownMenuRadioItem key={name} value={name} closeOnClick>
                     {name}
-                    <span className="ml-auto text-muted-foreground tabular-nums">
-                      {
-                        all.filter((item) => kept(item) && matches(item, text) && isTagged(item))
-                          .length
-                      }
-                    </span>
+                    <span className="ml-auto text-muted-foreground tabular-nums">{count}</span>
                   </DropdownMenuRadioItem>
                 ))}
               </Choice>
@@ -659,63 +665,7 @@ export function Library() {
                           : "flex items-center gap-3 p-2",
                       )}
                     >
-                      {view === "grid" ? (
-                        <Thumbnail
-                          item={item}
-                          hasTray
-                          className="aspect-[8/5] w-full rounded-md flat:aspect-[3/1] transition-colors group-hover:group-not-aria-[current]:bg-accent two:group-aria-[current]:outline-2 two:group-aria-[current]:outline-foreground"
-                        />
-                      ) : (
-                        <Thumbnail
-                          item={item}
-                          className="h-10 w-16 shrink-0 rounded-sm max-[14rem]:hidden"
-                        />
-                      )}
-                      <span
-                        className={cn(
-                          "flex min-w-0 flex-1 flex-col self-start",
-                          view === "grid" && "w-full gap-0.5 px-0.5",
-                        )}
-                      >
-                        <span
-                          title={item.title}
-                          className={cn(
-                            "leading-5 font-medium",
-                            view === "grid" ? "line-clamp-2 break-words" : "truncate",
-                          )}
-                        >
-                          <Marked text={item.title} query={text} />
-                        </span>
-                        <span className="flex min-w-0 flex-wrap items-center gap-x-2">
-                          <State item={item} narrow={view === "list"} query={text} />
-                          {/* "Draft" in front of a date says when it was saved, otherwise it follows. */}
-                          <span
-                            title={`${draftIsNewer(item) ? "Draft saved" : "Published"} ${moment(touched(item))}`}
-                            className={cn(
-                              "fact shrink-0 text-muted-foreground max-[14rem]:shrink",
-                              view === "list" && "ml-auto",
-                            )}
-                          >
-                            {draftIsNewer(item) && (
-                              <>
-                                <span className="font-sans text-[0.8125rem] leading-none font-medium tracking-normal text-brand">
-                                  <Marked text="Draft" query={text} />
-                                </span>{" "}
-                              </>
-                            )}
-                            {day(touched(item))}
-                            {draftAt(item) && !draftIsNewer(item) && (
-                              <>
-                                {" · "}
-                                <span className="font-sans text-[0.8125rem] leading-none font-medium tracking-normal text-brand">
-                                  <Marked text="Draft" query={text} />
-                                </span>
-                              </>
-                            )}
-                          </span>
-                        </span>
-                        {(text || tag !== null) && <Reason item={item} query={text} tag={tag} />}
-                      </span>
+                      <Row {...{ item, view, text, tag }} date={day(touched(item))} />
                     </button>
                   </li>
                 ))}
@@ -795,6 +745,76 @@ export function Library() {
     </Shell>
   );
 }
+
+type RowProps = {
+  item: ItemSummary;
+  view: View;
+  text: string;
+  tag: string | null;
+  date: string;
+};
+
+/** Only the button around it changes when the selection moves. The date can change at midnight. */
+const Row = memo(function Row({ item, view, text, tag, date }: RowProps) {
+  return (
+    <>
+      {view === "grid" ? (
+        <Thumbnail
+          item={item}
+          hasTray
+          className="aspect-[8/5] w-full rounded-md flat:aspect-[3/1] transition-colors group-hover:group-not-aria-[current]:bg-accent two:group-aria-[current]:outline-2 two:group-aria-[current]:outline-foreground"
+        />
+      ) : (
+        <Thumbnail item={item} className="h-10 w-16 shrink-0 rounded-sm max-[14rem]:hidden" />
+      )}
+      <span
+        className={cn(
+          "flex min-w-0 flex-1 flex-col self-start",
+          view === "grid" && "w-full gap-0.5 px-0.5",
+        )}
+      >
+        <span
+          title={item.title}
+          className={cn(
+            "leading-5 font-medium",
+            view === "grid" ? "line-clamp-2 break-words" : "truncate",
+          )}
+        >
+          <Marked text={item.title} query={text} />
+        </span>
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+          <State item={item} narrow={view === "list"} query={text} />
+          {/* "Draft" in front of a date says when it was saved, otherwise it follows. */}
+          <span
+            title={`${draftIsNewer(item) ? "Draft saved" : "Published"} ${date}, ${clock(touched(item))}`}
+            className={cn(
+              "fact shrink-0 text-muted-foreground max-[14rem]:shrink",
+              view === "list" && "ml-auto",
+            )}
+          >
+            {draftIsNewer(item) && (
+              <>
+                <span className="font-sans text-[0.8125rem] leading-none font-medium tracking-normal text-brand">
+                  <Marked text="Draft" query={text} />
+                </span>{" "}
+              </>
+            )}
+            {date}
+            {draftAt(item) && !draftIsNewer(item) && (
+              <>
+                {" · "}
+                <span className="font-sans text-[0.8125rem] leading-none font-medium tracking-normal text-brand">
+                  <Marked text="Draft" query={text} />
+                </span>
+              </>
+            )}
+          </span>
+        </span>
+        {(text || tag !== null) && <Reason item={item} query={text} tag={tag} />}
+      </span>
+    </>
+  );
+});
 
 type ChoiceProps = {
   label: string;

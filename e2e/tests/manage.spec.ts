@@ -2247,6 +2247,9 @@ test("tags lead through the library, from the list and from an item", async ({
   await expect(items).toHaveCount(0);
   const message = page.getByText(`Nothing found for “三 ${word}” tagged “${both}”`);
   await expect(message).toBeVisible();
+  await page.getByRole("button", { name: "Show: All pages" }).click();
+  await expect(page.getByRole("menuitemradio", { name: "Private" })).toHaveText("Private0");
+  await page.keyboard.press("Escape");
   // Let go, it is gone, and the keyboard has to be somewhere.
   await tags.getByRole("button", { name: both }).press("Enter");
   await expect(items).toHaveCount(1);
