@@ -1,5 +1,11 @@
 # keepstuff
 
+## 0.3.2
+
+### Patch Changes
+
+- c1e1b76: The skill tells agents what really happens to links when you stop sharing a page: sharing it by link again makes a new link, but making it public again brings its old public address back.
+
 ## 0.3.1
 
 ### Patch Changes
