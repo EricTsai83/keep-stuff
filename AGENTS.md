@@ -2,6 +2,8 @@
 
 `pnpm check` runs lint, types and tests. Run it before you hand over a change.
 
+`pnpm test:e2e` runs the browser tests. Every run finds ports of its own, so other checkouts can run theirs at the same time, but only one can run in each checkout. If tests run out of time while the computer is busy, run those again alone before you look for a mistake, with `pnpm exec playwright test --last-failed --workers=1` in `e2e`. If they fail again, the computer is not the reason. Never call a failure that without this.
+
 ## Website, API and CLI
 
 People reach every feature in two ways: the website (`apps/web`) and the CLI, which agents use by following `skills/keepstuff/SKILL.md`. When you add or change a feature, look at all three, and say in the pull request if one stays behind on purpose.

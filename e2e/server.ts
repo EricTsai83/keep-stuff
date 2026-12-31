@@ -10,7 +10,13 @@ import {
   startWorker,
   stopTogether,
 } from "../scripts/local-workers.ts";
-import { CONTENT_ORIGIN, RESTORE_ORIGIN, SITE_ORIGIN } from "./addresses.ts";
+import {
+  API_PORT,
+  CONTENT_ORIGIN,
+  RESTORE_API_PORT,
+  RESTORE_ORIGIN,
+  SITE_ORIGIN,
+} from "./addresses.ts";
 import { SIGN_IN, visitorsSql } from "./support/visitor.ts";
 
 const main = join(import.meta.dirname, ".wrangler/main");
@@ -27,13 +33,13 @@ const restoring = { CONTENT_ORIGIN, SITE_ORIGIN: RESTORE_ORIGIN };
 const installations = [
   startWorker("api", {
     state: main,
-    port: 8886,
+    port: API_PORT,
     https: true,
     variables: { ...site, ...SIGN_IN },
   }),
   startWorker("api", {
     state: restore,
-    port: 8885,
+    port: RESTORE_API_PORT,
     https: true,
     variables: { ...restoring, MAINTENANCE: "true" },
   }),
