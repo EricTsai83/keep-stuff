@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { isGone } from "../api.ts";
 import { stepBackToList } from "../back.ts";
 import { Failure } from "../components/failure.tsx";
@@ -19,9 +20,10 @@ import { Thumbnail } from "../components/page-frame.tsx";
 import { land, scrollerOf, usePlace } from "../components/place.ts";
 import { ListPlaceholder, PanelPlaceholder } from "../components/placeholder.tsx";
 import { Reason, State } from "../components/reason.tsx";
-import { NARROW } from "../components/screen.ts";
+import { NARROW, useNarrow } from "../components/screen.ts";
 import { Marked, SearchField } from "../components/search.tsx";
 import { Shell } from "../components/shell.tsx";
+import { TagRow, TagRowPlaceholder } from "../components/tags.tsx";
 import { Button } from "../components/ui/button.tsx";
 import {
   DropdownMenu,
@@ -36,6 +38,8 @@ import {
   draftIsNewer,
   matches,
   searchFor,
+  tagsIn,
+  tagsOf,
   titleOf,
   touched,
   VISIBILITY,
@@ -51,11 +55,11 @@ import {
   useRow,
 } from "../queries.ts";
 import { select, useSelected } from "../selection.ts";
+import { ALL, EVERYTHING, goBack, pick, type Search, seek } from "../sought.ts";
 import { day, moment } from "../time.ts";
 import { FirstSteps } from "./first-steps.tsx";
 import { ItemPanel } from "./item-panel.tsx";
 
-const ALL = "All items";
 const FILTERS: Record<string, (item: ItemSummary) => boolean> = {
   [ALL]: () => true,
   Drafts: (item) => !!draftAt(item),
@@ -82,10 +86,23 @@ const savedView = (): View => {
   }
 };
 
+const TAGS_KEY = "keepstuff-tags";
+/** Whether to leave room for them while the items load, so that the list stays in place. */
+const hadTags = () => {
+  try {
+    return localStorage.getItem(TAGS_KEY) !== "none";
+  } catch {
+    return true; // Storage is blocked.
+  }
+};
+
 /** What the list shows, and in which order. */
-type Look = { query: string; filter: string; order: string; view: View };
+type Look = Search & { order: string; view: View };
 /** Still the same after a visit to another page. */
-let lastLook: Look = { query: "", filter: ALL, order: LAST, view: savedView() };
+let lastLook: Look = { ...EVERYTHING, order: LAST, view: savedView() };
+
+/** The step in the history of this tab that is shown. */
+const stepOf = () => String(history.state?.__TSR_key);
 
 /** From its top, where an item is higher than all the room there is. */
 function focusItem(item: HTMLElement) {
@@ -124,8 +141,9 @@ export function Library() {
   const items = useItems();
   const all = items.data ?? [];
   const closed = useMaintenance();
+  const narrow = useNarrow();
   const [look, setLook] = useState(lastLook);
-  const { query, filter, order, view } = look;
+  const { query, filter, tag, order, view } = look;
   const change = (next: Partial<Look>) => {
     lastLook = { ...look, ...next };
     setLook(lastLook);
@@ -152,11 +170,16 @@ export function Library() {
   usePlace(shell, "shell");
   const text = query.trim();
   const fits = (item: ItemSummary) => FILTERS[filter]?.(item) && matches(item, text);
+  const isTagged = (item: ItemSummary) => tag === null || tagsIn(item).includes(tag);
   const compare = ORDERS[order];
-  const found = all.filter(fits).sort(compare);
+  const found = all.filter((item) => fits(item) && isTagged(item)).sort(compare);
+  const tags = tagsOf(all, fits, tag);
+  /** Whatever is looked for, as an item says it. */
+  const uses = new Map(tagsOf(all, () => true, null));
+  const hasTags = uses.size > 0;
   // The first one, and still that one when something newer comes in above it, or when a new version
   // does not fit the search any more.
-  const asked = [filter, order, text].join();
+  const asked = [filter, tag, order, text].join();
   const [first, setFirst] = useState({ asked, id: "" });
   if (!all.some((item) => item.id === first.id) || first.asked !== asked) {
     const next = found[0]?.id ?? "";
@@ -177,7 +200,7 @@ export function Library() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: another list, so nothing was seen in it.
   useEffect(() => {
     seenHere.current = null;
-  }, [filter, text]);
+  }, [filter, tag, text]);
   useEffect(() => {
     if (listed) seenHere.current = openId;
   });
@@ -188,6 +211,14 @@ export function Library() {
   useEffect(() => {
     pinned.current = pin;
   });
+  useEffect(() => {
+    if (!items.isSuccess) return;
+    try {
+      localStorage.setItem(TAGS_KEY, hasTags ? "some" : "none");
+    } catch {
+      // Storage is blocked. The list may then move once it is there.
+    }
+  }, [items.isSuccess, hasTags]);
   const setView = (next: View) => {
     change({ view: next });
     try {
@@ -196,9 +227,9 @@ export function Library() {
       // Storage is blocked. The choice then lasts until the page is closed.
     }
   };
-  /** Found by the words, but hidden by the filter. */
+  /** Found by the words, but hidden by the filter or the tag. */
   const elsewhere = all.filter((item) => matches(item, text)).length - found.length;
-  const narrowed = text !== "" || filter !== ALL;
+  const narrowed = text !== "" || filter !== ALL || tag !== null;
   const focusSelected = useCallback(
     () =>
       setTimeout(() =>
@@ -247,7 +278,11 @@ export function Library() {
     if (covered.current === detail) return;
     covered.current = detail;
     if (!NARROW.matches) return;
-    if (detail) return document.querySelector<HTMLElement>("[data-heading]")?.focus();
+    if (detail) {
+      // Back from what one of its tags led to, so what the list showed then is back too.
+      if (look.before?.place === stepOf()) change(goBack(look, stepOf()));
+      return document.querySelector<HTMLElement>("[data-heading]")?.focus();
+    }
     if (!selected || listed) return void focusSelected();
     // It no longer fits the filter, which happened out of sight. The search would open a keyboard.
     setGone(
@@ -259,10 +294,10 @@ export function Library() {
   /** Said until something else is looked for or opened. */
   const [gone, setGone] = useState("");
   // biome-ignore lint/correctness/useExhaustiveDependencies: these are what it was said about.
-  useEffect(() => setGone(""), [filter, text, id]);
+  useEffect(() => setGone(""), [filter, tag, text, id]);
 
   // Whatever rearranges the list, the open item stays in view.
-  const arranged = [id, view, order, filter, text === "", items.isSuccess].join();
+  const arranged = [id, view, order, filter, tag, text === "", items.isSuccess].join();
   const seen = useRef(left ? arranged : "");
   useEffect(() => {
     if (seen.current === arranged) return;
@@ -350,6 +385,30 @@ export function Library() {
       </Shell>
     );
 
+  /** In the open item. */
+  const pickTag = (next: string) => {
+    if (!narrow) return change(next === tag ? goBack(look, id ?? "") : pick(look, next, id ?? ""));
+    // A step forward from there, which "back" leads to again.
+    change(pick(look, next, stepOf()));
+    navigate({ to: "/" });
+  };
+  /** Above the list. */
+  const chooseTag = (next: string | null) => {
+    const used = document.activeElement;
+    // Another list starts at its top, or where the open item is.
+    list.current?.scrollTo({ top: 0 });
+    flushSync(() => change(seek(look, { tag: next })));
+    // The one that was let go is gone if nothing that is looked for has it, and the focus with it.
+    if (used?.isConnected) return;
+    // The search would open a keyboard on a phone.
+    const first = narrow && list.current?.querySelector<HTMLElement>("[data-item], [data-way-out]");
+    (first || search.current)?.focus();
+  };
+  /** Where nothing was found, in the words of the tools above. */
+  const place = [filter !== ALL && ` in “${filter}”`, tag !== null && ` tagged “${tag}”`]
+    .filter(Boolean)
+    .join("");
+
   const loading = items.isPending;
   /** Nothing is known about the others, so the list is not empty. */
   const failed = !items.data && items.error;
@@ -381,7 +440,7 @@ export function Library() {
               input={search}
               label="Search your library"
               value={query}
-              onChange={(next) => change({ query: next })}
+              onChange={(next) => change(seek(look, { query: next }))}
               onLeave={() => {
                 const first = list.current?.querySelector<HTMLElement>("[data-item]");
                 if (!first) return;
@@ -418,14 +477,17 @@ export function Library() {
                 label="Show"
                 value={filter}
                 on={filter !== ALL}
-                onChange={(next) => change({ filter: next })}
+                onChange={(next) => change(seek(look, { filter: next }))}
                 align="start"
               >
                 {Object.entries(FILTERS).map(([name, kept]) => (
                   <DropdownMenuRadioItem key={name} value={name} closeOnClick>
                     {name}
                     <span className="ml-auto text-muted-foreground tabular-nums">
-                      {all.filter((item) => kept(item) && matches(item, text)).length}
+                      {
+                        all.filter((item) => kept(item) && matches(item, text) && isTagged(item))
+                          .length
+                      }
                     </span>
                   </DropdownMenuRadioItem>
                 ))}
@@ -451,6 +513,12 @@ export function Library() {
               </span>
             </div>
           </div>
+          {loading
+            ? hadTags() && <TagRowPlaceholder />
+            : // Also when nothing with a tag was found, so that the list stays in place.
+              (tag !== null || hasTags) && (
+                <TagRow tags={tags} value={tag} asked={asked} onChange={chooseTag} />
+              )}
           {/* biome-ignore lint/a11y/noStaticElementInteractions: the keys come from the items inside. */}
           <div
             ref={list}
@@ -484,28 +552,22 @@ export function Library() {
             ) : found.length === 0 ? (
               <Message
                 icon={<SearchX />}
-                title={
-                  !text
-                    ? `Nothing in “${filter}”`
-                    : filter === ALL
-                      ? `Nothing found for “${text}”`
-                      : `Nothing found for “${text}” in “${filter}”`
-                }
+                title={text ? `Nothing found for “${text}”${place}` : `Nothing${place}`}
                 text={
                   !text
                     ? "Other items are in your library."
                     : elsewhere === 0
                       ? "Titles, summaries, tags and IDs of all items were searched."
                       : elsewhere === 1
-                        ? "One item outside this filter matches."
-                        : `${elsewhere} items outside this filter match.`
+                        ? "One other item matches."
+                        : `${elsewhere} other items match.`
                 }
               >
                 <Button
                   data-way-out
                   variant="outline"
                   onClick={() => {
-                    change({ query: elsewhere ? query : "", filter: ALL });
+                    change({ ...EVERYTHING, query: elsewhere ? query : "" });
                     search.current?.focus();
                   }}
                 >
@@ -599,7 +661,7 @@ export function Library() {
                             )}
                           </span>
                         </span>
-                        {text && <Reason item={item} query={text} />}
+                        {(text || tag !== null) && <Reason item={item} query={text} tag={tag} />}
                       </span>
                     </button>
                   </li>
@@ -628,6 +690,11 @@ export function Library() {
               retry={() => detailed.refetch()}
               onTitle={setHeading}
               onUse={() => pinned.current()}
+              // On a phone it leads back to the list, whichever tag that is about.
+              tag={narrow ? undefined : tag}
+              // Of all items, so not next to the numbers of what is looked for.
+              uses={text || filter !== ALL ? null : uses}
+              onTag={pickTag}
               remove={() => {
                 const at = found.findIndex((item) => item.id === selected.id);
                 const next = found[at + 1] ?? found[at - 1];

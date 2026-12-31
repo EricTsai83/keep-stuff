@@ -24,7 +24,7 @@ import { Swap } from "../components/news.tsx";
 import { Page } from "../components/page-frame.tsx";
 import { usePlace } from "../components/place.ts";
 import { Line } from "../components/placeholder.tsx";
-import { Badge } from "../components/ui/badge.tsx";
+import { itemsOf, TAG, TagText } from "../components/tags.tsx";
 import { Button } from "../components/ui/button.tsx";
 import {
   DropdownMenu,
@@ -44,6 +44,7 @@ import { Skeleton } from "../components/ui/skeleton.tsx";
 import { inAttribute } from "../html.ts";
 import {
   draftAt,
+  draftTagsOf,
   isShared,
   LATE,
   latestOf,
@@ -51,6 +52,7 @@ import {
   newsOf,
   type Shown,
   searchFor,
+  tagsIn,
   targetOf,
   titleOf,
   VISIBILITY,
@@ -80,6 +82,12 @@ type Props = {
   onTitle: (title: string) => void;
   /** Somebody works with the page in the preview, so it has to stay the one that is open. */
   onUse: () => void;
+  /** The one that the list is about. Undefined where the list cannot be seen. */
+  tag: string | null | undefined;
+  /** How many items have each tag, if that is to be told. */
+  uses: ReadonlyMap<string, number> | null;
+  /** Shows what else has it. */
+  onTag: (tag: string) => void;
 };
 
 const isSame = (one: PreviewTarget, other: PreviewTarget) =>
@@ -101,9 +109,13 @@ export function ItemPanel({
   remove,
   onTitle,
   onUse,
+  tag,
+  uses,
+  onTag,
 }: Props) {
   const navigate = useNavigate();
   const draft = draftAt(item);
+  const draftTags = draftTagsOf(item);
   const { latestVersion, visibility } = item;
   const latest = latestOf(item);
   const shown = picked ?? latest;
@@ -547,22 +559,49 @@ export function ItemPanel({
           </figcaption>
         </figure>
 
-        {(item.summary || item.tags.length > 0) && (
+        {(item.summary || tagsIn(item).length > 0) && (
           <div className="flex flex-col gap-3">
             {item.summary && <p className="max-w-prose leading-6">{item.summary}</p>}
-            {item.tags.length > 0 && (
-              <ul aria-label="Tags" className="flex flex-wrap gap-1.5">
-                {item.tags.map((tag) => (
-                  <li key={tag} className="max-w-full">
-                    <Badge
-                      variant="secondary"
-                      className="block max-w-full truncate rounded-md font-normal"
-                    >
-                      {tag}
-                    </Badge>
-                  </li>
-                ))}
-              </ul>
+            {[item.tags, draftTags].map(
+              (names) =>
+                names.length > 0 && (
+                  <ul
+                    key={names === draftTags ? "draft" : "item"}
+                    aria-label={names === draftTags ? "Tags in the draft" : "Tags"}
+                    className="flex flex-wrap items-center gap-1.5"
+                  >
+                    {names === draftTags && (
+                      <li aria-hidden className="text-[0.8125rem] text-muted-foreground">
+                        In the draft:
+                      </li>
+                    )}
+                    {names.map((name) => (
+                      <li key={name} className="max-w-full">
+                        <Button
+                          data-tag
+                          variant="outline"
+                          size="xs"
+                          aria-pressed={tag === undefined ? undefined : name === tag}
+                          aria-description={itemsOf(uses?.get(name))}
+                          title={`${name === tag ? "Stop showing only items" : "Show all items"} tagged “${name}”`}
+                          // The whole name, as two may only differ at their end.
+                          className={cn(
+                            "h-auto min-h-6 max-w-full text-left text-[0.8125rem] leading-5 whitespace-normal",
+                            TAG,
+                          )}
+                          onClick={() => onTag(name)}
+                        >
+                          <TagText
+                            tag={name}
+                            count={uses?.get(name)}
+                            isOn={name === tag}
+                            className="min-w-0"
+                          />
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                ),
             )}
           </div>
         )}

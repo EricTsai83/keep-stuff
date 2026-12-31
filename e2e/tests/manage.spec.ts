@@ -1353,6 +1353,152 @@ test("words that only the draft has find the item", async ({ page, cli, word, wr
   await expect(rows(page)).toContainText(`In the draft: 改名 ${word}`);
 });
 
+test("a tag that only the draft has says so", async ({ page, cli, word, writePage }) => {
+  const [old, next] = [`舊 ${word}`, `新 ${word}`];
+  const { id } = await cli.create(await writePage("已發布"), "--tag", old);
+  await cli.run(
+    ...["save", await writePage("草稿"), "--id", id, "--tag", old, "--tag", next],
+    ...["--expected-revision", "0"],
+  );
+  await page.goto(`/artifact/${id}`);
+  await expect(panel(page).getByLabel("Tags", { exact: true })).toHaveText(`${old}1`);
+  const draft = panel(page).getByLabel("Tags in the draft");
+  await draft.getByRole("button", { name: next }).click();
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page)).toContainText(`In the draft: ${next}`);
+  // Nothing needs to be said about one that everybody sees.
+  await panel(page).getByRole("button", { name: old }).click();
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page)).not.toContainText("In the draft");
+});
+
+test("tags lead through the library, from the list and from an item", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const [both, one] = [`甲 ${word}`, `乙 ${word}`];
+  const first = await cli.create(await writePage(`一 ${word}`), "--tag", both, "--tag", one);
+  await cli.create(await writePage(`二 ${word}`), "--tag", both);
+  await cli.create(await writePage(`三 ${word}`));
+  await page.goto("/");
+  const items = page.locator("[data-item]");
+  const search = page.getByLabel("Search your library");
+  await search.fill(word);
+  await expect(items).toHaveCount(3);
+
+  const tags = page.getByRole("group", { name: "Tags" });
+  // The one that more items have comes first.
+  await expect(tags.getByRole("button")).toHaveText([`${both}2`, `${one}1`]);
+  await tags.getByRole("button", { name: both }).click();
+  await expect(items).toHaveCount(2);
+  // What a filter promises is what it shows.
+  await page.getByRole("button", { name: "Show: All items" }).click();
+  await expect(page.getByRole("menuitemradio", { name: "Private" })).toHaveText("Private2");
+  await page.keyboard.press("Escape");
+  await search.fill(`三 ${word}`);
+  await expect(items).toHaveCount(0);
+  const message = page.getByText(`Nothing found for “三 ${word}” tagged “${both}”`);
+  await expect(message).toBeVisible();
+  // Let go, it is gone, and the keyboard has to be somewhere.
+  await tags.getByRole("button", { name: both }).press("Enter");
+  await expect(items).toHaveCount(1);
+  await expect(search).toBeFocused();
+
+  // From an item it shows all that have the tag, whatever was looked for.
+  await page.goto(`/artifact/${first.id}`);
+  await search.fill(`三 ${word}`);
+  const own = page.getByLabel("Selected item").getByRole("button", { name: both });
+  // It says how far it leads, but not next to other numbers for what is looked for.
+  await expect(own).toHaveText(both);
+  await search.fill("");
+  await expect(own).toHaveText(`${both}2`);
+  await search.fill(`三 ${word}`);
+  await own.click();
+  await expect(search).toHaveValue("");
+  await expect(items).toHaveCount(2);
+  await expect(own).toHaveAttribute("aria-pressed", "true");
+  const chosen = tags.getByRole("button", { name: both });
+  await expect(chosen).toBeInViewport();
+  // The keyboard gets to the chosen one, and not to the first.
+  await expect(chosen).toHaveAttribute("tabindex", "0");
+  await expect(tags.locator("[tabindex='0']")).toHaveCount(1);
+  await expect(page).toHaveURL(new RegExp(`/artifact/${first.id}$`));
+  await own.click();
+  await expect(own).toHaveAttribute("aria-pressed", "false");
+  // What was looked for before comes back.
+  await expect(search).toHaveValue(`三 ${word}`);
+  await expect(items).toHaveCount(1);
+  // Also the tag, but in the line above the list a tag is only let go.
+  await search.fill(word);
+  await tags.getByRole("button", { name: one }).click();
+  await own.click();
+  await expect(items).toHaveCount(2);
+  await own.click();
+  await expect(tags.getByRole("button", { name: one })).toHaveAttribute("aria-pressed", "true");
+  await expect(search).toHaveValue(word);
+  await own.click();
+  await tags.getByRole("button", { name: both }).click();
+  await expect(tags.locator("[aria-pressed='true']")).toHaveCount(0);
+  await expect(search).toHaveValue("");
+
+  // A menu has them all by name where the line is too short, and the line then shows the chosen one.
+  const menu = page.getByRole("button", { name: "Tags by name" });
+  await menu.click();
+  await page.getByRole("menuitemradio", { name: one }).click();
+  await expect(items).toHaveCount(1);
+  await expect(tags.getByRole("button", { name: one })).toBeInViewport({ ratio: 1 });
+  // The arrow keys go along the line, and one press on Tab leaves it, from wherever that is.
+  await expect(menu).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(tags.getByRole("button", { name: one })).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(tags.getByRole("button", { name: one })).not.toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(menu).toBeFocused();
+  // Neither the line nor the menu leaves the chosen one out of sight.
+  await expect(tags.getByRole("button", { name: one })).toBeInViewport({ ratio: 1 });
+  await menu.click();
+  await expect(page.getByRole("menuitemradio", { name: one })).toBeFocused();
+  await page.getByRole("menuitemradio", { name: "Any tag" }).click();
+  await expect(items.nth(2)).toBeVisible();
+
+  // On a phone the item covers the list, so the tag leads back to it.
+  await page.setViewportSize({ width: 375, height: 700 });
+  await own.click();
+  await expect(items).toHaveCount(2);
+  await expect(items.first()).toBeVisible();
+  await expect(page).toHaveURL("/");
+});
+
+test("on a phone, back leads from a tag to its item, and to the search before that", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const tag = `甲 ${word}`;
+  await cli.create(await writePage(`一 ${word}`), "--tag", tag);
+  await cli.create(await writePage(`二 ${word}`), "--tag", tag);
+  await page.setViewportSize({ width: 375, height: 700 });
+  await page.goto("/");
+  await find(page, `一 ${word}`);
+  await rows(page).click();
+  const own = panel(page).getByRole("button", { name: tag });
+  await own.click();
+  await expect(rows(page)).toHaveCount(2);
+  await rows(page).first().click();
+  await expect(panel(page).getByRole("heading", { name: `二 ${word}` })).toBeVisible();
+  await page.goBack();
+  await expect(rows(page)).toHaveCount(2);
+  await page.goBack();
+  await expect(panel(page).getByRole("heading", { name: `一 ${word}` })).toBeVisible();
+  await page.goBack();
+  await expect(rows(page)).toHaveCount(1);
+  await expect(page.getByLabel("Search your library")).toHaveValue(`一 ${word}`);
+});
+
 test("a page that takes the focus later does not interrupt typing", async ({
   page,
   cli,
@@ -1418,6 +1564,114 @@ test("a thumbnail is the page itself, and never takes the focus", async ({
   );
 });
 
+test("on a phone the chosen tag stays in sight, and its list starts at the top", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  // The rarest comes last, so the line has to move to show it.
+  const [often, rare] = [`甲 ${word} 常用的標籤`, `乙 ${word} 少用的標籤`];
+  for (const name of ["一", "二", "三", "四"])
+    await cli.create(
+      await writePage(`${name} ${word}`),
+      "--tag",
+      often,
+      "--tag",
+      `${name} ${word}`,
+    );
+  await cli.create(await writePage(`五 ${word}`), "--tag", rare);
+  await page.setViewportSize({ width: 375, height: 500 });
+  await page.goto("/");
+  await find(page, word, 5);
+  const tags = page.getByRole("group", { name: "Tags", exact: true });
+  const chip = (name: string) => tags.getByRole("button", { name });
+  await page.getByRole("button", { name: "Thumbnails" }).click();
+  await rows(page).last().scrollIntoViewIfNeeded();
+  await expect(rows(page).first()).not.toBeInViewport();
+  await chip(often).click();
+  await expect(rows(page)).toHaveCount(4);
+  await expect(rows(page).first()).toBeInViewport();
+
+  const search = page.getByLabel("Search your library");
+  await search.fill(`一 ${word}`);
+  await expect(rows(page)).toHaveCount(1);
+  await tags.evaluate((line) => line.scrollTo({ left: line.scrollWidth }));
+  await search.fill(word);
+  await expect(rows(page)).toHaveCount(4);
+  await expect(chip(often)).toBeInViewport({ ratio: 1 });
+  // Also if every tag has as many items as before.
+  await tags.evaluate((line) => line.scrollTo({ left: line.scrollWidth }));
+  await expect(chip(often)).not.toBeInViewport();
+  await search.fill(word.slice(0, -1));
+  await expect(chip(often)).toBeInViewport({ ratio: 1 });
+  // Said the same whether it is chosen or not, with the number after it.
+  await expect(chip(often)).toHaveAccessibleName(often);
+  await expect(chip(often)).toHaveAccessibleDescription("4 items");
+  await search.fill(word);
+
+  // What was let go is gone. The search would open the keyboard above what was found.
+  await search.fill(`五 ${word}`);
+  await expect(rows(page)).toHaveCount(0);
+  await chip(often).click();
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page)).toBeFocused();
+
+  // Nor if something else still hides it. Then the way out is next.
+  await search.fill(word);
+  await chip(often).click();
+  await page.getByRole("button", { name: "Show: All items" }).click();
+  await page.getByRole("menuitemradio", { name: "Drafts" }).click();
+  await search.fill(`五 ${word}`);
+  await chip(often).click();
+  await expect(page.getByRole("button", { name: "Search all items" })).toBeFocused();
+});
+
+test("the keyboard keeps its place when tags or their menu go", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const [often, rare] = [`甲 ${word} 常用的標籤`, `乙 ${word} 少用的標籤`];
+  for (const name of ["一", "二"])
+    await cli.create(await writePage(`${name} ${word}`), "--tag", often);
+  await cli.create(await writePage(`三 ${word}`), "--tag", rare);
+  await page.setViewportSize({ width: 800, height: 700 });
+  await page.goto("/");
+  await find(page, word, 3);
+  const tags = page.getByRole("group", { name: "Tags", exact: true });
+  const chip = (name: string) => tags.getByRole("button", { name });
+  const menu = page.getByRole("button", { name: "Tags by name" });
+
+  // There is room for all of them while the menu is open, and it is still there to come back to.
+  await menu.press("Enter");
+  await expect(page.getByRole("menuitemradio", { name: "Any tag" })).toBeFocused();
+  await page.setViewportSize({ width: 1900, height: 700 });
+  await page.getByRole("button", { name: "Thumbnails", includeHidden: true }).evaluate((button) => {
+    (button as HTMLElement).click();
+  });
+  await expect(tags).toHaveJSProperty("scrollLeft", 0);
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(chip(often)).toBeFocused();
+  await expect(menu).toHaveCount(0);
+
+  // One that went away with the focus does not take it back later.
+  const search = page.getByLabel("Search your library");
+  await chip(rare).press("Enter");
+  await search.fill(`一 ${word}`);
+  await expect(rows(page)).toHaveCount(0);
+  await chip(rare).press("Enter");
+  await expect(search).toBeFocused();
+  await expect(chip(rare)).toHaveCount(0);
+  await search.fill(word);
+  await chip(often).click();
+  await search.focus();
+  await expect(tags.locator("[tabindex='0']")).toHaveText(new RegExp(often));
+});
+
 test("a server that does not answer is never taken for an empty library", async ({
   page,
   cli,
@@ -1437,16 +1691,20 @@ test("a server that does not answer is never taken for an empty library", async 
 test("an expired sign-in is called that, and thumbnails come back after an outage", async ({
   page,
   cli,
+  word,
   writePage,
 }) => {
   const ids: string[] = [];
-  for (const title of ["前一件", "後一件"]) ids.push((await cli.create(await writePage(title))).id);
+  for (const title of [`前一件 ${word}`, `後一件 ${word}`])
+    ids.push((await cli.create(await writePage(title))).id);
   const [first = "", second = ""] = ids;
   const picture = page.locator(`[data-item="${first}"] iframe`);
   const previews = /\/previews$/;
   await page.clock.install();
   await page.route(previews, (route) => route.abort());
   await page.goto(`/artifact/${second}`);
+  // Only what can be seen is loaded, and the items of other tests may stand above these.
+  await find(page, word, 2);
   await expect(panel(page).getByText("The preview couldn’t be loaded")).toBeVisible();
   await expect(picture).toHaveCount(0);
   await page.unroute(previews);
@@ -1466,6 +1724,7 @@ test("an expired sign-in is called that, and thumbnails come back after an outag
     });
   });
   await page.reload();
+  await find(page, word, 2);
   await page.waitForTimeout(1000);
   await expect(picture).toHaveCount(0);
   isBroken = false;

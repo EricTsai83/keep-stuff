@@ -1,7 +1,7 @@
 import type { ItemSummary } from "@keepstuff/core";
 import { cn } from "cn";
 import { useLayoutEffect, useRef, useState } from "react";
-import { draftAt, VISIBILITY, within } from "../library.ts";
+import { draftAt, draftTagsOf, VISIBILITY, within } from "../library.ts";
 import { Marked } from "./search.tsx";
 
 /** Who can see it, and which version. A narrow row has no room for the version next to a draft. */
@@ -119,7 +119,16 @@ function useCut(find: () => Element | null | undefined, text: string, query: str
 }
 
 /** Shows why something was found, when its title does not, or is cut off before that. */
-export function Reason({ item, query }: { item: ItemSummary; query: string }) {
+export function Reason({
+  item,
+  query,
+  tag,
+}: {
+  item: ItemSummary;
+  query: string;
+  /** The one that is chosen. */
+  tag: string | null;
+}) {
   const self = useRef<HTMLSpanElement>(null);
   const cut = useCut(
     () => self.current?.parentElement?.querySelector("[title]"),
@@ -144,7 +153,10 @@ export function Reason({ item, query }: { item: ItemSummary; query: string }) {
   const others = [...item.tags, item.id].filter(isNew);
   // What only the draft says is not in the title above, so it needs to be told where it is from.
   const { draft } = item;
-  const drafted = draft ? [draft.title, draft.summary, ...draft.tags].filter(isNew) : [];
+  const drafted = new Set([
+    ...draftTagsOf(item).filter((one) => one === tag),
+    ...(draft ? [draft.title, draft.summary, ...draft.tags].filter(isNew) : []),
+  ]);
   const lines = [
     { text: item.title, words: cut },
     { text: item.summary, words: summary },
@@ -159,7 +171,7 @@ export function Reason({ item, query }: { item: ItemSummary; query: string }) {
   return (
     <span
       ref={self}
-      hidden={last < 0 && !more && drafted.length === 0}
+      hidden={last < 0 && !more && drafted.size === 0}
       className="flex min-w-0 flex-col text-[0.8125rem] text-muted-foreground"
     >
       {lines.map((line, i) => (
@@ -169,7 +181,7 @@ export function Reason({ item, query }: { item: ItemSummary; query: string }) {
         </span>
       ))}
       {last < 0 && more && <span className="flex min-w-0">{more}</span>}
-      {drafted.map((text) => (
+      {[...drafted].map((text) => (
         <span key={text} className="flex min-w-0">
           <span className="shrink-0 whitespace-pre">In the draft: </span>
           <Excerpt text={text} words={within(text, query)} query={query} />
