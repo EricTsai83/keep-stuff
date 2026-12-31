@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { FrameLocator, Page } from "@playwright/test";
-import { CONTENT_ORIGIN, expect, SITE, SITE_ORIGIN, test } from "../support/keepstuff.ts";
+import { CONTENT_ORIGIN, expect, goBack, SITE, SITE_ORIGIN, test } from "../support/keepstuff.ts";
 
 const work = (page: Page) => page.frameLocator("iframe");
 const result = (frame: FrameLocator | Page, name: string) => frame.locator(`[data-name="${name}"]`);
@@ -133,7 +133,7 @@ test("only public items appear in the public list, and search finds them", async
   await cards.click({ position: { x: 40, y: 40 } });
   await expect(page).toHaveURL(`${SITE_ORIGIN}/a/${id}`);
 
-  await page.goBack();
+  await goBack(page);
   await expect(search).toHaveValue(word);
   await expect(cards).toHaveCount(1);
   await search.fill(`${word} missing`);
@@ -273,7 +273,7 @@ test("the public list can be looked through by tag, and the address keeps it", a
   await expect(cards).toHaveCount(1);
   await cards.getByRole("link").click();
   await expect(page).toHaveURL(new RegExp(`/a/${first.id}`));
-  await page.goBack();
+  await goBack(page);
   await expect(chip(one)).toHaveAttribute("aria-pressed", "true");
   await expect(cards).toHaveCount(1);
 
