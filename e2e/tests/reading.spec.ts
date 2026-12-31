@@ -180,8 +180,30 @@ test("the public list can be looked through by tag, and the address keeps it", a
   await expect(cards).toContainText(`一 ${word}`);
   await expect(page.getByRole("status")).toHaveText("1 page");
 
-  // Where they do not fit, a menu has them too.
+  // Where they do not fit, a menu has them too. Its room is there before it is.
+  let load = () => {};
+  const asked = new Promise<void>((resolve) => {
+    load = resolve;
+  });
+  await page.route(/tag-menu/, async (route) => {
+    await asked;
+    await route.continue();
+  });
+  const loading = page.waitForRequest(/tag-menu/);
   await page.setViewportSize({ width: 260, height: 600 });
+  await loading;
+  const wide = async () => (await tags.boundingBox())?.width;
+  const before = await wide();
+  load();
+  await expect(page.getByRole("button", { name: "Tags by name" })).toBeVisible();
+  expect(await wide()).toBe(before);
+  await chip(both).focus();
+  for (let i = 0; i < 2; i++) await page.keyboard.press("End");
+  await expect(chip(one)).toBeFocused();
+  await expect(chip(one)).toBeInViewport({ ratio: 1 });
+  for (let i = 0; i < 2; i++) await page.keyboard.press("Home");
+  await expect(chip(both)).toBeFocused();
+  await expect(chip(both)).toBeInViewport({ ratio: 1 });
   await page.getByRole("button", { name: "Tags by name" }).click();
   await page.getByRole("menuitemradio", { name: both }).click();
   await expect(cards).toHaveCount(2);

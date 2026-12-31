@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Button } from "./ui/button.tsx";
 import { Skeleton } from "./ui/skeleton.tsx";
 import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group.tsx";
 
@@ -172,6 +173,10 @@ export function TagRow({
         value={value === null ? [] : [value]}
         onValueChange={([next]) => onChange((next as string | undefined) ?? null)}
         onScroll={look}
+        onKeyDown={(event) => {
+          // At the first or the last one the browser would scroll the page instead.
+          if (event.key === "Home" || event.key === "End") event.preventDefault();
+        }}
         onBlur={({ currentTarget, relatedTarget }) => {
           if (currentTarget.contains(relatedTarget)) return;
           // The chosen one may have been moved out of sight.
@@ -205,7 +210,10 @@ export function TagRow({
         ))}
       </ToggleGroup>
       {hasMenu && (
-        <Suspense>
+        <Suspense
+          // As wide as the button of the menu, so that no tag moves away under a finger.
+          fallback={<Button disabled aria-hidden size="icon-sm" className="invisible mr-3 ml-1" />}
+        >
           <Menu {...{ tags, value, onChange, isNeeded }} />
         </Suspense>
       )}
