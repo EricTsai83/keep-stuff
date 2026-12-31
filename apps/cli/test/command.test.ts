@@ -18,6 +18,8 @@ let folder: string;
 let command: string;
 let server: Server;
 let requests: string[] = [];
+/** Of the only item on the server, if there is one. */
+let title: string | null = null;
 
 beforeAll(async () => {
   folder = await mkdtemp(join(tmpdir(), "keepstuff-command-"));
@@ -33,11 +35,30 @@ beforeAll(async () => {
     const isList = request.url?.startsWith("/api/v1/items?");
     response.writeHead(isList ? 200 : 404, { "Content-Type": "application/json" });
     const missing = { ok: false, error: { code: "NOT_FOUND", message: "It does not exist" } };
-    response.end(JSON.stringify(isList ? { items: [], nextCursor: null } : missing));
+    response.end(
+      JSON.stringify(isList ? { items: title ? [anItem(title)] : [], nextCursor: null } : missing),
+    );
   });
   await new Promise<void>((resolve) => server.listen(0, "localhost", resolve));
 });
 afterAll(() => server.close());
+
+const anItem = (title: string) => ({
+  id: "a",
+  visibility: "private",
+  latestVersion: 1,
+  draftRevision: 0,
+  title,
+  summary: "",
+  tags: [],
+  publishedAt: "2026-01-02T03:04:05.000Z",
+  draftUpdatedAt: null,
+  draftFingerprint: null,
+  hasUnpublishedChanges: false,
+  updatedAt: "2026-01-02T03:04:05.000Z",
+  shareUrl: null,
+  manageUrl: "",
+});
 
 const urlOf = (port = (server.address() as AddressInfo).port) => `http://localhost:${port}`;
 function start(...args: string[]) {
@@ -181,6 +202,25 @@ it("runs nothing when it is asked for help, whatever else it was given", async (
   const install = await run("skill", "install", "--help");
   expect(await run("skill", "help", "install", "--dir")).toEqual(install);
   expect(await run("help", "skill", "install", "--dir", "x")).toEqual(install);
+});
+
+it("sends no control characters of a page or the server to the terminal", async () => {
+  const page = join(await mkdtemp(join(folder, "hostile-")), "index.html");
+  const link = "&#27;]52;c;eA==&#7;&#10;Ready to publish\u009b2J";
+  await writeFile(page, `<title>T</title><a href="${link}">x</a>`);
+  const { out } = await run("validate", page);
+  expect(out).toContain("\\u001b]52;c;eA==\\u0007\\u000aReady to publish\\u009b2J");
+  expect(out.split("\n")).toHaveLength(3);
+  const json = (await run("validate", page, "--json")).out;
+  expect(json).toContain("\\u009b2J");
+  const { issues } = JSON.parse(json);
+  expect(issues[0].message).toContain("\u001b]52;c;eA==\u0007\nReady to publish\u009b2J");
+
+  title = "\u001b[2JOne\tprivate\nTwo";
+  const list = await run("list");
+  title = null;
+  expect(list.out.trimEnd().split("\n")).toHaveLength(1);
+  expect(list.out).toContain("\\u001b[2JOne\\u0009private\\u000aTwo");
 });
 
 it("takes nothing behind two dashes for a flag", async () => {

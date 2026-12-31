@@ -17,6 +17,7 @@ const UNSAFE_CHARACTERS = /[\u0000-\u001f\u007f\\:]/;
 export function pathProblem(kind: FileKind, path: string): string | null {
   if (path === "" || path.length > LIMITS.pathLength) return "path is empty or too long";
   if (UNSAFE_CHARACTERS.test(path)) return "path contains an unsafe character";
+  if (!path.isWellFormed()) return "path is not valid Unicode";
   if (path !== path.normalize("NFC")) return "path is not NFC-normalized";
 
   const segments = path.split("/");

@@ -42,7 +42,8 @@ export function workHeaders(mediaType: string, policy: WorkPolicy): Headers {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     // The sandbox gives pages an opaque origin, so their own fonts, modules and fetches are
-    // cross-origin. The files are already public and no response depends on cookies.
+    // cross-origin. No response depends on cookies: whoever knows the address may read the file, so
+    // that of a page which is not public must be impossible to guess.
     "Access-Control-Allow-Origin": "*",
     "Cross-Origin-Resource-Policy": "cross-origin",
   });
