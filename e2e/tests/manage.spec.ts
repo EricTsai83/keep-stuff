@@ -1504,12 +1504,17 @@ test("tags that another window has changed can be looked for as soon as they are
     .click();
   await expect(preview(page)).toContainText("二");
   await changeTags(page, id, [old], [fresh]);
+  let asked = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/admin/api/items") asked++;
+  });
   // The list has not been asked again, but the page is asked for the first time.
   await rows(page)
     .filter({ hasText: `一 ${word}` })
     .click();
   await panel(page).getByRole("button", { name: fresh }).click();
   await expect(rows(page)).toHaveCount(1);
+  expect(asked).toBe(1);
 });
 
 /** Whether a click there would reach it. */
@@ -1597,7 +1602,7 @@ test("choosing tags leaves the way to the buttons free, and the first tag is the
   // However a tag is found, the next "Enter" would save.
   await field.fill("");
   await field.press("ArrowDown");
-  await field.press("Enter");
+  await field.press("Space");
   await expect(chips).toHaveCount(2);
   await expect(page.getByRole("listbox")).toHaveCount(0);
   await chips.last().click();
@@ -1623,7 +1628,9 @@ test("choosing tags leaves the way to the buttons free, and the first tag is the
   const highlighted = page.locator("[role=option][data-highlighted]");
   await expect(highlighted).toHaveText(`${word}er1 page`);
   // Somebody who types a capital letter may not have let go of "Shift" yet.
-  await field.press("Shift+Enter");
+  // And "Enter" does not save as well if it is held down.
+  for (const key of ["Shift", "Enter", "Enter"]) await page.keyboard.down(key);
+  for (const key of ["Enter", "Shift"]) await page.keyboard.up(key);
   await expect(chips).toHaveCount(2);
   await expect(chips.last()).toHaveAttribute("aria-label", `Remove ${word}er`);
   await chips.last().click();

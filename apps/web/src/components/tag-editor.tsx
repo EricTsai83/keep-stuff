@@ -163,11 +163,13 @@ export function TagEditor({ item, known, close }: Props) {
         // It always shows what "Enter" would take, wherever the pointer has been.
         highlightItemOnHover={false}
         value={chosen}
-        onValueChange={(next: string[]) => {
+        onValueChange={(next: string[], { event }) => {
           setChosen(next);
           setProblem(null);
           // Taking one away has nothing to do with what is being typed.
           if (next.length > chosen.length) setText("");
+          // As after "Enter" below. "Space" chooses too.
+          if (next.length > chosen.length && event.type === "keydown") setOpen(false);
         }}
         inputValue={text}
         // It also asks to empty the field when the list closes, but nothing typed should get lost.
@@ -224,6 +226,12 @@ export function TagEditor({ item, known, close }: Props) {
               // It would remove tags, all of them with Escape.
               if (isComposing(event) || (event.key === "Escape" && !isOpen)) {
                 event.preventBaseUIHandler();
+                return;
+              }
+              if (event.key === "Enter" && event.repeat) {
+                // Holding it down does not save as well.
+                event.preventBaseUIHandler();
+                event.preventDefault();
                 return;
               }
               const tag = left.find((one) => one === highlighted.current) ?? (typed && left[0]);
@@ -337,7 +345,7 @@ function Choices({
                   key={tag}
                   value={tag}
                   className={cn(
-                    "flex min-h-8 cursor-default items-center gap-2 rounded-md px-2 py-1 outline-none select-none hover:bg-accent/50 data-highlighted:bg-accent max-two:min-h-11 pointer-coarse:min-h-11",
+                    "flex min-h-8 cursor-default items-center gap-2 rounded-md px-2 py-1 outline-none select-none hover:bg-[color-mix(in_oklab,var(--accent)_50%,var(--popover))] data-highlighted:bg-accent max-two:min-h-11 pointer-coarse:min-h-11",
                     // The number goes below a long name.
                     !isNew && "flex-wrap",
                     // Set apart from those that there are, and in sight however many that may be,

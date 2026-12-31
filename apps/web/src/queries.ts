@@ -192,13 +192,14 @@ export function useCatchUp(
 }
 
 /** Asks for both again if the list and the item differ, but only once about the same difference. */
-export function useAgreement(differs: string | false) {
+export function useAgreement(differs: string | false, isFetching: boolean) {
   const asked = useRef<string | false>(false);
   useEffect(() => {
-    if (asked.current === differs) return;
+    // Most often the other answer is on its way already.
+    if (isFetching || asked.current === differs) return;
     asked.current = differs;
     if (differs) refresh();
-  }, [differs]);
+  }, [differs, isFetching]);
 }
 
 /** Writes what is newer about an item into the list, which is fetched on its own. */

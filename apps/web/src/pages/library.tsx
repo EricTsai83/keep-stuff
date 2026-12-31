@@ -196,7 +196,7 @@ export function Library() {
   const selected = isGone(detailed.error) ? undefined : known.item;
   useCatchUp(selected && known.itemBehind, detailed);
   useRow(selected && known.listBehind);
-  useAgreement(!!selected && known.differs);
+  useAgreement(!!selected && known.differs, items.isFetching || detailed.isFetching);
   const listed = found.some((item) => item.id === openId);
   /** Which item was seen in the list as it is now. */
   const seenHere = useRef<string | null>(null);
