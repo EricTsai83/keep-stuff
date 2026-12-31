@@ -8,7 +8,7 @@ import {
 } from "@keepstuff/core";
 import { useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Code, Ellipsis, FileX, Fingerprint, Trash2, Wrench } from "lucide-react";
+import { Code, Ellipsis, FileX, Fingerprint, Pencil, Plus, Trash2, Wrench } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
@@ -24,6 +24,7 @@ import { Swap } from "../components/news.tsx";
 import { Page } from "../components/page-frame.tsx";
 import { usePlace } from "../components/place.ts";
 import { Line } from "../components/placeholder.tsx";
+import { TagEditor } from "../components/tag-editor.tsx";
 import { itemsOf, TAG, TagText } from "../components/tags.tsx";
 import { Button } from "../components/ui/button.tsx";
 import {
@@ -52,7 +53,6 @@ import {
   newsOf,
   type Shown,
   searchFor,
-  tagsIn,
   targetOf,
   titleOf,
   VISIBILITY,
@@ -86,6 +86,8 @@ type Props = {
   tag: string | null | undefined;
   /** How many items have each tag, if that is to be told. */
   uses: ReadonlyMap<string, number> | null;
+  /** The same for all items, whatever is looked for. The most used one comes first. */
+  allTags: ReadonlyMap<string, number>;
   /** Shows what else has it. */
   onTag: (tag: string) => void;
 };
@@ -111,6 +113,7 @@ export function ItemPanel({
   onUse,
   tag,
   uses,
+  allTags,
   onTag,
 }: Props) {
   const navigate = useNavigate();
@@ -341,6 +344,18 @@ export function ItemPanel({
     });
   };
 
+  const [isTagging, setTagging] = useState(false);
+  const tagButton = useRef<HTMLButtonElement>(null);
+  const closeTags = (saved: boolean) => {
+    flushSync(() => {
+      setTagging(false);
+      // The draft was saved again, and nothing is left of the one before.
+      if (saved && latestVersion === 0) setHeld(null);
+    });
+    tagButton.current?.focus({ preventScroll: true });
+    if (saved) toast.success("Tags saved");
+  };
+
   const askDelete = () =>
     setQuestion({
       ...deleteQuestion(item),
@@ -352,6 +367,27 @@ export function ItemPanel({
         toast.success(`Deleted: “${item.title}”`);
       },
     });
+
+  const chip = (name: string) => (
+    <li key={name} className="max-w-full">
+      <Button
+        data-tag
+        variant="outline"
+        size="xs"
+        aria-pressed={tag === undefined ? undefined : name === tag}
+        aria-description={itemsOf(uses?.get(name))}
+        title={`${name === tag ? "Stop showing only items" : "Show all items"} tagged “${name}”`}
+        // The whole name, as two may only differ at their end.
+        className={cn(
+          "h-auto min-h-6 max-w-full text-left text-[0.8125rem] leading-5 whitespace-normal",
+          TAG,
+        )}
+        onClick={() => onTag(name)}
+      >
+        <TagText tag={name} count={uses?.get(name)} isOn={name === tag} className="min-w-0" />
+      </Button>
+    </li>
+  );
 
   // Also as long as it cannot be pressed, so that the header keeps its height.
   const open = `Open${picked === null ? "" : ` ${nameOf(shown).toLowerCase()}`}`;
@@ -559,52 +595,44 @@ export function ItemPanel({
           </figcaption>
         </figure>
 
-        {(item.summary || tagsIn(item).length > 0) && (
-          <div className="flex flex-col gap-3">
-            {item.summary && <p className="max-w-prose leading-6">{item.summary}</p>}
-            {[item.tags, draftTags].map(
-              (names) =>
-                names.length > 0 && (
-                  <ul
-                    key={names === draftTags ? "draft" : "item"}
-                    aria-label={names === draftTags ? "Tags in the draft" : "Tags"}
-                    className="flex flex-wrap items-center gap-1.5"
-                  >
-                    {names === draftTags && (
-                      <li aria-hidden className="text-[0.8125rem] text-muted-foreground">
-                        In the draft:
-                      </li>
-                    )}
-                    {names.map((name) => (
-                      <li key={name} className="max-w-full">
-                        <Button
-                          data-tag
-                          variant="outline"
-                          size="xs"
-                          aria-pressed={tag === undefined ? undefined : name === tag}
-                          aria-description={itemsOf(uses?.get(name))}
-                          title={`${name === tag ? "Stop showing only items" : "Show all items"} tagged “${name}”`}
-                          // The whole name, as two may only differ at their end.
-                          className={cn(
-                            "h-auto min-h-6 max-w-full text-left text-[0.8125rem] leading-5 whitespace-normal",
-                            TAG,
-                          )}
-                          onClick={() => onTag(name)}
-                        >
-                          <TagText
-                            tag={name}
-                            count={uses?.get(name)}
-                            isOn={name === tag}
-                            className="min-w-0"
-                          />
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                ),
-            )}
-          </div>
-        )}
+        <div className="flex flex-col gap-3">
+          {item.summary && <p className="max-w-prose leading-6">{item.summary}</p>}
+          {isTagging ? (
+            <TagEditor item={item} known={allTags} close={closeTags} />
+          ) : (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {item.tags.length > 0 && (
+                <ul aria-label="Tags" className="contents">
+                  {item.tags.map(chip)}
+                </ul>
+              )}
+              <Button
+                ref={tagButton}
+                variant="ghost"
+                size="xs"
+                disabled={frozen}
+                aria-label={item.tags.length > 0 ? "Edit tags" : undefined}
+                className={cn(
+                  "text-[0.8125rem] text-muted-foreground",
+                  // In line with the text above.
+                  item.tags.length === 0 && "-ml-1.5",
+                )}
+                onClick={() => setTagging(true)}
+              >
+                {item.tags.length > 0 ? <Pencil /> : <Plus />}
+                {item.tags.length > 0 ? "Edit" : "Add tags"}
+              </Button>
+            </div>
+          )}
+          {draftTags.length > 0 && (
+            <ul aria-label="Tags in the draft" className="flex flex-wrap items-center gap-1.5">
+              <li aria-hidden className="text-[0.8125rem] text-muted-foreground">
+                In the draft:
+              </li>
+              {draftTags.map(chip)}
+            </ul>
+          )}
+        </div>
 
         <div className="grid gap-x-10 gap-y-7 border-t pt-6 @2xl:grid-cols-2">
           <section className="min-w-0">

@@ -4,7 +4,6 @@ import {
   type ItemSummary,
   PREVIEW_LIFETIME_SECONDS,
   type PreviewTarget,
-  type RestoreResult,
   type ShareResult,
 } from "@keepstuff/core";
 import { QueryClient, queryOptions, usePrefetchQuery, useQuery } from "@tanstack/react-query";
@@ -222,8 +221,8 @@ export function shared(result: ShareResult) {
   return stands;
 }
 
-/** Writes down what a restored version has changed, as in `shared`. */
-export function restored({ item }: RestoreResult) {
+/** Writes down how an item is after a change, as in `shared`. */
+export function changed({ item }: { item: ItemDetail }) {
   queryClient.setQueryData<ItemDetail>(["item", item.id], (known) => {
     if (!known) return item;
     const [older, newer] = known.updatedAt > item.updatedAt ? [item, known] : [known, item];

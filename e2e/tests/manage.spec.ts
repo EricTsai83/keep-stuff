@@ -1374,6 +1374,113 @@ test("a tag that only the draft has says so", async ({ page, cli, word, writePag
   await expect(rows(page)).not.toContainText("In the draft");
 });
 
+/** Changes the tags of an item as another window would. */
+async function changeTags(page: Page, id: string, expectedTags: string[], tags: string[]) {
+  const response = await page.request.put(`${SITE_ORIGIN}/admin/api/items/${id}/tags`, {
+    headers: { Origin: SITE_ORIGIN, "X-KeepStuff": "1" },
+    data: { expectedTags, tags },
+  });
+  expect(response.ok()).toBe(true);
+}
+
+test("the author changes the tags of a page, which makes no new version", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const [often, wrong, fresh] = [`常用 ${word}`, `錯的 ${word}`, `新的 ${word}`];
+  await cli.create(await writePage(`一 ${word}`), "--tag", often);
+  const { id } = await cli.create(await writePage(`二 ${word}`), "--tag", wrong);
+  await page.goto(`/artifact/${id}`);
+  const tags = panel(page).getByLabel("Tags", { exact: true });
+  const edit = panel(page).getByRole("button", { name: "Edit tags" });
+  const field = panel(page).getByRole("combobox", { name: "Add a tag" });
+  await edit.click();
+  await expect(field).toBeFocused();
+  await panel(page)
+    .getByRole("button", { name: `Remove ${wrong}` })
+    .click();
+
+  // Those of the library are offered first, with how many pages have them.
+  await field.pressSequentially(word);
+  const options = page.getByRole("option");
+  await expect(options).toHaveText([`${often}1 page`, `${wrong}1 page`, `New tag “${word}”`]);
+  await field.press("Enter");
+  await expect(field).toHaveValue("");
+  await field.pressSequentially(fresh);
+  await expect(options).toHaveText([`New tag “${fresh}”`]);
+  // What was typed counts too, without choosing it. Assistive tools see the list alone while it is
+  // open, but a pointer gets to the button right away.
+  await page.locator("form button[type=submit]").click();
+  await expect(page.getByText("Tags saved")).toBeVisible();
+  await expect(edit).toBeFocused();
+  await expect(tags.getByRole("listitem")).toHaveText([`${often}2`, `${fresh}1`]);
+  await expect(rows(page).filter({ hasText: `二 ${word}` })).toHaveCount(1);
+
+  await page.reload();
+  await expect(tags.getByRole("listitem")).toHaveText([`${often}2`, `${fresh}1`]);
+  await expect(panel(page).getByRole("button", { name: /^v\d/ })).toHaveCount(1);
+  expect(await cli.run("history", id)).toMatchObject({ tags: [often, fresh].sort() });
+});
+
+test("nothing happens to the tags before they are saved, or if somebody else was faster", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const [old, theirs, mine] = [`舊 ${word}`, `別人的 ${word}`, `我的 ${word}`];
+  const { id } = await cli.create(await writePage(word), "--tag", old);
+  await page.goto(`/artifact/${id}`);
+  const tags = panel(page).getByLabel("Tags", { exact: true });
+  const edit = panel(page).getByRole("button", { name: "Edit tags" });
+  const field = panel(page).getByRole("combobox", { name: "Add a tag" });
+  await edit.click();
+  await field.pressSequentially(mine);
+  // The first one closes the list, and what was typed stays.
+  await field.press("Escape");
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await expect(field).toHaveValue(mine);
+  await field.press("Escape");
+  await expect(edit).toBeFocused();
+  await expect(tags.getByRole("listitem")).toHaveText([`${old}1`]);
+
+  await edit.press("Enter");
+  await field.press("Backspace");
+  await field.pressSequentially(mine);
+  await field.press("Enter");
+  await changeTags(page, id, [old], [theirs]);
+  await field.press("Enter");
+  const note = panel(page).getByRole("status").filter({ hasText: "while you were here" });
+  await expect(note).toContainText(`to ${theirs}.`);
+  await expect(field).toBeFocused();
+  expect(await cli.run("history", id)).toMatchObject({ tags: [theirs] });
+  // Now the author knows what is replaced.
+  await field.press("Enter");
+  await expect(tags.getByRole("listitem")).toHaveText([`${mine}1`]);
+});
+
+test("a page without tags gets some, also if it is only a draft so far", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const { id } = await cli.run("save", await writePage(word));
+  await page.goto(`/artifact/${id}`);
+  await expect(preview(page)).toContainText(word);
+  await panel(page).getByRole("button", { name: "Add tags" }).click();
+  await panel(page).getByRole("combobox", { name: "Add a tag" }).fill(word);
+  await page.getByRole("option", { name: `New tag “${word}”` }).click();
+  await panel(page).getByRole("button", { name: "Save", exact: true }).click();
+  const tags = panel(page).getByLabel("Tags", { exact: true });
+  await expect(tags.getByRole("listitem")).toHaveText([`${word}1`]);
+  // The draft was saved again for that, which is no news to whoever did it.
+  await expect(preview(page)).toContainText(word);
+  await expect(panel(page).getByText("New draft saved")).toHaveCount(0);
+});
+
 test("tags lead through the library, from the list and from an item", async ({
   page,
   cli,

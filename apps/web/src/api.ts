@@ -10,6 +10,7 @@ import type {
   RebuildStep,
   RestoreResult,
   Scope,
+  SetTagsResult,
   ShareResult,
   SystemStatus,
   Visibility,
@@ -156,6 +157,9 @@ export const api = {
       expectedVersion: seen.latestVersion,
       expectedSharing: sharingOf(seen),
     }),
+  /** Refused if they are not the ones that were seen any more. */
+  setTags: (id: string, tags: readonly string[], seen: readonly string[]) =>
+    request<SetTagsResult>("PUT", `/items/${id}/tags`, { tags, expectedTags: seen }),
   deleteItem: (id: string, expectedVersion: number, expectedDraftRevision: number) =>
     request<{ ok: true }>("DELETE", `/items/${id}`, { expectedVersion, expectedDraftRevision }),
   listTokens: () => request<{ tokens: ApiTokenSummary[] }>("GET", "/tokens"),
