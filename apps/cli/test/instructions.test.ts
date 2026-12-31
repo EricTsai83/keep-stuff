@@ -6,6 +6,7 @@ import {
   readdir,
   readFile,
   realpath,
+  rename,
   stat,
   symlink,
   writeFile,
@@ -14,7 +15,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { INSTRUCTIONS, readImports, replaceBlock, type Use } from "../src/instructions.ts";
-import { findInstructionFiles, planInstructions, writeInstructions } from "./promised.ts";
+import {
+  findInstructionFiles,
+  planInstructions,
+  writeInstructions,
+  writeInstructionsExcept,
+} from "./promised.ts";
 
 const OWN = "# Mine\n\nBe brief.\n";
 
@@ -166,8 +172,51 @@ describe("the instructions of the agents", () => {
     expect(await readdir(join(home, ".claude"))).toEqual(["CLAUDE.md"]);
   });
 
-  it("do not go into a file that is not UTF-8", async () => {
-    const text = Buffer.from("\uFEFFMine", "utf16le");
+  it("are not removed where the last file with them has lost them by itself", async () => {
+    await use("always");
+    const files = await findInstructionFiles();
+    const plan = await planInstructions(files, "always", files.slice(1));
+    await writeFile(codex, "");
+    await expect(writeInstructions(plan)).rejects.toThrow("was changed in the meantime");
+    expect(await read(claude)).toContain(INSTRUCTIONS.always);
+  });
+
+  it("do not replace a link that was put there while the question was open", async () => {
+    await writeFile(claude, OWN);
+    const plan = await planInstructions(await findInstructionFiles(), "always");
+    const elsewhere = join(home, "elsewhere.md");
+    await rename(claude, elsewhere);
+    await symlink(elsewhere, claude);
+    await expect(writeInstructions(plan)).rejects.toThrow("was changed in the meantime");
+    expect((await lstat(claude)).isSymbolicLink()).toBe(true);
+  });
+
+  it("are all taken back if the last file cannot be replaced", async () => {
+    await writeFile(claude, OWN);
+    const plan = await planInstructions(await findInstructionFiles(), "always");
+    await expect(writeInstructionsExcept(codex, plan)).rejects.toThrow("PermissionDenied");
+    expect(await read(claude)).toBe(OWN);
+    expect(await readdir(join(home, ".claude"))).toEqual(["CLAUDE.md"]);
+  });
+
+  it("do not stay in the file that Codex no longer reads", async () => {
+    const override = join(home, ".codex/AGENTS.override.md");
+    await writeFile(claude, "@../.codex/AGENTS.md\n");
+    await use("always");
+    await writeFile(override, OWN);
+    expect(await use("sharing")).toEqual([
+      [claude, "Claude Code", "added"],
+      [override, "Codex", "added"],
+      [codex, "Codex", "removed"],
+    ]);
+    await use("never");
+    for (const path of [claude, codex, override]) {
+      expect(await read(path)).not.toContain("keepstuff");
+    }
+  });
+
+  it.each(["\uFEFFMine", "Mine"])("do not go into a file that is not UTF-8: %j", async (mine) => {
+    const text = Buffer.from(mine, "utf16le");
     await writeFile(claude, text);
     await expect(use("always")).rejects.toThrow("is not UTF-8");
     expect(await readFile(claude)).toEqual(text);

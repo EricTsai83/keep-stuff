@@ -51,23 +51,24 @@ export const findInstructionFiles = Effect.fn("findInstructionFiles")(function* 
   const claude = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
   const codex = process.env.CODEX_HOME || join(homedir(), ".codex");
   const files: InstructionFile[] = [];
+  const add = (file: InstructionFile) => void files.push(file);
 
   const forCodex = (yield* fs.exists(codex)) ? yield* readFile(yield* findCodexFile(codex)) : null;
-  if (yield* fs.exists(claude)) {
-    const own = yield* readFile(join(claude, "CLAUDE.md"));
-    const isShared = forCodex !== null && (yield* findImports(own)).has(forCodex.path);
-    if (isShared) {
-      files.push({ ...forCodex, agents: ["Claude Code", "Codex"] });
-      // From before the one file imported the other.
-      if (own.path !== forCodex.path && hasInstructions(own.text)) {
-        files.push({ ...own, agents: ["Claude Code"], isCovered: true });
-      }
-      return files;
-    }
-    files.push({ ...own, agents: ["Claude Code"] });
-  }
-  if (forCodex) files.push({ ...forCodex, agents: ["Codex"] });
+  const own = (yield* fs.exists(claude)) ? yield* readFile(join(claude, "CLAUDE.md")) : null;
+  const isShared = own && forCodex && (yield* findImports(own)).has(forCodex.path);
+  if (own && !isShared) add({ ...own, agents: ["Claude Code"] });
+  if (forCodex) add({ ...forCodex, agents: isShared ? ["Claude Code", "Codex"] : ["Codex"] });
+
+  // From before one file imported the other, or before Codex had an override.
+  const older = forCodex && (yield* readFile(join(codex, "AGENTS.md")));
+  if (own && isShared) addOld(own, "Claude Code");
+  if (older) addOld(older, "Codex");
   return files;
+
+  function addOld(file: { path: string; text: string | null }, agent: string) {
+    if (!hasInstructions(file.text) || files.some(({ path }) => path === file.path)) return;
+    add({ ...file, agents: [agent], isCovered: true });
+  }
 });
 
 /** Codex reads only the first of these that has any text. */
@@ -84,7 +85,11 @@ const readFile = Effect.fn("readFile")(function* (name: string) {
   if (bytes === null) return { path, text: null };
   // Anything that would not come out again as it went in must not be written back.
   const text = yield* Effect.try({
-    try: () => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
+    try: () => {
+      // No text has a NUL, but UTF-16 is full of them.
+      if (bytes.includes(0)) throw new Error("Contains NUL");
+      return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+    },
     catch: () => invalidInput(`${path} is not UTF-8 text`),
   });
   return { path, text };
@@ -168,27 +173,47 @@ export const writeInstructions = Effect.fn("writeInstructions")(function* (
   const fs = yield* FileSystem.FileSystem;
   const changes = planned
     .filter(({ change }) => change !== "unchanged")
-    .map((change) => ({ ...change, partial: `${change.path}.${randomUUID()}.partial` }));
+    .map((change) => {
+      const name = `${change.path}.${randomUUID()}`;
+      return { ...change, partial: `${name}.partial`, previous: `${name}.previous` };
+    });
+  const replaced: typeof changes = [];
 
   yield* Effect.gen(function* () {
-    for (const { path, partial, after } of changes) {
+    for (const { path, partial, previous, before, after } of changes) {
       const mode = (yield* orNull(fs.stat(path)))?.mode;
       const kept = mode === undefined ? undefined : mode & 0o777;
-      yield* fs.writeFileString(partial, after, {
-        flag: "wx",
-        ...(kept !== undefined && { mode: kept }),
-      });
-      if (kept !== undefined) yield* fs.chmod(partial, kept);
+      const copies: [string, string][] = [[partial, after]];
+      if (before !== null) copies.push([previous, before]);
+      for (const [copy, text] of copies) {
+        yield* fs.writeFileString(copy, text, {
+          flag: "wx",
+          ...(kept !== undefined && { mode: kept }),
+        });
+        if (kept !== undefined) yield* fs.chmod(copy, kept);
+      }
     }
-    for (const { path, before } of changes) {
-      if ((yield* readFile(path)).text !== before) {
+    for (const { path, before } of planned) {
+      const now = yield* readFile(path);
+      if (now.path !== path || now.text !== before) {
         return yield* invalidInput(`${path} was changed in the meantime. Try again`);
       }
     }
-    for (const { path, partial } of changes) yield* fs.rename(partial, path);
+    for (const change of changes) {
+      yield* fs.rename(change.partial, change.path);
+      replaced.push(change);
+    }
   }).pipe(
+    Effect.tapError(() =>
+      Effect.forEach(replaced, ({ path, previous, before }) =>
+        before === null ? fs.remove(path) : fs.rename(previous, path),
+      ),
+    ),
     Effect.ensuring(
-      Effect.forEach(changes, ({ partial }) => Effect.ignore(fs.remove(partial, { force: true }))),
+      Effect.forEach(
+        changes.flatMap(({ partial, previous }) => [partial, previous]),
+        (copy) => Effect.ignore(fs.remove(copy, { force: true })),
+      ),
     ),
   );
   return planned.map(({ path, agents, change }): Change => ({ path, agents, change }));

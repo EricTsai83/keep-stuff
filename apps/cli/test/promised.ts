@@ -3,7 +3,8 @@ import type { FileKind, VersionContent, Visibility } from "@keepstuff/core";
 import * as core from "@keepstuff/core";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import type { FileSystem } from "effect/FileSystem";
+import { FileSystem } from "effect/FileSystem";
+import { systemError } from "effect/PlatformError";
 import * as Scope from "effect/Scope";
 import { ApiClient } from "../src/api-client.ts";
 import * as backup from "../src/commands/backup.ts";
@@ -68,6 +69,22 @@ export const planInstructions = (...args: Parameters<typeof instructions.planIns
   run(instructions.planInstructions(...args));
 export const writeInstructions = (...args: Parameters<typeof instructions.writeInstructions>) =>
   run(instructions.writeInstructions(...args));
+/** On a computer where nothing can take the place of this file. */
+export const writeInstructionsExcept = (
+  locked: string,
+  ...args: Parameters<typeof instructions.writeInstructions>
+) =>
+  run(
+    Effect.updateService(instructions.writeInstructions(...args), FileSystem, (fs) => ({
+      ...fs,
+      rename: (from, to) =>
+        to === locked
+          ? Effect.fail(
+              systemError({ _tag: "PermissionDenied", module: "FileSystem", method: "rename" }),
+            )
+          : fs.rename(from, to),
+    })),
+  );
 
 export const sha256Hex = (data: string) => Effect.runPromise(core.sha256Hex(data));
 export const fingerprint = (version: VersionContent) =>

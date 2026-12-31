@@ -137,7 +137,7 @@ ${describe(suggested, "always")}
     const planned = yield* planInstructions(files, use, chosen);
     yield* show(`\n${describe(planned, use)}\n`);
     const isSure = yield* Prompt.run(
-      Prompt.Confirm({ message: "Change these files?", initial: true }),
+      Prompt.Confirm({ message: "Change these files?", initial: false }),
     );
     return isSure ? yield* apply(planned, use) : null;
   },
