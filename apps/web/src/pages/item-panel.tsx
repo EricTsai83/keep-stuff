@@ -31,7 +31,7 @@ import { RetryButton } from "../components/failure.tsx";
 import { useFocused } from "../components/focused.ts";
 import { Hint } from "../components/hint.tsx";
 import { Swap } from "../components/news.tsx";
-import { Page } from "../components/page-frame.tsx";
+import { Page, RENEW_LIMIT_MS } from "../components/page-frame.tsx";
 import { usePlace } from "../components/place.ts";
 import { Line } from "../components/placeholder.tsx";
 import { isFree, TagEditor } from "../components/tag-editor.tsx";
@@ -85,6 +85,8 @@ type Props = {
   versions: readonly VersionSummary[] | undefined;
   /** All of them are there. If not, `failure` may say why. */
   isComplete: boolean;
+  /** The answer may know of a later draft. */
+  isAsking: boolean;
   failure: Error | null;
   retry: () => void;
   back: ReactNode;
@@ -129,6 +131,7 @@ export function ItemPanel({
   picked,
   versions,
   isComplete,
+  isAsking,
   failure,
   retry,
   back,
@@ -269,12 +272,38 @@ export function ItemPanel({
   useEffect(() => leaveFor(target), [picked]);
   const isBehind = !!held && (gone || !isSame(held.target, target));
   const lost = gone && !isBehind;
+  /** The preview that is to give way as soon as it is known what is there now. */
+  const [leaving, setLeaving] = useState<typeof held>(null);
+  const isUpdating = isBehind && leaving === held;
+  const offered = gone ? latest : shown;
+  // Of a draft there is only the latest, so one that is about to be replaced may not open any more.
+  const isReady = !isAsking || offered !== "draft";
+  const update = () => {
+    setLeaving(null);
+    if (gone) setPicked(null);
+    setHeld(null);
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: with what is known by then.
+  useEffect(() => {
+    if (!leaving) return;
+    // Something else was opened meanwhile.
+    if (!isUpdating) return setLeaving(null);
+    if (isReady) return update();
+    const late = setTimeout(() => {
+      setLeaving(null);
+      toast.error("The page couldn’t be loaded. Try again.");
+      // Or the next try would wait for the same answer.
+      refresh();
+    }, RENEW_LIMIT_MS);
+    return () => clearTimeout(late);
+  }, [leaving, isUpdating, isReady]);
   const seen = isBehind ? held : now;
   const [again, setAgain] = useState<(() => void) | null>(null);
   /** Both take away the button that was pressed. */
-  const inBar = (label: string, act: () => void) => (
+  const inBar = (label: string, act: () => void, busy = false) => (
     <Button
       size="sm"
+      aria-disabled={busy || undefined}
       onClick={() => {
         act();
         bar.current?.focus();
@@ -290,14 +319,12 @@ export function ItemPanel({
     ? null
     : isBehind
       ? {
-          text:
-            !gone && isDraftOf(held.target) && isDraftOf(target)
+          text: isUpdating
+            ? "Updating…"
+            : !gone && isDraftOf(held.target) && isDraftOf(target)
               ? RETAGGED
-              : newsOf(gone ? latest : shown),
-          button: inBar("Update", () => {
-            if (gone) setPicked(null);
-            setHeld(null);
-          }),
+              : newsOf(offered),
+          button: inBar("Update", isReady ? update : () => setLeaving(held), isUpdating),
         }
       : again && !lost
         ? { text: LATE, button: inBar("Reload", again) }
@@ -565,7 +592,12 @@ export function ItemPanel({
               <p>Previews work again after the maintenance.</p>
             </div>
           ) : (
-            <div data-part="preview" className={cn("relative", isNarrow && PHONE.room)}>
+            <div
+              data-part="preview"
+              // Nobody should type in a page that is about to go.
+              inert={isUpdating}
+              className={cn("relative", isNarrow && PHONE.room)}
+            >
               <Page
                 calm
                 id={item.id}
