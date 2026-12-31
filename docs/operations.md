@@ -47,8 +47,9 @@ pnpm wrangler r2 bucket create keepstuff --location apac
 
 1. 在 [Google Cloud Console](https://console.cloud.google.com/auth/clients) 建立專案並設定同意畫面，目標對象選「外部」。
 2. 在「用戶端」新增一個「網頁應用程式」。已授權的重新導向 URI 填 `https://ks.ericts.com/api/auth/callback/google`，已授權的 JavaScript 來源留空。
-3. 在「資料存取權」加上 `openid`、`.../auth/userinfo.email` 與 `.../auth/userinfo.profile`。這三項都不是敏感權限，不必送審。
-4. 記下用戶端 ID 與密鑰。密鑰只顯示一次，遺失時要新增一組。
+3. 記下用戶端 ID 與密鑰。密鑰只顯示一次，遺失時要新增一組。
+
+不必另外加權限：KeepStuff 只用 Google 登入[預設的](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid) `openid`、`email` 與 `profile`。
 
 第 4 節會把它們存進 Cloudflare。部署後開啟 `https://ks.ericts.com/sign-in`，按 Continue with Google。Google 顯示沒有存取權時，在同意畫面的「目標對象」把自己加入測試使用者。
 
