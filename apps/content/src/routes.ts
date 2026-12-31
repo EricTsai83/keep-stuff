@@ -5,11 +5,10 @@ import type { Calm } from "./calm.ts";
 /** A folder URL without its slash. Relative links only resolve inside a folder. */
 type Redirect = { type: "redirect"; location: string };
 
-/** KeepStuff's own public pages. They share a host name with the management UI. */
+/** What the website has for everyone, as documents. It makes the pages from them. */
 export type SiteRoute =
-  | { type: "home" }
   | { type: "index" }
-  | { type: "share"; address: ReaderAddress }
+  | { type: "latest"; address: ReaderAddress }
   | { type: "versions"; address: ReaderAddress };
 
 /** Author-made files. They only ever exist on the content host. */
@@ -31,14 +30,13 @@ const addSlash = ({ pathname, search }: URL): Redirect => ({
 });
 
 export function parseSiteRoute({ pathname, searchParams }: URL): SiteRoute | null {
-  if (pathname === "/explore/") return { type: "home" };
   if (pathname === "/explore/index.json") return { type: "index" };
 
   const item = ITEM.exec(pathname)?.groups;
   if (!item?.name) return null;
   const { name, rest } = item;
   const address = { name, key: searchParams.get(SHARE_KEY_PARAMETER) };
-  if (!rest || rest === "/") return { type: "share", address };
+  if (rest === "/latest.json") return { type: "latest", address };
   if (rest === "/versions.json") return { type: "versions", address };
   return null;
 }

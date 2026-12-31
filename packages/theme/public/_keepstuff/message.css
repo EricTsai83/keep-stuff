@@ -1,0 +1,41 @@
+/* The page of the content Worker that says why there is nothing to see. It looks like the messages of
+   the website. See page.ts there, and message.tsx of the website. */
+body {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-height: 100dvh;
+  margin: 0;
+  padding: 1rem 1.5rem;
+  background: var(--background);
+  color: var(--foreground);
+  font: 0.875rem / 1.25rem var(--sans);
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+}
+svg {
+  width: 1rem;
+  height: 1rem;
+  padding: 0.5rem;
+  border-radius: 0.625rem;
+  background: var(--muted);
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+h1 {
+  margin: 0.75rem 0 0.5rem;
+  font-weight: 500;
+  font-size: inherit;
+}
+p {
+  max-width: 24rem;
+  margin: 0;
+  color: var(--muted-foreground);
+  line-height: 1.625;
+}

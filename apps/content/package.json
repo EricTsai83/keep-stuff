@@ -6,12 +6,13 @@
   "scripts": {
     "build": "wrangler deploy --env production --dry-run --outdir dist",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p public",
+    "typecheck": "tsc --noEmit",
     "types": "wrangler types --include-runtime=false --strict-vars=false"
   },
   "dependencies": {
     "@keepstuff/core": "workspace:*",
     "@keepstuff/store": "workspace:*",
+    "@keepstuff/theme": "workspace:*",
     "effect": "4.2.2"
   },
   "devDependencies": {

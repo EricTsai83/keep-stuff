@@ -1,5 +1,13 @@
-import { type Origins, publicUrls, sha256Hex, type Visibility } from "@keepstuff/core";
-import type { findSharedManifest, PublicItem, SharedVersion } from "@keepstuff/store";
+import {
+  type Origins,
+  type PublicList,
+  publicUrls,
+  type SharedPage,
+  type SharedVersions,
+  sha256Hex,
+  type Visibility,
+} from "@keepstuff/core";
+import type { findSharedManifest, PublicItem, SharedItem, SharedVersion } from "@keepstuff/store";
 import * as Effect from "effect/Effect";
 import { matchesEtag } from "./files.ts";
 
@@ -24,30 +32,37 @@ export const jsonResponse = Effect.fnUntraced(function* (
   return new Response(request.method === "HEAD" ? null : body, { headers });
 });
 
-export function indexDocument(origins: Origins, items: readonly PublicItem[]) {
+export function indexDocument(origins: Origins, items: readonly PublicItem[]): PublicList {
   return {
-    items: items.map((item) => ({
-      id: item.id,
-      title: item.title,
-      summary: item.summary,
-      tags: item.tags,
-      version: item.version,
-      publishedAt: item.publishedAt,
-      ...publicUrls(origins, item, item.version),
-    })),
+    items: items.flatMap((item) => {
+      const { id, title, summary, tags, version, publishedAt } = item;
+      const urls = publicUrls(origins, item, version);
+      if (!urls.shareUrl) return [];
+      return [{ id, title, summary, tags, version, publishedAt, ...urls }];
+    }),
   };
 }
 
-export function versionsDocument(origins: Origins, id: string, versions: readonly SharedVersion[]) {
+export function latestDocument(origins: Origins, item: SharedItem): SharedPage | null {
+  const { id, visibility, version, title, summary, publishedAt } = item;
+  const urls = publicUrls(origins, item, version);
+  if (!urls.shareUrl) return null;
+  return { id, visibility, version, title, summary, publishedAt, ...urls };
+}
+
+export function versionsDocument(
+  origins: Origins,
+  latest: SharedVersion,
+  versions: readonly SharedVersion[],
+): SharedVersions {
   return {
-    id,
-    latestVersion: versions[0]?.version,
-    versions: versions.map(({ version, title, publishedAt, ...address }) => ({
-      version,
-      title,
-      publishedAt,
-      url: publicUrls(origins, address, version).versionUrl,
-    })),
+    id: latest.id,
+    latestVersion: latest.version,
+    versions: versions.flatMap((one) => {
+      const { version, title, publishedAt } = one;
+      const { versionUrl: url } = publicUrls(origins, one, version);
+      return url ? [{ version, title, publishedAt, url }] : [];
+    }),
   };
 }
 

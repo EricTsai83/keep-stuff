@@ -16,7 +16,7 @@ if (!/^\S+@\S+\.\S+$/.test(OWNER_EMAIL)) {
 // One Worker signs preview links and the other checks them, so both need the same key.
 const PREVIEW_SIGNING_KEY = randomBytes(32).toString("base64url");
 store("content", { PREVIEW_SIGNING_KEY });
-store("manage", { PREVIEW_SIGNING_KEY, OWNER_EMAIL });
+store("api", { PREVIEW_SIGNING_KEY, OWNER_EMAIL });
 
 /** Sends the values through stdin, which keeps them out of files and process lists. */
 function store(app: AppName, secrets: Record<string, string>): void {

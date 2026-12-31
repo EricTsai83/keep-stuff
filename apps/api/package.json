@@ -1,0 +1,24 @@
+{
+  "name": "@keepstuff/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "wrangler deploy --env production --dry-run --outdir dist",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "types": "wrangler types --include-runtime=false --strict-vars=false"
+  },
+  "dependencies": {
+    "@keepstuff/core": "workspace:*",
+    "@keepstuff/store": "workspace:*",
+    "effect": "4.2.2"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "jose": "^6.3.1",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
+  }
+}

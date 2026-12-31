@@ -1,0 +1,196 @@
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { createTestHarness } from "wrangler";
+
+/** The finished Worker, next to one that stands in for the two it asks. */
+const SITE = "https://site.example";
+const start = (vars: Record<string, string>) =>
+  createTestHarness({
+    root: import.meta.dirname,
+    workers: [
+      {
+        configPath: "../dist/server/wrangler.json",
+        vars: { SITE_ORIGIN: SITE, CONTENT_ORIGIN: "https://pages.example" },
+        bindingOverrides: { API: "others", CONTENT: "others" },
+      },
+      { config: { name: "others", main: "others.js", compatibility_date: "2026-12-17", vars } },
+    ],
+  });
+const server = start({});
+const closed = start({ CLOSED: "true" });
+beforeAll(() => Promise.all([server.listen(), closed.listen()]));
+afterAll(() => Promise.all([server.close(), closed.close()]));
+
+const get = (path: string, who?: string, method = "GET", from = server) =>
+  from.getWorker().fetch(new URL(path, SITE).href, {
+    method,
+    redirect: "manual",
+    headers: who ? { "Cf-Access-Jwt-Assertion": who } : {},
+  });
+const policyOf = async (path: string) => {
+  const response = await get(path, "owner");
+  return {
+    policy: response.headers.get("Content-Security-Policy") ?? "",
+    text: await response.text(),
+  };
+};
+
+it("shows the owner's pages only to whom the API Worker lets in", async () => {
+  for (const path of ["/", "/settings", "/artifact/lesson", "/artifact/lesson/read", "/items/x"]) {
+    const refused = await get(path, "stranger");
+    expect(refused.status, path).toBe(401);
+    // Its own answer, so nothing of the page is in it.
+    expect(await refused.json()).toEqual({
+      path: "/admin/api/session",
+      method: "GET",
+      who: "stranger",
+    });
+    expect((await get(path)).status, path).toBe(401);
+  }
+
+  const page = await get("/artifact/lesson", "owner");
+  expect(page.status).toBe(200);
+  expect(page.headers.get("Content-Type")).toContain("text/html");
+  expect(page.headers.get("Cache-Control")).toBe("private, no-cache");
+  const { policy } = await policyOf("/artifact/lesson");
+  expect(policy).toContain("frame-ancestors 'none'");
+  expect(policy).toContain("frame-src https://pages.example");
+});
+
+it("opens the latest version if the address asks for none that there can be", async () => {
+  expect((await get("/artifact/lesson?version=16", "owner")).status).toBe(200);
+  for (const version of ["0x10", "1e1", "0", "-1", "1.5", "latest"]) {
+    const { headers } = await get(`/artifact/lesson?version=${version}`, "owner");
+    expect(headers.get("Location"), version).toBe("/artifact/lesson");
+  }
+});
+
+it("changes nothing itself", async () => {
+  for (const method of ["POST", "PUT", "DELETE"]) {
+    expect((await get("/settings", "owner", method)).status, method).toBe(405);
+  }
+});
+
+it("sends its files as safely as its pages", async () => {
+  const page = await (await get("/", "owner")).text();
+  const script = /src="(\/_keepstuff\/assets\/[^"]+)"/.exec(page)?.[1];
+  const hashed = "public, max-age=31536000, immutable";
+  for (const [path, cached] of [
+    [script, hashed],
+    ["/_keepstuff/theme.js", "public, max-age=0, must-revalidate"],
+  ]) {
+    // Files are sent before the Worker is asked, so this goes the way a browser does.
+    const response = await server.fetch(String(path));
+    const { status, headers } = response;
+    expect(status).toBe(200);
+    await response.text(); // The harness cannot stop before somebody has read all of a file.
+    expect(headers.get("Cache-Control")).toBe(cached);
+    expect(headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(headers.get("Referrer-Policy")).toBe("no-referrer");
+    expect(headers.get("Strict-Transport-Security")).toMatch(/max-age/);
+  }
+});
+
+it("runs only the scripts that it has written into the page itself", async () => {
+  const [one, other] = await Promise.all([policyOf("/"), policyOf("/")]);
+  const nonceOf = (policy: string) => /'nonce-([^']+)'/.exec(policy)?.[1];
+  expect(nonceOf(one.policy)).toBeTruthy();
+  expect(nonceOf(one.policy)).not.toBe(nonceOf(other.policy));
+  expect(one.policy).not.toContain("unsafe-inline");
+  const inline = one.text.match(/<script(?![^>]*\ssrc=)[^>]*>/g) ?? [];
+  expect(inline.length).toBeGreaterThan(0);
+  for (const tag of inline) expect(tag).toContain(`nonce="${nonceOf(one.policy)}"`);
+});
+
+it("lists what is public before any script runs, and never as markup", async () => {
+  const response = await get("/explore/");
+  expect(response.status).toBe(200);
+  expect(response.headers.get("Cache-Control")).toBe("no-cache");
+  expect(response.headers.get("Content-Security-Policy")).toContain("frame-ancestors https:");
+  const page = await response.text();
+  expect(page).toContain("&lt;script&gt;alert(1)");
+  expect(page).not.toMatch(/<script>alert/);
+  expect(page).toContain('href="https://site.example/a/lesson"');
+  expect(page).toContain("2026-05-04 03:02 UTC");
+  // The page's policy refuses them.
+  expect(page).not.toContain(" style=");
+
+  expect(await (await get("/explore/?q=CSS")).text()).toContain('href="https://site.example/a/');
+  const none = await (await get("/explore/?q=2026")).text();
+  expect(none).toContain("Nothing found for “2026”");
+  expect(none).not.toContain('href="https://site.example/a/');
+  expect(none).toMatch(/<a [^>]*href="\/explore\/"[^>]*>Show all pages/);
+  // A field would drop the break, and look for one word.
+  const { headers } = await get("/explore/?q=2026%0A2027");
+  expect(headers.get("Location")).toBe("/explore/?q=2026+2027");
+});
+
+it("has the page behind a share link ready before any script runs", async () => {
+  const response = await get("/a/lesson");
+  expect(response.status).toBe(200);
+  const page = await response.text();
+  expect(page).toMatch(/<template><iframe [^>]*src="https:\/\/pages\.example\/a\/lesson\/v\/3\/"/);
+  expect(page).toMatch(/<noscript[^>]*><iframe /);
+  expect(page).toContain("&lt;script&gt;alert(1)");
+  expect(page).not.toMatch(/<script>alert/);
+  expect(page).toContain("2026-05-04 03:02 UTC");
+  expect(page).not.toContain(" style=");
+
+  expect(response.headers.has("X-Robots-Tag")).toBe(false);
+  const linked = await get("/a/linked?sk=key");
+  expect(linked.headers.get("X-Robots-Tag")).toBe("noindex");
+  await linked.text();
+  // Something may have added to a link. What it came with is what counts.
+  const twice = await get("/a/linked?sk=key&sk=other");
+  expect(twice.status).toBe(200);
+  await twice.text();
+  expect((await get("/a/linked?sk=other")).status).toBe(404);
+
+  // Links from before the key moved to the query, and with a slash that does not belong there.
+  for (const path of ["/a/older/", "/a/older", "/a/lesson/"]) {
+    const { status, headers } = await get(path);
+    expect(status, path).toBeGreaterThanOrEqual(302);
+    expect(headers.get("Location"), path).toBe("/a/lesson");
+  }
+  const missing = await get("/a/missing");
+  expect(missing.status).toBe(404);
+  expect(await missing.text()).toContain("Ask them for the full link");
+  const later = await get("/a/lesson", undefined, "GET", closed);
+  expect(later.status).toBe(503);
+  expect(await later.text()).toContain("Closed for maintenance");
+});
+
+it("tells an address that is wrong from one that cannot be shown right now", async () => {
+  const missing = await get("/nothing/here");
+  expect(missing.status).toBe(404);
+  expect(missing.headers.get("Cache-Control")).toBe("no-store");
+  expect(await missing.text()).toContain("Page not found");
+
+  const later = await get("/explore/", undefined, "GET", closed);
+  expect(later.status).toBe(503);
+  expect(later.headers.get("Retry-After")).toBe("30");
+  expect(later.headers.get("X-KeepStuff-Maintenance")).toBe("true");
+  expect(later.headers.get("Cache-Control")).toBe("no-store");
+  expect(await later.text()).toContain("Closed for maintenance");
+});
+
+it("passes on what belongs to the other Workers", async () => {
+  for (const path of ["/api/v1/items", "/admin/api/items", "/api"]) {
+    const answer = await get(path, undefined, "DELETE");
+    expect(await answer.json()).toEqual({ path, method: "DELETE", who: null });
+  }
+  const versions = await get("/a/lesson/versions.json");
+  expect(await versions.json()).toMatchObject({ path: "/a/lesson/versions.json" });
+});
+
+it("answers plain HTTP only with a redirect", async () => {
+  for (const path of ["/", "/a/x-1/", "/api/v1/items?limit=1"]) {
+    const response = await get(SITE.replace("https:", "http:") + path);
+    expect(response.status).toBe(308);
+    expect(response.headers.get("Location")).toBe(SITE + path);
+  }
+  for (const path of ["/", "/explore/", "/api/v1/items"]) {
+    const { headers } = await get(path, "owner");
+    expect(headers.get("Strict-Transport-Security")).toMatch(/max-age/);
+    expect(headers.get("X-Content-Type-Options")).toBe("nosniff");
+  }
+});

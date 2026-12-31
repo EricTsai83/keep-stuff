@@ -123,7 +123,8 @@ test("a page opens on its own while nobody else may see it", async ({ page, cli,
   await page.goto(`/artifact/${id}`);
   await panel(page).getByRole("link", { name: "Open", exact: true }).click();
   await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}/read`);
-  await expect(page.frameLocator("iframe").getByRole("heading")).toHaveText("還沒分享");
+  // The address changes first. Until the page has loaded, the list and the preview are still there.
+  await expect(page.frameLocator("main > iframe").getByRole("heading")).toHaveText("還沒分享");
   await expect(page.getByText("Only you can see this")).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}`);
@@ -199,7 +200,8 @@ const later = async (page: Page) => {
 };
 /** Where the management site asks for the address of a page. */
 const PREVIEWS = /\/api\/.*preview/;
-const whole = (page: Page) => page.locator("[data-part=preview] iframe, main > iframe, #work");
+const whole = (page: Page) =>
+  page.locator("[data-part=preview] iframe, main > iframe, [data-work] > iframe");
 const update = (page: Page) => page.getByRole("button", { name: "Update", exact: true });
 
 for (const place of ["the list", "the panel", "full size", "the share link"])
@@ -633,8 +635,7 @@ test("a reader on a low screen stays where they are", async ({ page, cli, writeP
   await page.clock.install();
   await page.setViewportSize({ width: 660, height: 320 });
   await page.goto(shareUrl);
-  await expect(page.locator("#fixed")).toBeVisible();
-  await page.locator("#fixed").focus();
+  await page.getByRole("link", { name: "v1", exact: true }).focus();
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   const box = await whole(page).boundingBox();
   await cli.publish(id, await writePage("二"), 1);
@@ -1585,6 +1586,14 @@ test("a token is shown once and stops working when it is revoked", async ({ page
   expect((await list()).status()).toBe(401);
 });
 
+test("an unknown address says so instead of showing the library", async ({ page }) => {
+  for (const path of ["/nothing", "/artifact/lesson/nothing", "/artifact/Not-an-ID"]) {
+    expect((await page.goto(path))?.status(), path).toBe(404);
+    await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+    await expect(page.getByRole("searchbox")).toHaveCount(0);
+  }
+});
+
 test("nobody gets in without signing in", async ({ request }) => {
   // The local sign-in works for localhost only, so this address stands for a stranger.
   const stranger = SITE_ORIGIN.replace("localhost", "127.0.0.1");
@@ -1687,6 +1696,29 @@ test.describe("on a phone", () => {
     await page.goBack();
     await expect(row).toBeVisible();
     await expect(page).toHaveURL(`${SITE_ORIGIN}/`);
+  });
+
+  test("looking at an older version does not get in the way back to the list", async ({
+    page,
+    cli,
+    word,
+    writePage,
+  }) => {
+    const { id } = await cli.create(await writePage(`${word} 一`));
+    await cli.publish(id, await writePage(`${word} 二`), 1);
+    await page.goto("/");
+    await find(page, word);
+    const steps = await page.evaluate(() => history.length);
+    await page.locator(`[data-item="${id}"]`).click();
+    const older = panel(page).getByRole("listitem").filter({ hasText: "v1" });
+    await older.getByRole("button").first().click();
+    await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}?version=1`);
+    await panel(page).getByRole("button", { name: "Library" }).click();
+    await expect(page).toHaveURL(`${SITE_ORIGIN}/`);
+    // It went back, and the list is not there twice.
+    await page.goForward();
+    await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}?version=1`);
+    expect(await page.evaluate(() => history.length)).toBe(steps + 1);
   });
 
   test("a page that moves by itself does not use up the way back", async ({

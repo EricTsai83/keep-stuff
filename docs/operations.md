@@ -7,7 +7,7 @@
 | 服務                                                                       | 用途                           | 費用                                                                               |
 | -------------------------------------------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------- |
 | [Cloudflare 帳號](https://dash.cloudflare.com/sign-up)                     | 以下所有服務                   | 免費                                                                               |
-| [Workers](https://developers.cloudflare.com/workers/platform/pricing/)     | 執行程式與 D1 資料庫           | 可先用免費方案，每天 10 萬次請求、還原期限 7 天。付費每月 5 美元起，還原期限 30 天 |
+| [Workers](https://developers.cloudflare.com/workers/platform/pricing/)     | 執行程式與 D1 資料庫           | 付費方案，每月 5 美元起，還原期限 30 天。免費方案只適合試用：剛啟動的 Worker 產生頁面時可能超過 CPU 上限，讀者會看到錯誤頁 |
 | [R2](https://developers.cloudflare.com/r2/pricing/)                        | 存放作品檔案，需在後台啟用一次 | 每月 10 GB 內免費                                                                  |
 | [Zero Trust Free](https://developers.cloudflare.com/cloudflare-one/setup/) | 管理介面的登入                 | 免費，但設定時要填付款資料                                                         |
 | 一個網域，DNS 由 Cloudflare 管理                                           | 網站與作品各用一個子網域       | 依網域而定                                                                         |
@@ -33,7 +33,7 @@ D1 與 R2 由下一節的指令建立，不必另外申請。
 
 ```sh
 pnpm install
-cd apps/manage
+cd apps/api
 pnpm wrangler login
 pnpm wrangler d1 create keepstuff --location apac
 pnpm wrangler r2 bucket create keepstuff --location apac
@@ -58,7 +58,7 @@ pnpm wrangler r2 bucket create keepstuff --location apac
 
 4. 記下應用程式的 **AUD tag** 與團隊網域 `https://<team>.cloudflareaccess.com`。
 
-少加一個路徑，讀者會看到登入頁。多加了路徑，管理 Worker 仍會自己驗證登入，不會因此對外開放。
+少加一個路徑，讀者會看到登入頁。多加了路徑，API Worker 仍會自己驗證登入，不會因此對外開放。
 
 **用 Google 登入（選用）**
 
@@ -83,12 +83,13 @@ pnpm wrangler r2 bucket create keepstuff --location apac
 
 ## 4. 填入設定並部署
 
-編輯 `apps/content/wrangler.jsonc` 與 `apps/manage/wrangler.jsonc` 的 `env.production`。**目前填的是 `ks.ericts.com` 的正式設定，部署自己的網站時，下表每一項都要換成自己的值：**
+編輯 `apps/content`、`apps/api` 與 `apps/web` 的 `wrangler.jsonc` 裡的 `env.production`。**目前填的是 `ks.ericts.com` 的正式設定，部署自己的網站時，下表每一項都要換成自己的值：**
 
 | 欄位                               | 內容                                              |
 | ---------------------------------- | ------------------------------------------------- |
-| `database_id`                      | 建立 D1 時顯示的 ID，兩個檔案相同                 |
-| `routes[].pattern`                 | 各自的主機名稱，不含 `https://`                   |
+| `database_id`                      | 建立 D1 時顯示的 ID，`content` 與 `api` 相同      |
+| `routes[].pattern`                 | 各自的主機名稱，不含 `https://`。`api` 的兩項保留後面的路徑 |
+| `routes[].zone_name`               | 主機名稱所屬的網域，例如 `ericts.com`             |
 | `CONTENT_ORIGIN`、`SITE_ORIGIN`    | 各自的完整網址，含 `https://`，結尾無斜線         |
 | `ACCESS_TEAM_DOMAIN`、`ACCESS_AUD` | 第 3 節記下的值                                   |
 
@@ -96,10 +97,26 @@ pnpm wrangler r2 bucket create keepstuff --location apac
 
 ```sh
 pnpm run secrets    # 第一次部署或更換 Email 時執行，會詢問登入用的 Email
-pnpm release        # 更新資料庫並部署兩個 Worker
+pnpm release        # 更新資料庫並部署三個 Worker
 ```
 
 仍有範例值沒改時，兩個指令都會停下並列出位置。沿用了 `ks.ericts.com` 的設定則不會被發現，請自行核對。
+
+**從兩個 Worker 的版本升級時**，`ks` 的主機名稱要從 `keepstuff-manage` 移到新的 `keepstuff-web`。先關閉網站再換，讀者看到的是維護中，而不是作品已撤回：
+
+1. 暫停第 9 節的自動部署。
+2. `pnpm release --maintenance`，**在升級前的版本執行**，看到 `Closed.` 再繼續。
+3. 換到新版本，執行 `pnpm install` 與 `pnpm --filter @keepstuff/web release`。Wrangler 會說明主機名稱屬於另一個 Worker，並詢問是否移過去，請選是。
+4. `pnpm release --without-rebuild`，部署其他部分並開放。這裡沒有還原資料，所以不需要重建。
+5. 依下面的清單檢查，再恢復自動部署。之後的更新不需要這些步驟。
+
+第 3 步完成後，到第 4 步部署 API 之前，管理介面會是 404，因為舊的 API 還不會回答新網站。第 4 步依「內容、API、網站」的順序部署並開放，所以中途失敗時，網站可能已經部分開放：內容部署完，讀者就看得到作品；API 部署完，也能寫入。排除原因後重新執行第 4 步即可。要退回舊版時，在升級前的版本執行 `pnpm release --without-rebuild`，並同意把主機名稱移回 `keepstuff-manage`。
+
+**只有網站部署失敗時**，在排除原因後執行以下指令。它只建置並部署網站，不動資料庫，也不改變維護模式。`pnpm release` 在這時可能會停下，因為它從網站判斷目前是否開放：
+
+```sh
+pnpm --filter @keepstuff/web release
+```
 
 **部署後檢查：**
 
@@ -107,6 +124,7 @@ pnpm release        # 更新資料庫並部署兩個 Worker
 - [ ] 用無痕視窗開啟同一網址，看不到任何作品
 - [ ] 用無痕視窗開啟 `https://ks.ericts.com/explore/`，不需登入，樣式正常
 - [ ] `https://ks.ericts.com/api/v1/items` 回傳 JSON 的 `UNAUTHORIZED`，而不是登入頁
+- [ ] 在後台的 **Workers & Pages → keepstuff-manage → Settings → Domains & Routes** 看得到 `/api/*` 與 `/admin/api/*` 兩條 Routes。少了它們，請求會改由網站轉送，平常看不出差別，但網站故障時 CLI 也會跟著不能用
 - [ ] 發布、分享一件測試作品，用沒有登入的手機開啟共同連結，再把它嵌入部落格
 - [ ] 刪掉網址中 `?sk=` 之後的部分，手機看不到作品
 - [ ] 停止分享後，手機重新整理得到 404。再次分享會得到不同的連結
@@ -176,8 +194,8 @@ keepstuff export --out ~/Backups/keepstuff
 
 **A．還原資料庫**
 
-1. `pnpm release --maintenance`，讀者會看到 503，所有寫入停止。部署後，舊版本還會繼續回應約半分鐘，所以指令會等到兩個 Worker 連續一分鐘都確定關閉才結束。**看到 `Closed.` 之前不要還原**，否則已停止分享的作品可能短暫公開。維護期間自動部署會拒絕執行，不會讓網站提早開放。D1 已遺失時這個指令會失敗，先做第 2 步。每日清理在 19:30 UTC（台灣時間 03:30）開始，實際時間可能稍晚，最多執行 15 分鐘，關閉網站後不會再開始新的清理。在 19:30 到 21:00 之間關閉網站時，從關閉起等 15 分鐘再還原，否則還原點若剛好在清理途中，清理會以為自己仍可繼續。
-2. 在 `apps/manage` 執行 `pnpm wrangler d1 time-travel restore DB --env production --timestamp=<時間>`。Cloudflare 會選擇指定時間之前的還原點，可能早好幾分鐘。這段差距裡已發布的版本、分享與刪除會由第 4 步補回，草稿則會遺失。若 D1 已遺失，改為建立新的 D1 並更新 `database_id`。
+1. `pnpm release --maintenance`，讀者會看到 503，所有寫入停止。部署後，舊版本還會繼續回應約半分鐘，所以指令會等到 API 與內容 Worker 連續一分鐘都確定關閉才結束。**看到 `Closed.` 之前不要還原**，否則已停止分享的作品可能短暫公開。維護期間自動部署會拒絕執行，不會讓網站提早開放。D1 已遺失時這個指令會失敗，先做第 2 步。每日清理在 19:30 UTC（台灣時間 03:30）開始，實際時間可能稍晚，最多執行 15 分鐘，關閉網站後不會再開始新的清理。在 19:30 到 21:00 之間關閉網站時，從關閉起等 15 分鐘再還原，否則還原點若剛好在清理途中，清理會以為自己仍可繼續。
+2. 在 `apps/api` 執行 `pnpm wrangler d1 time-travel restore DB --env production --timestamp=<時間>`。Cloudflare 會選擇指定時間之前的還原點，可能早好幾分鐘。這段差距裡已發布的版本、分享與刪除會由第 4 步補回，草稿則會遺失。若 D1 已遺失，改為建立新的 D1 並更新 `database_id`。
 3. **再執行一次 `pnpm release --maintenance`**，補上還原時間點之後的資料表變更。少了這一步，Settings 可能無法顯示系統狀態。
 4. 開啟管理介面的 Settings，按 Start rebuild。它會依序套用 token 撤銷、刪除、版本與分享紀錄，再檢查檔案。
 5. 顯示 no files are missing 後，依「重新開放前的檢查」確認，再執行 `pnpm release`。缺少檔案時先做 C。草稿不在備份紀錄內，重建不會提示缺少。D1 曾經遺失時，也要在開放前依 C 匯入異地備份，否則草稿的檔案之後會被清理。
@@ -200,7 +218,7 @@ keepstuff export --out ~/Backups/keepstuff
 
 3. 確認頁面上方沒有 The database is older than the backup records 或 files are missing 的警告。
 
-**重建停在無法讀取的紀錄時**，畫面會顯示 `Journal record journal/… is not readable`。略過它可能讓已撤回的內容重新出現，所以要由你決定。在 `apps/manage` 執行：
+**重建停在無法讀取的紀錄時**，畫面會顯示 `Journal record journal/… is not readable`。略過它可能讓已撤回的內容重新出現，所以要由你決定。在 `apps/api` 執行：
 
 1. 取回並保留一份：`pnpm wrangler r2 object get keepstuff/<紀錄> --remote --file damaged.json`。內容只是格式有誤時，修正後用 `r2 object put` 寫回，再重建一次。
 2. 無法修正時，依類別處理，再重建一次：
@@ -221,7 +239,7 @@ keepstuff export --out ~/Backups/keepstuff
    - `journal/versions/`：用 `pnpm wrangler r2 object delete keepstuff/<紀錄> --remote` 刪除。少掉的那一版可從異地備份匯入。
    - `journal/sharing/`：用相同指令刪除。可見範圍會以前一筆紀錄為準，**可能比你最後的決定更公開**。重建完成後、重新開放前，先到管理介面檢查這件作品，不確定就改為 Private。維護期間可以停止分享，但不能分享。
 
-**重建列出版本衝突時**，代表還原後、重建前，同一個版本號已用於新內容。資料庫中的新內容會保留，舊內容從衝突的版本起都不加入，只剩備份紀錄與檔案。這件作品的可見範圍只會縮小，不會因舊紀錄而開放給更多人。在 `apps/manage` 執行，`<版本>` 補零到 8 位，例如 `00000002`：
+**重建列出版本衝突時**，代表還原後、重建前，同一個版本號已用於新內容。資料庫中的新內容會保留，舊內容從衝突的版本起都不加入，只剩備份紀錄與檔案。這件作品的可見範圍只會縮小，不會因舊紀錄而開放給更多人。在 `apps/api` 執行，`<版本>` 補零到 8 位，例如 `00000002`：
 
 1. 取回舊紀錄：`pnpm wrangler r2 object get keepstuff/journal/versions/<ID>/<版本>.json --remote --file old.json`。
 2. 要留下舊內容時，依 `files` 的 `r2Key` 用相同指令逐一取回檔案，再以 `keepstuff publish` 發布成新版本。
@@ -255,7 +273,7 @@ keepstuff export --out ~/Backups/keepstuff
 
 ## 8. 觀察與排錯
 
-- 管理 Worker 的紀錄在 Cloudflare 後台的 Workers Logs。每次寫入都有一筆 `write`，包含操作、作品與 token 名稱。兩個 Worker 都不記錄共同連結的網址，因為連結本身就是存取權限。
+- API Worker 的紀錄在 Cloudflare 後台的 Workers Logs。每次寫入都有一筆 `write`，包含操作、作品與 token 名稱。三個 Worker 都不記錄共同連結的網址，因為連結本身就是存取權限。
 - 每小時的排程補寫備份紀錄。每天 03:30（台北時間）清除刪除滿 30 天的作品，以及超過 24 小時且沒有任何版本或草稿使用的檔案。Settings 會顯示上次執行的時間，停止超過 3 小時或清理失敗時會警告。
 - 每小時的排程也會核對資料庫與備份紀錄。資料庫比較舊時會警告，每日清理也不會執行，因為無法判斷哪些檔案還有用。依第 7 節 A 重建。
 - 程式出錯時，可用 `pnpm wrangler rollback --env production` 回到上一版。這不會還原資料庫。
@@ -264,7 +282,7 @@ keepstuff export --out ~/Backups/keepstuff
 
 [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/) 會在 `main` 更新時執行測試，通過後執行 `pnpm release`。
 
-**只連接 `keepstuff-manage`。** `pnpm release` 會依序部署兩個 Worker，若兩個都連接，每次會重複部署。
+**只連接 `keepstuff-manage`。** `pnpm release` 會依序部署三個 Worker，若都連接，每次會重複部署。
 
 1. 在 Cloudflare 後台開啟 **Workers & Pages → keepstuff-manage → Settings → Builds**，按 **Connect**，選擇 GitHub repo。
 2. 填入以下設定：

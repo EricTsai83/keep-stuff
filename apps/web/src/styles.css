@@ -1,0 +1,317 @@
+/* biome-ignore-all lint/complexity/noImportantStyles: they have to win from what libraries set. */
+@import "tailwindcss" source("..");
+@import "tw-animate-css";
+/* What the library would add to the page itself, which the page's policy forbids. */
+@import "sonner/dist/styles.css";
+@import "@keepstuff/theme/theme.css";
+
+/* From shadcn/ui, for the states of its components. */
+@custom-variant data-open {
+  &:where([data-state="open"]),
+  &:where([data-open]:not([data-open="false"])) {
+    @slot;
+  }
+}
+
+@custom-variant data-closed {
+  &:where([data-state="closed"]),
+  &:where([data-closed]:not([data-closed="false"])) {
+    @slot;
+  }
+}
+
+@custom-variant data-checked {
+  &:where([data-state="checked"]),
+  &:where([data-checked]:not([data-checked="false"])) {
+    @slot;
+  }
+}
+
+@custom-variant data-disabled {
+  &:where([data-disabled="true"]),
+  &:where([data-disabled]:not([data-disabled="false"])) {
+    @slot;
+  }
+}
+
+@custom-variant data-horizontal {
+  &:where([data-orientation="horizontal"]) {
+    @slot;
+  }
+}
+
+@custom-variant data-vertical {
+  &:where([data-orientation="vertical"]) {
+    @slot;
+  }
+}
+
+@custom-variant dark (&:is([data-theme="dark"] *));
+/* Hardly any room, as with text twice as large on a phone: what else stays in place scrolls along. */
+@custom-variant tight {
+  @media (width < 18rem) or (height < 24rem) {
+    @slot;
+  }
+}
+/* The same with one column, where the menu bar and the notices scroll along as well. */
+@custom-variant small {
+  @media (width < 18rem) or ((width < 43.75rem) and (height < 24rem)) {
+    @slot;
+  }
+}
+@custom-variant flat (@media (height < 14rem));
+
+@theme static {
+  /* For the parts of shadcn/ui that ask for it. */
+  --radius: 0.625rem;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.875rem;
+}
+
+@theme {
+  /* Where the list and the selected item fit next to each other. */
+  --breakpoint-two: 43.75rem;
+}
+
+@theme inline {
+  --font-sans: var(--sans);
+  --font-mono: var(--mono);
+  --font-heading: var(--font-sans);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-side: var(--side);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-hover: var(--destructive-hover);
+  --color-warning: var(--warning);
+  --color-warning-surface: var(--warning-surface);
+  --color-success: var(--success);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-control: var(--control);
+  --color-field: var(--field);
+  --color-ring: var(--ring);
+  --color-brand: var(--brand);
+  --color-hover: var(--hover);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans antialiased;
+  }
+  body {
+    @apply m-0 bg-background font-sans text-sm text-foreground;
+    /* Titles, summaries and tags can hold one long word. */
+    overflow-wrap: anywhere;
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  .title {
+    @apply text-lg leading-7 font-semibold tracking-[-0.022em];
+  }
+  .title-page {
+    @apply text-3xl font-semibold tracking-[-0.035em];
+  }
+  /* Links in a sentence. Those that look like buttons or cards have their own line. */
+  a:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+  h1[tabindex] {
+    outline: none;
+  }
+  /* Both are in the page. Without scripts, and where colours are replaced, the system decides. */
+  [data-logo="dark"],
+  [data-theme="dark"] [data-logo="light"] {
+    display: none;
+  }
+  [data-theme="dark"] [data-logo="dark"] {
+    display: block;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme]) [data-logo="light"] {
+      display: none;
+    }
+    :root:not([data-theme]) [data-logo="dark"] {
+      display: block;
+    }
+  }
+  @media (forced-colors: active) and (prefers-color-scheme: light) {
+    [data-theme="dark"] [data-logo="light"] {
+      display: block;
+    }
+    [data-theme="dark"] [data-logo="dark"] {
+      display: none;
+    }
+  }
+  @media (forced-colors: active) and (prefers-color-scheme: dark) {
+    [data-theme="light"] [data-logo="light"] {
+      display: none;
+    }
+    [data-theme="light"] [data-logo="dark"] {
+      display: block;
+    }
+  }
+  mark {
+    @apply rounded-[3px] bg-brand/25 text-foreground;
+  }
+}
+
+/* One solid line for the keyboard, clear of what it surrounds. */
+[data-slot="button"],
+[data-slot="dropdown-menu-trigger"],
+[data-slot="alert-dialog-cancel"],
+[data-slot="alert-dialog-action"],
+[data-slot="dialog-close"],
+[data-slot="tooltip-trigger"],
+[data-slot="toggle-group-item"],
+[data-slot="select-trigger"],
+[data-slot="checkbox"] {
+  &:focus-visible {
+    z-index: 1;
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    box-shadow: none;
+  }
+}
+[data-slot="input"]:focus-visible,
+[data-slot="input-group"]:has(input:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: -1px;
+  box-shadow: none;
+}
+[role^="menuitem"]:focus-visible,
+[role="option"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+/* Fingers need more room than a mouse pointer. */
+@media (pointer: coarse), (width < 43.75rem) {
+  [data-slot="button"],
+  [data-slot="dropdown-menu-trigger"],
+  [data-slot="tooltip-trigger"],
+  [data-slot="dialog-close"],
+  [data-sonner-toast] [data-button],
+  [data-slot="alert-dialog-cancel"],
+  [data-slot="alert-dialog-action"],
+  [data-slot="toggle-group-item"],
+  [data-slot="input-group"],
+  [data-slot="input"],
+  [data-slot="select-trigger"] {
+    min-height: 2.5rem;
+    min-width: 2.5rem;
+  }
+  [data-slot="dropdown-menu-content"] [role^="menuitem"],
+  [data-slot="select-item"] {
+    min-height: 2.75rem;
+  }
+}
+
+/* A phone with text twice as large: there is hardly room for one button. */
+@media (width < 14rem) {
+  [data-slot="button"] {
+    flex-shrink: 1;
+    max-width: 100%;
+    height: auto;
+    white-space: normal;
+    /* Between words, as "anywhere" makes them narrower than their longest one. */
+    overflow-wrap: break-word;
+  }
+}
+
+/* Below menus and dialogs, whose buttons it must not cover. */
+[data-sonner-toast],
+[data-sonner-toast] [data-button] {
+  font-family: inherit !important;
+  font-size: 0.8125rem !important;
+}
+[data-sonner-toaster] {
+  font-family: inherit !important;
+  z-index: 40 !important;
+}
+[data-sonner-toast] [data-title] {
+  @apply line-clamp-2;
+}
+
+/* The library's own button is the only one in the interface that is black or white. */
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-button] {
+  height: 1.75rem;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--foreground);
+  padding-inline: 0.625rem;
+}
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-button]:hover {
+  background: var(--muted);
+}
+
+/* Fills and shadows are removed there, so what is selected or focused needs a line. */
+@media (forced-colors: active) {
+  [data-item][aria-current],
+  [aria-label="Layout"] [aria-pressed="true"],
+  nav [aria-current],
+  li:has(> button[aria-pressed="true"]) {
+    position: relative;
+    &::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border: 2px solid Highlight;
+      border-radius: inherit;
+      pointer-events: none;
+    }
+  }
+  [role="dialog"],
+  [role="alertdialog"],
+  [role="menu"],
+  [role="listbox"] {
+    outline: 1px solid CanvasText !important;
+  }
+  :focus-visible {
+    outline: 3px solid CanvasText !important;
+    outline-offset: 1px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+/* Base UI's own rule for lists, which it would otherwise add to the page itself. */
+.base-ui-disable-scrollbar {
+  scrollbar-width: none;
+}
+.base-ui-disable-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* While the theme changes, so that nothing fades between the two. */
+.still,
+.still * {
+  transition: none !important;
+}

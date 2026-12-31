@@ -4,7 +4,6 @@ import {
   type Origins,
   previewPath,
   sharedFrameAncestors,
-  sharePath,
   verifyPreviewToken,
   versionPath,
 } from "@keepstuff/core";
@@ -24,12 +23,15 @@ import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import { type ServeOptions, serveFile } from "./files.ts";
-import { homePage } from "./home-page.ts";
-import { html } from "./html.ts";
-import { indexDocument, jsonResponse, manifestDocument, versionsDocument } from "./json.ts";
+import {
+  indexDocument,
+  jsonResponse,
+  latestDocument,
+  manifestDocument,
+  versionsDocument,
+} from "./json.ts";
 import { messagePage } from "./page.ts";
 import { parseContentRoute, parseSiteRoute, type SiteRoute, splitCalm } from "./routes.ts";
-import { sharePage } from "./share-page.ts";
 import { warmUp } from "./warm-up.ts";
 
 export default {
@@ -45,11 +47,7 @@ async function answer(request: Request, env: Env, context: ExecutionContext): Pr
   }
   const origins = { site: env.SITE_ORIGIN, content: env.CONTENT_ORIGIN };
   if (env.MAINTENANCE === "true") {
-    const closed = later(origins, {
-      icon: "wrench",
-      title: "Closed for maintenance",
-      text: "Links will work again afterwards.",
-    });
+    const closed = later("Closed for maintenance", "Links will work again afterwards.");
     closed.headers.set(MAINTENANCE_HEADER, "true");
     return closed;
   }
@@ -58,11 +56,11 @@ async function answer(request: Request, env: Env, context: ExecutionContext): Pr
   if (secure) return redirect(secure);
   return Effect.runPromise(
     respond(request, origins, env, context).pipe(
-      Effect.map((response) => response ?? notFound(origins)),
+      Effect.map((response) => response ?? notFound()),
       // Never fall back to an answer that skipped the access check.
       Effect.catchCause((cause) => {
         console.error({ event: "request_failed", error: Cause.pretty(cause) });
-        return Effect.succeed(unavailable(origins));
+        return Effect.succeed(unavailable());
       }),
       Effect.provide(storeLayer(env)),
     ),
@@ -73,42 +71,37 @@ async function answer(request: Request, env: Env, context: ExecutionContext): Pr
 type Answer = Effect.Effect<Response | null, unknown, Store>;
 
 /**
- * The management Worker passes on the site's public pages. Splitting by host name keeps author-made
- * files off the host where the owner is signed in. Any other address, plain HTTP included, gets
- * nothing.
+ * The website asks here for what it shows to everyone. Splitting by host name keeps author-made files
+ * off the host where the owner is signed in. Any other address, plain HTTP included, gets nothing.
  */
 function respond(request: Request, origins: Origins, env: Env, context: ExecutionContext): Answer {
   const url = new URL(request.url);
-  if (url.origin === origins.site) return handleSite(parseSiteRoute(url), url, request, origins);
+  if (url.origin === origins.site) return handleSite(parseSiteRoute(url), request, origins);
   if (url.origin === origins.content) return handleContent(url, request, origins, env, context);
   return Effect.succeed(null);
 }
 
 const handleSite = Effect.fnUntraced(function* (
   route: SiteRoute | null,
-  url: URL,
   request: Request,
   origins: Origins,
 ) {
   switch (route?.type) {
     case undefined:
       return null;
-    case "home":
-      return homePage(origins, yield* listPublicItems());
     case "index":
       return yield* jsonResponse(request, indexDocument(origins, yield* listPublicItems()));
-    case "share": {
+    case "latest": {
       const item = yield* findSharedItem(route.address);
-      if (!item) return null;
-      // Links from before the key moved to the query. The address bar gets the current form.
-      const isCurrent = url.pathname === new URL(sharePath(item), url).pathname;
-      return isCurrent ? sharePage(origins, item) : redirect(sharePath(item));
+      const document = item && latestDocument(origins, item);
+      if (!document) return null;
+      return yield* jsonResponse(request, document, { visibility: document.visibility });
     }
     case "versions": {
       const versions = yield* listSharedVersions(route.address);
       const [latest] = versions;
-      if (!latest) return null;
-      const document = versionsDocument(origins, latest.id, versions);
+      const document = latest && versionsDocument(origins, latest, versions);
+      if (!document) return null;
       return yield* jsonResponse(request, document, { visibility: latest.visibility });
     }
   }
@@ -152,9 +145,9 @@ const handleContent = Effect.fnUntraced(function* (
     case "preview": {
       const now = (yield* Clock.currentTimeMillis) / 1000;
       const claims = yield* verifyPreviewToken(route.token, env.PREVIEW_SIGNING_KEY, now);
-      if (!claims) return expired(origins);
+      if (!claims) return expired();
       const file = yield* findPreviewFile(claims, route.path);
-      if (!file) return (yield* isDraftReplaced(claims)) ? replaced(origins) : null;
+      if (!file) return (yield* isDraftReplaced(claims)) ? replaced() : null;
       return yield* serve(file, {
         baseUrl: origins.content + prefix + previewPath(route.token),
         frameAncestors: origins.site,
@@ -172,39 +165,34 @@ const redirect = (location: string) =>
   });
 
 /** The same answer whether a page never existed, is private, or was withdrawn. */
-const notFound = (origins: Origins) =>
-  messagePage(origins, 404, {
+const notFound = () =>
+  messagePage(404, {
     icon: "gone",
     title: "This page isn’t available",
     text: "The link may be incomplete, or the author stopped sharing it. Ask them for the full link.",
   });
 
 /** Only the author gets there, from a page that was open for too long. */
-const expired = (origins: Origins) =>
-  messagePage(origins, 404, {
+const expired = () =>
+  messagePage(404, {
     icon: "gone",
     title: "This preview has expired",
     text: "Open the page again from your library.",
   });
 
 /** The management UI then offers the new one. See `Page` there. */
-function replaced(origins: Origins): Response {
-  const head = html`<script src="/_keepstuff/replaced.js"></script>`;
-  const title = "This draft has been replaced";
-  const text = "Press Update to see the latest.";
-  return messagePage(origins, 404, { icon: "gone", title, text }, head);
-}
-
-const unavailable = (origins: Origins) =>
-  later(origins, {
-    icon: "wrench",
-    title: "This can’t be opened right now",
-    text: "Please try again in a moment.",
+const replaced = () =>
+  messagePage(404, {
+    icon: "gone",
+    title: "This draft has been replaced",
+    text: "Press Update to see the latest.",
+    script: "replaced.js",
   });
 
-function later(origins: Origins, message: Parameters<typeof messagePage>[2]): Response {
-  const head = html`<script src="/_keepstuff/later.js"></script>`;
-  const response = messagePage(origins, 503, message, head);
+const unavailable = () => later("This can’t be opened right now", "Please try again in a moment.");
+
+function later(title: string, text: string): Response {
+  const response = messagePage(503, { icon: "wrench", title, text, script: "later.js" });
   response.headers.set("Retry-After", "30");
   return response;
 }

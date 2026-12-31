@@ -1,86 +1,52 @@
-import { type Origins, sitePolicy } from "@keepstuff/core";
-import { html, type SafeHtml } from "./html.ts";
-import { type IconName, icon } from "./icons.ts";
+import { MESSAGE_POLICY } from "@keepstuff/core";
 
-type Page = {
-  title: string;
-  description?: string;
-  head?: SafeHtml;
-  body: SafeHtml;
-  status?: number;
-  noindex?: boolean;
+/** From Lucide (ISC license), which the website uses as a package. */
+const ICONS = {
+  gone: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="m14.5 12.5-5 5"/><path d="m9.5 12.5 5 5"/>',
+  wrench:
+    '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z"/>',
 };
 
-/** One of KeepStuff's own pages. Author content never goes through here unescaped. */
-export function pageResponse(origins: Origins, page: Page): Response {
-  const { title, description = "", head = html``, body, status = 200, noindex = false } = page;
-  const markup = html`<!doctype html>
+/** Only ever our own words: nothing here is escaped. */
+type Message = {
+  icon: keyof typeof ICONS;
+  title: string;
+  text: string;
+  /** Tells the page that has this one in a frame. */
+  script?: "later.js" | "replaced.js";
+};
+
+/**
+ * What there is instead of a page. The only thing people see that the website does not make, because
+ * it has to work without it, and usually in a frame.
+ */
+export function messagePage(status: number, { icon, title, text, script }: Message): Response {
+  const page = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title>
-<meta name="description" content="${description}">
-<meta property="og:title" content="${title}">
-<meta property="og:description" content="${description}">
-<meta name="color-scheme" content="light dark">
-<script src="/_keepstuff/theme.js"></script>
 <link rel="icon" href="/_keepstuff/favicon.ico" sizes="32x32">
 <link rel="icon" href="/_keepstuff/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/_keepstuff/theme.css">
-<link rel="stylesheet" href="/_keepstuff/site.css">
-<link rel="preload" href="/_keepstuff/geist.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="modulepreload" href="/_keepstuff/time.js">
-<script type="module" src="/_keepstuff/site.js"></script>
-${head}
+<link rel="stylesheet" href="/_keepstuff/message.css">
+${script ? `<script src="/_keepstuff/${script}"></script>` : ""}
 </head>
-${body}
+<body>
+<main><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg><h1>${title}</h1><p>${text}</p></main>
+</body>
 </html>
 `;
-  const headers = new Headers({
-    "Content-Type": "text/html; charset=utf-8",
-    "Cache-Control": status === 200 ? "no-cache" : "no-store",
-    "Content-Security-Policy": sitePolicy(origins.content),
-    "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
+  return new Response(page, {
+    status,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Content-Security-Policy": MESSAGE_POLICY,
+      "X-Content-Type-Options": "nosniff",
+      "X-Robots-Tag": "noindex",
+      "Referrer-Policy": "no-referrer",
+    },
   });
-  if (noindex) headers.set("X-Robots-Tag", "noindex");
-  return new Response(markup.toString(), { status, headers });
-}
-
-/** The style sheet shows the one that goes with the theme. */
-const logo = (size: "" | "short" = "") => html`<span class="logo ${size}">
-<img class="for-light" src="/_keepstuff/logo-light.svg" alt="KeepStuff" width="112" height="26">
-<img class="for-dark" src="/_keepstuff/logo-dark.svg" alt="KeepStuff" width="112" height="26">
-</span>`;
-export const shortLogo = logo("short");
-
-/** The link is only for the owner's browser, and the button needs a script. site.js shows them. */
-export const siteActions = (managePath: string) =>
-  html`<a class="button quiet" href="${managePath}" data-owner hidden>Manage</a>
-<button class="button quiet theme" id="theme" type="button" hidden>${icon("sun")}${icon("moon")}</button>`;
-
-export const siteHeader = html`<header class="top">
-${logo()}
-${siteActions("/")}
-</header>`;
-
-type Message = { icon: IconName; title: string; text: string };
-
-export function messagePage(
-  origins: Origins,
-  status: number,
-  message: Message,
-  head?: SafeHtml,
-): Response {
-  const body = html`<body class="alone">
-${siteHeader}
-<main><div class="message">${icon(message.icon)}<h1>${message.title}</h1><p>${message.text}</p></div></main>
-</body>`;
-  return pageResponse(origins, { title: message.title, head, body, status, noindex: true });
-}
-
-/** Shows UTC until time.js replaces it with the reader's local time. */
-export function timeElement(iso: string): SafeHtml {
-  return html`<time datetime="${iso}">${iso.slice(0, 16).replace("T", " ")} UTC</time>`;
 }

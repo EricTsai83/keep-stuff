@@ -1,0 +1,9 @@
+# Cloudflare sends these files without asking a Worker, so this says what the Workers say elsewhere.
+/_keepstuff/*
+  Referrer-Policy: no-referrer
+  Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+
+# The website's own files, whose names change with their content.
+/_keepstuff/assets/*
+  Cache-Control: public, max-age=31536000, immutable

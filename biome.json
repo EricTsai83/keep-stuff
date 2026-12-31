@@ -9,6 +9,7 @@
     "includes": [
       "**",
       "!**/worker-configuration.d.ts",
+      "!**/routeTree.gen.ts",
       "!**/fixtures",
       "!**/*.md",
       "!assets",
@@ -30,7 +31,24 @@
   },
   "overrides": [
     {
-      "includes": ["apps/manage/ui/src/components/ui/**"],
+      "includes": ["apps/web/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@keepstuff/store": "The website has no data. Ask the API or the content Worker."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["apps/web/src/components/ui/**"],
       "linter": {
         "rules": {
           "a11y": {

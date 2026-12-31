@@ -44,7 +44,7 @@ export async function warmUp(
   // latest content already gets an answer without one.
   const headers = { "If-None-Match": "*" };
   const requests = [
-    new Request(`${SITE_ORIGIN}/explore/index.json`, { headers }),
+    new Request(`${SITE_ORIGIN}/a/warm-up/latest.json`, { headers }),
     new Request(`${CONTENT_ORIGIN}/a/warm-up/v/1/`, { headers }),
   ];
   const statuses: number[] = [];

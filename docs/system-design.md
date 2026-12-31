@@ -53,12 +53,14 @@ Git 仍用來管理 KeepStuff **工具本身的程式碼**，使用者的作品�
 
 ```mermaid
 flowchart TD
-    A["作者與 AI Agent"] -->|"CLI + token"| P["管理 Worker：API 與管理介面"]
-    U["作者的瀏覽器"] -->|"Cloudflare Access 登入"| P
+    A["作者與 AI Agent"] -->|"CLI + token"| P["API Worker：唯一能寫入"]
+    U["作者的瀏覽器"] -->|"Cloudflare Access 登入"| W["網站 Worker：畫面，沒有資料"]
+    U -->|"/admin/api：Access 登入"| P
+    W -->|"確認登入"| P
     P -->|"作品、版本、草稿"| D[("D1")]
     P -->|"檔案、重建紀錄"| R[("R2 私有 bucket")]
-    V["讀者、AI"] -->|"ks：共同連結、公開清單"| P
-    P -->|"轉交公開頁面"| C["內容 Worker：只能讀取"]
+    V["讀者、AI"] -->|"ks：共同連結、公開清單"| W
+    W -->|"公開作品的資料，JSON"| C["內容 Worker：只能讀取"]
     V -->|"ksusercontent：固定版、嵌入"| C
     C -->|"查狀態與檔案位置"| D
     C -->|"讀檔"| R
@@ -69,14 +71,25 @@ flowchart TD
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Agent Skill | 教 Agent 產生語意化 HTML、預覽、查詢既有作品和呼叫 CLI。使用者只說「保存」時不可發布。                                                                              |
 | CLI         | Node.js + TypeScript。驗證檔案、計算指紋、上傳、本機預覽、匯出。不直接存取 D1 或 R2。                                                                               |
-| 管理 Worker | 唯一的寫入入口。所有版本、權限和刪除規則都在這裡，CLI 與管理介面共用同一套函式。共同連結與公開清單的請求在登入檢查前轉交內容 Worker。另以排程執行補記與清理。       |
-| 內容 Worker | 產生共同連結、公開清單，並提供作品檔案。只接受 `GET` 與 `HEAD`，不含任何寫入路由，也不讀取 Cookie。依主機名稱決定有哪些路徑。                                       |
+| 網站 Worker | 以 [TanStack Start](https://tanstack.com/start) 提供 `ks` 的畫面。沒有 D1 與 R2。管理介面由瀏覽器直接呼叫 API；共同連結與公開清單的資料，則由網站以 service binding 向內容 Worker 取得。 |
+| API Worker  | 唯一的寫入入口。所有版本、權限和刪除規則都在這裡，CLI 與管理介面共用同一套函式。另以排程執行補記與清理。部署名稱是 `keepstuff-manage`。                              |
+| 內容 Worker | 提供作品檔案，以及共同連結與公開清單的資料（JSON）。畫面由網站產生，這裡只有打不開時的訊息頁。只接受 `GET` 與 `HEAD`，不含任何寫入路由，也不讀取 Cookie。依主機名稱決定有哪些路徑。                                       |
 | D1          | 作品目前狀態的唯一依據。建立時以 [`apac`](https://developers.cloudflare.com/d1/configuration/data-location/) 作為位置提示。                                         |
 | R2          | 不可變的檔案，以及可重建 D1 的紀錄。bucket 維持[預設的非公開狀態](https://developers.cloudflare.com/r2/buckets/public-buckets/)，讀者只能經由內容 Worker 取得檔案。 |
 
 D1 與 R2 的連結沒有唯讀選項，因此內容 Worker 的唯讀由程式保證，不是由平台強制。
 
-CLI 與兩個 Worker 都以 [Effect](https://effect.website) 撰寫，錯誤、重試與並行都用同一種方式表達。API 的路徑、輸入、回應與權限只在 `packages/core/src/api.ts` 定義一次：管理 Worker 依它實作，CLI 的用戶端由它產生。其中 `effect/http-api`、`effect/cli` 與 `effect/sql` 仍標示為 unstable，小版本也可能改變用法，因此所有 Effect 套件固定在同一個確切版本，升級時一起更新並跑完全部測試。管理介面只用 React 與 [shadcn/ui](https://ui.shadcn.com)（Base UI 版本），不載入 Effect。它和公開頁面共用內容 Worker 的 `public/_keepstuff/`：顏色與字型、深淺色模式、時間格式和縮圖的規則。介面目前只有英文。
+**分成三個 Worker 的理由：**
+
+- **權限不同。** 只有 API Worker 能寫入。讀者碰得到的畫面與作品，背後都是不能寫入的 Worker。網站的相依套件最多、更新最頻繁，所以連讀取資料的權限都沒有。
+- **信任程度不同。** 作者做的 HTML 只從內容 Worker 送出，不和登入後的頁面共用程式。
+- **不會一起壞。** `/api/*` 與 `/admin/api/*` 用 [Routes](https://developers.cloudflare.com/workers/configuration/routing/routes/) 直接連到 API Worker，不經過網站。網站壞了，CLI 仍能查詢、保存和發布，嵌在別處的固定版也照常顯示。但共同連結要等網站恢復，而發布已分享的作品時，CLI 確認不了讀者看到的內容，會回報 `VERIFY_FAILED`，此時新版已經發布。API 壞了，讀者仍看得到作品。
+
+**API 自己檢查每個請求的身分，不因為請求來自網站就放行。** 網站在送出管理介面前也會問一次 API，沒登入的人連空的管理介面都拿不到，但資料的安全不靠這一步。
+
+三個 Worker 依「內容、API、網站」的順序部署。API 部署完、網站還沒換的期間，瀏覽器裡可能還開著舊的網站，因此 API 與內容 Worker 的變更都要和前一版網站相容。
+
+CLI、API Worker 與內容 Worker 都以 [Effect](https://effect.website) 撰寫，錯誤、重試與並行都用同一種方式表達。API 的路徑、輸入、回應與權限只在 `packages/core/src/api.ts` 定義一次：API Worker 依它實作，CLI 的用戶端由它產生。其中 `effect/http-api`、`effect/cli` 與 `effect/sql` 仍標示為 unstable，小版本也可能改變用法，因此所有 Effect 套件固定在同一個確切版本，升級時一起更新並跑完全部測試。管理介面只用 React 與 [shadcn/ui](https://ui.shadcn.com)（Base UI 版本），不載入 Effect。共同連結、公開清單與管理介面共用同一套元件。`packages/theme` 是三者與內容 Worker 的訊息頁共用的部分：顏色、字型、標誌，以及深淺色模式。介面目前只有英文。
 
 系統使用**兩個不同的主機名稱**：
 
@@ -85,7 +98,7 @@ CLI 與兩個 Worker 都以 [Effect](https://effect.website) 撰寫，錯誤、�
 | `ks.ericts.com`            | KeepStuff 自己的頁面：管理介面、API、共同連結外框、公開清單   |
 | `ksusercontent.ericts.com` | 作者做的 HTML：固定版、作者預覽。讀者通常只在 iframe 裡載入它 |
 
-**作者做的檔案在 `ks.ericts.com` 上一律是 404，用 `http://` 開啟也一樣。** 內容 Worker 只認得這兩個完整的來源，其他位址都是 404。`http://` 一律轉到 `https://`，`ks` 另外回傳 HSTS。 共同連結外框和管理介面同源，因此外框只能執行 KeepStuff 自己的程式，見 9.2 節。作品的隔離來自沙箱與獨立主機名稱，日後開放其他人發布時，再把作品移到分開註冊的網域。兩者都關閉 [`workers.dev`](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/) 與[預覽網址](https://developers.cloudflare.com/workers/versions-and-deployments/version-urls/)，避免有人繞過正式網域的登入與設定。
+**作者做的檔案在 `ks.ericts.com` 上一律是 404，用 `http://` 開啟也一樣。** 內容 Worker 只認得這兩個完整的來源，其他位址都是 404。`http://` 的頁面與 API 一律轉到 `https://`，`ks` 另外回傳 HSTS。`/_keepstuff/` 的樣式與程式由 Cloudflare 直接送出，不經過 Worker，因此不轉址。共同連結外框和管理介面同源，因此外框只能執行 KeepStuff 自己的程式，見 9.2 節。作品的隔離來自沙箱與獨立主機名稱，日後開放其他人發布時，再把作品移到分開註冊的網域。三個 Worker 都關閉 [`workers.dev`](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/) 與[預覽網址](https://developers.cloudflare.com/workers/versions-and-deployments/version-urls/)，避免有人繞過正式網域的登入與設定。
 
 SQL 集中在單一資料存取模組。第一版不另外建立多供應商抽象層。
 
@@ -101,7 +114,7 @@ SQL 集中在單一資料存取模組。第一版不另外建立多供應商抽�
 - **檔案**分成 `site`（公開成品）和 `source`（選填的可編輯原始碼）。`source` 永遠不經內容 Worker 提供。
 - **入口**一律是最上層的 `index.html`。單一 HTML 檔上傳時會改用這個檔名。
 - **指紋**由排序後的檔案種類、路徑、SHA-256，以及標題、摘要、標籤計算，不含時間與本機路徑。
-- **版本時間**是該版發布成功的時間，由管理 Worker 產生，不採用作者電腦的時鐘。之後不可修改，重試也回傳原本的時間。
+- **版本時間**是該版發布成功的時間，由 API Worker 產生，不採用作者電腦的時鐘。之後不可修改，重試也回傳原本的時間。
 - 時間一律存 UTC 的 ISO 8601 字串，顯示時轉成觀看者的當地時間。
 
 ### 4.2 D1 資料表
@@ -180,7 +193,7 @@ journal/revocations/{token}.json   # 已撤銷 token 的識別碼，不含 token
 4. 按下更新後替換 iframe 與外框上的版本時間，網址不變。
 5. 檢查得到 404 時移除 iframe 並顯示這一頁已無法開啟。得到 503 或斷線時保留目前內容，延長間隔後重試。
 
-保存草稿不會觸發提示，只有發布才會。外框會把網址中的 `#段落` 傳給 iframe。所以 iframe 先放在 `<template>` 裡，由最先載入的 `theme.js` 加上段落後才放進頁面，作品只載入一次。`theme.js` 載入失敗時由 `share.js` 代勞。停用 JavaScript 時，則使用 `<noscript>` 裡的 iframe，仍能閱讀作品，但不會跳到指定段落。事後重新載入的話，讀者剛輸入的內容會不見。沒有開著頁面的讀者，要到下次打開才會看到新版，第一版不主動通知。
+保存草稿不會觸發提示，只有發布才會。外框會把網址中的 `#段落` 傳給 iframe。所以 iframe 先放在 `<template>` 裡，由最先載入的 `theme.js` 加上段落後才放進頁面，作品只載入一次。`theme.js` 載入失敗時由網站的程式代勞。停用 JavaScript 時，則使用 `<noscript>` 裡的 iframe，仍能閱讀作品，但不會跳到指定段落。事後重新載入的話，讀者剛輸入的內容會不見。沒有開著頁面的讀者，要到下次打開才會看到新版，第一版不主動通知。
 
 **作者在管理介面按 Open 打開已分享的作品，看到的就是這一頁**，因此網址列上的網址可以直接複製給別人。還沒分享的作品、草稿與舊版本則在管理介面內開啟，網址是 `/artifact/{ID}/read`，加上 `?version=2` 或 `?version=draft` 指定版本。登入過管理介面的瀏覽器會多顯示 Manage 連結，通往管理頁 `/artifact/{ID}`。舊的 `/items/{ID}` 會轉到這裡。這只依據瀏覽器裡的一個記號決定是否顯示，開啟後仍需登入。
 
@@ -220,9 +233,9 @@ journal/revocations/{token}.json   # 已撤銷 token 的識別碼，不含 token
 
 ### 5.4 作者預覽
 
-`ksusercontent.ericts.com` 不處理登入。作者從管理介面查看 `private` 作品或草稿時，管理 Worker 產生 1 小時有效的簽章網址 `/p/{token}/`，放入沙箱 iframe。
+`ksusercontent.ericts.com` 不處理登入。作者從管理介面查看 `private` 作品或草稿時，API Worker 產生 1 小時有效的簽章網址 `/p/{token}/`，放入沙箱 iframe。
 
-- Token 以兩個 Worker 共用的密鑰簽章，內容包含作品、版本或草稿修訂號，以及到期時間。只能讀取 `site` 檔案。
+- Token 以 API 與內容 Worker 共用的密鑰簽章，內容包含作品、版本或草稿修訂號，以及到期時間。只能讀取 `site` 檔案。
 - 內容 Worker 仍要查 D1 確認作品未刪除，並套用與正式頁面相同的 CSP 和 `noindex`。
 - 臨時網址不可作為分享連結。管理介面在到期前重新產生。已經顯示的頁面不會自動重新載入，由作者決定何時換成新網址，否則讀到一半的位置和填到一半的內容會不見。有新版本或新草稿時也一樣先詢問，不論是單獨開啟的頁面，還是清單旁的預覽。提示放在原本就有的那一列，取代日期，所以頁面不會移動。
 - 草稿只保留最新的檔案，所以舊草稿的網址會失效。這時錯誤頁說明草稿已被取代，並通知管理介面重新查詢，Update 按鈕隨即出現。只有持有有效 token 的人看得到這個原因。
@@ -353,7 +366,7 @@ D1 或 R2 暫時失效時回傳 `UNAVAILABLE` 與 `Retry-After`，CLI 會自動�
 ### 7.1 發布流程
 
 1. **本機驗證。** CLI 檢查檔案、相對資源與限制，計算指紋。
-2. **上傳檔案。** 詢問缺少哪些檔案，只上傳新內容。管理 Worker 寫入 R2 時附上 SHA-256 供完整性檢查，成功後才寫入 `blobs`。
+2. **上傳檔案。** 詢問缺少哪些檔案，只上傳新內容。API Worker 寫入 R2 時附上 SHA-256 供完整性檢查，成功後才寫入 `blobs`。
 3. **辨識重試。** 若「預期版本 + 1」已存在且指紋相同，直接回傳原結果。作品已刪除時一律拒絕。
 4. **提交交易。** 用一次 D1 [`batch()`](https://developers.cloudflare.com/d1/worker-api/d1-database/) 建立作品（若不存在）、版本、檔案清單，並更新 `latest_version`。任一步失敗就全部取消。**交易成功即為發布完成**，已分享的作品同時對讀者生效。
 5. **寫入重建紀錄。** 將該版寫入 R2 的 `journal/`。失敗不影響發布，回傳 `journalPending: true`，由每小時的排程補上。
@@ -482,10 +495,10 @@ sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox
 
 ### 9.2 共同連結外框
 
-外框與公開清單是 KeepStuff 自己的程式，不套用 `sandbox`，只載入固定路徑的腳本與樣式：
+外框與公開清單是 KeepStuff 自己的程式，不套用 `sandbox`，只載入 `ks` 自己的腳本與樣式：
 
 ```text
-default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self';
+default-src 'none'; script-src 'self' 'nonce-…'; style-src 'self'; font-src 'self'; img-src 'self';
 connect-src 'self'; frame-src https://ksusercontent.ericts.com;
 base-uri 'none'; form-action 'none'; frame-ancestors https:
 ```
@@ -494,7 +507,7 @@ base-uri 'none'; form-action 'none'; frame-ancestors https:
 
 **公開清單與作品清單的縮圖就是作品本身**，放在縮小的 iframe 裡，因此不需要另外產生、保存或更新圖片。縮圖只開放 `allow-scripts`，不能操作，也不能取得鍵盤焦點。只有捲到畫面上的才載入，同時最多載入 3 個、保留 24 個（窄螢幕 10 個）。全部都在畫面上時最多 40 個（窄螢幕 16 個），再多的只顯示空白頁。作品載入時會搶走焦點，正在打字的人就會漏字，而外層擋不住，也不一定還得回去。所以縮圖和清單旁的預覽，網址前面都多一段 `/calm`：內容 Worker 在 HTML 的 `<head>` 開頭插入一小段程式，讓作品只能在自己已有焦點、或有人正在按它時移動焦點。縮圖用的是 `/still`，整頁一直是 `inert`。所有 iframe 和外層頁面共用同一份瀏覽紀錄，所以沒有人操作時，作品自己換頁只會取代目前那一筆，不會新增；否則按「上一頁」退的會是縮圖，不是管理介面。放在路徑而不是參數，作品自己的其他頁面也就一併適用，作品也不會讀到多出來的參數。其他位元組不變，所以排版和單獨開啟時相同。這段程式也會在有人按下預覽時通知管理介面，因為有些作品（例如畫布）不會取得焦點。之後不論清單怎麼變，這件作品都會一直開著。只有當成頁面開啟的 HTML 會插入，作品自己用 `fetch()` 抓來組合的不會。開頭無法判斷的檔案（例如 UTF-16）整份照原樣送出。有三種情況擋不住：作品裡再嵌入的頁面；作品載入完成後自己設定 `location`，仍會多一筆瀏覽紀錄；以及清單旁的預覽自己前往某個欄位的名稱，不論在同一頁（`location.hash`）或自己的其他檔案。共同連結、固定版和單獨開啟的頁面都不插入。載不出來的 15 秒後再排隊一次。內容 Worker 暫時無法回答，或草稿已被取代時，錯誤頁會用 `later.js` 或 `replaced.js` 通知外層，因為外層分辨不出它和作品。
 
-外框和管理介面同源，所以外框若能執行外來程式，就可能操作管理介面。因此外框禁止 inline script，也不載入 `ks` 以外的腳本。
+外框和管理介面同源，所以外框若能執行外來程式，就可能操作管理介面。因此外框不載入 `ks` 以外的腳本。TanStack Start 需要一小段啟動用的 inline script，所以 `script-src` 多一個每次請求都不同的 nonce，只有網站自己寫的那一段能執行。
 
 ### 9.3 支援的作品
 
@@ -507,15 +520,16 @@ base-uri 'none'; form-action 'none'; frame-ancestors https:
 
 ### 9.4 管理端
 
-- **登入。** `ks.ericts.com` 由 Cloudflare Access 保護，只允許作者的帳號。例外是使用 token 的 `/api/v1`，以及開放給讀者的 `/a`、`/explore` 與 `/_keepstuff`。Worker 仍要[驗證 `Cf-Access-Jwt-Assertion`](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/) 的簽章、`aud`、`iss` 與期限。
+- **登入。** `ks.ericts.com` 由 Cloudflare Access 保護，只允許作者的帳號。例外是使用 token 的 `/api/v1`，以及開放給讀者的 `/a`、`/explore` 與 `/_keepstuff`。API Worker 仍要[驗證 `Cf-Access-Jwt-Assertion`](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/) 的簽章、`aud`、`iss` 與期限。
 - **Token。** `/api/v1/*` 使用隨機 token，D1 只存雜湊。每個 Agent 或裝置使用不同 token，可單獨撤銷。CLI 將 token 存在作業系統的憑證庫，CI 則使用秘密設定。
 - **跨站請求。** 管理端的寫入要求檢查 `Origin` 並要求自訂標頭，不開放 CORS。
 - **禁止嵌入。** 管理介面設定 `frame-ancestors 'none'`，作品預覽只透過 `ksusercontent.ericts.com` 的沙箱 iframe。
+- **介面的程式是公開的。** 管理介面的 JavaScript 和樣式放在開放的 `/_keepstuff/assets/`，由 Cloudflare 直接送出並長期快取。裡面只有開源的程式，不能放任何秘密或資料。資料只來自要求登入的 API。
 - **紀錄。** 每個寫入要求記錄操作、作品 ID、token 名稱、結果與耗時，不記錄內容、token、作者的 Email 或讀者身分。
 
 ### 9.5 輸入限制
 
-CLI 與管理 Worker 都要驗證，不可只相信 CLI。
+CLI 與 API Worker 都要驗證，不可只相信 CLI。
 
 - 拒絕路徑穿越、絕對路徑、符號連結、大小寫碰撞、`.git`、`.env`、私鑰、未核准的隱藏檔與 `node_modules`。
 - 初始上限為單檔 25 MB、每版 500 個檔案、每版共 100 MB。Cloudflare Free 與 Pro 網域的[單次請求上限為 100 MB](https://developers.cloudflare.com/workers/platform/limits/)。
@@ -545,7 +559,7 @@ CLI 在上傳每件作品的第一個檔案前先要求停止分享，確認成�
 
 D1 的還原會[直接覆寫資料庫](https://developers.cloudflare.com/d1/reference/time-travel/)，也可能讓已刪作品重新出現，所以必須依序執行：
 
-1. 兩個 Worker 切換到維護模式，讀者收到 503，寫入停止。
+1. API 與內容 Worker 切換到維護模式，讀者收到 503，寫入停止。
 2. 還原 D1，或建立空白資料庫。
 3. 先把 D1 還沒寫出的撤回寫入 `journal/`，寫不進去就停止，否則較舊的公開紀錄會勝出。接著停用已撤銷的 token，再套用**全部刪除紀錄**。若無法取得完整清單就停止。
 4. 重播缺少的版本紀錄，避免舊版本號被新內容重用。同一個版本號若在 D1 已有不同內容，保留 D1 的版本並列為衝突，**兩者的檔案不會混在一起**。同一件作品之後的版本屬於另一段歷史，也不加入。
@@ -580,7 +594,7 @@ D1 的還原會[直接覆寫資料庫](https://developers.cloudflare.com/d1/refe
 | D1 讀取      | 每次約 3 列，每月約 90 萬列  | [付費方案含 250 億列](https://developers.cloudflare.com/d1/platform/pricing/)                |
 | 讀者下載     | 每月約 20 GB                 | R2 不收傳出流量費                                                                            |
 
-建議使用每月 5 美元起的 Workers 付費方案，主要原因是 30 天的 D1 還原期限。網域與異地備份另計。
+需要每月 5 美元起的 Workers 付費方案。免費方案每個請求只能使用 10 ms CPU，而剛啟動的網站 Worker 第一次產生頁面要數十毫秒，之後約數毫秒，超過時讀者會看到 Cloudflare 的錯誤頁。付費方案也把 D1 的還原期限延長到 30 天。網域與異地備份另計。
 
 縮圖也算讀者請求：打開公開清單時，畫面上的每件作品都會載入一次。
 

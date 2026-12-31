@@ -7,7 +7,8 @@
   // Only the custom domain may serve pages. Other addresses would bypass its settings.
   "workers_dev": false,
   "preview_urls": false,
-  "assets": { "directory": "./public" },
+  // What all pages have in common. The files keep the same address on both hosts.
+  "assets": { "directory": "../../packages/theme/public" },
   "d1_databases": [
     {
       "binding": "DB",
@@ -18,7 +19,7 @@
   ],
   "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "keepstuff" }],
   "vars": {
-    // The management UI and the share pages. The management Worker passes requests on to here.
+    // The website. It passes requests for the public pages on to here.
     "SITE_ORIGIN": "http://localhost:8788",
     // Author-made pages. This is the only host this Worker answers directly.
     "CONTENT_ORIGIN": "http://localhost:8787",

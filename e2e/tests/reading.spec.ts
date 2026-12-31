@@ -88,7 +88,7 @@ test("the share page copies its own address", async ({ page, context, cli, write
   const { shareUrl } = await cli.share(id, "link");
   await page.goto(shareUrl);
   await page.getByRole("button", { name: "Copy link" }).click();
-  await expect(page.locator("#copied")).toHaveText("Copied");
+  await expect(page.getByRole("status").getByText("Copied")).toBeAttached();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(shareUrl);
 });
 
@@ -125,7 +125,7 @@ test("only public items appear in the public list, and search finds them", async
   await search.fill(word);
   const cards = page.getByRole("listitem");
   await expect(cards).toHaveCount(1);
-  await expect(page.locator("#count")).toHaveText("1 page");
+  await expect(page.getByRole("status")).toHaveText("1 page");
   // The page itself is the picture, and does not get in the way of the link.
   const picture = cards.locator("iframe");
   await expect(picture.contentFrame().getByRole("heading")).toHaveText(`公開 ${word}`);
@@ -141,9 +141,35 @@ test("only public items appear in the public list, and search finds them", async
   await expect(page.getByRole("heading", { level: 2 })).toHaveText(
     `Nothing found for “${word} missing”`,
   );
-  await page.getByRole("button", { name: "Show all pages" }).click();
+  await page.getByRole("link", { name: "Show all pages" }).click();
   await expect(search).toBeFocused();
   await expect(cards.filter({ hasText: word })).toHaveCount(1);
+});
+
+test("the public list finds what was typed before the page had started", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const { id } = await cli.create(await writePage(`公開 ${word}`));
+  await cli.share(id, "public");
+  let start = () => {};
+  const typed = new Promise<void>((resolve) => {
+    start = resolve;
+  });
+  await page.route("**/_keepstuff/assets/*.js", async (route) => {
+    await typed;
+    await route.continue();
+  });
+  await page.goto(`${SITE_ORIGIN}/explore/`, { waitUntil: "commit" });
+  const search = page.getByLabel("Search the public list");
+  await search.fill(`${word} missing`);
+  await expect(page.getByRole("listitem").filter({ hasText: word })).toHaveCount(1);
+  start();
+  await expect(page.getByRole("listitem")).toHaveCount(0);
+  await expect(search).toHaveValue(`${word} missing`);
+  await expect(page).toHaveURL(/\?q=/);
 });
 
 test("a page is laid out the same next to others as on its own", async ({ page, cli, folder }) => {

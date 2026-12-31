@@ -1,0 +1,65 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // The top level runs locally. `env.production` below is what gets deployed.
+  // From when it also showed the management UI. Its secrets, schedule and builds belong to the name.
+  "name": "keepstuff-manage",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-17",
+  // Only the host name of the website sits behind Cloudflare Access. Others would bypass it.
+  "workers_dev": false,
+  "preview_urls": false,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "keepstuff",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "../../packages/store/migrations"
+    }
+  ],
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "keepstuff" }],
+  "vars": {
+    "CONTENT_ORIGIN": "http://localhost:8787",
+    "SITE_ORIGIN": "http://localhost:8788",
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": "",
+    "MAINTENANCE": "false"
+  },
+  // OWNER_EMAIL is a secret only to keep a personal address out of the repository.
+  "secrets": { "required": ["PREVIEW_SIGNING_KEY", "OWNER_EMAIL"] },
+  // Hourly: finish pending journal records. Daily at 03:30 in Taipei: purge and clean up.
+  "triggers": { "crons": ["0 * * * *", "30 19 * * *"] },
+  "observability": {
+    // Share links grant access, so request URLs stay out of the logs.
+    "logs": { "enabled": true, "invocation_logs": false },
+    "traces": { "enabled": false }
+  },
+  "env": {
+    "production": {
+      "name": "keepstuff-manage",
+      // These come here directly, past the website that has the rest of the host name. So the CLI
+      // works while the website does not.
+      "routes": [
+        { "pattern": "ks.ericts.com/api/*", "zone_name": "ericts.com" },
+        { "pattern": "ks.ericts.com/admin/api/*", "zone_name": "ericts.com" }
+      ],
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "keepstuff",
+          "database_id": "2af71b32-9ef9-4c16-8d56-b45bcebc4b5d",
+          "migrations_dir": "../../packages/store/migrations"
+        }
+      ],
+      "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "keepstuff" }],
+      "vars": {
+        "CONTENT_ORIGIN": "https://ksusercontent.ericts.com",
+        "SITE_ORIGIN": "https://ks.ericts.com",
+        // Cloudflare Access: https://<team>.cloudflareaccess.com and the application's AUD tag.
+        "ACCESS_TEAM_DOMAIN": "https://ericts.cloudflareaccess.com",
+        "ACCESS_AUD": "bc23b623128ed62988415486c7c5b9b28c1e8dac7dd0b09a694840c56128ed43"
+        // MAINTENANCE is not here, because `pnpm release` sets it. An automatic release keeps it.
+      },
+      "secrets": { "required": ["PREVIEW_SIGNING_KEY", "OWNER_EMAIL"] }
+    }
+  }
+}
