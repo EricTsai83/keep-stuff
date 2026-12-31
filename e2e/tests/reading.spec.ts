@@ -188,9 +188,11 @@ test("the welcome page is dark for everyone, and leads the owner to the library"
   }
   expect(refused).toEqual([]);
 
-  // This browser is now known to be the owner's.
+  // This browser is known to be the owner's as soon as the API has said who is signed in.
   await page.goto("/");
   await expect(page.getByRole("link", { name: "Library" })).toBeVisible();
+  const mark = () => page.evaluate(() => localStorage.getItem("keepstuff-owner"));
+  await expect.poll(mark).toBe("1");
   await page.goto("/welcome");
   await expect(page.getByRole("link", { name: "Sign in" })).toHaveCount(0);
   await page.getByRole("link", { name: "Manage" }).click();
