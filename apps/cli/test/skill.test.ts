@@ -1,8 +1,17 @@
-import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { hasOutdatedSkill, installSkills } from "./promised.ts";
+import { findSkills, hasOutdatedSkill, installSkills, removeSkills } from "./promised.ts";
 
 const OLD = "# Old\n";
 const NEW = "# New\n";
@@ -88,5 +97,26 @@ describe("the agent skill", () => {
     expect(await hasOutdatedSkill(NEW)).toBe(false);
     expect(await states(NEW)).toEqual(["linked"]);
     expect(await readFile(join(source, "SKILL.md"), "utf8")).toBe(OLD);
+
+    await removeSkills(await findSkills(NEW));
+    expect(await read(claude)).toBe(OLD);
+  });
+
+  it("is removed from everywhere, but nothing else is", async () => {
+    await mkdir(join(home, ".codex"));
+    await installSkills(OLD);
+    await installSkills(OLD, other);
+    await writeFile(join(claude, "keepstuff/mine.md"), "Mine");
+    await rm(join(home, ".codex"), { recursive: true }); // Its skill is still there.
+
+    const found = await findSkills(NEW);
+    expect(found.map(({ path }) => path)).toEqual(
+      [claude, codex, other].map((folder) => join(folder, "keepstuff")),
+    );
+    await removeSkills(found);
+    expect(await findSkills(NEW)).toEqual([]);
+    expect(await readdir(join(claude, "keepstuff"))).toEqual(["mine.md"]);
+    expect([await readdir(codex), await readdir(other)]).toEqual([[], []]);
+    expect(await states(NEW)).toEqual(["missing"]); // The other folder is forgotten.
   });
 });

@@ -27,6 +27,13 @@ keepstuff skill default                # asks
 keepstuff skill default --use never    # removes the text again
 ```
 
+To remove everything from your computer, do it in this order, because npm does not know about the skill and the text. Your pages stay online:
+
+```sh
+keepstuff skill uninstall
+npm uninstall --global keepstuff
+```
+
 `keepstuff --help` lists all commands. Add `--json` for output that scripts can read.
 
 [Changes](https://github.com/EricTsai83/keepstuff/blob/main/apps/cli/CHANGELOG.md) · [MIT](https://github.com/EricTsai83/keepstuff/blob/main/LICENSE)

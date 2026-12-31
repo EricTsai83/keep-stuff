@@ -62,6 +62,9 @@ export async function startPreview(input: string) {
 
 export const installSkills = (text: string, folder?: string) =>
   run(skill.installSkills(text, folder));
+export const findSkills = (text: string) => run(skill.findSkills(text));
+export const removeSkills = (...args: Parameters<typeof skill.removeSkills>) =>
+  run(skill.removeSkills(...args));
 export const hasOutdatedSkill = (text: string) => run(skill.hasOutdatedSkill(text));
 
 export const findInstructionFiles = () => run(instructions.findInstructionFiles());

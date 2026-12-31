@@ -8,6 +8,7 @@ import { invalidInput } from "../errors.ts";
 import {
   type Change,
   findInstructionFiles,
+  forgetAnswer,
   hasAnswered,
   hasInstructions,
   INSTRUCTIONS,
@@ -18,7 +19,7 @@ import {
   writeInstructions,
 } from "../instructions.ts";
 import { inLine, printResult, progress } from "../output.ts";
-import { hasOutdatedSkill, installSkills } from "../skill.ts";
+import { findSkills, hasOutdatedSkill, installSkills, removeSkills } from "../skill.ts";
 
 const MESSAGES = {
   missing: "Installed",
@@ -60,6 +61,51 @@ export const defaultUseCommand = Effect.fn("skill default")(function* (options: 
   const result =
     use === undefined ? yield* ask(files) : yield* apply(yield* planInstructions(files, use), use);
   yield* printChanges(json, result);
+});
+
+/** Undoes both of the above. The pages and the login stay. */
+export const uninstallSkillCommand = Effect.fn("skill uninstall")(function* (options: {
+  yes: boolean;
+  json: boolean;
+}) {
+  const { yes, json } = options;
+  if (!yes && (json || !canAsk())) {
+    return yield* invalidInput("Agree with --yes, because nobody can be asked here");
+  }
+  const skills = yield* findSkills(skill);
+  const planned = (yield* planInstructions(yield* findInstructionFiles(), "never")).filter(
+    ({ change }) => change === "removed",
+  );
+  const removable = skills.filter(({ isLink }) => !isLink);
+  const links = skills
+    .filter(({ isLink }) => isLink)
+    .map(({ path }) => `This is a link that you made, so it stays: ${shorten(path)}`);
+  const isNothing = removable.length + planned.length === 0;
+
+  if (!yes && !isNothing) {
+    const parts = [
+      ...removable.map(({ path }) => `  The skill in ${shorten(path)}`),
+      ...planned.map((file) => `  The text about KeepStuff in ${label(file)}`),
+    ];
+    yield* show(`\nThis would be removed:\n\n${[...parts, ...links].join("\n")}\n`);
+    const isSure = yield* Prompt.run(
+      Prompt.Confirm({ message: "Remove it?", initial: false }),
+    ).pipe(Effect.catchTag("QuitError", () => Effect.succeed(false)));
+    if (!isSure) return yield* printChanges(false, null);
+  }
+
+  // This one can still fail without having changed anything, so it goes first.
+  const files = yield* writeInstructions(planned);
+  yield* removeSkills(skills);
+  yield* forgetAnswer();
+  const lines = [
+    ...removable.map(({ path }) => `Removed ${shorten(path)}`),
+    ...files.map((file) => `${DONE.removed} ${label(file)}`),
+    ...(isNothing ? ["Nothing to remove."] : []),
+    ...links,
+    'Your pages and your login stay. To remove the CLI too, run "npm uninstall --global keepstuff".',
+  ];
+  yield* printResult(json, { ok: true, skills, files }, lines.join("\n"));
 });
 
 /** Never fails, because an unreadable skill must not stop the command the user asked for. */

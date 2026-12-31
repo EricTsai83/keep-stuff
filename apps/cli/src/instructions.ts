@@ -264,6 +264,11 @@ export const hasAnswered = () =>
     (answer) => answer !== null,
   );
 
+export const forgetAnswer = Effect.fn("forgetAnswer")(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  yield* fs.remove(answerFile(), { force: true });
+});
+
 export const saveAnswer = Effect.fn("saveAnswer")(function* (use: Use) {
   const fs = yield* FileSystem.FileSystem;
   yield* fs.makeDirectory(configDirectory(), { recursive: true, mode: 0o700 });

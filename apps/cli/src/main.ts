@@ -28,7 +28,12 @@ import {
   shareCommand,
 } from "./commands/library.ts";
 import { previewCommand, validateCommand } from "./commands/local.ts";
-import { defaultUseCommand, installSkillCommand, warnAboutOldSkill } from "./commands/skill.ts";
+import {
+  defaultUseCommand,
+  installSkillCommand,
+  uninstallSkillCommand,
+  warnAboutOldSkill,
+} from "./commands/skill.ts";
 import { USES } from "./instructions.ts";
 import { printError, printHelp, printResult } from "./output.ts";
 
@@ -241,9 +246,22 @@ const defaultUse = Command.make(
   ),
 );
 
+const uninstallSkill = Command.make(
+  "uninstall",
+  {
+    json,
+    yes: toggle("yes", "remove it without asking"),
+  },
+  uninstallSkillCommand,
+).pipe(
+  Command.withDescription(
+    "remove the skill, and what this CLI added to CLAUDE.md and AGENTS.md. Pages stay",
+  ),
+);
+
 const skill = Command.make("skill").pipe(
   Command.withDescription("teach AI agents to use this CLI"),
-  Command.withSubcommands([installSkill, defaultUse]),
+  Command.withSubcommands([installSkill, defaultUse, uninstallSkill]),
 );
 
 const keepstuff = Command.make(

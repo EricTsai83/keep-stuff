@@ -314,4 +314,17 @@ it("never changes the instructions of the agents unless somebody says so", async
   expect(await readFile(file, "utf8")).toBe("Mine\n");
   // The answer is remembered, so the next update does not bring it up again.
   expect((await runAtHome("skill", "install")).err).toBe("");
+
+  await runAtHome("skill", "default", "--use", "always");
+  const unsure = await runAtHome("skill", "uninstall");
+  expect(unsure).toMatchObject({ code: 1, err: expect.stringContaining("--yes") });
+  expect(await readFile(file, "utf8")).toContain("keepstuff:start");
+  const uninstall = await runAtHome("skill", "uninstall", "--yes", "--json");
+  expect(JSON.parse(uninstall.out)).toMatchObject({
+    ok: true,
+    skills: [{ isLink: false }],
+    files: [{ change: "removed" }],
+  });
+  expect(await readFile(file, "utf8")).toBe("Mine\n");
+  expect((await runAtHome("skill", "uninstall", "--yes")).out).toContain("Nothing to remove");
 });

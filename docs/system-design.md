@@ -306,6 +306,7 @@ keepstuff login --url https://ks.ericts.com
 keepstuff manage                                      # 開啟遠端管理介面
 keepstuff skill install                               # 安裝或更新 Agent Skill
 keepstuff skill default                               # 選擇 Agent 是否預設使用 KeepStuff
+keepstuff skill uninstall                             # 移除 Skill 與加進 Agent 設定的說明
 ```
 
 - **不帶 `--id` 就是新作品**，CLI 產生 ID，所以新作品不可能存進既有的作品。帶 `--id` 時作品必須存在，並要說明取代的是哪一個版本或修訂。
