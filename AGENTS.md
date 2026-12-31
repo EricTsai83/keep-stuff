@@ -2,7 +2,7 @@
 
 `pnpm check` runs lint, types and tests. Run it before you hand over a change.
 
-`pnpm test:e2e` runs the browser tests. Every run finds ports of its own, so other checkouts can run theirs at the same time, but only one can run in each checkout. If tests run out of time while the computer is busy, run those again alone before you look for a mistake, with `pnpm exec playwright test --last-failed --workers=1` in `e2e`. If they fail again, the computer is not the reason. Never call a failure that without this.
+`pnpm test:e2e` runs the browser tests. Every run finds ports of its own, so other checkouts can run theirs at the same time, but only one can run in each checkout. If tests run out of time while the computer is busy, run those again alone before you look for a mistake, with `pnpm exec playwright test --last-failed --workers=1` in `e2e`. On a Mac, clicks in WebKit miss while the screen is off, and the report says so: put `caffeinate -du` in front, which turns it on. If they fail again, the computer is not the reason. Never call a failure that without this.
 
 ## Website, API and CLI
 
