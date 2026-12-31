@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type APIRequestContext, test as base, expect } from "@playwright/test";
+import { type APIRequestContext, test as base, expect, type Page } from "@playwright/test";
 import { CONTENT_ORIGIN, SITE_ORIGIN } from "../addresses.ts";
 
 export { expect };
@@ -78,6 +78,17 @@ export async function createToken(
   });
   expect(response.status()).toBe(201);
   return (await response.json()).token;
+}
+
+/**
+ * From a public page to the one before. Within a tenth of a second after a page has loaded, WebKit can
+ * ignore this, or load the same page once more, if there are thumbnails in the list. Nobody is as
+ * fast as a test.
+ */
+export async function goBack(page: Page): Promise<void> {
+  await page.waitForLoadState();
+  await page.waitForTimeout(500);
+  await page.goBack();
 }
 
 type TestFixtures = {

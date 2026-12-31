@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, SITE_ORIGIN, test } from "../support/keepstuff.ts";
+import { expect, goBack, SITE_ORIGIN, test } from "../support/keepstuff.ts";
 
 const work = (page: Page) => page.frameLocator("iframe").getByRole("heading");
 const gone = (page: Page) => page.getByRole("heading", { name: "This page isn’t available" });
@@ -77,7 +77,7 @@ test("a public page leads on to others, and one that only has a link does not", 
   await expect(page.getByRole("listitem").filter({ hasText: word })).toHaveCount(1);
 
   // An offer takes its place at once, so that nobody who presses "Update" is led away.
-  await page.goBack();
+  await goBack(page);
   await expect(work(page)).toHaveText(`一 ${word}`);
   await page.evaluate(() => {
     const link = [...document.querySelectorAll("a")].find((one) => one.text === "More pages");
@@ -167,7 +167,7 @@ test("the part that the address names is there from the start, and nothing typed
   }).toPass();
   await expect(frame.getByLabel("Notes")).toHaveValue("half done");
   expect(await page.evaluate(() => history.length)).toBe(steps + 1);
-  await page.goBack();
+  await goBack(page);
   await expect(page).toHaveURL("/explore/");
 });
 
