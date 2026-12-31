@@ -326,3 +326,116 @@
 .still * {
   transition: none !important;
 }
+
+/* The welcome page is dark for everyone. This is for what lies around it: scrollbars, and the ground
+ * that shows when somebody pulls the page beyond its end. */
+:root:has([data-always-dark]) {
+  color-scheme: dark;
+}
+
+/* Pages on a wall that leans back, behind the first words of the welcome page. Its measures are those
+ * of a window 1440 or 390 pixels wide, and grow and shrink with it. */
+.wall {
+  --unit: max(0.7px, 100vw / 1440);
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  perspective: calc(2600 * var(--unit));
+  pointer-events: none;
+
+  > div {
+    position: absolute;
+    top: calc(-300 * var(--unit));
+    left: calc(50% - 500 * var(--unit));
+    width: calc(1900 * var(--unit));
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: calc(34 * var(--unit));
+    transform: rotateX(52deg) rotateZ(-38deg);
+  }
+  > div > div {
+    display: grid;
+    gap: calc(34 * var(--unit));
+    align-content: start;
+    &:nth-child(2) {
+      margin-top: calc(-150 * var(--unit));
+    }
+    &:nth-child(3) {
+      margin-top: calc(-40 * var(--unit));
+    }
+    &:nth-child(4) {
+      margin-top: calc(-190 * var(--unit));
+    }
+  }
+  img {
+    width: 100%;
+    height: auto;
+    border-radius: calc(12 * var(--unit));
+    box-shadow:
+      calc(-26 * var(--unit)) calc(30 * var(--unit)) calc(40 * var(--unit)) #000c,
+      0 0 0 1px #fff2;
+  }
+  /* One has been picked out. */
+  > div > div:nth-child(2) > img:nth-child(2) {
+    position: relative;
+    box-shadow:
+      calc(-70 * var(--unit)) calc(90 * var(--unit)) calc(70 * var(--unit)) #000d,
+      0 0 0 3px var(--ring);
+  }
+  /* The words, the logo and the links stay readable, and the wall ends in the dark. */
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(rgb(10 10 10 / 0.96), rgb(10 10 10 / 0.7) 4.5rem, transparent 10.5rem),
+      linear-gradient(transparent 45%, var(--background) 88%),
+      linear-gradient(80deg, var(--background) 22%, rgb(10 10 10 / 0.88) 38%, transparent 64%);
+  }
+
+  @media (width < 43.75rem) {
+    --unit: calc(100vw / 390);
+    > div {
+      top: calc(-150 * var(--unit));
+      left: calc(50% - 430 * var(--unit));
+      width: calc(1050 * var(--unit));
+      gap: calc(18 * var(--unit));
+    }
+    > div > div {
+      gap: calc(18 * var(--unit));
+    }
+    &::after {
+      background:
+        linear-gradient(rgb(10 10 10 / 0.96), rgb(10 10 10 / 0.6) 4.5rem, transparent 9.5rem),
+        linear-gradient(transparent 12rem, var(--background) 24rem);
+    }
+  }
+
+  /* The wall comes to rest once. After that it only moves with the reader, who scrolls it by. */
+  @media (prefers-reduced-motion: no-preference) {
+    > div {
+      animation: wall-arrives 1.4s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+    }
+    @supports (animation-timeline: scroll()) {
+      > div > div {
+        animation: wall-slides linear both;
+        animation-timeline: scroll(root);
+        animation-range: 0 100vh;
+        &:nth-child(even) {
+          --slide: 160;
+        }
+      }
+    }
+  }
+}
+@keyframes wall-arrives {
+  from {
+    opacity: 0;
+    transform: rotateX(52deg) rotateZ(-38deg) translateY(calc(160 * var(--unit)));
+  }
+}
+@keyframes wall-slides {
+  to {
+    transform: translateY(calc(var(--slide, -160) * var(--unit)));
+  }
+}

@@ -49,7 +49,7 @@ pnpm wrangler r2 bucket create keepstuff --location apac
 2. 在「用戶端」新增一個「網頁應用程式」。已授權的重新導向 URI 填 `https://ks.ericts.com/api/auth/callback/google`，已授權的 JavaScript 來源留空。
 3. 記下用戶端 ID 與密鑰。密鑰只顯示一次，遺失時要新增一組。
 
-第 4 節會把它們存進 Cloudflare。部署後開啟 `https://ks.ericts.com`，按 Continue with Google。Google 顯示沒有存取權時，在同意畫面的「目標對象」把自己加入測試使用者。
+第 4 節會把它們存進 Cloudflare。部署後開啟 `https://ks.ericts.com/sign-in`，按 Continue with Google。Google 顯示沒有存取權時，在同意畫面的「目標對象」把自己加入測試使用者。
 
 只有 `OWNER_EMAIL` 能登入，其他人的資料不會留下。登入維持 30 天，資料庫只存 Email 與 Google 帳號代號，不存姓名、頭像、IP 或 Google 的權杖。
 
@@ -71,6 +71,8 @@ KeepStuff 也接受 [Cloudflare Access](https://developers.cloudflare.com/cloudf
    | `/a/*`          | 共同連結                 |
    | `/explore/*`    | 公開清單                 |
    | `/_keepstuff/*` | 上面兩種頁面的樣式與程式 |
+
+   想讓陌生人看到 KeepStuff 的介紹頁時，再加上 `/welcome`。
 
 4. 把團隊網域 `https://<team>.cloudflareaccess.com` 與應用程式的 AUD tag，填入 `apps/api/wrangler.jsonc` 的 `ACCESS_TEAM_DOMAIN` 與 `ACCESS_AUD`，再部署。
 
@@ -116,8 +118,8 @@ pnpm --filter @keepstuff/web release
 
 **部署後檢查：**
 
-- [ ] 開啟 `https://ks.ericts.com` 會先要求登入，登入後看得到作品清單
-- [ ] 用無痕視窗開啟同一網址，看不到任何作品
+- [ ] 用無痕視窗開啟 `https://ks.ericts.com` 會看到介紹頁，從 Sign in 登入後看得到作品清單
+- [ ] 還沒登入時，`https://ks.ericts.com/settings` 會先要求登入
 - [ ] 用無痕視窗開啟 `https://ks.ericts.com/explore/`，不需登入，樣式正常
 - [ ] `https://ks.ericts.com/api/v1/items` 回傳 JSON 的 `UNAUTHORIZED`，而不是登入頁
 - [ ] 在後台的 **Workers & Pages → keepstuff-manage → Settings → Domains & Routes** 看得到 `/api/*` 與 `/admin/api/*` 兩條 Routes。少了它們，請求會改由網站轉送，平常看不出差別，但網站故障時 CLI 也會跟著不能用

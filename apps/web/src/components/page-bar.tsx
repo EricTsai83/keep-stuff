@@ -6,6 +6,8 @@ import { Time } from "./time.tsx";
 
 type Props = {
   title: string;
+  /** Where the logo leads to. */
+  home?: string;
   /** Which one it is. */
   version: ReactNode;
   at: string | null;
@@ -22,12 +24,18 @@ type Props = {
 
 /** The line above a page at its full size: the same for its owner and for readers. */
 export function PageBar(props: Props) {
-  const { title, version, at, isDraft, note, beside, news, children } = props;
+  const { title, home, version, at, isDraft, note, beside, news, children } = props;
   return (
     <header className="flex min-h-12 shrink-0 items-center gap-3 border-b px-4 py-2 max-two:flex-wrap max-two:gap-y-1">
-      <span className="block w-6 overflow-hidden">
-        <Logo />
-      </span>
+      {home ? (
+        <a href={home} title="What is KeepStuff?" className="block w-6 overflow-hidden">
+          <Logo />
+        </a>
+      ) : (
+        <span className="block w-6 overflow-hidden">
+          <Logo />
+        </span>
+      )}
       <div className="flex min-w-0 flex-1 gap-x-3 max-two:order-1 max-two:basis-full max-two:flex-col two:items-center">
         <h1
           className="font-medium break-words outline-none max-two:line-clamp-2 two:truncate"

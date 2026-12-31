@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { type ErrorBody, managePolicy } from "@keepstuff/core";
 import { createMiddleware } from "@tanstack/react-start";
+import { WELCOME } from "./addresses.ts";
 import { ask } from "./services.ts";
 
 /**
@@ -45,9 +46,14 @@ async function toSignIn(answer: Response, request: Request): Promise<Response | 
   const page = body?.error?.details?.signInPage;
   if (typeof page !== "string") return null;
   const { pathname, search } = new URL(request.url);
+  // Somebody who only typed the name of the site may not know yet what it is.
+  if (pathname === "/" && !search) return leadTo(WELCOME);
   const location = `${page}?${new URLSearchParams({ to: pathname + search })}`;
-  return new Response(null, {
+  return leadTo(location);
+}
+
+const leadTo = (location: string) =>
+  new Response(null, {
     status: 302,
     headers: { Location: location, "Cache-Control": "no-store" },
   });
-}

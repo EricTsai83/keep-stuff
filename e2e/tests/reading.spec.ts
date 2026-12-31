@@ -146,6 +146,58 @@ test("only public items appear in the public list, and search finds them", async
   await expect(cards.filter({ hasText: word })).toHaveCount(1);
 });
 
+test("the welcome page is dark for everyone, and leads the owner to the library", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const { id } = await cli.create(await writePage(`歡迎 ${word}`));
+  const { shareUrl } = await cli.share(id, "public");
+  const refused: string[] = [];
+  page.on("console", (said) => {
+    if (said.text().includes("Content Security Policy")) refused.push(said.text());
+  });
+  await page.goto(shareUrl);
+  await page.getByRole("link", { name: "KeepStuff" }).click();
+  await expect(page).toHaveURL("/welcome");
+  await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
+  const ground = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    expect(await ground()).toBe("rgb(10, 10, 10)");
+    await expect(page.getByRole("img", { name: "KeepStuff" })).toHaveCount(1);
+  }
+  const pictures = page.locator(".wall img");
+  await expect(pictures).toHaveCount(16);
+  await expect
+    .poll(() =>
+      pictures.evaluateAll((all) =>
+        all.every((one) => one instanceof HTMLImageElement && one.naturalWidth > 0),
+      ),
+    )
+    .toBe(true);
+
+  for (const width of [1920, 1280, 800, 375, 320]) {
+    await page.setViewportSize({ width, height: 700 });
+    const extra = () =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+    expect(await extra(), `${width}`).toBe(0);
+  }
+  expect(refused).toEqual([]);
+
+  // This browser is now known to be the owner's.
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "Library" })).toBeVisible();
+  await page.goto("/welcome");
+  await expect(page.getByRole("link", { name: "Sign in" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Manage" }).click();
+  await expect(page).toHaveURL("/");
+  await expect(page.getByRole("link", { name: "Library" })).toBeVisible();
+});
+
 test("the public list can be looked through by tag, and the address keeps it", async ({
   page,
   cli,

@@ -66,6 +66,16 @@ it("leads to the page for signing in, and from there back, where there is one", 
   expect(refused.status).toBe(302);
   expect(refused.headers.get("Location")).toBe("/sign-in?to=%2Fartifact%2Flesson%3Fversion%3D2");
   expect(refused.headers.get("Cache-Control")).toBe("no-store");
+  // Whoever only typed the name of the site may not know what it is. The library's own address, which
+  // the way back from public pages uses, still leads to signing in.
+  expect((await visit("/", "session=over")).headers.get("Location")).toBe("/welcome");
+  expect((await visit("/?q=css", "session=over")).headers.get("Location")).toBe(
+    "/sign-in?to=%2F%3Fq%3Dcss",
+  );
+  expect((await visit("/manage", "session=over")).headers.get("Location")).toBe(
+    "/sign-in?to=%2Fmanage",
+  );
+  expect((await visit("/manage", "session=owner")).status).toBe(200);
   const outage = await visit("/settings", "session=unknown");
   expect(outage.status).toBe(503);
   await outage.text();
@@ -155,6 +165,30 @@ it("lists what is public before any script runs, and never as markup", async () 
   // A field would drop the break, and look for one word.
   const { headers } = await get("/explore/?q=2026%0A2027");
   expect(headers.get("Location")).toBe("/explore/?q=2026+2027");
+});
+
+it("says what KeepStuff is to anyone, whatever the content Worker says", async () => {
+  const response = await get("/welcome", undefined, "GET", closed);
+  expect(response.status).toBe(200);
+  const page = await response.text();
+  expect(page).toContain("Every tutorial, diagram and prototype your agent makes");
+  expect(page).toContain("Put up a wall of your own.");
+  // What the owner makes public does not change it.
+  expect(page).not.toContain("https://pages.example");
+  expect(page).not.toContain(" style=");
+  expect(page).toContain('<link rel="canonical" href="https://site.example/welcome"');
+  const shown = /<img [^>]*src="(\/[^"]+\.webp)"/.exec(page)?.[1];
+  const preview = /property="og:image" content="https:\/\/site\.example(\/[^"]+\.png)"/.exec(
+    page,
+  )?.[1];
+  for (const [path, type] of [
+    [shown, "image/webp"],
+    [preview, "image/png"],
+  ]) {
+    const file = await server.fetch(String(path));
+    expect(file.headers.get("Content-Type")).toBe(type);
+    await file.arrayBuffer();
+  }
 });
 
 it("has the page behind a share link ready before any script runs", async () => {

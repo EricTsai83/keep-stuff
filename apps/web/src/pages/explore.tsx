@@ -6,7 +6,7 @@ import { flushSync } from "react-dom";
 import { ButtonLink } from "../components/button-link.tsx";
 import { Message } from "../components/message.tsx";
 import { Picture, useTurn } from "../components/picture.tsx";
-import { PublicFrame } from "../components/public-frame.tsx";
+import { AboutLink, PublicFrame } from "../components/public-frame.tsx";
 import { Marked, SearchField } from "../components/search.tsx";
 import { TagRow } from "../components/tags.tsx";
 import { Time } from "../components/time.tsx";
@@ -61,7 +61,7 @@ export function Explore({ description, items, initial, onChange }: Props) {
       list.current?.querySelector<HTMLElement>("li a, [data-way-out]")?.focus();
   };
   return (
-    <PublicFrame>
+    <PublicFrame links={<AboutLink />}>
       <main ref={list} className="px-5 pt-8 pb-20 two:px-8 two:pt-12">
         <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
           <div>
