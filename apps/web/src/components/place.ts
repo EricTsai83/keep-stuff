@@ -7,10 +7,23 @@ export function scrollerOf(element: HTMLElement) {
   return box;
 }
 
+/** Whether the last thing that was used here is a mouse or a finger. */
+let pressed = false;
+addEventListener("pointerdown", () => (pressed = true), true);
+addEventListener("keydown", () => (pressed = false), true);
+
+/**
+ * Gives something the focus where it is. A link that is pressed does not get the focus in Safari,
+ * which then takes this for the keyboard's and draws a line around what nobody chose.
+ */
+export function focusInPlace(element: HTMLElement) {
+  element.focus({ preventScroll: true, focusVisible: pressed ? false : undefined });
+}
+
 /** Gives something the focus, and only moves the page if it could not be seen otherwise. */
 export function land(element: HTMLElement | null | undefined, focus = true) {
   if (!element) return;
-  if (focus) element.focus({ preventScroll: true });
+  if (focus) focusInPlace(element);
   const box = scrollerOf(element);
   if (!box) return;
   const { top, bottom } = box.getBoundingClientRect();
@@ -23,7 +36,7 @@ export function land(element: HTMLElement | null | undefined, focus = true) {
 export function landWhereLeft(element: HTMLElement) {
   let box = element.parentElement;
   while (box && box.scrollTop === 0) box = box.parentElement;
-  if (box) element.focus({ preventScroll: true });
+  if (box) focusInPlace(element);
   else land(element);
 }
 
