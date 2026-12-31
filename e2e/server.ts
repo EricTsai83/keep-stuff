@@ -5,11 +5,13 @@ import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import {
   buildWebsite,
+  fillDatabase,
   prepareWorkers,
   startWorker,
   stopTogether,
 } from "../scripts/local-workers.ts";
 import { CONTENT_ORIGIN, RESTORE_ORIGIN, SITE_ORIGIN } from "./addresses.ts";
+import { SIGN_IN, visitorsSql } from "./support/visitor.ts";
 
 const main = join(import.meta.dirname, ".wrangler/main");
 const restore = join(import.meta.dirname, ".wrangler/restore");
@@ -17,12 +19,18 @@ const portOf = (origin: string) => Number(new URL(origin).port);
 
 for (const state of [main, restore]) rmSync(state, { recursive: true, force: true });
 prepareWorkers(main, restore);
+fillDatabase(main, visitorsSql());
 buildWebsite();
 const site = { CONTENT_ORIGIN, SITE_ORIGIN };
 const restoring = { CONTENT_ORIGIN, SITE_ORIGIN: RESTORE_ORIGIN };
 // Browsers and the CLI only know the website, which passes on what is for the API.
 const installations = [
-  startWorker("api", { state: main, port: 8886, https: true, variables: site }),
+  startWorker("api", {
+    state: main,
+    port: 8886,
+    https: true,
+    variables: { ...site, ...SIGN_IN },
+  }),
   startWorker("api", {
     state: restore,
     port: 8885,

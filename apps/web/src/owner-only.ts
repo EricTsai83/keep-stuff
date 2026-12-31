@@ -32,10 +32,10 @@ export const ownerOnly = createMiddleware().server(async ({ request, next, conte
 });
 
 /**
- * For the home page. It is for people who are not signed in, and the owner goes straight on to the
- * dashboard. If nobody can say who it is, the home page still works.
+ * For the home page. Whoever is signed in, also with a trial, goes straight on to the dashboard. If
+ * nobody can say who it is, the home page still works.
  */
-export const ownerToDashboard = createMiddleware().server(async ({ request, next }) => {
+export const homeForStrangers = createMiddleware().server(async ({ request, next }) => {
   // Most visitors bring nothing that has to be looked at, so they need not wait for an answer.
   if (CREDENTIALS.some((name) => request.headers.has(name))) {
     const answer = await askWho(request);

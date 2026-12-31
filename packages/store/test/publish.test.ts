@@ -102,7 +102,7 @@ it("keeps other workspaces out", async () => {
     publishVersion(store, stranger, "mine", { expectedVersion: 1, content: theirs }),
     "FORBIDDEN",
   );
-  await expectCode(getItem(store, stranger, "mine"), "FORBIDDEN");
+  await expectCode(getItem(store, stranger, "mine"), "NOT_FOUND");
   await expectCode(getVersion(store, stranger, "mine", 1), "NOT_FOUND");
   const { items } = await listItems(store, stranger, { query: "", sort: "updated", limit: 50 });
   expect(items).toEqual([]);

@@ -1,0 +1,115 @@
+import type { BrowserContext } from "@playwright/test";
+import { Cli, createToken, expect, SITE_ORIGIN, test } from "../support/keepstuff.ts";
+import { emailOf, signInAs } from "../support/visitor.ts";
+
+const SCOPES = ["read", "write", "publish"];
+const settings = "/settings";
+const sessionOf = async ({ request }: BrowserContext) =>
+  (await request.get(`${SITE_ORIGIN}/admin/api/session`)).json();
+
+test("somebody who tries KeepStuff has a library of their own, and nothing of the owner", async ({
+  page,
+  context,
+  browserName,
+  cli,
+  word,
+  writePage,
+}) => {
+  const owned = await cli.create(await writePage(`${word} of the owner`));
+  await page.goto("/dashboard");
+  await expect(page.getByText(`${word} of the owner`).first()).toBeVisible();
+  // As if they had signed in with another tab, and then came back to this one.
+  await signInAs(context, `${browserName}-library`);
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true })),
+  );
+  await expect(page.getByRole("heading", { name: "Keep your first page" })).toBeVisible();
+  await expect(page.getByText(/^This is a trial\. It ends tomorrow/)).toBeVisible();
+  // The site's own address leads them there as well.
+  await page.goto("/");
+  await expect(page).toHaveURL("/dashboard");
+
+  const theirs = new Cli(SITE_ORIGIN, await createToken(page.request, SITE_ORIGIN, SCOPES));
+  const { id } = await theirs.create(await writePage(`${word} of a visitor`));
+  await page.goto(`/artifact/${id}`);
+  const preview = page.locator("[data-part=preview] iframe").contentFrame();
+  await expect(preview.getByRole("heading")).toHaveText(`${word} of a visitor`);
+  await expect(page.getByText("Only you. Sharing is for the owner of this site.")).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Who can view" })).toHaveCount(0);
+
+  // Each sees only what is their own, in the browser as well as with the CLI.
+  await page.goto(`/artifact/${owned.id}`);
+  await expect(page.getByText(`${word} of the owner`)).toHaveCount(0);
+  expect(await theirs.run("history", owned.id)).toMatchObject({ ok: false });
+  expect(await cli.run("history", id)).toMatchObject({ ok: false });
+  const shared = await theirs.run("share", id, "--to", "public", "--expected-version", "1");
+  expect(shared).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
+
+  await page.goto(settings);
+  await expect(page.getByRole("heading", { name: "Sign-in" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "System" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Trials" })).toHaveCount(0);
+  await page.getByRole("button", { name: "New token" }).click();
+  await expect(page.getByRole("checkbox")).toHaveCount(SCOPES.length);
+});
+
+test("a trial says what there is too much of", async ({
+  page,
+  context,
+  browserName,
+  word,
+  writePage,
+}) => {
+  await signInAs(context, `${browserName}-limits`);
+  await page.goto(settings);
+  const token = await createToken(page.request, SITE_ORIGIN, SCOPES);
+  const theirs = new Cli(SITE_ORIGIN, token);
+  const { id } = await theirs.create(await writePage(`${word} 1`));
+  for (const number of [2, 3]) await theirs.create(await writePage(`${word} ${number}`));
+  expect(await theirs.run("publish", await writePage(`${word} 4`))).toMatchObject({
+    ok: false,
+    error: { message: expect.stringContaining("at most 3 pages") },
+  });
+  for (const version of [1, 2, 3, 4]) {
+    await theirs.publish(id, await writePage(`${word} v${version + 1}`), version);
+  }
+  await page.goto(`/artifact/${id}?version=1`);
+  await page.getByRole("button", { name: "Restore…" }).first().click();
+  await page.getByRole("alertdialog").getByRole("button").last().click();
+  await expect(page.getByText("A page of a trial has at most 5 versions.")).toBeVisible();
+});
+
+test("the owner opens trials, sees who tries KeepStuff, and ends one", async ({
+  page,
+  browser,
+  browserName,
+}) => {
+  test.skip(browserName !== "chromium", "The whole site has one switch, so one test turns it.");
+  const visitor = await browser.newContext({ ignoreHTTPSErrors: true });
+  await signInAs(visitor, `${browserName}-ended`);
+  const email = emailOf(`${browserName}-ended`);
+  expect(await sessionOf(visitor)).toHaveProperty("guest");
+
+  await page.goto(settings);
+  const trials = page.locator("section", { has: page.getByRole("heading", { name: "Trials" }) });
+  await trials.getByRole("button", { name: "Open trials" }).click();
+  await expect(trials.getByText("New people can start.")).toBeVisible();
+  await page.goto("/sign-in");
+  await expect(page.getByRole("heading", { name: "Try KeepStuff for 24 hours" })).toBeVisible();
+
+  await page.goto(settings);
+  await trials.getByRole("combobox", { name: "People at once" }).click();
+  await page.getByRole("option", { name: "50", exact: true }).click();
+  await expect(trials.getByText(/of 50 places taken/)).toBeVisible();
+  await trials.getByRole("button", { name: `End the trial of ${email}` }).click();
+  await page.getByRole("button", { name: "End trial" }).click();
+  await expect(trials.getByText(email)).toHaveCount(0);
+  // On this computer, whoever is not signed in is the owner. Elsewhere this would be refused.
+  expect(await sessionOf(visitor)).not.toHaveProperty("guest");
+  await visitor.close();
+
+  await trials.getByRole("button", { name: "Close trials" }).click();
+  await expect(trials.getByText(/^Closed\./)).toBeVisible();
+  await page.goto("/sign-in");
+  await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+});

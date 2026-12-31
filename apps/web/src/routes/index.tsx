@@ -1,9 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { HOME } from "../addresses.ts";
-import { ownerToDashboard } from "../owner-only.ts";
+import { homeForStrangers } from "../owner-only.ts";
 import { Home } from "../pages/home.tsx";
 import { previewOf } from "../preview.ts";
-import { siteOrigin } from "../read-public.ts";
+import { siteOrigin, trialState } from "../read-public.ts";
 
 const TITLE = "KeepStuff: keep what AI makes for you";
 const DESCRIPTION =
@@ -11,8 +11,8 @@ const DESCRIPTION =
 
 /** What KeepStuff is, for everybody who is not signed in. */
 export const Route = createFileRoute("/")({
-  server: { middleware: [ownerToDashboard] },
-  loader: () => ({ origin: siteOrigin() }),
+  server: { middleware: [homeForStrangers] },
+  loader: async () => ({ origin: siteOrigin(), trial: await trialState() }),
   staleTime: Number.POSITIVE_INFINITY,
   head: ({ loaderData }) => ({
     meta: [
@@ -24,5 +24,9 @@ export const Route = createFileRoute("/")({
     ],
     links: loaderData ? [{ rel: "canonical", href: loaderData.origin + HOME }] : [],
   }),
-  component: Home,
+  component: Page,
 });
+
+function Page() {
+  return <Home canTry={Route.useLoaderData().trial === "open"} />;
+}

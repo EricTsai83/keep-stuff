@@ -1,13 +1,20 @@
-import type { Scope, SignIn } from "@keepstuff/core";
-import type { Actor } from "@keepstuff/store";
+import type { AppError, Scope, SignIn } from "@keepstuff/core";
+import type { Actor, Guest } from "@keepstuff/store";
 import * as Context from "effect/Context";
+import type * as Effect from "effect/Effect";
 
 /** Not in wrangler.jsonc on purpose: only a local .dev.vars file may set it. */
 type LocalOnly = { DEV_USER_EMAIL?: string };
-export type Bindings = Env & LocalOnly;
+/** Without it, nobody but the owner can come in. See trials.ts. */
+type ForGuests = "TRIAL_RATE";
+export type Bindings = Omit<Env, ForGuests> & Partial<Pick<Env, ForGuests>> & LocalOnly;
 
 export const isOwner = (email: string, env: Bindings) =>
   email.toLowerCase() === env.OWNER_EMAIL.toLowerCase();
+
+/** Optional. `pnpm run google` sets all three, and without them there is no such way in. */
+export const hasGoogle = (env: Bindings) =>
+  !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.SIGN_IN_SECRET);
 
 /** The variables and services that Cloudflare hands to the Worker with every request. */
 export class WorkerEnv extends Context.Service<WorkerEnv, Bindings>()("keepstuff/WorkerEnv") {}
@@ -15,11 +22,16 @@ export class WorkerEnv extends Context.Service<WorkerEnv, Bindings>()("keepstuff
 /** Who makes the request. */
 export type Session = {
   readonly actor: Actor;
-  /** Null for the signed-in owner, who may do everything the management UI offers. */
+  /** Null for whoever is signed in, who may do everything the management UI offers them. */
   readonly scopes: readonly Scope[] | null;
   /** How the owner signed in. A token does not say. */
   readonly signIn?: SignIn;
+  /** Set for everybody but the owner. */
+  readonly guest?: Guest;
 };
+export const CurrentGuest = Context.Reference<Guest | null>("keepstuff/Guest", {
+  defaultValue: () => null,
+});
 /** What the owner signed in with. The website offers to sign out where that is up to KeepStuff. */
 export const CurrentSignIn = Context.Reference<SignIn>("keepstuff/SignIn", {
   defaultValue: () => "access",
@@ -30,6 +42,10 @@ export class CurrentActor extends Context.Service<CurrentActor, Actor>()("keepst
 export const Caller = Context.Reference<{
   readonly scopes: Session["scopes"];
   readonly inMaintenance: boolean;
-}>("keepstuff/Caller", { defaultValue: () => ({ scopes: [], inMaintenance: true }) });
+  /** For a guest: counts a change, and fails if that was one too many for a trial. */
+  readonly spend: Effect.Effect<void, AppError> | null;
+}>("keepstuff/Caller", {
+  defaultValue: () => ({ scopes: [], inMaintenance: true, spend: null }),
+});
 
-export const inMaintenance = (env: Env) => env.MAINTENANCE === "true";
+export const inMaintenance = (env: Pick<Env, "MAINTENANCE">) => env.MAINTENANCE === "true";

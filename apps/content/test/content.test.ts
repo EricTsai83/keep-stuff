@@ -2,6 +2,7 @@ import { applyD1Migrations, createExecutionContext, waitOnExecutionContext } fro
 import { env, exports } from "cloudflare:workers";
 import { sha256Hex, signPreviewToken } from "@keepstuff/core";
 import {
+  asGuest,
   deleteItem,
   publishVersion,
   putBlob,
@@ -401,15 +402,122 @@ describe("author previews", () => {
   });
 });
 
-describe("outages", () => {
-  const open = async (url: string, bindings: Env) => {
-    const context = createExecutionContext();
-    const request = new Request(url, { redirect: "manual" }) as Parameters<typeof worker.fetch>[0];
-    const response = await worker.fetch(request, bindings, context);
-    await waitOnExecutionContext(context);
-    return response;
-  };
+const open = async (url: string, bindings: Env) => {
+  const context = createExecutionContext();
+  const request = new Request(url, { redirect: "manual" }) as Parameters<typeof worker.fetch>[0];
+  const response = await worker.fetch(request, bindings, context);
+  await waitOnExecutionContext(context);
+  return response;
+};
 
+describe("previews of a guest", () => {
+  const HOUR = 3_600_000;
+
+  /** Somebody whose trial ends in so many hours, with one page. */
+  async function guest(id: string, itemId: string, text: string, hours = 1) {
+    const at = (offset: number) => new Date(Date.now() + offset * HOUR).toISOString();
+    const [start, end] = [at(hours - 24), at(hours)];
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO "user" VALUES (?1, '', ?1, 1, NULL, ?2, ?2)`).bind(id, start),
+      env.DB.prepare("INSERT INTO workspaces (id, name, created_at) VALUES (?1, 'Guest', ?2)").bind(
+        id,
+        start,
+      ),
+      env.DB.prepare(
+        "INSERT INTO guests (workspace_id, user_id, person, started_at, ends_at) VALUES (?1, ?1, ?1, ?2, ?3)",
+      ).bind(id, start, end),
+    ]);
+    const as = <A, E>(operation: Effect.Effect<A, E, Store>) =>
+      inStore(asGuest({ id, endsAt: end })(operation));
+    const bytes = new TextEncoder().encode(text);
+    const sha256 = await Effect.runPromise(sha256Hex(bytes));
+    await as(putBlob(sha256, new Response(bytes).body as ReadableStream, bytes.length));
+    const files = [{ kind: "site" as const, path: "index.html", sha256 }];
+    const content = { title: "Theirs", summary: "", tags: [], files };
+    await as(
+      publishVersion({ workspaceId: id, name: "guest" }, itemId, { expectedVersion: 0, content }),
+    );
+  }
+  const sign = (itemId: string, guest?: string) =>
+    Effect.runPromise(
+      signPreviewToken(
+        {
+          itemId,
+          target: { type: "version", number: 1 },
+          expiresAt: Math.floor(Date.now() / 1000) + 60,
+          ...(guest && { guest }),
+        },
+        "test-key",
+      ),
+    );
+
+  it("open with their own address, and with no other", async () => {
+    await guest("ann", "sketch", "<p>made in a trial</p>");
+    const response = await get(`/p/${await sign("sketch", "ann")}/`);
+    expect(await response.text()).toBe("<p>made in a trial</p>");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Content-Security-Policy")).toContain(`frame-ancestors ${SITE};`);
+    expect((await get(`/p/${await sign("sketch")}/`)).status).toBe(404);
+    expect((await get("/a/sketch/v/1/")).status).toBe(404);
+    // Not even if it somehow were shared.
+    await env.DB.prepare(
+      "UPDATE items SET visibility = 'public', public_id = 'key-of-ann' WHERE id = 'sketch'",
+    ).run();
+    for (const name of ["sketch", "key-of-ann"]) {
+      expect((await get(`/a/${name}/v/1/`)).status).toBe(404);
+    }
+  });
+
+  it("never show what the owner or somebody else has", async () => {
+    await publish("of-the-owner", 0, { "index.html": "of the owner" });
+    await guest("bob", "bobs", "of Bob");
+    await guest("cat", "cats", "of Cat");
+    for (const [id, as] of [
+      ["of-the-owner", "bob"],
+      ["cats", "bob"],
+      ["bobs", "cat"],
+      ["bobs", undefined],
+    ] as const) {
+      expect((await get(`/p/${await sign(id, as)}/`)).status, `${id} as ${as}`).toBe(404);
+    }
+    const text = async (id: string, as?: string) => (await get(`/p/${await sign(id, as)}/`)).text();
+    expect(await text("of-the-owner")).toBe("of the owner");
+    expect(await text("cats", "cat")).toBe("of Cat");
+  });
+
+  it("stop with the trial, even before anything is deleted, but not for a member", async () => {
+    await guest("dan", "late", "still there", 1);
+    const path = `/p/${await sign("late", "dan")}/`;
+    expect((await get(path)).status).toBe(200);
+    const past = new Date(Date.now() - 1000).toISOString();
+    const set = (column: string, value: string) =>
+      env.DB.prepare(`UPDATE guests SET ${column} = ? WHERE workspace_id = 'dan'`)
+        .bind(value)
+        .run();
+    await set("ends_at", past);
+    // Not from a copy near the reader either.
+    expect((await get(path)).status).toBe(404);
+    await set("role", "member");
+    expect((await get(path)).status).toBe(200);
+  });
+
+  it("are limited, and not there without a limit", async () => {
+    await guest("eve", "busy", "busy");
+    const url = `${ORIGIN}/p/${await sign("busy", "eve")}/`;
+    const asked: string[] = [];
+    const limit = async ({ key }: { key: string }) => {
+      asked.push(key);
+      return { success: false };
+    };
+    const full = await open(url, { ...env, TRIAL_RATE: { limit } as unknown as RateLimit });
+    expect(full.status).toBe(503);
+    expect(asked).toEqual(["eve"]);
+    const none = { ...env, TRIAL_RATE: undefined } as unknown as Env;
+    expect((await open(url, none)).status).toBe(404);
+  });
+});
+
+describe("outages", () => {
   it("says unavailable, never not found, when storage fails", async () => {
     const brokenDb = {
       ...env,

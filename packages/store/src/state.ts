@@ -10,6 +10,15 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { first } from "./database.ts";
+import { CurrentTerms } from "./terms.ts";
+
+/**
+ * The workspace of the owner. All that is about the whole installation asks for it by name: the
+ * journal, what is cleaned up, and what the owner is told. What guests have can then never be taken
+ * for something of the owner's, nor the other way round.
+ */
+export const OWNER_WORKSPACE = "default";
+export const OWNER = `'${OWNER_WORKSPACE}'`;
 
 /** Who performs a write, and in which workspace. */
 export type Actor = { readonly workspaceId: string; readonly name: string };
@@ -65,12 +74,31 @@ const ITEM_STATE = `
          draft_revision, deleted_at
   FROM items WHERE id = ?1`;
 
+/** All pages share their IDs, because the IDs are part of addresses. */
+const notAvailable = (actor: Actor, itemId: string) =>
+  new Forbidden({
+    message:
+      actor.workspaceId === OWNER_WORKSPACE
+        ? `The ID "${itemId}" is taken by a guest. Choose another one, or end their trial first`
+        : `The ID "${itemId}" is not available`,
+  });
+
+/** Fails if somebody else has the ID, also for an item that was deleted. */
+export const requireOwnId = Effect.fn("requireOwnId")(function* (actor: Actor, itemId: string) {
+  const isTaken = yield* first(
+    "SELECT 1 FROM items WHERE id = ?1 AND workspace_id <> ?2",
+    itemId,
+    actor.workspaceId,
+  );
+  if (isTaken) return yield* notAvailable(actor, itemId);
+});
+
 /** Reads an item for writing. An unknown item is null, a deleted or foreign one fails. */
 export const findItemState = Effect.fn("findItemState")(function* (actor: Actor, itemId: string) {
   const item = yield* first<ItemState>(ITEM_STATE, itemId);
   if (!item) return null;
   if (item.workspace_id !== actor.workspaceId) {
-    return yield* new Forbidden({ message: `The ID "${itemId}" is not available` });
+    return yield* notAvailable(actor, itemId);
   }
   if (item.deleted_at) {
     const message = `"${itemId}" was deleted and its ID cannot be reused`;
@@ -80,8 +108,27 @@ export const findItemState = Effect.fn("findItemState")(function* (actor: Actor,
 });
 
 export const getItemState = Effect.fn("getItemState")(function* (actor: Actor, itemId: string) {
-  const item = yield* findItemState(actor, itemId);
-  return item ?? (yield* new NotFound({ message: `"${itemId}" does not exist` }));
+  const unknown = new NotFound({ message: `"${itemId}" does not exist` });
+  const item = yield* findItemState(actor, itemId).pipe(
+    // A guest who only looks is not told what others have.
+    Effect.catchTag("FORBIDDEN", (error) =>
+      Effect.fail(actor.workspaceId === OWNER_WORKSPACE ? error : unknown),
+    ),
+  );
+  return item ?? (yield* unknown);
+});
+
+/** Fails where a new item would be one too many. */
+export const requireRoom = Effect.fn("requireRoom")(function* (actor: Actor) {
+  const { pages, holder } = yield* CurrentTerms;
+  if (pages === null) return;
+  const row = yield* first<{ count: number }>(
+    "SELECT COUNT(*) AS count FROM items WHERE workspace_id = ?1 AND deleted_at IS NULL",
+    actor.workspaceId,
+  );
+  if ((row?.count ?? 0) < pages) return;
+  const message = `${holder} holds at most ${pages} pages. Delete one to make room`;
+  return yield* new Forbidden({ message, details: { limit: "pages" } });
 });
 
 /** Whether nothing was decided about sharing since the author looked. */

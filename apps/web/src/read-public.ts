@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { MAINTENANCE_HEADER } from "@keepstuff/core";
+import { MAINTENANCE_HEADER, type TrialNotice, type TrialState } from "@keepstuff/core";
 import { notFound } from "@tanstack/react-router";
 import { createServerOnlyFn } from "@tanstack/react-start";
 import { setResponseHeader, setResponseStatus } from "@tanstack/react-start/server";
@@ -23,6 +23,19 @@ export const readPublic = createServerOnlyFn(async <T>(path: string): Promise<An
   setResponseHeader("Retry-After", "30");
   if (isClosed) setResponseHeader(MAINTENANCE_HEADER, "true");
   return { data: null, outage: isClosed ? "closed" : "unavailable" };
+});
+
+/**
+ * Whether somebody new can try KeepStuff here right now. If the API Worker cannot say so, or is an
+ * older one, there is nothing to offer.
+ */
+export const trialState = createServerOnlyFn(async (): Promise<TrialState> => {
+  const response = await ask(env.API, new Request(`${env.SITE_ORIGIN}/api/auth/trial`));
+  const notice = response.ok
+    ? ((await response.json().catch(() => null)) as Partial<TrialNotice> | null)
+    : null;
+  if (!response.ok) await response.body?.cancel();
+  return notice?.state === "open" || notice?.state === "full" ? notice.state : "closed";
 });
 
 export const siteOrigin = createServerOnlyFn(() => env.SITE_ORIGIN);

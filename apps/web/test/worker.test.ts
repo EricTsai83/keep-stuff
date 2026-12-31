@@ -17,8 +17,11 @@ const start = (vars: Record<string, string>) =>
   });
 const server = start({});
 const closed = start({ CLOSED: "true" });
-beforeAll(() => Promise.all([server.listen(), closed.listen()]));
-afterAll(() => Promise.all([server.close(), closed.close()]));
+const trying = start({ TRIAL: "open" });
+const full = start({ TRIAL: "full" });
+const all = [server, closed, trying, full];
+beforeAll(() => Promise.all(all.map((one) => one.listen())));
+afterAll(() => Promise.all(all.map((one) => one.close())));
 
 const get = (path: string, who?: string, method = "GET", from = server) =>
   from.getWorker().fetch(new URL(path, SITE).href, {
@@ -100,6 +103,29 @@ it("leads to the page for signing in, and from there back, where there is one", 
   expect(await page.text()).toContain("Continue with Google");
   const again = await visit("/sign-in?error=not_allowed", "");
   expect(await again.text()).toContain("This Google account can’t manage this site");
+});
+
+it("offers a trial only while the API Worker says that somebody new can start one", async () => {
+  const read = async (path: string, from: typeof server) =>
+    (await get(path, undefined, "GET", from)).text();
+  const offer = "Try KeepStuff for 24 hours";
+  const page = await read("/sign-in", trying);
+  expect(page).toContain(offer);
+  // Said before anybody signs in, as nothing can be brought back.
+  expect(page).toContain("deleted for good within the hour");
+  expect(page).toContain("What is stored about you");
+  expect(page).not.toContain(" style=");
+  expect(await read("/", trying)).toContain("Try it for a day");
+
+  // Also where the API Worker is down, or an older one that knows nothing about trials.
+  for (const from of [server, closed, full]) {
+    expect(await read("/sign-in", from)).not.toContain(offer);
+    expect(await read("/", from)).not.toContain("Try it for a day");
+  }
+  expect(await read("/sign-in", full)).toContain("All places for new trials are taken");
+  const over = await read("/sign-in?error=trial_over", trying);
+  expect(over).toContain("Your trial is over");
+  expect(over).not.toContain(offer);
 });
 
 it("opens the latest version if the address asks for none that there can be", async () => {

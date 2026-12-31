@@ -1,15 +1,19 @@
 import {
   type CreatePreviewInput,
   DraftConflict,
+  Forbidden,
+  NotFound,
   OwnerApi,
   PREVIEW_LIFETIME_SECONDS,
   previewPath,
+  type Scope,
   signPreviewToken,
   Unavailable,
 } from "@keepstuff/core";
 import {
   createToken,
   deleteItem,
+  eraseTrials,
   getDraft,
   getItem,
   getSystemStatus,
@@ -19,21 +23,34 @@ import {
   restoreVersion,
   revokeToken,
   setTags,
+  setTrialSettings,
 } from "@keepstuff/store";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Layer from "effect/Layer";
-import { CurrentActor, CurrentSignIn, inMaintenance, WorkerEnv } from "../context.ts";
+import {
+  type Bindings,
+  CurrentActor,
+  CurrentGuest,
+  CurrentSignIn,
+  inMaintenance,
+  WorkerEnv,
+} from "../context.ts";
 import { guard } from "../guard.ts";
 import { Presenter } from "../present.ts";
+import { canHaveTrials, trialsStatus } from "../trials.ts";
 import { answer, changeSharing, done, readHandlers } from "./library.ts";
 
-/** The API of the management UI. The owner is already signed in at this point. */
+/** The API of the management UI. Whoever asks is already signed in at this point. */
 const management = HttpApiBuilder.group(OwnerApi, "management", (handlers) =>
   handlers.handleAll({
     ...readHandlers,
-    getSession: () => Effect.map(CurrentSignIn, (signIn) => ({ ...done, signIn })),
+    getSession: () =>
+      Effect.gen(function* () {
+        const [signIn, guest] = [yield* CurrentSignIn, yield* CurrentGuest];
+        return { ...done, signIn, ...(guest && { guest }) };
+      }),
     // The owner may hide what a restore brought back before anyone can see it, but not share.
     setSharing: ({ params, payload }) =>
       answer(
@@ -88,7 +105,18 @@ const management = HttpApiBuilder.group(OwnerApi, "management", (handlers) =>
         }),
       ),
     createToken: ({ payload }) =>
-      answer(Effect.flatMap(CurrentActor, (actor) => createToken(actor, payload))),
+      answer(
+        Effect.gen(function* () {
+          if (
+            (yield* CurrentGuest) &&
+            !payload.scopes.every((scope) => FOR_GUESTS.includes(scope))
+          ) {
+            const message = `Here, a token of yours can only have ${FOR_GUESTS.join(", ")}`;
+            return yield* new Forbidden({ message, details: { limit: "guest" } });
+          }
+          return yield* createToken(yield* CurrentActor, payload);
+        }),
+      ),
     revokeToken: ({ params }) =>
       answer(
         Effect.flatMap(CurrentActor, (actor) =>
@@ -104,8 +132,33 @@ const management = HttpApiBuilder.group(OwnerApi, "management", (handlers) =>
       ),
     rebuild: ({ query }) =>
       answer(Effect.flatMap(CurrentActor, (actor) => rebuildStep(actor, query.cursor ?? null))),
+    getTrials: () => answer(Effect.flatMap(WorkerEnv, trialsStatus)),
+    setTrials: ({ payload }) =>
+      answer(
+        Effect.gen(function* () {
+          const env = yield* WorkerEnv;
+          yield* requireTrials(env);
+          yield* setTrialSettings(payload);
+          return yield* trialsStatus(env);
+        }),
+      ),
+    endTrials: ({ payload }) =>
+      answer(
+        Effect.gen(function* () {
+          yield* eraseTrials(payload.ids);
+          return yield* trialsStatus(yield* WorkerEnv);
+        }),
+      ),
   }),
 );
+
+/** What a token may do that does not belong to the owner. */
+const FOR_GUESTS: readonly Scope[] = ["read", "write", "publish"];
+
+const requireTrials = Effect.fn("requireTrials")(function* (env: Bindings) {
+  if (canHaveTrials(env)) return;
+  return yield* new NotFound({ message: "This installation has no trials" });
+});
 
 const createPreview = Effect.fn("createPreview")(function* (
   itemId: string,
@@ -123,8 +176,12 @@ const createPreview = Effect.fn("createPreview")(function* (
   }
   const { CONTENT_ORIGIN, PREVIEW_SIGNING_KEY } = yield* WorkerEnv;
   const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
-  const expiresAt = now + PREVIEW_LIFETIME_SECONDS;
-  const token = yield* signPreviewToken({ itemId, target, expiresAt }, PREVIEW_SIGNING_KEY);
+  const guest = yield* CurrentGuest;
+  const end = guest?.endsAt ? Math.floor(Date.parse(guest.endsAt) / 1000) : null;
+  const longest = now + PREVIEW_LIFETIME_SECONDS;
+  const expiresAt = end === null ? longest : Math.min(longest, end);
+  const claims = { itemId, target, expiresAt, guest: guest?.id };
+  const token = yield* signPreviewToken(claims, PREVIEW_SIGNING_KEY);
   return {
     url: CONTENT_ORIGIN + previewPath(token),
     expiresAt: new Date(expiresAt * 1000).toISOString(),

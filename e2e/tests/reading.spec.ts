@@ -191,6 +191,9 @@ test("the home page is dark for everyone, and leads the owner to the dashboard",
   await page.getByRole("link", { name: "Sign in" }).click();
   await expect(page).toHaveURL("/dashboard");
   await expect(page.getByRole("link", { name: "Library" })).toBeVisible();
+  // This browser is known to be the owner's as soon as the API has said who is signed in.
+  const mark = () => page.evaluate(() => localStorage.getItem("keepstuff-owner"));
+  await expect.poll(mark).toBe("1");
   await page.goto("/explore/");
   await expect(page.getByRole("link", { name: "About" })).toHaveCount(0);
   await page.getByRole("link", { name: "Dashboard" }).click();

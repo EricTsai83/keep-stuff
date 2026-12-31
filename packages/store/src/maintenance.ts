@@ -3,10 +3,11 @@ import * as Clock from "effect/Clock";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import { BLOB_PREFIX, sweepBlobs } from "./blobs.ts";
+import { sweepBlobs } from "./blobs.ts";
 import { inBucket } from "./bucket.ts";
 import { all, batch, first, run, type Statement } from "./database.ts";
 import { purgeDeletedItems } from "./deletion.ts";
+import { BLOBS, isOwners } from "./files.ts";
 import {
   applyRevocations,
   compareRecords,
@@ -16,9 +17,10 @@ import {
   PENDING_WITHDRAWALS,
   retryPendingJournal,
 } from "./journal.ts";
-import { now } from "./state.ts";
+import { now, OWNER } from "./state.ts";
 import {
   CLEANUP_RUN,
+  GUEST_CLEANUP_RUN,
   isLatestCleanup,
   REBUILD_RUN,
   readState,
@@ -188,10 +190,17 @@ const compareWithJournal = Effect.fn("compareWithJournal")(function* (unwritten:
 
 const FORGET_CONFLICTS = "UPDATE items SET has_conflict = 0 WHERE has_conflict = 1";
 
-/** Drafts leave no journal records. Without any item, files can only belong to lost ones. */
+/**
+ * Drafts leave no journal records. Without any item, files can only belong to lost ones. What guests
+ * have says nothing about that.
+ */
 const isDatabaseBlank = Effect.gen(function* () {
-  if (yield* first("SELECT 1 FROM items UNION ALL SELECT 1 FROM blobs LIMIT 1")) return false;
-  const { objects } = yield* inBucket((bucket) => bucket.list({ prefix: BLOB_PREFIX, limit: 1 }));
+  const known = yield* first(
+    `SELECT 1 FROM items WHERE workspace_id = ${OWNER}
+     UNION ALL SELECT 1 FROM blobs WHERE ${isOwners("r2_key")} LIMIT 1`,
+  );
+  if (known) return false;
+  const { objects } = yield* inBucket((bucket) => bucket.list({ prefix: BLOBS, limit: 1 }));
   return objects.length > 0;
 });
 
@@ -225,7 +234,12 @@ export const startRebuild = Effect.gen(function* () {
   const rebuild = crypto.randomUUID();
   yield* batch([
     setState(REBUILD_RUN, rebuild),
-    ["DELETE FROM system_state WHERE key IN (?1, ?2)", CLEANUP_RUN, REBUILT_AT],
+    [
+      "DELETE FROM system_state WHERE key IN (?1, ?2, ?3)",
+      CLEANUP_RUN,
+      GUEST_CLEANUP_RUN,
+      REBUILT_AT,
+    ],
     [FORGET_CONFLICTS],
   ]);
   return rebuild;

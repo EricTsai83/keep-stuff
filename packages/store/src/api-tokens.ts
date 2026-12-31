@@ -3,6 +3,7 @@ import {
   type CreatedToken,
   type CreateTokenInput,
   createApiToken,
+  Forbidden,
   InvalidInput,
   NotFound,
   type Scope,
@@ -15,6 +16,7 @@ import * as Effect from "effect/Effect";
 import { all, first, run } from "./database.ts";
 import { isRevocationJournaled, journalRevocation, tryJournal } from "./journal.ts";
 import { type Actor, now } from "./state.ts";
+import { CurrentTerms } from "./terms.ts";
 
 const LAST_USED_PRECISION_MS = 60 * 60 * 1000;
 
@@ -31,11 +33,18 @@ export const createToken = Effect.fn("createToken")(function* (
   const createdAt = yield* now;
   const summary = { id: crypto.randomUUID(), name, scopes, createdAt, lastUsedAt: null };
   const hash = yield* sha256Hex(token);
+  const { tokens: most, isTrial, holder } = yield* CurrentTerms;
   let added = 0;
   while (added === 0) {
     const others = yield* listTokens(actor);
     if (others.some((other) => tokenNameKey(other.name) === key)) {
       return yield* new InvalidInput({ message: TOKEN_NAME_TAKEN });
+    }
+    // In a trial, those that were revoked count as well.
+    const used = isTrial ? yield* countTokens(actor) : others.length;
+    if (most !== null && used >= most) {
+      const message = `${holder} has at most ${most} tokens`;
+      return yield* new Forbidden({ message, details: { limit: "tokens" } });
     }
     added = yield* run(
       `INSERT INTO api_tokens (id, workspace_id, name, token_hash, scopes, created_at)
@@ -43,7 +52,9 @@ export const createToken = Effect.fn("createToken")(function* (
        WHERE NOT EXISTS (
          SELECT 1 FROM api_tokens
          WHERE workspace_id = ?2 AND revoked_at IS NULL
-           AND id NOT IN (SELECT value FROM json_each(?7)))`,
+           AND id NOT IN (SELECT value FROM json_each(?7)))
+         AND (?8 IS NULL OR (SELECT COUNT(*) FROM api_tokens
+                              WHERE workspace_id = ?2 ${isTrial ? "" : "AND revoked_at IS NULL"}) < ?8)`,
       summary.id,
       actor.workspaceId,
       name,
@@ -51,10 +62,20 @@ export const createToken = Effect.fn("createToken")(function* (
       JSON.stringify(scopes),
       createdAt,
       JSON.stringify(others.map(({ id }) => id)),
+      most,
     );
   }
   return { token, summary } satisfies CreatedToken;
 });
+
+const countTokens = (actor: Actor) =>
+  Effect.map(
+    first<{ count: number }>(
+      "SELECT COUNT(*) AS count FROM api_tokens WHERE workspace_id = ?1",
+      actor.workspaceId,
+    ),
+    (row) => row?.count ?? 0,
+  );
 
 export const listTokens = Effect.fn("listTokens")(function* (actor: Actor) {
   const rows = yield* all<{

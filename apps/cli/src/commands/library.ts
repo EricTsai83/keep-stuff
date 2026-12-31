@@ -107,7 +107,7 @@ export const publishCommand = Effect.fn("publish")(function* (
   const headline = `Published ${id} v${result.version} at ${localTime(result.publishedAt)}`;
   const text = result.shareUrl
     ? `${headline}\nShare link:    ${result.shareUrl}\nFixed version: ${result.versionUrl}`
-    : `${headline}\nOnly you can see it. Share it here: ${result.manageUrl}`;
+    : `${headline}\nOnly you can see it. Open it here: ${result.manageUrl}`;
   yield* printResult(options.json, result, text);
 });
 

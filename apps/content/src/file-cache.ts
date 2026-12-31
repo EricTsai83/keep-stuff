@@ -20,8 +20,9 @@ export const openFile = Effect.fnUntraced(function* (
   context: ExecutionContext,
   file: PublicFile,
   range: Range | null,
+  isCached = true,
 ) {
-  const isCacheable = !range && file.size > 0 && file.size <= LARGEST_CACHED_BYTES;
+  const isCacheable = isCached && !range && file.size > 0 && file.size <= LARGEST_CACHED_BYTES;
   const cache = isCacheable ? yield* openCache : null;
   const cached = cache && (yield* orNull(() => cache.match(cacheKey(file))));
   if (cached?.body) return cached.body;

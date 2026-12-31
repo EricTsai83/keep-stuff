@@ -1,6 +1,7 @@
 import {
   DraftConflict,
   type ExpectedSharing,
+  Forbidden,
   fingerprint,
   type PublishInput,
   Unavailable,
@@ -10,7 +11,7 @@ import {
 import * as Effect from "effect/Effect";
 import { all, batch, first } from "./database.ts";
 import { getDraftContent, insertItem } from "./drafts.ts";
-import { assertFilesReady, fileRows, filesParameter } from "./files.ts";
+import { assertFilesReady, fileRows, filesParameter, usable } from "./files.ts";
 import { getVersion } from "./items.ts";
 import { journalVersion, tryJournal } from "./journal.ts";
 import {
@@ -23,8 +24,10 @@ import {
   LATEST_TAGS,
   now,
   overtaken,
+  requireRoom,
   tagsOfItem,
 } from "./state.ts";
+import { CurrentTerms } from "./terms.ts";
 
 export type PublishedVersion = { version: number; publishedAt: string; journalPending: boolean };
 
@@ -98,6 +101,11 @@ const tryPublish = Effect.fn("publishContent")(function* (
   }: PublishOptions = {},
 ) {
   const version = expectedVersion + 1;
+  const terms = yield* CurrentTerms;
+  if (terms.versions !== null && version > terms.versions) {
+    const message = `A page of ${terms.holder.toLowerCase()} has at most ${terms.versions} versions`;
+    return yield* new Forbidden({ message, details: { limit: "versions" } });
+  }
   const kept = keepsTags ? yield* findTags(itemId) : null;
   const withTags = (tags: string): VersionContent => ({ ...submitted, tags: JSON.parse(tags) });
   const content = kept === null ? submitted : withTags(kept);
@@ -114,7 +122,7 @@ const tryPublish = Effect.fn("publishContent")(function* (
         keepsTags &&
         earlier.fingerprint === (yield* fingerprint(withTags(earlier.tags))));
     if (isRetry) {
-      const journalPending = earlier.journaled_at === null;
+      const journalPending = earlier.journaled_at === null && terms.guest === null;
       const original: PublishedVersion = {
         version,
         publishedAt: earlier.published_at,
@@ -140,6 +148,7 @@ const tryPublish = Effect.fn("publishContent")(function* (
       const message = "The tags were changed at the same time. Try again";
       return yield* new Unavailable({ message });
     }
+    if (!item) yield* requireRoom(actor);
     yield* assertFilesReady(content.files);
     return null;
   });
@@ -149,9 +158,10 @@ const tryPublish = Effect.fn("publishContent")(function* (
   // The CLI brings an old version back by publishing it, often with the tags of today.
   const bringsBack = isRestored ?? (yield* repeatsEarlier(itemId, version, withTags));
 
+  const own = usable(terms, "?4");
   const publishedAt = yield* now;
   const retried = yield* batch([
-    insertItem(actor, itemId, publishedAt),
+    insertItem(actor, itemId, publishedAt, terms.pages),
     // An UPDATE that matches nothing would not stop the batch. This subquery is NULL when the
     // expectations no longer hold, which fails NOT NULL and rolls back every statement.
     [
@@ -181,10 +191,11 @@ const tryPublish = Effect.fn("publishContent")(function* (
     ],
     [
       `INSERT INTO version_files (item_id, version, kind, path, sha256, media_type)
-       SELECT ?1, ?2, kind, path, sha256, media_type FROM (${fileRows("?3")})`,
+       SELECT ?1, ?2, kind, path, sha256, media_type FROM (${fileRows("?3", own)})`,
       itemId,
       version,
       filesParameter(content.files),
+      ...own.values,
     ],
     [
       "UPDATE items SET latest_version = ?2, updated_at = ?3 WHERE id = ?1",

@@ -57,7 +57,7 @@ import {
   titleOf,
   VISIBILITY,
 } from "../library.ts";
-import { refresh, useMaintenance } from "../queries.ts";
+import { refresh, useGuest, useMaintenance } from "../queries.ts";
 import { day, exact, inline, moment } from "../time.ts";
 import { History } from "./item-history.tsx";
 import {
@@ -142,6 +142,7 @@ export function ItemPanel({
     setTimeout(() => (bar.current?.querySelector<HTMLElement>("button") ?? bar.current)?.focus());
   };
   const frozen = useMaintenance();
+  const isGuest = !!useGuest();
   const pane = useRef<HTMLElement>(null);
   const [focused, watching] = useFocused(pane);
   // What somebody else publishes or saves may take away the button that had the focus.
@@ -371,7 +372,7 @@ export function ItemPanel({
 
   const askDelete = () =>
     setQuestion({
-      ...deleteQuestion(item),
+      ...deleteQuestion(item, isGuest),
       about: item,
       rest,
       refresh,
@@ -650,50 +651,58 @@ export function ItemPanel({
         <div className="grid gap-x-10 gap-y-7 border-t pt-6 @2xl:grid-cols-2">
           <section className="min-w-0">
             <h3 className="mb-2.5 font-medium">Who can view</h3>
-            <Select
-              value={visibility}
-              onValueChange={(next) => next && share(next as Visibility)}
-              disabled={latestVersion === 0}
-            >
-              <SelectTrigger aria-label="Who can view" className="w-full">
-                <SelectValue>
-                  {(value: Visibility) => {
-                    const { icon: Icon, name } = VISIBILITY[value];
-                    return (
-                      <>
-                        <Icon className="text-muted-foreground" />
-                        {name}
-                      </>
-                    );
-                  }}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent alignItemWithTrigger={false} className="min-w-72">
-                {Object.entries(VISIBILITY).map(([value, { icon: Icon, name, note }]) => (
-                  <SelectItem
-                    key={value}
-                    value={value}
-                    disabled={value !== "private" && (frozen || !isComplete)}
-                    className="py-1.5"
-                  >
-                    <span className="flex gap-2">
-                      <Icon className="mt-0.5 text-muted-foreground" />
-                      <span className="flex flex-col">
-                        {name}
-                        <span className="text-[0.8125rem] text-muted-foreground">{note}</span>
-                      </span>
-                    </span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <p className="mt-2 text-[0.8125rem] text-muted-foreground">
-              {frozen
-                ? "During maintenance you can only stop sharing. Opening, restoring and deleting wait too."
-                : latestVersion > 0
-                  ? `${VISIBILITY[visibility].note}${shared ? " The main link always shows the latest version." : ""}`
-                  : "You can share it once it is published. Ask your agent to publish this draft."}
-            </p>
+            {isGuest ? (
+              <p className="text-muted-foreground">
+                Only you. Sharing is for the owner of this site.
+              </p>
+            ) : (
+              <>
+                <Select
+                  value={visibility}
+                  onValueChange={(next) => next && share(next as Visibility)}
+                  disabled={latestVersion === 0}
+                >
+                  <SelectTrigger aria-label="Who can view" className="w-full">
+                    <SelectValue>
+                      {(value: Visibility) => {
+                        const { icon: Icon, name } = VISIBILITY[value];
+                        return (
+                          <>
+                            <Icon className="text-muted-foreground" />
+                            {name}
+                          </>
+                        );
+                      }}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent alignItemWithTrigger={false} className="min-w-72">
+                    {Object.entries(VISIBILITY).map(([value, { icon: Icon, name, note }]) => (
+                      <SelectItem
+                        key={value}
+                        value={value}
+                        disabled={value !== "private" && (frozen || !isComplete)}
+                        className="py-1.5"
+                      >
+                        <span className="flex gap-2">
+                          <Icon className="mt-0.5 text-muted-foreground" />
+                          <span className="flex flex-col">
+                            {name}
+                            <span className="text-[0.8125rem] text-muted-foreground">{note}</span>
+                          </span>
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="mt-2 text-[0.8125rem] text-muted-foreground">
+                  {frozen
+                    ? "During maintenance you can only stop sharing. Opening, restoring and deleting wait too."
+                    : latestVersion > 0
+                      ? `${VISIBILITY[visibility].note}${shared ? " The main link always shows the latest version." : ""}`
+                      : "You can share it once it is published. Ask your agent to publish this draft."}
+                </p>
+              </>
+            )}
           </section>
           {/* Also while newer ones are on their way, so that nothing moves. */}
           <section className="min-w-0">

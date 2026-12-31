@@ -3,10 +3,11 @@ import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
-import { all, run, type Statement } from "./database.ts";
+import { all, batch, type Statement } from "./database.ts";
 import { journalDeletion, recordOf, removeItemJournal, tryJournal } from "./journal.ts";
-import { type Actor, getItemState, now } from "./state.ts";
+import { type Actor, getItemState, now, OWNER } from "./state.ts";
 import { cleanupBatch, confirmCleanup, startCleanup } from "./system-state.ts";
+import { CurrentTerms } from "./terms.ts";
 
 /** Private copies are kept this long after deletion, for manual rescue only. */
 export const RETENTION_DAYS = 30;
@@ -19,18 +20,24 @@ export const deleteItem = Effect.fn("deleteItem")(function* (
   { expectedVersion, expectedDraftRevision }: DeleteItemInput,
 ) {
   const deletedAt = yield* now;
-  const changes = yield* run(
-    `UPDATE items SET deleted_at = ?3, deleted_by = ?4
-     WHERE id = ?1 AND workspace_id = ?2 AND deleted_at IS NULL
-       AND latest_version = ?5 AND draft_revision = ?6`,
-    itemId,
-    actor.workspaceId,
-    deletedAt,
-    actor.name,
-    expectedVersion,
-    expectedDraftRevision,
-  );
-  if (changes === 0) {
+  const { guest } = yield* CurrentTerms;
+  const [deleted] = yield* batch([
+    [
+      `UPDATE items SET deleted_at = ?3, deleted_by = ?4
+       WHERE id = ?1 AND workspace_id = ?2 AND deleted_at IS NULL
+         AND latest_version = ?5 AND draft_revision = ?6
+       RETURNING id`,
+      itemId,
+      actor.workspaceId,
+      deletedAt,
+      actor.name,
+      expectedVersion,
+      expectedDraftRevision,
+    ],
+    // The item itself stays, so that its ID is not used again.
+    ...(guest === null ? [] : eraseDeleted(actor, itemId)),
+  ]);
+  if (!deleted?.length) {
     const item = yield* getItemState(actor, itemId);
     return yield* new VersionConflict({
       message: "The item changed. Review it before deleting",
@@ -72,7 +79,8 @@ export const purgeDeletedItems = Effect.fn("purgeDeletedItems")(function* (
   const cutoff = new Date(time - RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const expired = yield* all<{ id: string }>(
     `SELECT id FROM items
-     WHERE deleted_at < ?1 AND purged_at IS NULL AND tombstoned_at IS NOT NULL
+     WHERE workspace_id = ${OWNER} AND deleted_at < ?1 AND purged_at IS NULL
+       AND tombstoned_at IS NOT NULL
      ORDER BY deleted_at LIMIT ?2`,
     cutoff,
     PURGE_BATCH,
@@ -94,13 +102,37 @@ export const purgeDeletedItems = Effect.fn("purgeDeletedItems")(function* (
   return { purged: expired.length - failed, failed };
 });
 
+const CONTENT = ["draft_files", "drafts", "version_files", "versions"];
+
+/**
+ * What happens to an item of a guest right after it was deleted. Nothing if it was not, or if it is
+ * not theirs. The files that only this item used go with the next clean-up.
+ */
+const eraseDeleted = (actor: Actor, itemId: string) => {
+  const isDeleted = `EXISTS (SELECT 1 FROM items
+    WHERE id = ?1 AND workspace_id = ?2 AND deleted_at IS NOT NULL)`;
+  const uses = (item: string) =>
+    ["version_files", "draft_files"]
+      .map(
+        (table) => `SELECT f.sha256 FROM ${table} f JOIN items i ON i.id = f.item_id
+          WHERE i.workspace_id = ?2 AND i.id ${item}`,
+      )
+      .join(" UNION ");
+  return [
+    `DELETE FROM guest_files WHERE workspace_id = ?2 AND ${isDeleted}
+       AND sha256 IN (${uses("= ?1")}) AND sha256 NOT IN (${uses("<> ?1")})`,
+    ...CONTENT.map((table) => `DELETE FROM ${table} WHERE item_id = ?1 AND ${isDeleted}`),
+  ].map((sql): Statement => [sql, itemId, actor.workspaceId]);
+};
+
+const eraseContent = (itemId: string) =>
+  CONTENT.map((table): Statement => [`DELETE FROM ${table} WHERE item_id = ?1`, itemId]);
+
 const purgeItem = Effect.fn("purgeItem")(function* (itemId: string, cleanup: string) {
   // R2 first: if this stops halfway, the row still says there is something left to purge.
   yield* removeItemJournal(itemId, cleanup);
   yield* cleanupBatch(cleanup, [
-    ...["draft_files", "drafts", "version_files", "versions"].map(
-      (table): Statement => [`DELETE FROM ${table} WHERE item_id = ?1`, itemId],
-    ),
+    ...eraseContent(itemId),
     [
       `UPDATE items SET purged_at = ?2, tags = NULL, tags_version = NULL, tags_changed_at = NULL,
                         tags_journaled_at = NULL WHERE id = ?1`,

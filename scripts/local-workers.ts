@@ -29,20 +29,15 @@ export function prepareWorkers(...states: string[]): void {
     if (!existsSync(secrets)) copyFileSync(`${secrets}.example`, secrets);
   }
   for (const state of states) {
-    run(
-      "api",
-      "wrangler",
-      "d1",
-      "migrations",
-      "apply",
-      "DB",
-      "--local",
-      "--env",
-      "",
-      "--persist-to",
-      state,
-    );
+    run("api", "wrangler", "d1", "migrations", "apply", "DB", ...localPlace(state));
   }
+}
+
+const localPlace = (state: string) => ["--local", "--env", "", "--persist-to", state];
+
+/** Writes into the local database. Only before a Worker opens it, as they would lock each other out. */
+export function fillDatabase(state: string, sql: string): void {
+  run("api", "wrangler", "d1", "execute", "DB", ...localPlace(state), "--command", sql);
 }
 
 export const buildWebsite = () => run("web", "vite", "build");

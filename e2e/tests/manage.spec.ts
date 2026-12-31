@@ -2387,8 +2387,16 @@ test("the way back from Google leads to a button that works", async ({ page }) =
 test("nobody gets in without signing in", async ({ request }) => {
   // The local sign-in works for localhost only, so this address stands for a stranger.
   const stranger = SITE_ORIGIN.replace("localhost", "127.0.0.1");
-  for (const path of ["/dashboard", "/settings", "/admin/api/items", "/api/v1/items"]) {
+  for (const path of ["/admin/api/items", "/api/v1/items"]) {
     expect((await request.get(stranger + path)).status(), path).toBe(401);
+  }
+  for (const [path, instead] of [
+    ["/dashboard", "/sign-in?to=%2Fdashboard"],
+    ["/settings", "/sign-in?to=%2Fsettings"],
+  ]) {
+    const response = await request.get(stranger + path, { maxRedirects: 0 });
+    expect(response.status(), path).toBe(302);
+    expect(response.headers().location).toBe(instead);
   }
 });
 

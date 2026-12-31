@@ -1,24 +1,32 @@
-import { InvalidInput, NotFound, Unavailable } from "@keepstuff/core";
+import { InvalidInput, NotFound, type TrialNotice, toHex, Unavailable } from "@keepstuff/core";
+import {
+  admitToTrial,
+  findAccounts,
+  getPersonKey,
+  getTrialState,
+  type Store,
+  startTrial,
+  storeLayer,
+} from "@keepstuff/store";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
-import { type Bindings, isOwner } from "../context.ts";
+import { type Bindings, hasGoogle, inMaintenance, isOwner } from "../context.ts";
+import { addressOf, canHaveTrials, guestLimit } from "../trials.ts";
 import { SIGN_IN_PAGE, SIGN_IN_PATH } from "./paths.ts";
 import { requireSameOrigin } from "./same-origin.ts";
 
 const START = `POST ${SIGN_IN_PATH}/google`;
 const CALLBACK = `GET ${SIGN_IN_PATH}/callback/google`;
 const SIGN_OUT = `POST ${SIGN_IN_PATH}/sign-out`;
+/** Whether the page for signing in should offer a trial. Anyone may ask. */
+const TRIAL_NOTICE = `GET ${SIGN_IN_PATH}/trial`;
 
 const BODY_LIMIT = ByteSize.bytes(10_000);
 const LONGEST_PATH = 600;
 
-/** Optional. `pnpm run google` sets all three, and without them there is no such way in. */
-export const hasGoogle = (env: Bindings) =>
-  !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.SIGN_IN_SECRET);
-
 /** Loaded when somebody needs it. The CLI and readers never do, and it is larger than the rest. */
-const load = Effect.fn("loadSignIn")(function* (env: Bindings) {
+const load = Effect.fn("loadSignIn")(function* (request: Request, env: Bindings) {
   const { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, SIGN_IN_SECRET } = env;
   if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET || !SIGN_IN_SECRET) return null;
   const { signInWith } = yield* Effect.promise(() => import("./better-auth.ts"));
@@ -29,23 +37,76 @@ const load = Effect.fn("loadSignIn")(function* (env: Bindings) {
     secret: SIGN_IN_SECRET,
     clientId: GOOGLE_CLIENT_ID,
     clientSecret: GOOGLE_CLIENT_SECRET,
-    admits: (email) => isOwner(email, env),
+    ...admissionsOf(request, env),
   });
 });
 
-/** The address of whoever signed in with Google in this browser, or null. */
+const NOT_ALLOWED = "not_allowed";
+const UNAVAILABLE = "unavailable";
+
+/** Who may sign in: the owner, guests, and whoever may start a trial. */
+function admissionsOf(request: Request, env: Bindings) {
+  // Nobody starts anything while the installation is closed.
+  const limit = inMaintenance(env) ? null : guestLimit(env);
+  const run = <A, E>(effect: Effect.Effect<A, E, Store>) =>
+    Effect.runPromise(Effect.provide(effect, storeLayer(env)));
+  const personOf = async (googleId: string) => recognize(googleId, await run(getPersonKey()));
+  return {
+    refuses: async (email: string, googleId: string) => {
+      if (isOwner(email, env)) return null;
+      if (!limit) return NOT_ALLOWED;
+      // Only here is it known that this is not the owner.
+      const limited = await run(Effect.result(limit(addressOf(request))));
+      if (limited._tag === "Failure") return UNAVAILABLE;
+      const admission = await run(admitToTrial(await personOf(googleId)));
+      if (admission === "open" || admission === "running") return null;
+      // Most likely the owner with the wrong account, because nobody else is asked to sign in.
+      return admission === "closed" ? NOT_ALLOWED : `trial_${admission}`;
+    },
+    begins: async (userId: string) => {
+      // The owner signs in as before where nobody can try anything.
+      if (!limit) return null;
+      const accounts = await run(findAccounts(userId));
+      const [account] = accounts;
+      if (!account) return NOT_ALLOWED;
+      if (isOwner(account.email, env)) return null;
+      const person = await personOf(account.accountId);
+      const { guest, admission } = await run(startTrial(person, userId));
+      return guest ? null : `trial_${admission}`;
+    },
+  };
+}
+
+/** Recognizes somebody without saying who they are. Only this installation can make it. */
+async function recognize(googleId: string, secret: string): Promise<string> {
+  const encoder = new TextEncoder();
+  const algorithm = { name: "HMAC", hash: "SHA-256" };
+  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), algorithm, false, [
+    "sign",
+  ]);
+  const text = encoder.encode(`keepstuff trial of google ${googleId}`);
+  return toHex(await crypto.subtle.sign("HMAC", key, text));
+}
+
+const trialNotice = Effect.fn("trialNotice")(function* (env: Bindings) {
+  const isPossible = canHaveTrials(env) && !inMaintenance(env);
+  const notice: TrialNotice = { state: isPossible ? yield* getTrialState() : "closed" };
+  return Response.json(notice);
+});
+
+/** Whoever signed in with Google in this browser, or null. */
 export const googleUser = Effect.fn("googleUser")(function* (request: Request, env: Bindings) {
   // Most requests of an installation without it, or from someone new, end here.
   if (!hasGoogle(env) || !request.headers.get("Cookie")?.includes("keepstuff.session_token=")) {
     return null;
   }
-  const signIn = yield* load(env);
+  const signIn = yield* load(request, env);
   const session = yield* Effect.tryPromise({
     try: async () => signIn?.api.getSession({ headers: request.headers }),
     // Signing in again would not help.
     catch: () => new Unavailable({ message: "The sign-in could not be checked. Try again" }),
   });
-  return session?.user.email ?? null;
+  return session ? { id: session.user.id, email: session.user.email } : null;
 });
 
 /**
@@ -54,14 +115,15 @@ export const googleUser = Effect.fn("googleUser")(function* (request: Request, e
  */
 export const visitSignIn = Effect.fn("visitSignIn")(function* (request: Request, env: Bindings) {
   const visit = `${request.method} ${new URL(request.url).pathname}`;
-  const signIn = [START, CALLBACK, SIGN_OUT].includes(visit) ? yield* load(env) : null;
+  if (visit === TRIAL_NOTICE) return yield* Effect.provide(trialNotice(env), storeLayer(env));
+  const signIn = [START, CALLBACK, SIGN_OUT].includes(visit) ? yield* load(request, env) : null;
   if (!signIn) return yield* new NotFound({ message: "This endpoint does not exist" });
 
   if (visit === CALLBACK) {
     // Somebody is looking at this, so a failure needs a page as well.
     const failed = new Response(null, {
       status: 302,
-      headers: { Location: `${SIGN_IN_PAGE}?error=unavailable` },
+      headers: { Location: `${SIGN_IN_PAGE}?error=${UNAVAILABLE}` },
     });
     return yield* ask(() => signIn.handler(request)).pipe(
       Effect.catch(() => Effect.succeed(failed)),
