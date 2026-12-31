@@ -2663,13 +2663,13 @@ test.describe("on a phone", () => {
     await find(page, word);
     await expect(page.locator(`[data-item="${id}"]`)).toBeVisible();
     // It is there already, but behind the list.
-    await expect(page.locator("[data-part=preview] iframe")).toBeAttached();
-    await page.waitForLoadState("networkidle");
+    const frame = page.locator("[data-part=preview] iframe").contentFrame();
+    const heading = frame.getByRole("heading", { includeHidden: true });
+    await expect(heading).toHaveText(`${word} 舊的`);
     await cli.publish(id, await writePage(`${word} 新的`), 1);
     await later(page);
     await expect(page.locator(`[data-item="${id}"]`)).toContainText("v2");
-    const frame = page.locator("[data-part=preview] iframe").contentFrame();
-    await expect(frame.getByRole("heading", { includeHidden: true })).toHaveText(`${word} 新的`);
+    await expect(heading).toHaveText(`${word} 新的`);
     const renewed = page.waitForResponse(PREVIEWS);
     await later(page);
     await renewed;
@@ -2692,7 +2692,6 @@ test.describe("on a phone", () => {
     const row = page.locator(`[data-item="${id}"]`);
     const frame = page.locator("[data-part=preview] iframe");
     await expect(frame.contentFrame().getByLabel("Notes")).toBeAttached();
-    await page.waitForLoadState("networkidle");
     let answer = () => {};
     const slow = new Promise<void>((resolve) => {
       answer = resolve;
