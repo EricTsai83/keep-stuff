@@ -72,7 +72,7 @@ KeepStuff 也接受 [Cloudflare Access](https://developers.cloudflare.com/cloudf
    | `/explore/*`    | 公開清單                 |
    | `/_keepstuff/*` | 上面兩種頁面的樣式與程式 |
 
-   想讓陌生人看到 KeepStuff 的介紹頁時，再加上 `/welcome`。
+   想讓陌生人也看到首頁時，再加上 `/`，**後面不可加 `*`**，否則整個網站都不再經過 Access。加上後用無痕視窗確認：首頁打得開，`/dashboard` 仍要求登入。公開後 Access 不再檢查首頁的身分，所以你自己開啟首頁時可能不會自動轉到後台，按 Sign in 即可。
 
 4. 把團隊網域 `https://<team>.cloudflareaccess.com` 與應用程式的 AUD tag，填入 `apps/api/wrangler.jsonc` 的 `ACCESS_TEAM_DOMAIN` 與 `ACCESS_AUD`，再部署。
 
@@ -118,7 +118,7 @@ pnpm --filter @keepstuff/web release
 
 **部署後檢查：**
 
-- [ ] 用無痕視窗開啟 `https://ks.ericts.com` 會看到介紹頁，從 Sign in 登入後看得到作品清單
+- [ ] 用無痕視窗開啟 `https://ks.ericts.com` 會看到首頁，從 Sign in 登入後到 `/dashboard`，看得到作品清單。之後再開啟首頁會直接轉到 `/dashboard`，從 Settings 登出後又看到首頁
 - [ ] 還沒登入時，`https://ks.ericts.com/settings` 會先要求登入
 - [ ] 用無痕視窗開啟 `https://ks.ericts.com/explore/`，不需登入，樣式正常
 - [ ] `https://ks.ericts.com/api/v1/items` 回傳 JSON 的 `UNAUTHORIZED`，而不是登入頁

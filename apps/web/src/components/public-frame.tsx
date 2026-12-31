@@ -1,7 +1,7 @@
 import { cn } from "cn";
 import type { ReactNode } from "react";
 import { useSyncExternalStore } from "react";
-import { WELCOME } from "../addresses.ts";
+import { DASHBOARD, HOME } from "../addresses.ts";
 import { Logo, ThemeButton } from "./brand.tsx";
 import { ButtonAnchor } from "./button-link.tsx";
 
@@ -17,17 +17,15 @@ function isOwnerBrowser() {
   }
 }
 
-/** Not the first page, which sends whoever is not signed in any more to the welcome page. */
-export const MANAGE = "/manage";
-
-type ManageProps = {
+type OwnerLinkProps = {
   to: string;
+  children: ReactNode;
   /** For everybody else. */
   otherwise?: ReactNode;
 };
 
 /** For the owner, who else would have no way back from a page for readers. */
-export function ManageLink({ to, otherwise = null }: ManageProps) {
+export function OwnerLink({ to, children, otherwise = null }: OwnerLinkProps) {
   const isOwner = useSyncExternalStore(
     () => () => {},
     isOwnerBrowser,
@@ -36,20 +34,20 @@ export function ManageLink({ to, otherwise = null }: ManageProps) {
   if (!isOwner) return otherwise;
   return (
     <ButtonAnchor variant="ghost" href={to} className="text-muted-foreground">
-      Manage
+      {children}
     </ButtonAnchor>
   );
 }
 
 export const AboutLink = () => (
-  <ButtonAnchor variant="ghost" href={WELCOME} className="text-muted-foreground">
+  <ButtonAnchor variant="ghost" href={HOME} className="text-muted-foreground">
     About
   </ButtonAnchor>
 );
 
 type FrameProps = {
   children: ReactNode;
-  /** Where else to go from this page. */
+  /** Where else to go from this page, for everybody but the owner. */
   links?: ReactNode;
   className?: string;
 };
@@ -59,11 +57,12 @@ export function PublicFrame({ children, links, className }: FrameProps) {
   return (
     <div className={cn("mx-auto flex min-h-dvh max-w-6xl flex-col", className)}>
       <header className="flex min-h-16 flex-wrap items-center justify-end gap-2 px-5 py-3 two:px-8 two:py-0">
-        <a href={WELCOME} className="mr-auto">
+        <a href={HOME} className="mr-auto">
           <Logo />
         </a>
-        {links}
-        <ManageLink to={MANAGE} />
+        <OwnerLink to={DASHBOARD} otherwise={links}>
+          Dashboard
+        </OwnerLink>
         <ThemeButton />
       </header>
       {children}

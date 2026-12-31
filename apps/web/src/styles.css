@@ -334,13 +334,13 @@
   transition: none !important;
 }
 
-/* The welcome page is dark for everyone. This is for what lies around it: scrollbars, and the ground
+/* The home page is dark for everyone. This is for what lies around it: scrollbars, and the ground
  * that shows when somebody pulls the page beyond its end. */
 :root:has([data-always-dark]) {
   color-scheme: dark;
 }
 
-/* Pages on a wall that leans back, behind the first words of the welcome page. Its measures are those
+/* Pages on a wall that leans back, behind the first words of the home page. Its measures are those
  * of a window 1440 or 390 pixels wide, and grow and shrink with it. */
 .wall {
   --unit: max(0.7px, 100vw / 1440);

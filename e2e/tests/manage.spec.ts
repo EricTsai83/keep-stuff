@@ -39,7 +39,7 @@ test("the author previews, shares, restores and deletes an item", async ({
   await cli.publish(id, await writePage(`${title} 二`), 1);
   await cli.run("save", await writePage(`${title} 草稿`), "--id", id, "--expected-revision", "0");
 
-  await page.goto("/");
+  await page.goto("/dashboard");
   await find(page, word);
   await expect(rows(page)).toContainText("Private");
   await expect(rows(page)).toContainText("Draft");
@@ -217,7 +217,7 @@ for (const place of ["the list", "the panel", "full size", "the share link"])
     const isListed = place === "the list";
     await page.clock.install();
     if (isListed) {
-      await page.goto("/");
+      await page.goto("/dashboard");
       await find(page, word);
     } else if (place === "the share link") await page.goto(shareUrl);
     else await page.goto(`/artifact/${id}${place === "full size" ? "/read" : ""}`);
@@ -583,7 +583,7 @@ test("the picture of a draft that was replaced shows the new one", async ({
   const listed = page
     .waitForRequest("**/_keepstuff/replaced.js")
     .then(() => page.waitForResponse("**/admin/api/items?*"));
-  await page.goto("/");
+  await page.goto("/dashboard");
   await find(page, word);
   // The page in the picture says so, and the list is asked for again.
   await listed;
@@ -980,7 +980,7 @@ test("a drawing keeps its page open, whatever happens to the list", async ({
     '<canvas style="background:#888"></canvas><output>0</output><script>document.querySelector("canvas").onpointerdown = (event) => { event.preventDefault(); document.querySelector("output").textContent++ }; document.querySelector("canvas").onmousedown = (event) => event.preventDefault()</script>';
   await cli.create(await writePage(`${word} 甲`));
   const { id } = await cli.create(await writePage(`${word} 乙`, drawing));
-  await page.goto("/");
+  await page.goto("/dashboard");
   const search = page.getByRole("searchbox", { name: "Search your library" });
   await search.fill(word);
   await expect(rows(page)).toHaveCount(2);
@@ -1349,7 +1349,7 @@ test("words that only the draft has find the item", async ({ page, cli, word, wr
     ...["save", await writePage("草稿"), "--id", id, "--title", `改名 ${word}`],
     ...["--expected-revision", "0"],
   );
-  await page.goto("/");
+  await page.goto("/dashboard");
   await find(page, word);
   await expect(rows(page)).toContainText("已發布");
   await expect(rows(page)).toContainText(`In the draft: 改名 ${word}`);
@@ -1497,7 +1497,7 @@ test("tags that another window has changed can be looked for as soon as they are
   const [old, fresh] = [`舊 ${word}`, `新 ${word}`];
   const { id } = await cli.create(await writePage(`一 ${word}`), "--tag", old);
   await cli.create(await writePage(`二 ${word}`));
-  await page.goto("/");
+  await page.goto("/dashboard");
   await find(page, word, 2);
   await rows(page)
     .filter({ hasText: `二 ${word}` })
@@ -1743,7 +1743,7 @@ test("an answer from before the tags were saved does not bring the old ones back
     await save.isOpen;
     await route.continue();
   });
-  await page.goto("/");
+  await page.goto("/dashboard");
   await find(page, word, 2);
   await open("一");
   await panel(page).getByRole("button", { name: "Edit tags" }).click();
@@ -1787,7 +1787,7 @@ for (const kind of ["page", "draft"])
       if (isFirst) await late.isOpen;
       await route.fulfill({ response });
     });
-    await page.goto("/");
+    await page.goto("/dashboard");
     await find(page, word, 2);
     await open("甲");
     const tags = panel(page).getByLabel("Tags", { exact: true });
@@ -1834,7 +1834,7 @@ test("tags lead through the library, from the list and from an item", async ({
   const first = await cli.create(await writePage(`一 ${word}`), "--tag", both, "--tag", one);
   await cli.create(await writePage(`二 ${word}`), "--tag", both);
   await cli.create(await writePage(`三 ${word}`));
-  await page.goto("/");
+  await page.goto("/dashboard");
   const items = page.locator("[data-item]");
   const search = page.getByLabel("Search your library");
   await search.fill(word);
@@ -1921,7 +1921,7 @@ test("tags lead through the library, from the list and from an item", async ({
   await own.click();
   await expect(items).toHaveCount(2);
   await expect(items.first()).toBeVisible();
-  await expect(page).toHaveURL("/");
+  await expect(page).toHaveURL("/dashboard");
 });
 
 test("on a phone, back leads from a tag to its item, and to the search before that", async ({
@@ -1934,7 +1934,7 @@ test("on a phone, back leads from a tag to its item, and to the search before th
   await cli.create(await writePage(`一 ${word}`), "--tag", tag);
   await cli.create(await writePage(`二 ${word}`), "--tag", tag);
   await page.setViewportSize({ width: 375, height: 700 });
-  await page.goto("/");
+  await page.goto("/dashboard");
   await find(page, `一 ${word}`);
   await rows(page).click();
   const own = panel(page).getByRole("button", { name: tag });
@@ -1959,7 +1959,7 @@ test("a page that takes the focus later does not interrupt typing", async ({
   const greedy =
     '<input value="abc" id="field"><label for="field">x</label><a href="#field">x</a><script>const field = document.querySelector("input"); for (const [ms, take] of [[650, () => field.focus()], [1200, () => field.select()], [1600, () => document.querySelector("label").click()], [2100, () => document.querySelector("a").click()], [2500, () => field.select()]]) setTimeout(take, ms)</script>';
   const { id } = await cli.create(await writePage("搶焦點", greedy));
-  await page.goto("/");
+  await page.goto("/dashboard");
   const search = page.getByRole("searchbox", { name: "Search your library" });
   await expect(page.locator(`[data-item="${id}"]`)).toBeVisible();
   await page.locator(`[data-item="${id}"]`).click();
@@ -1983,7 +1983,7 @@ test("a thumbnail is the page itself, and never takes the focus", async ({
   const greedy =
     '<input autofocus><script>for (const ms of [0, 300]) setTimeout(() => document.querySelector("input").focus(), ms)</script>';
   for (const name of ["甲", "乙"]) await cli.create(await writePage(`${name} ${word}`, greedy));
-  await page.goto("/");
+  await page.goto("/dashboard");
   const search = page.getByRole("searchbox", { name: "Search your library" });
   // The second time it has the focus already, and only the caret moves.
   await search.click();
@@ -2025,7 +2025,7 @@ test("a thumbnail fills its sheet in both views, and does not load again in betw
   const once =
     "<output></output><script>document.querySelector('output').append(Math.random())</script>";
   await cli.create(await writePage(word, once));
-  await page.goto("/");
+  await page.goto("/dashboard");
   await find(page, word, 1);
   const frame = rows(page).locator("iframe");
   const loaded = frame.contentFrame().locator("output");
@@ -2063,7 +2063,7 @@ test("on a phone the chosen tag stays in sight, and its list starts at the top",
     );
   await cli.create(await writePage(`五 ${word}`), "--tag", rare);
   await page.setViewportSize({ width: 375, height: 500 });
-  await page.goto("/");
+  await page.goto("/dashboard");
   await find(page, word, 5);
   const tags = page.getByRole("group", { name: "Tags", exact: true });
   const chip = (name: string) => tags.getByRole("button", { name });
@@ -2119,7 +2119,7 @@ test("the keyboard keeps its place when tags or their menu go", async ({
     await cli.create(await writePage(`${name} ${word}`), "--tag", often);
   await cli.create(await writePage(`三 ${word}`), "--tag", rare);
   await page.setViewportSize({ width: 800, height: 700 });
-  await page.goto("/");
+  await page.goto("/dashboard");
   await find(page, word, 3);
   const tags = page.getByRole("group", { name: "Tags", exact: true });
   const chip = (name: string) => tags.getByRole("button", { name });
@@ -2161,7 +2161,7 @@ test("a server that does not answer is never taken for an empty library", async 
   const { id } = await cli.create(await writePage("還在"));
   const api = /\/admin\/api\/items/;
   await page.route(api, (route) => route.abort());
-  await page.goto("/");
+  await page.goto("/dashboard");
   await expect(page.getByText("KeepStuff can’t be reached")).toBeVisible();
   await page.unroute(api);
   await page.getByRole("button", { name: "Try again" }).click();
@@ -2329,7 +2329,7 @@ test("a token is shown once and stops working when it is revoked", async ({ page
 });
 
 test("the library needs no file that the page does not name from the start", async ({ page }) => {
-  const response = await page.goto("/");
+  const response = await page.goto("/dashboard");
   const start = await response?.text();
   await expect(page.locator("[data-item]").or(page.getByRole("heading")).first()).toBeVisible();
   const scripts = await page.evaluate(() =>
@@ -2352,7 +2352,7 @@ test("the marks of a search leave the title as it is", async ({ page, cli, word,
   // The first mark is "2", and nothing is between the marks around the twelfth piece.
   const title = `2-2-2-2-2-22 ${word}`;
   await cli.create(await writePage(title));
-  await page.goto("/");
+  await page.goto("/dashboard");
   await find(page, word);
   // Where it is cut off, the row says it again below.
   const marked = rows(page).getByTitle(title, { exact: true });
@@ -2387,7 +2387,7 @@ test("the way back from Google leads to a button that works", async ({ page }) =
 test("nobody gets in without signing in", async ({ request }) => {
   // The local sign-in works for localhost only, so this address stands for a stranger.
   const stranger = SITE_ORIGIN.replace("localhost", "127.0.0.1");
-  for (const path of ["/", "/settings", "/admin/api/items", "/api/v1/items"]) {
+  for (const path of ["/dashboard", "/settings", "/admin/api/items", "/api/v1/items"]) {
     expect((await request.get(stranger + path)).status(), path).toBe(401);
   }
 });
@@ -2403,7 +2403,7 @@ test.describe("on a phone", () => {
   }) => {
     const { id } = await cli.create(await writePage(`${word} 舊的`));
     await page.clock.install();
-    await page.goto("/");
+    await page.goto("/dashboard");
     await find(page, word);
     await expect(page.locator(`[data-item="${id}"]`)).toBeVisible();
     // It is there already, but behind the list.
@@ -2431,7 +2431,7 @@ test.describe("on a phone", () => {
   }) => {
     const { id } = await cli.create(await writePage(word, '<input aria-label="Notes">'));
     await page.clock.install();
-    await page.goto("/");
+    await page.goto("/dashboard");
     await find(page, word);
     const row = page.locator(`[data-item="${id}"]`);
     const frame = page.locator("[data-part=preview] iframe");
@@ -2466,7 +2466,7 @@ test.describe("on a phone", () => {
     const links = '<a href="#end">Down</a><p id="end">End</p>';
     const { id } = await cli.create(await writePage(word, links));
     const row = page.locator(`[data-item="${id}"]`);
-    await page.goto("/");
+    await page.goto("/dashboard");
     await find(page, word);
     for (let round = 0; round < 2; round++) {
       await row.click();
@@ -2474,7 +2474,7 @@ test.describe("on a phone", () => {
       await page.waitForTimeout(200);
       await panel(page).getByRole("button", { name: "Library" }).click();
       await expect(row).toBeVisible();
-      await expect(page).toHaveURL(`${SITE_ORIGIN}/`);
+      await expect(page).toHaveURL(`${SITE_ORIGIN}/dashboard`);
     }
     // And the next step back still closes what is on top.
     await row.click();
@@ -2485,7 +2485,7 @@ test.describe("on a phone", () => {
     await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}`);
     await page.goBack();
     await expect(row).toBeVisible();
-    await expect(page).toHaveURL(`${SITE_ORIGIN}/`);
+    await expect(page).toHaveURL(`${SITE_ORIGIN}/dashboard`);
   });
 
   for (const [what, breakIt] of [
@@ -2516,7 +2516,7 @@ test.describe("on a phone", () => {
       await page.reload();
       await button.click();
       await expect(page.locator(`[data-item="${id}"]`)).toBeVisible();
-      await expect(page).toHaveURL(`${SITE_ORIGIN}/`);
+      await expect(page).toHaveURL(`${SITE_ORIGIN}/dashboard`);
     });
 
   test("looking at an older version does not get in the way back to the list", async ({
@@ -2527,7 +2527,7 @@ test.describe("on a phone", () => {
   }) => {
     const { id } = await cli.create(await writePage(`${word} 一`));
     await cli.publish(id, await writePage(`${word} 二`), 1);
-    await page.goto("/");
+    await page.goto("/dashboard");
     await find(page, word);
     const steps = await page.evaluate(() => history.length);
     await page.locator(`[data-item="${id}"]`).click();
@@ -2535,7 +2535,7 @@ test.describe("on a phone", () => {
     await older.getByRole("button").first().click();
     await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}?version=1`);
     await panel(page).getByRole("button", { name: "Library" }).click();
-    await expect(page).toHaveURL(`${SITE_ORIGIN}/`);
+    await expect(page).toHaveURL(`${SITE_ORIGIN}/dashboard`);
     // It went back, and the list is not there twice.
     await page.goForward();
     await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}?version=1`);
@@ -2551,7 +2551,7 @@ test.describe("on a phone", () => {
       '<a href="#link">x</a><output>0</output><script>let count = 0; setInterval(() => { document.querySelector("output").textContent = ++count; if (count % 2) document.querySelector("a").click(); else history.pushState(null, "", "#" + count) }, 300)</script>';
     const { id: other } = await cli.create(await writePage("自己會動", restless));
     const { id } = await cli.create(await writePage("看這一頁"));
-    await page.goto("/");
+    await page.goto("/dashboard");
     const picture = page.locator(`[data-item="${other}"] iframe`).contentFrame().locator("output");
     const moves = async (output = picture) => Number(await output.innerText());
     await expect(picture).not.toHaveText("0"); // It loads only while it can be seen.
@@ -2560,7 +2560,7 @@ test.describe("on a phone", () => {
     const before = await moves();
     await expect.poll(() => moves()).toBeGreaterThan(before + 2);
     await page.evaluate(() => history.back());
-    await expect(page).toHaveURL(`${SITE_ORIGIN}/`);
+    await expect(page).toHaveURL(`${SITE_ORIGIN}/dashboard`);
 
     // Nor does it in the preview, as long as nobody has pressed anything in there.
     await page.locator(`[data-item="${other}"]`).click();
@@ -2568,6 +2568,6 @@ test.describe("on a phone", () => {
     const work = panel(page).frameLocator("iframe").locator("output");
     await expect.poll(() => moves(work)).toBeGreaterThan(3);
     await page.evaluate(() => history.back());
-    await expect(page).toHaveURL(`${SITE_ORIGIN}/`);
+    await expect(page).toHaveURL(`${SITE_ORIGIN}/dashboard`);
   });
 });

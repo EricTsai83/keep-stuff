@@ -8,12 +8,12 @@ import {
 } from "@keepstuff/core";
 import { FileX } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { WELCOME } from "../addresses.ts";
+import { HOME } from "../addresses.ts";
 import { ButtonAnchor } from "../components/button-link.tsx";
 import { CopyButton } from "../components/copy-button.tsx";
 import { Message } from "../components/message.tsx";
 import { PageBar } from "../components/page-bar.tsx";
-import { ManageLink } from "../components/public-frame.tsx";
+import { OwnerLink } from "../components/public-frame.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { inAttribute } from "../html.ts";
 import { newsOf } from "../library.ts";
@@ -103,8 +103,8 @@ export function Share({ page }: { page: SharedPage }) {
   if (!latest) {
     return (
       <Room>
-        <PageBar title={title} home={WELCOME} version={null} at={null} beside={more} news={null}>
-          <ManageLink to={managePath(id)} />
+        <PageBar title={title} home={HOME} version={null} at={null} beside={more} news={null}>
+          <OwnerLink to={managePath(id)}>Manage</OwnerLink>
         </PageBar>
         <main role="status" className="grid flex-1 place-items-center">
           <Message
@@ -132,7 +132,7 @@ export function Share({ page }: { page: SharedPage }) {
     <Room>
       <PageBar
         title={title}
-        home={WELCOME}
+        home={HOME}
         version={
           <a
             href={url}
@@ -150,7 +150,7 @@ export function Share({ page }: { page: SharedPage }) {
         news={news || null}
       >
         <CopyButton text={shareUrl} label="Copy link" className="noscript:hidden" />
-        <ManageLink to={managePath(id)} />
+        <OwnerLink to={managePath(id)}>Manage</OwnerLink>
       </PageBar>
       <main className="contents">
         {shown === first ? <FirstWork {...first} /> : <Work key={url} title={title} url={url} />}

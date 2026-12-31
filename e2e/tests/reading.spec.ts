@@ -98,12 +98,12 @@ test("the management UI cannot be embedded", async ({ page, embed }) => {
   page.on("request", (request) => {
     if (request.url().startsWith(`${SITE_ORIGIN}/admin/api/`)) started++;
   });
-  await page.goto(SITE_ORIGIN);
+  await page.goto("/dashboard");
   await expect.poll(() => started).toBeGreaterThan(0);
   await page.goto("about:blank");
 
   started = 0;
-  await embed(`${SITE_ORIGIN}/`);
+  await embed(`${SITE_ORIGIN}/dashboard`);
   await expect(page.getByRole("heading", { name: "部落格" })).toBeVisible();
   await page.waitForTimeout(1000);
   expect(started).toBe(0);
@@ -146,7 +146,7 @@ test("only public items appear in the public list, and search finds them", async
   await expect(cards.filter({ hasText: word })).toHaveCount(1);
 });
 
-test("the welcome page is dark for everyone, and leads the owner to the library", async ({
+test("the home page is dark for everyone, and leads the owner to the dashboard", async ({
   page,
   cli,
   word,
@@ -160,7 +160,7 @@ test("the welcome page is dark for everyone, and leads the owner to the library"
   });
   await page.goto(shareUrl);
   await page.getByRole("link", { name: "KeepStuff" }).click();
-  await expect(page).toHaveURL("/welcome");
+  await expect(page).toHaveURL("/");
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
   const ground = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   for (const colorScheme of ["light", "dark"] as const) {
@@ -188,13 +188,18 @@ test("the welcome page is dark for everyone, and leads the owner to the library"
   }
   expect(refused).toEqual([]);
 
-  // This browser is now known to be the owner's.
-  await page.goto("/");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await expect(page).toHaveURL("/dashboard");
   await expect(page.getByRole("link", { name: "Library" })).toBeVisible();
-  await page.goto("/welcome");
-  await expect(page.getByRole("link", { name: "Sign in" })).toHaveCount(0);
-  await page.getByRole("link", { name: "Manage" }).click();
-  await expect(page).toHaveURL("/");
+  await page.goto("/explore/");
+  await expect(page.getByRole("link", { name: "About" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Dashboard" }).click();
+  await expect(page).toHaveURL("/dashboard");
+
+  // The local sign-in needs no cookie. With one, as after a real sign-in, the home page is skipped.
+  await page.context().addCookies([{ name: "session", value: "any", url: SITE_ORIGIN }]);
+  await page.goto("/");
+  await expect(page).toHaveURL("/dashboard");
   await expect(page.getByRole("link", { name: "Library" })).toBeVisible();
 });
 

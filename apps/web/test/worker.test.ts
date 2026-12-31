@@ -35,7 +35,13 @@ const policyOf = async (path: string) => {
 };
 
 it("shows the owner's pages only to whom the API Worker lets in", async () => {
-  for (const path of ["/", "/settings", "/artifact/lesson", "/artifact/lesson/read", "/items/x"]) {
+  for (const path of [
+    "/dashboard",
+    "/settings",
+    "/artifact/lesson",
+    "/artifact/lesson/read",
+    "/items/x",
+  ]) {
     const refused = await get(path, "stranger");
     expect(refused.status, path).toBe(401);
     // Its own answer, so nothing of the page is in it.
@@ -66,22 +72,27 @@ it("leads to the page for signing in, and from there back, where there is one", 
   expect(refused.status).toBe(302);
   expect(refused.headers.get("Location")).toBe("/sign-in?to=%2Fartifact%2Flesson%3Fversion%3D2");
   expect(refused.headers.get("Cache-Control")).toBe("no-store");
-  // Whoever only typed the name of the site may not know what it is. The library's own address, which
-  // the way back from public pages uses, still leads to signing in.
-  expect((await visit("/", "session=over")).headers.get("Location")).toBe("/welcome");
-  expect((await visit("/?q=css", "session=over")).headers.get("Location")).toBe(
-    "/sign-in?to=%2F%3Fq%3Dcss",
+  expect((await visit("/dashboard", "session=over")).headers.get("Location")).toBe(
+    "/sign-in?to=%2Fdashboard",
   );
-  expect((await visit("/manage", "session=over")).headers.get("Location")).toBe(
-    "/sign-in?to=%2Fmanage",
-  );
-  expect((await visit("/manage", "session=owner")).status).toBe(200);
   const outage = await visit("/settings", "session=unknown");
   expect(outage.status).toBe(503);
   await outage.text();
   const allowed = await visit("/settings", "session=owner");
   expect(allowed.status).toBe(200);
   await allowed.text();
+
+  // The home page is for everybody else, and also there if nobody can say who it is.
+  const home = await visit("/", "session=owner");
+  expect(home.status).toBe(302);
+  expect(home.headers.get("Location")).toBe("/dashboard");
+  expect(home.headers.get("Cache-Control")).toBe("no-store");
+  for (const cookie of ["session=over", "session=unknown"]) {
+    const shown = await visit("/", cookie);
+    expect(shown.status, cookie).toBe(200);
+    expect(await shown.text()).toContain("Put up a wall of your own.");
+  }
+  expect((await get("/", "owner")).headers.get("Location")).toBe("/dashboard");
 
   const page = await visit("/sign-in?to=%2Fsettings", "");
   expect(page.status).toBe(200);
@@ -134,7 +145,7 @@ it("sends its files as safely as its pages", async () => {
 });
 
 it("runs only the scripts that it has written into the page itself", async () => {
-  const [one, other] = await Promise.all([policyOf("/"), policyOf("/")]);
+  const [one, other] = await Promise.all([policyOf("/dashboard"), policyOf("/dashboard")]);
   const nonceOf = (policy: string) => /'nonce-([^']+)'/.exec(policy)?.[1];
   expect(nonceOf(one.policy)).toBeTruthy();
   expect(nonceOf(one.policy)).not.toBe(nonceOf(other.policy));
@@ -168,15 +179,16 @@ it("lists what is public before any script runs, and never as markup", async () 
 });
 
 it("says what KeepStuff is to anyone, whatever the content Worker says", async () => {
-  const response = await get("/welcome", undefined, "GET", closed);
+  const response = await get("/", undefined, "GET", closed);
   expect(response.status).toBe(200);
+  expect(response.headers.get("Cache-Control")).toBe("no-cache");
   const page = await response.text();
   expect(page).toContain("Every tutorial, diagram and prototype your agent makes");
   expect(page).toContain("Put up a wall of your own.");
   // What the owner makes public does not change it.
   expect(page).not.toContain("https://pages.example");
   expect(page).not.toContain(" style=");
-  expect(page).toContain('<link rel="canonical" href="https://site.example/welcome"');
+  expect(page).toContain('<link rel="canonical" href="https://site.example/"');
   const shown = /<img [^>]*src="(\/[^"]+\.webp)"/.exec(page)?.[1];
   const preview = /property="og:image" content="https:\/\/site\.example(\/[^"]+\.png)"/.exec(
     page,
@@ -188,6 +200,18 @@ it("says what KeepStuff is to anyone, whatever the content Worker says", async (
     const file = await server.fetch(String(path));
     expect(file.headers.get("Content-Type")).toBe(type);
     await file.arrayBuffer();
+  }
+});
+
+it("still knows the addresses that the home page and the dashboard had before", async () => {
+  for (const [before, now] of [
+    ["/welcome", "/"],
+    ["/manage", "/dashboard"],
+  ] as const) {
+    const { status, headers } = await get(before);
+    // Not for good, or a browser would go in circles if the previous website had to come back.
+    expect(status, before).toBe(307);
+    expect(headers.get("Location"), before).toBe(now);
   }
 });
 

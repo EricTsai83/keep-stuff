@@ -95,7 +95,7 @@ CLI、API Worker 與內容 Worker 都以 [Effect](https://effect.website) 撰寫
 
 | 主機名稱                   | 內容                                                          |
 | -------------------------- | ------------------------------------------------------------- |
-| `ks.ericts.com`            | KeepStuff 自己的頁面：介紹頁、管理介面、API、共同連結外框、公開清單 |
+| `ks.ericts.com`            | KeepStuff 自己的頁面：首頁、管理介面、API、共同連結外框、公開清單 |
 | `ksusercontent.ericts.com` | 作者做的 HTML：固定版、作者預覽。讀者通常只在 iframe 裡載入它 |
 
 **作者做的檔案在 `ks.ericts.com` 上一律是 404，用 `http://` 開啟也一樣。** 內容 Worker 只認得這兩個完整的來源，其他位址都是 404。`http://` 的頁面與 API 一律轉到 `https://`，`ks` 另外回傳 HSTS。`/_keepstuff/` 的樣式與程式由 Cloudflare 直接送出，不經過 Worker，因此不轉址。共同連結外框和管理介面同源，因此外框只能執行 KeepStuff 自己的程式，見 9.2 節。作品的隔離來自沙箱與獨立主機名稱，日後開放其他人發布時，再把作品移到分開註冊的網域。三個 Worker 都關閉 [`workers.dev`](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/) 與[預覽網址](https://developers.cloudflare.com/workers/versions-and-deployments/version-urls/)，避免有人繞過正式網域的登入與設定。
@@ -264,16 +264,17 @@ journal/revocations/{token}.json   # 已撤銷 token 的識別碼，不含 token
 | 作品、版本或檔案不存在、尚未分享、停止分享或已刪除 | 相同的 404 頁面，不透露原因。作者預覽的網址例外，見 5.4         |
 | D1 或 R2 暫時失效                                  | 503 加 `Retry-After`，不可誤報為 404，也不可略過權限與刪除檢查 |
 
-### 5.6 介紹頁
+### 5.6 首頁與後台
 
-沒登入的人開啟 `ks.ericts.com`，會轉到 `/welcome`：KeepStuff 是什麼、怎麼用、怎麼自己架。擁有者登入後，同一個網址仍是作品清單。
+`ks.ericts.com` 是首頁，說明 KeepStuff 是什麼、怎麼用、怎麼自己架。後台從 `/dashboard` 開始，打開就是作品清單。已登入的擁有者開啟首頁會直接轉到後台，登出後才看得到首頁。
 
-- 介紹頁是獨立的網址，因為公開頁面和管理介面使用不同的安全標頭與載入方式。
-- 最上面是一面作品牆，圖片固定放在 `apps/web/src/wall`，不會隨公開作品改變。整頁不讀取任何資料，其他服務停擺時照常顯示。
-- 介紹頁一律是深色，不跟隨讀者選的主題，所以沒有切換主題的按鈕。
+- 兩者是不同的網址，因為公開頁面和管理介面使用不同的安全標頭與載入方式。
+- 最上面是一面作品牆，圖片固定放在 `apps/web/src/wall`，不會隨公開作品改變。整頁不讀取任何資料。只有帶著 Cookie 或 Access 身分的請求才會先問 API 是不是擁有者，API 停擺時照常顯示首頁。
+- 首頁一律是深色，不跟隨讀者選的主題，所以沒有切換主題的按鈕。
 - 共同連結與公開清單左上角的標誌都通往這裡。
-- 公開頁面的 Manage 連到 `/manage`，再轉到作品清單。如果直接連到首頁，登入過期的擁有者會被帶回介紹頁。
-- 貼在聊天或社群時的預覽圖是 `packages/theme` 的 `preview.png`，介紹頁與公開清單共用。作品頁只有自己的標題與摘要。
+- 首頁的 Sign in 連到 `/dashboard`，登入後回到那裡。在登入過管理介面的瀏覽器裡，公開清單的 About 會換成 Dashboard。
+- 舊的 `/welcome` 與 `/manage` 分別轉到首頁與 `/dashboard`。轉址不是永久的，否則退回舊版網站時，瀏覽器會在兩個網址之間打轉。
+- 貼在聊天或社群時的預覽圖是 `packages/theme` 的 `preview.png`，首頁與公開清單共用。作品頁只有自己的標題與摘要。
 
 ## 6. CLI 與 API
 

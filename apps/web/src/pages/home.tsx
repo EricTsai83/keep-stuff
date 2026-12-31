@@ -1,9 +1,8 @@
 import type { ReactNode } from "react";
-import { WELCOME } from "../addresses.ts";
+import { DASHBOARD, HOME } from "../addresses.ts";
 import { Logo } from "../components/brand.tsx";
 import { ButtonAnchor } from "../components/button-link.tsx";
 import { CopyButton } from "../components/copy-button.tsx";
-import { MANAGE, ManageLink } from "../components/public-frame.tsx";
 import contrast from "../wall/contrast.webp";
 import grid from "../wall/grid.webp";
 import kana from "../wall/kana.webp";
@@ -31,13 +30,13 @@ const MARGIN = "mx-auto w-full max-w-[100rem] px-5 two:px-10 lg:px-14";
 const LARGE = "h-12 rounded-[0.625rem] px-5 text-base";
 
 /** Always dark, whatever the reader chose for the rest. See .wall in styles.css. */
-export function Welcome() {
+export function Home() {
   return (
     <div data-theme="dark" data-always-dark className="bg-background text-foreground">
       <div className="relative isolate flex min-h-[min(100svh,50rem)] flex-col overflow-clip two:min-h-[clamp(40rem,100svh,60rem)]">
         <Wall />
         <header className={`${MARGIN} flex min-h-18 flex-wrap items-center gap-1 py-3 two:gap-2`}>
-          <a href={WELCOME} className="mr-auto">
+          <a href={HOME} className="mr-auto">
             <Logo />
           </a>
           <Quiet href="/explore/" className="max-two:hidden">
@@ -46,7 +45,7 @@ export function Welcome() {
           <Quiet href={REPOSITORY} className="max-two:hidden">
             GitHub
           </Quiet>
-          <ManageLink to={MANAGE} otherwise={<Quiet href="/sign-in">Sign in</Quiet>} />
+          <Quiet href={DASHBOARD}>Sign in</Quiet>
         </header>
         <div className={`${MARGIN} mt-auto pt-[19rem] pb-9 two:pt-10 two:pb-16`}>
           <h1 className="text-[min(14.5vw,3.625rem)] leading-[0.95] font-semibold tracking-[-0.055em] max-w-[6.1em] two:text-[clamp(4rem,7.2vw,7.5rem)]">
