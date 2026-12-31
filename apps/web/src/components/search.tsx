@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { Search, X } from "lucide-react";
-import { Fragment, type RefObject, useEffect } from "react";
+import { Fragment, type RefObject, useEffect, useEffectEvent } from "react";
 import {
   InputGroup,
   InputGroupAddon,
@@ -35,6 +35,12 @@ type SearchProps = {
 };
 
 export function SearchField({ input, label, value, onChange, onLeave, className }: SearchProps) {
+  // The server sent the field already, and React does not report what was typed before it started.
+  const catchUp = useEffectEvent(() => {
+    const typed = input.current?.value ?? value;
+    if (typed !== value) onChange(typed);
+  });
+  useEffect(() => catchUp(), []);
   useEffect(() => {
     const focus = (event: KeyboardEvent) => {
       if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;

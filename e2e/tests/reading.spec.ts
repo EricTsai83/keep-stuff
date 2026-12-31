@@ -146,6 +146,32 @@ test("only public items appear in the public list, and search finds them", async
   await expect(cards.filter({ hasText: word })).toHaveCount(1);
 });
 
+test("the public list finds what was typed before the page had started", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const { id } = await cli.create(await writePage(`公開 ${word}`));
+  await cli.share(id, "public");
+  let start = () => {};
+  const typed = new Promise<void>((resolve) => {
+    start = resolve;
+  });
+  await page.route("**/_keepstuff/assets/*.js", async (route) => {
+    await typed;
+    await route.continue();
+  });
+  await page.goto(`${SITE_ORIGIN}/explore/`, { waitUntil: "commit" });
+  const search = page.getByLabel("Search the public list");
+  await search.fill(`${word} missing`);
+  await expect(page.getByRole("listitem").filter({ hasText: word })).toHaveCount(1);
+  start();
+  await expect(page.getByRole("listitem")).toHaveCount(0);
+  await expect(search).toHaveValue(`${word} missing`);
+  await expect(page).toHaveURL(/\?q=/);
+});
+
 test("a page is laid out the same next to others as on its own", async ({ page, cli, folder }) => {
   const pages = {
     "index.html":
