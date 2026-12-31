@@ -102,6 +102,31 @@ test("a public page leads on to others, and one that only has a link does not", 
   await expect(more).toBeVisible();
 });
 
+test("an offer keeps the focus, also from before the page had started", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  const { id } = await cli.create(await writePage("一"));
+  const { shareUrl } = await cli.share(id, "public");
+  let arrive = () => {};
+  const slow = new Promise<void>((resolve) => {
+    arrive = resolve;
+  });
+  await page.route("**/_keepstuff/assets/*.js", async (route) => {
+    await slow;
+    await route.continue();
+  });
+  await page.clock.install();
+  await page.goto(shareUrl, { waitUntil: "commit" });
+  await page.getByRole("link", { name: "More pages" }).focus();
+  arrive();
+  await expect(page.getByRole("button", { name: "Copy link" })).toBeEnabled();
+  await cli.publish(id, await writePage("二"), 1);
+  await nextCheck(page);
+  await expect(update(page)).toBeFocused();
+});
+
 test("the part that the address names is there from the start, and nothing typed gets lost", async ({
   page,
   cli,

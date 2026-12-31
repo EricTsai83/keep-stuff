@@ -1,4 +1,4 @@
-import { type FocusEvent, type RefObject, useCallback, useMemo, useRef } from "react";
+import { type FocusEvent, type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
 
 /**
  * What has the focus in a box, also right after it was removed: the browser then only says that
@@ -6,6 +6,11 @@ import { type FocusEvent, type RefObject, useCallback, useMemo, useRef } from "r
  */
 export function useFocused(box: RefObject<HTMLElement | null>) {
   const last = useRef<HTMLElement>(null);
+  // The server sent the page already, and React does not say what got the focus before it started.
+  useEffect(() => {
+    const now = document.activeElement;
+    if (now instanceof HTMLElement && box.current?.contains(now)) last.current = now;
+  }, [box]);
   const focused = useCallback(() => {
     const element = last.current;
     // Asked once is enough, as the focus is then given to something else.
