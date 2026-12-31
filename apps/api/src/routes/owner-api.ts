@@ -1,6 +1,5 @@
 import {
   type CreatePreviewInput,
-  DraftConflict,
   Forbidden,
   NotFound,
   OwnerApi,
@@ -14,13 +13,12 @@ import {
   createToken,
   deleteItem,
   eraseTrials,
-  getDraft,
   getItem,
   getSystemStatus,
-  getVersion,
   listTokens,
   rebuildStep,
   renameTag,
+  requirePreview,
   restoreVersion,
   revokeToken,
   setTags,
@@ -180,15 +178,7 @@ const createPreview = Effect.fn("createPreview")(function* (
   target: typeof CreatePreviewInput.Type,
 ) {
   const actor = yield* CurrentActor;
-  if (target.type === "version") {
-    yield* getVersion(actor, itemId, target.number);
-  } else {
-    const { revision } = yield* getDraft(actor, itemId);
-    if (revision !== target.number) {
-      const details = { currentRevision: revision };
-      return yield* new DraftConflict({ message: "The draft changed", details });
-    }
-  }
+  yield* requirePreview(actor, itemId, target);
   const { CONTENT_ORIGIN, PREVIEW_SIGNING_KEY } = yield* WorkerEnv;
   const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
   const guest = yield* CurrentGuest;

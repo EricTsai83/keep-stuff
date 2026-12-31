@@ -1,8 +1,10 @@
 import {
+  DraftConflict,
   type FileKind,
   hasWords,
   type ListItemsInput,
   NotFound,
+  type PreviewTarget,
   type VersionDetail,
   type Visibility,
 } from "@keepstuff/core";
@@ -203,6 +205,37 @@ export const getItem = Effect.fn("getItem")(function* (actor: Actor, itemId: str
   };
 });
 
+const OWN_VERSION = `FROM versions v JOIN items i ON i.id = v.item_id
+  WHERE v.item_id = ?1 AND v.version = ?2 AND i.workspace_id = ?3 AND i.deleted_at IS NULL`;
+
+/** Before signing an address, check the same target as a download without listing its files. */
+export const requirePreview = Effect.fn("requirePreview")(function* (
+  actor: Actor,
+  itemId: string,
+  target: PreviewTarget,
+) {
+  if (target.type === "version") {
+    const found = yield* first(`SELECT 1 ${OWN_VERSION}`, itemId, target.number, actor.workspaceId);
+    if (!found)
+      return yield* new NotFound({ message: `"${itemId}" has no version ${target.number}` });
+    return;
+  }
+  const draft = yield* first<{ revision: number }>(
+    `SELECT d.revision FROM drafts d JOIN items i ON i.id = d.item_id
+     WHERE i.id = ?1 AND i.workspace_id = ?2 AND d.workspace_id = ?2 AND i.deleted_at IS NULL`,
+    itemId,
+    actor.workspaceId,
+  );
+  if (!draft) {
+    yield* getItemState(actor, itemId); // Explain a deleted, foreign or unknown item as getDraft does.
+    return yield* new NotFound({ message: `"${itemId}" has no draft` });
+  }
+  if (draft.revision !== target.number) {
+    const details = { currentRevision: draft.revision };
+    return yield* new DraftConflict({ message: "The draft changed", details });
+  }
+});
+
 export const getVersion = Effect.fn("getVersion")(function* (
   actor: Actor,
   itemId: string,
@@ -213,8 +246,7 @@ export const getVersion = Effect.fn("getVersion")(function* (
     [
       `SELECT v.title, v.summary, v.tags, v.fingerprint, v.published_at, v.published_by,
               v.is_restored
-       FROM versions v JOIN items i ON i.id = v.item_id
-       WHERE v.item_id = ?1 AND v.version = ?2 AND i.workspace_id = ?3 AND i.deleted_at IS NULL`,
+       ${OWN_VERSION}`,
       itemId,
       version,
       actor.workspaceId,
