@@ -599,3 +599,26 @@ it("does not replace tags for a version that a rebuild could not bring back", as
   await rebuild();
   expect(await tagsOf()).toEqual(["mine"]);
 });
+
+it("is done with a draft whose page was published directly with other tags", async () => {
+  await publishTagged(0, "one", ["one"]);
+  await saveTagged(0, "one", ["draft"], true);
+  expect((await itemOf()).hasUnpublishedChanges).toBe(true);
+  await publishTagged(1, "one", ["mine"]);
+  expect(await itemOf()).toMatchObject({ hasUnpublishedChanges: false, tags: ["mine"] });
+});
+
+it("judges a record by its content if it is from before old versions were marked", async () => {
+  await publishTagged(0, "one", ["one"]);
+  await publishTagged(1, "two", ["two"]);
+  await saveTagged(0, "work", ["two"], false);
+  const restore = await takeSnapshot();
+  await publishTagged(2, "one", ["one"]);
+  const key = "journal/versions/a/00000003.json";
+  const record = await (await bucket.get(key))?.json<object>();
+  await bucket.put(key, JSON.stringify({ ...record, isRestored: undefined }));
+  await restore();
+  await rebuild();
+  expect((await getVersion(store, actor, "a", 3)).isRestored).toBe(true);
+  expect(await itemOf()).toMatchObject({ latestVersion: 3, hasUnpublishedChanges: true });
+});

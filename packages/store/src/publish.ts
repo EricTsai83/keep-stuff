@@ -102,8 +102,6 @@ const tryPublish = Effect.fn("publishContent")(function* (
   const withTags = (tags: string): VersionContent => ({ ...submitted, tags: JSON.parse(tags) });
   const content = kept === null ? submitted : withTags(kept);
   const contentFingerprint = yield* fingerprint(content);
-  // The CLI brings an old version back by publishing it, often with the tags of today.
-  const bringsBack = isRestored ?? (yield* repeatsEarlier(itemId, version, withTags));
 
   /** Succeeds with the earlier result of a retry, and fails when the publish cannot go ahead. */
   const checkState = Effect.gen(function* () {
@@ -148,6 +146,8 @@ const tryPublish = Effect.fn("publishContent")(function* (
 
   const earlierResult = yield* checkState;
   if (earlierResult) return earlierResult;
+  // The CLI brings an old version back by publishing it, often with the tags of today.
+  const bringsBack = isRestored ?? (yield* repeatsEarlier(itemId, version, withTags));
 
   const publishedAt = yield* now;
   const retried = yield* batch([
@@ -200,21 +200,31 @@ const tryPublish = Effect.fn("publishContent")(function* (
   return published;
 });
 
-/** Tells whether there is an earlier version that differs in nothing but its tags. */
+/**
+ * Tells whether there is an earlier version that differs in nothing but its tags. If that is so of
+ * the draft too, the page of the draft is what was published.
+ */
 const repeatsEarlier = Effect.fnUntraced(function* (
   itemId: string,
   version: number,
   withTags: (tags: string) => VersionContent,
 ) {
+  const isSame = (one: { tags: string; fingerprints: string }) =>
+    Effect.map(fingerprint(withTags(one.tags)), (own) =>
+      JSON.parse(one.fingerprints).includes(own),
+    );
+  const draft = yield* first<{ tags: string; fingerprints: string }>(
+    "SELECT tags, json_array(fingerprint) AS fingerprints FROM drafts WHERE item_id = ?1",
+    itemId,
+  );
+  if (draft && (yield* isSame(draft))) return false;
   const earlier = yield* all<{ tags: string; fingerprints: string }>(
     `SELECT tags, json_group_array(fingerprint) AS fingerprints FROM versions
      WHERE item_id = ?1 AND version < ?2 GROUP BY tags`,
     itemId,
     version,
   );
-  for (const { tags, fingerprints } of earlier) {
-    if (JSON.parse(fingerprints).includes(yield* fingerprint(withTags(tags)))) return true;
-  }
+  for (const one of earlier) if (yield* isSame(one)) return true;
   return false;
 });
 
