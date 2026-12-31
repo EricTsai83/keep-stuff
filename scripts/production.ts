@@ -8,8 +8,6 @@ import { setTimeout as sleep } from "node:timers/promises";
 const root = join(import.meta.dirname, "..");
 const PLACEHOLDERS = {
   "00000000-0000-0000-0000-000000000000": "the D1 database_id",
-  "example.cloudflareaccess.com": "the Access team domain",
-  '"ACCESS_AUD": ""': "the Access AUD tag",
 };
 
 /** In deployment order: the website asks the other two, so they have to know the answers first. */

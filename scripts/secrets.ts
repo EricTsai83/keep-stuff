@@ -6,7 +6,9 @@ import { type AppName, requireSettings, run } from "./production.ts";
 
 requireSettings();
 const prompt = createInterface({ input: process.stdin, output: process.stdout });
-const OWNER_EMAIL = (await prompt.question("Email you sign in with through Access: ")).trim();
+const OWNER_EMAIL = (
+  await prompt.question("Email of the Google account you sign in with: ")
+).trim();
 prompt.close();
 if (!/^\S+@\S+\.\S+$/.test(OWNER_EMAIL)) {
   console.error("That is not an email address");
