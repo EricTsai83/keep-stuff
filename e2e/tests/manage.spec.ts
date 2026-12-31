@@ -17,6 +17,12 @@ async function find(page: Page, word: string, count = 1) {
   await page.getByRole("searchbox", { name: "Search your library" }).fill(word);
   await expect(rows(page)).toHaveCount(count);
 }
+async function tabPastSharing(page: Page) {
+  await panel(page).getByRole("button", { name: "More actions" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(panel(page).getByRole("combobox", { name: "Who can view" })).toBeFocused();
+  await page.keyboard.press("Tab");
+}
 async function shareWith(page: Page, name: string) {
   await panel(page).getByRole("combobox", { name: "Who can view" }).click();
   const option = page.getByRole("option", { name });
@@ -46,8 +52,11 @@ test("the author previews, shares, restores and deletes an item", async ({
 
   // The preview works although nothing is shared yet.
   await expect(preview(page)).toContainText("二");
+  const visibility = panel(page).getByRole("combobox", { name: "Who can view" });
+  await expect(visibility).toBeInViewport({ ratio: 1 });
   await panel(page).getByRole("button", { name: "View draft" }).click();
   await expect(preview(page)).toContainText("草稿");
+  await expect(visibility).toHaveAccessibleDescription(/Only you can see the draft/);
   const versions = panel(page).getByRole("button", { name: /^v\d/ });
   await expect(versions).toHaveCount(2);
   for (const version of await versions.all()) await expect(version).toContainText(TIME);
@@ -55,7 +64,6 @@ test("the author previews, shares, restores and deletes an item", async ({
   await expect(preview(page)).toContainText("一");
 
   // Choosing an option asks first. Cancelling changes nothing.
-  const visibility = panel(page).getByRole("combobox", { name: "Who can view" });
   await shareWith(page, "Link only");
   await expect(question(page)).toContainText("v1");
   await answer(page, "Cancel");
@@ -793,8 +801,7 @@ test("what somebody types in the preview stays theirs", async ({ page, cli, word
   const field = panel(page).frameLocator("iframe").getByLabel("Notes");
   const picture = rows(page).filter({ hasText: word }).locator("iframe");
   await expect(picture.contentFrame().getByRole("heading")).toBeAttached();
-  await panel(page).getByRole("button", { name: "More actions" }).focus();
-  await page.keyboard.press("Tab");
+  await tabPastSharing(page);
   const text = "a sentence that takes a while to write";
   await page.keyboard.type(text, { delay: 60 });
   await expect(field).toHaveValue(text);
@@ -884,8 +891,7 @@ test("Tab leads out of a page that wants the focus back", async ({ page, cli, wr
   await page.goto(`/artifact/${id}`);
   const needed = panel(page).frameLocator("iframe").getByLabel("Needed");
   await expect(needed).toBeVisible();
-  await panel(page).getByRole("button", { name: "More actions" }).focus();
-  await page.keyboard.press("Tab");
+  await tabPastSharing(page);
   await page.keyboard.type("a");
   await expect(needed).toHaveValue("a");
   await page.keyboard.press("Tab");
@@ -941,8 +947,7 @@ test("a question that comes too late does not take away what somebody typed", as
   await page.goto(`/artifact/${id}`);
   const field = panel(page).frameLocator("iframe").getByLabel("Notes");
   await expect(field).toBeVisible();
-  await panel(page).getByRole("button", { name: "More actions" }).focus();
-  await page.keyboard.press("Tab");
+  await tabPastSharing(page);
   await page.keyboard.type("notes");
   await shareWith(page, "Link only");
   const next = await writePage("筆記二");
@@ -975,8 +980,7 @@ test("looking at the latest keeps what somebody typed, as long as the page is th
   await page.goto(`/artifact/${id}?version=1`);
   const field = panel(page).frameLocator("iframe").getByLabel("Notes");
   await expect(field).toBeVisible();
-  await panel(page).getByRole("button", { name: "More actions" }).focus();
-  await page.keyboard.press("Tab");
+  await tabPastSharing(page);
   await page.keyboard.type("notes");
   await page.getByRole("button", { name: "Use main link" }).click();
   await expect(page).not.toHaveURL(/version/);
@@ -1381,8 +1385,7 @@ test("nobody types into a preview that is not to be seen yet", async ({ page, cl
   await page.goto(`/artifact/${id}`, { waitUntil: "commit" });
   const name = panel(page).frameLocator("iframe").getByLabel("Name");
   await expect(name).toBeAttached();
-  await panel(page).getByRole("button", { name: "More actions" }).focus();
-  await page.keyboard.press("Tab");
+  await tabPastSharing(page);
   await expect(panel(page).getByRole("button", { name: "Add tags" })).toBeFocused();
   load();
   await expect(name).toBeVisible();
