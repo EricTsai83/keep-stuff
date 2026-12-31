@@ -55,6 +55,9 @@ keepstuff publish ./page \
 - Leave out `--id`. The CLI makes a random ID and returns it as `id`. Never make one up. Use the returned ID for every later command.
 - If a command that makes a new page fails with `UNAVAILABLE`, check with `list` whether the page was saved before you run it again. Otherwise there may be two.
 - The summary is how the page is found months later, so include the words the user would search for.
+- The user looks through their library by tag, so a tag is worth most when several pages share it. If the user names the tags, use exactly those. Otherwise give one to three. Prefer those that the library has, written exactly as they are there (`css`, not `CSS` or `css3`):
+  - Look at the `tags`, and the `draft.tags` if there are any, of the pages that the search above found. If those do not cover the subject, run `keepstuff list --json`, which returns the 50 pages changed last. Only these two fields and `nextCursor` matter, so filter the output if you can.
+  - Add a new one only for a subject that other pages will have too, and only if the library has no tag for it yet: run `keepstuff list --query "<tag>" --json`, and again with synonyms and in the other language. If `nextCursor` is not null, pass it as `--cursor` to see more. Use the language and style of the other tags, or the user's language if there are none.
 - `save` takes the same options. Save the same draft again with `--id <id> --expected-revision <n>`. Publish a saved draft with `publish --draft --id <id> --expected-version <n>`, using 0 if nothing is published yet.
 - If the page was built from source, add `--source ./src`. It is stored privately with the version. Never include secrets in it.
 
@@ -90,7 +93,15 @@ keepstuff get <id> --out ./edit --json    # Add --source if it was saved with so
 keepstuff publish ./edit --id <id> --expected-version 2 --json
 ```
 
-Use the `expectedVersion` (for `publish`) or `expectedRevision` (for `save`) that `get` returned. The title, summary and tags stay as they are unless you pass new ones.
+Use the `expectedVersion` (for `publish`) or `expectedRevision` (for `save`) that `get` returned.
+
+What happens to the title, summary and tags if you do not pass new ones:
+
+- `publish ./edit` keeps those of the latest version. If nothing is published yet, it does not take them from the draft, so pass them again.
+- `save` keeps those of the last saved draft, even if a newer version was published since. Without a draft it keeps those of the latest version.
+- `publish --draft` always uses those of the draft and ignores new ones. To change them, download it with `get --draft` and `save` it again first.
+
+`--tag` replaces all tags, so repeat those that should stay.
 
 To bring back an old version, download it with `get --version <n>` and publish it on top of the latest one.
 
