@@ -56,10 +56,13 @@ export const saveCommand = Effect.fn("save")(function* (
   const page = yield* readPublishablePage(input, options.source);
   const target = yield* findTarget(options.id, options.expectedRevision, "--expected-revision");
   const { id, item, expected: expectedRevision } = target;
-  const existing = item && item.draftRevision > 0 ? yield* api.getDraft(id) : item;
-  const content = yield* buildContent(page, options, existing);
+  const draft = item && item.draftRevision > 0 ? yield* api.getDraft(id) : null;
+  const content = yield* buildContent(page, options, draft ?? item);
   const baseVersion = item?.latestVersion ?? 0;
-  const save = api.saveDraft(id, { expectedRevision, baseVersion, content });
+  // Tags that were chosen for the draft before still count, until it is published.
+  const isChosen = item?.hasUnpublishedChanges && draft?.changesTags !== false;
+  const changesTags = options.tag !== undefined || (draft !== null && isChosen === true);
+  const save = api.saveDraft(id, { expectedRevision, baseVersion, content, changesTags });
   const result = yield* submit(page.files, save);
   const text = `Saved draft ${result.revision} of ${id}. Only you can see it.\n${result.manageUrl}`;
   yield* printResult(options.json, result, text);
@@ -93,7 +96,9 @@ export const publishCommand = Effect.fn("publish")(function* (
     const page = yield* readPublishablePage(path, options.source);
     const existing = item && item.latestVersion > 0 ? item : null;
     const content = yield* buildContent(page, options, existing);
-    const result = yield* submit(page.files, api.publish(id, { expectedVersion, content }));
+    const changesTags = options.tag !== undefined;
+    const publish = api.publish(id, { expectedVersion, content, changesTags });
+    const result = yield* submit(page.files, publish);
     return { result, files: content.files };
   });
   const { result, files } = yield* input ? publishPage(input) : publishDraft;
@@ -180,6 +185,13 @@ export const getCommand = Effect.fn("get")(function* (
     ? yield* api.getDraft(id)
     : yield* api.getVersion(id, options.version ?? item.latestVersion);
 
+  // The owner may have changed the tags since. Those are what the next version starts from.
+  const isStale =
+    "version" in content
+      ? content.version === item.latestVersion
+      : content.changesTags === false && item.latestVersion > 0;
+  const tags = isStale ? item.tags : content.tags;
+
   const kind: FileKind = options.source ? "source" : "site";
   const files = content.files.filter((file) => file.kind === kind);
   if (files.length === 0) {
@@ -193,7 +205,7 @@ export const getCommand = Effect.fn("get")(function* (
     id,
     title: content.title,
     summary: content.summary,
-    tags: content.tags,
+    tags,
     from:
       "revision" in content ? { draftRevision: content.revision } : { version: content.version },
     /** Pass these back when saving or publishing. */

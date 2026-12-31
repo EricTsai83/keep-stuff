@@ -9,6 +9,7 @@ import {
   RECORD_SCHEMA_VERSION,
   type StoredFile,
   sha256Hex,
+  TagsRecord,
   VersionContent,
   VersionRecord,
 } from "@keepstuff/core";
@@ -38,6 +39,7 @@ const COPY_ATTEMPTS = 3;
  *   backup.json                          marks the folder and records when it was last complete
  *   deletions.json                       everything that must stay deleted
  *   items/<id>/sharing.json
+ *   items/<id>/tags.json                 if they were changed since the latest version
  *   items/<id>/versions/<n>/version.json, site/, source/
  *   items/<id>/draft/draft.json, site/, source/
  *
@@ -48,6 +50,7 @@ const COPY_ATTEMPTS = 3;
 const MARKER = "backup.json";
 const DELETIONS = "deletions.json";
 const SHARING = "sharing.json";
+const TAGS = "tags.json";
 const Marker = Schema.Struct({ schemaVersion: Schema.Number });
 const Deletions = Schema.Array(DeletionEntry);
 
@@ -293,8 +296,11 @@ const exportItem = Effect.fn("exportItem")(function* (
     draft.updatedAt === item.draftUpdatedAt;
   const hasDraft = yield* settleCopies(draftPlace, {
     name: `${item.id} draft`,
-    isCurrent: isSameDraft,
-    isReplaceable: (draft) => draft.revision < item.draftRevision,
+    // Copies from before the server said whether the tags were chosen are made again. One that is
+    // older than this CLI still does not say, nor does it send a record of the tags.
+    isCurrent: (draft) =>
+      isSameDraft(draft) && (draft.changesTags !== undefined || item.tagsRecord === undefined),
+    isReplaceable: (draft) => draft.revision < item.draftRevision || isSameDraft(draft),
     verify,
     replaced,
   });
@@ -324,6 +330,26 @@ const exportItem = Effect.fn("exportItem")(function* (
     if (draft.itemId !== item.id || !isSameDraft(draft)) return yield* changedMeanwhile();
     if (!(yield* isGenuine(draft))) return yield* damagedOnServer("draft");
     yield* writeFolder(draftPlace, draft);
+  }
+  // Last, so that a copy that is not finished keeps those of the version it has. An older server
+  // says nothing about them.
+  const tagsPath = join(folder, TAGS);
+  if (item.tagsRecord !== undefined) {
+    const current = item.tagsRecord;
+    const old = yield* readSaved(tagsPath, TagsRecord, () => Effect.succeed(true));
+    // Otherwise the server went back in time, and this may be all that is left of the change.
+    const isDoneWith = (saved: TagsRecord) =>
+      item.versions.some(
+        (one) => one.version === saved.version && one.fingerprint === saved.fingerprint,
+      ) &&
+      (saved.version < item.latestVersion ||
+        (current !== null && current.changedAt >= saved.changedAt));
+    if (old !== null && old !== DAMAGED && !isDoneWith(old)) {
+      yield* setAside(tagsPath, tagsPath, `${item.id} tags`, replaced);
+    }
+    yield* confirmLock;
+    if (current) yield* writeJson(tagsPath, current);
+    else yield* fs.remove(tagsPath, { force: true });
   }
   return added;
 });
@@ -722,7 +748,11 @@ const importItem = Effect.fn("importItem")(function* (
     if (!added) break; // Later versions belong to a different history.
     restored++;
   }
+  // The server keeps later ones, and those of a version that it does not have mean nothing to it.
+  const tags = yield* readRecord(join(folder, TAGS), TagsRecord, id, TAGS);
+  if (tags && withdrawn) yield* api.restoreRecord(tags);
 
+  // The tags that it changes are those from above.
   const place = placeOfDraft(folder, id);
   const copy = yield* findCopy(place, "partial");
   if (copy !== null) {
@@ -753,13 +783,14 @@ const readRecord = Effect.fn("readRecord")(function* <A extends { readonly itemI
 
 const saveDraft = Effect.fn("saveDraft")(function* (
   id: string,
-  { title, summary, tags, baseVersion, files, updatedAt }: DraftDetail,
+  { title, summary, tags, baseVersion, files, updatedAt, changesTags }: DraftDetail,
 ) {
   const api = yield* ApiClient;
   yield* api.saveDraft(id, {
     expectedRevision: 0,
     baseVersion,
     savedAt: updatedAt,
+    ...(changesTags !== undefined && { changesTags }),
     content: {
       title,
       summary,

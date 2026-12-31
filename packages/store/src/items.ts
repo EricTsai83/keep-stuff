@@ -9,8 +9,14 @@ import * as Effect from "effect/Effect";
 import { inBucket } from "./bucket.ts";
 import { all, batch, first } from "./database.ts";
 import { type FileRow, toStoredFile } from "./files.ts";
-import { recordOf, type SharingRow, type VersionRow } from "./journal.ts";
-import { type Actor, getItemState, StoreFault } from "./state.ts";
+import {
+  CHANGED_TAGS,
+  recordOf,
+  type SharingRow,
+  type TagsRow,
+  type VersionRow,
+} from "./journal.ts";
+import { type Actor, getItemState, StoreFault, tagsOfItem } from "./state.ts";
 
 export type LibraryItem = {
   id: string;
@@ -58,6 +64,10 @@ type ItemRow = {
   updated_at: string;
 };
 
+const TAGS = tagsOfItem("v.tags");
+/** What publishing the draft would leave the item with. */
+const DRAFT_TAGS = `CASE WHEN d.changes_tags = 0 THEN COALESCE(${TAGS}, d.tags) ELSE d.tags END`;
+
 /**
  * An item shows its latest version's details, or its draft's while nothing is published. A draft is
  * done with if it was the same as the version of its time, once it is published, or once something
@@ -67,21 +77,20 @@ const ITEMS = `
   SELECT i.id, i.public_id, i.visibility, i.sharing_revision, i.latest_version, i.draft_revision,
          i.updated_at,
          COALESCE(v.title, d.title) AS title, COALESCE(v.summary, d.summary) AS summary,
-         COALESCE(v.tags, d.tags) AS tags, v.published_at, d.updated_at AS draft_updated_at,
+         COALESCE(${TAGS}, d.tags) AS tags, v.published_at, d.updated_at AS draft_updated_at,
          d.fingerprint AS draft_fingerprint,
-         d.title AS draft_title, d.summary AS draft_summary, d.tags AS draft_tags,
+         d.title AS draft_title, d.summary AS draft_summary, ${DRAFT_TAGS} AS draft_tags,
          d.item_id IS NOT NULL
            -- The latest version when the draft was saved.
-           AND d.fingerprint IS NOT (
+           AND (d.fingerprint IS NOT (
              SELECT fingerprint FROM versions
              WHERE item_id = i.id AND published_at < d.updated_at ORDER BY version DESC LIMIT 1)
+             -- Or it brings back the tags of that version, which were changed since.
+             OR (d.changes_tags = 1 AND d.tags <> ${TAGS}))
            AND NOT EXISTS (
              SELECT 1 FROM versions later
              WHERE later.item_id = i.id AND later.published_at >= d.updated_at
-               AND (later.fingerprint = d.fingerprint OR NOT EXISTS (
-                 SELECT 1 FROM versions earlier
-                 WHERE earlier.item_id = i.id AND earlier.version < later.version
-                   AND earlier.fingerprint = later.fingerprint))
+               AND (later.is_restored = 0 OR later.fingerprint = d.fingerprint)
            ) AS has_unpublished_changes
   FROM items i
   LEFT JOIN versions v ON v.item_id = i.id AND v.version = i.latest_version
@@ -134,8 +143,11 @@ export const listItems = Effect.fn("listItems")(function* (
     `${ITEMS}
        AND NOT EXISTS (
          SELECT 1 FROM json_each(?2) AS term
-         WHERE instr(lower(concat_ws(' ', i.id, v.title, v.summary, v.tags,
-                                          d.title, d.summary, d.tags)), term.value) = 0)
+         WHERE instr(lower(concat_ws(' ', i.id, v.title, v.summary, ${TAGS},
+                             -- A draft that is done with is not shown anywhere.
+                             CASE WHEN has_unpublished_changes
+                               THEN concat_ws(' ', d.title, d.summary, ${DRAFT_TAGS}) END)),
+                     term.value) = 0)
        AND ((?3 IS NULL AND ?4 IS NULL) OR ${order.after})
      ORDER BY ${order.by} LIMIT ?5`,
     actor.workspaceId,
@@ -151,7 +163,7 @@ export const listItems = Effect.fn("listItems")(function* (
 
 export const getItem = Effect.fn("getItem")(function* (actor: Actor, itemId: string) {
   // Read at once, or a publish in between would leave the latest version out of the list.
-  const [rows, versions] = yield* batch([
+  const [rows, versions, changes] = yield* batch([
     [`${ITEMS} AND i.id = ?2`, actor.workspaceId, itemId],
     [
       `SELECT version, fingerprint, title, published_at AS publishedAt, published_by AS publishedBy
@@ -159,13 +171,19 @@ export const getItem = Effect.fn("getItem")(function* (actor: Actor, itemId: str
       itemId,
       actor.workspaceId,
     ],
+    [`${CHANGED_TAGS} AND i.workspace_id = ?2`, itemId, actor.workspaceId],
   ]);
   const row = rows?.[0] as ItemRow | undefined;
   if (!row) {
     yield* getItemState(actor, itemId); // Explains why: deleted, foreign or unknown.
     return yield* new NotFound({ message: `"${itemId}" does not exist` });
   }
-  return { item: toItem(row), versions: (versions ?? []) as LibraryVersion[] };
+  const change = changes?.[0] as TagsRow | undefined;
+  return {
+    item: toItem(row),
+    versions: (versions ?? []) as LibraryVersion[],
+    tagsRecord: change ? recordOf.tags(change) : null,
+  };
 });
 
 export const getVersion = Effect.fn("getVersion")(function* (
@@ -176,7 +194,8 @@ export const getVersion = Effect.fn("getVersion")(function* (
   // Read at once, for the same reason as in `journalVersion`.
   const [versions, files] = yield* batch([
     [
-      `SELECT v.title, v.summary, v.tags, v.fingerprint, v.published_at, v.published_by
+      `SELECT v.title, v.summary, v.tags, v.fingerprint, v.published_at, v.published_by,
+              v.is_restored
        FROM versions v JOIN items i ON i.id = v.item_id
        WHERE v.item_id = ?1 AND v.version = ?2 AND i.workspace_id = ?3 AND i.deleted_at IS NULL`,
       itemId,
@@ -202,6 +221,7 @@ export const getVersion = Effect.fn("getVersion")(function* (
     fingerprint: row.fingerprint,
     publishedAt: row.published_at,
     publishedBy: row.published_by,
+    isRestored: row.is_restored === 1,
     files: ((files ?? []) as FileRow[]).map(toStoredFile),
   };
   return detail;

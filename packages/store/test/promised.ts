@@ -59,6 +59,7 @@ export const runDailyMaintenance = promised((at?: number) => store.runDailyMaint
 export const runHourlyMaintenance = promised(store.runHourlyMaintenance);
 export const saveDraft = promised(store.saveDraft);
 export const setSharing = promised(store.setSharing);
+export const setTags = promised(store.setTags);
 export const sweepBlobs = promised((at?: number) => store.sweepBlobs(at));
 
 export const findPreviewFile = promisedRead(store.findPreviewFile);

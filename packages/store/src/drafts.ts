@@ -20,13 +20,16 @@ type DraftRow = {
   fingerprint: string;
   updated_at: string;
   updated_by: string;
+  changes_tags: number;
 };
 
 /** Replaces the draft, unless someone else saved since the caller last read it. */
 export const saveDraft = Effect.fn("saveDraft")(function* (
   actor: Actor,
   itemId: string,
-  { expectedRevision, baseVersion, content, savedAt }: SaveDraftInput,
+  { expectedRevision, baseVersion, content, savedAt, changesTags = true }: SaveDraftInput,
+  /** Saves nothing once the item has another latest version. */
+  onlyAtVersion: number | null = null,
 ) {
   const contentFingerprint = yield* fingerprint(content);
 
@@ -39,12 +42,14 @@ export const saveDraft = Effect.fn("saveDraft")(function* (
       // An import may bring the same content from another time, which can mean something else.
       if (
         draft?.fingerprint === contentFingerprint &&
+        changesTags === (draft.changes_tags === 1) &&
         (savedAt === undefined || savedAt === draft.updated_at)
       ) {
         return { revision: draft.revision, updatedAt: draft.updated_at };
       }
     }
-    if (current !== expectedRevision) {
+    const isMoved = onlyAtVersion !== null && item?.latest_version !== onlyAtVersion;
+    if (current !== expectedRevision || isMoved) {
       return yield* new DraftConflict({
         message: "The draft was saved by someone else",
         details: { currentRevision: current },
@@ -66,11 +71,11 @@ export const saveDraft = Effect.fn("saveDraft")(function* (
     // The subquery is NULL when the revision is stale, which fails NOT NULL and rolls back.
     [
       `INSERT INTO drafts (item_id, workspace_id, revision, base_version, title, summary, tags,
-                           fingerprint, updated_by, updated_at)
+                           fingerprint, updated_by, updated_at, changes_tags)
        VALUES (?1, (SELECT workspace_id FROM items
                     WHERE id = ?1 AND workspace_id = ?2 AND deleted_at IS NULL
-                      AND draft_revision = ?3),
-               ?3 + 1, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
+                      AND draft_revision = ?3 AND (?12 IS NULL OR latest_version = ?12)),
+               ?3 + 1, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`,
       itemId,
       actor.workspaceId,
       expectedRevision,
@@ -81,6 +86,8 @@ export const saveDraft = Effect.fn("saveDraft")(function* (
       contentFingerprint,
       actor.name,
       updatedAt,
+      Number(changesTags),
+      onlyAtVersion,
     ],
     [
       `INSERT INTO draft_files (item_id, kind, path, sha256, media_type)
@@ -108,7 +115,8 @@ export const insertItem = (actor: Actor, itemId: string, at: string): Statement 
 ];
 
 const selectDraft = (itemId: string): Statement => [
-  `SELECT revision, base_version, title, summary, tags, fingerprint, updated_at, updated_by
+  `SELECT revision, base_version, title, summary, tags, fingerprint, updated_at, updated_by,
+          changes_tags
    FROM drafts WHERE item_id = ?1`,
   itemId,
 ];
@@ -137,6 +145,7 @@ export const getDraft = Effect.fn("getDraft")(function* (actor: Actor, itemId: s
     fingerprint: draft.fingerprint,
     updatedAt: draft.updated_at,
     updatedBy: draft.updated_by,
+    changesTags: draft.changes_tags === 1,
     files: ((files ?? []) as FileRow[]).map(toStoredFile),
   };
   return detail;
@@ -155,7 +164,8 @@ export const getDraftContent = Effect.fn("getDraftContent")(function* (
       details: { currentRevision: draft.revision },
     });
   }
-  const { title, summary, tags } = draft;
+  const { title, summary, tags, changesTags } = draft;
   const files = draft.files.map(({ kind, path, sha256 }) => ({ kind, path, sha256 }));
-  return { title, summary, tags, files } satisfies VersionContent;
+  const content: VersionContent = { title, summary, tags, files };
+  return { content, changesTags };
 });

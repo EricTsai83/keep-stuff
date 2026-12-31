@@ -7,9 +7,16 @@ import {
   publicUrls,
   type SharedAddress,
   type ShareResult,
+  type TagsRecord,
   type VersionSummary,
 } from "@keepstuff/core";
 import type { LibraryItem, LibraryVersion, PublishedVersion, Sharing } from "@keepstuff/store";
+
+type LibraryDetail = {
+  readonly item: LibraryItem;
+  readonly versions: readonly LibraryVersion[];
+  readonly tagsRecord: TagsRecord | null;
+};
 
 /** Adds the links that depend on where this installation runs. */
 export class Presenter {
@@ -28,7 +35,7 @@ export class Presenter {
     return { ...item, shareUrl, manageUrl: this.manageUrl(item.id) };
   }
 
-  itemDetail(item: LibraryItem, versions: readonly LibraryVersion[]): ItemDetail {
+  itemDetail({ item, versions, tagsRecord }: LibraryDetail): ItemDetail {
     return {
       ...this.item(item),
       versions: versions.map(
@@ -37,6 +44,7 @@ export class Presenter {
           versionUrl: this.#urls(item, version.version).versionUrl,
         }),
       ),
+      tagsRecord,
     };
   }
 

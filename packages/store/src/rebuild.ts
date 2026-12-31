@@ -8,6 +8,7 @@ import {
   type RebuildPhase,
   type RebuildStep,
   type SharingRecord,
+  type TagsRecord,
   Unavailable,
   VersionConflict,
   VersionContent,
@@ -16,7 +17,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { BLOB_PREFIX, compareBlobs, DAMAGED_ITEMS } from "./blobs.ts";
+import { compareBlobs, DAMAGED_ITEMS } from "./blobs.ts";
 import { inBucket } from "./bucket.ts";
 import { all, batch, first, run, type Statement } from "./database.ts";
 import { assertFilesReady, mediaTypeOf } from "./files.ts";
@@ -24,17 +25,22 @@ import {
   applyRevocations,
   confirmWithdrawals,
   findLastSharing,
+  findTagsRecord,
   findVersionRecord,
+  isIntact,
+  isLaterChange,
   isRecordName,
   JOURNAL,
   journalDeletion,
   journalForgotten,
   journalKey,
+  journalTags,
   journalVersion,
   listSharing,
   listUnknownFolders,
   parseRecord,
   retryPendingJournal,
+  tryJournal,
   unreadableRecord,
 } from "./journal.ts";
 import { finishRebuild, startRebuild } from "./maintenance.ts";
@@ -148,7 +154,7 @@ const replayJournalPage = Effect.fn("replayJournalPage")(function* (
     else if (record.type === "version") {
       const { hasConflict } = yield* replayVersion(actor, record, { rebuild });
       if (hasConflict) conflicts.push(`${record.itemId} v${record.version}`);
-    }
+    } else if (record.type === "tags") yield* replayTags(record, { rebuild });
   }
   return {
     ...NOTHING_FOUND,
@@ -203,13 +209,6 @@ const readRecord = Effect.fn("readRecord")(function* (key: string) {
   return record;
 });
 
-const isIntact = Effect.fnUntraced(function* (record: VersionRecord) {
-  const areStored = record.files.every(({ sha256, r2Key }) =>
-    r2Key?.startsWith(`${BLOB_PREFIX}${sha256}/`),
-  );
-  return areStored && (yield* fingerprint(record)) === record.fingerprint;
-});
-
 const checkFiles = Effect.fn("checkFiles")(function* (rebuild: string, after: string) {
   // Uploads never remove a copy again, so one that has just arrived can be used as well.
   const { lost, next, checked } = yield* compareBlobs(after, yield* now, (statements) =>
@@ -240,7 +239,7 @@ export const importRecord = Effect.fn("importRecord")(function* (
   record: BackupRecord,
 ) {
   const isTooHigh =
-    (record.type === "version" ? record.version : record.latestVersion) > HIGHEST_VERSION;
+    (record.type === "deletion" ? record.latestVersion : record.version) > HIGHEST_VERSION;
   if (isTooHigh) {
     return yield* new InvalidInput({
       message: `The ${record.type} of "${record.itemId}" is damaged`,
@@ -252,6 +251,8 @@ export const importRecord = Effect.fn("importRecord")(function* (
       return yield* journalDeletion(record.itemId);
     case "version":
       return yield* importVersion(actor, record);
+    case "tags":
+      return yield* importTags(actor, record);
   }
 });
 
@@ -317,6 +318,20 @@ const importVersion = Effect.fn("importVersion")(function* (actor: Actor, record
   if (!isJournaled || !journaled) yield* journalVersion(itemId, version);
 });
 
+/** What D1 has may be later, or belong to another version. Then it stays. */
+const importTags = Effect.fn("importTags")(function* (actor: Actor, record: TagsRecord) {
+  yield* withdrawForImport(actor, record.itemId);
+  // If D1 was lost, the journal may know a later change than the backup, or even a later version. A
+  // rebuild brings that one back with its tags.
+  const { stored } = yield* findTagsRecord(record.itemId);
+  if (stored && stored.version > record.version) return;
+  yield* replayTags(stored && isLaterChange(stored, record) ? stored : record, "backup");
+  // R2 may have lost what D1 counts on.
+  if (!stored) yield* run("UPDATE items SET tags_journaled_at = NULL WHERE id = ?1", record.itemId);
+  // D1 may have kept others, whose version has a conflict. The rest of the backup still counts.
+  yield* tryJournal("tags", record.itemId, journalTags(record.itemId));
+});
+
 const markConflict = (itemId: string) =>
   run("UPDATE items SET has_conflict = 1 WHERE id = ?1 AND deleted_at IS NULL", itemId);
 
@@ -370,6 +385,11 @@ const replayDeletion = Effect.fn("replayDeletion")(function* (
 const HAS_VERSION = `EXISTS (SELECT 1 FROM versions
   WHERE item_id = ?1 AND version = ?2 AND fingerprint = ?3)`;
 
+/** All that tells of an old version that came back, if the record is from before that was noted. */
+const REPEATS_EARLIER = `EXISTS (
+  SELECT 1 FROM versions earlier
+  WHERE earlier.item_id = ?1 AND earlier.version < ?2 AND earlier.fingerprint = ?7)`;
+
 /**
  * Adds a version unless its number is taken. The transaction itself decides that, so the files of
  * two versions cannot mix. An item with a conflict gets nothing more: later versions belong to the
@@ -402,8 +422,8 @@ const replayVersion = Effect.fn("replayVersion")(function* (
     ],
     [
       `INSERT INTO versions (item_id, version, workspace_id, title, summary, tags, fingerprint,
-                             published_by, published_at, journaled_at)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
+                             published_by, published_at, journaled_at, is_restored)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, COALESCE(?12, ${REPEATS_EARLIER})
        FROM items WHERE id = ?1 AND has_conflict = 0
          AND (deleted_at IS NULL OR (?11 AND purged_at IS NULL))
        ON CONFLICT (item_id, version) DO NOTHING`,
@@ -418,6 +438,7 @@ const replayVersion = Effect.fn("replayVersion")(function* (
       record.publishedAt,
       origin === "backup" ? null : restoredAt,
       origin === "backup" ? 0 : 1,
+      record.isRestored === undefined ? null : Number(record.isRestored),
     ],
     [
       `UPDATE items SET has_conflict = 1
@@ -471,6 +492,24 @@ const replayVersion = Effect.fn("replayVersion")(function* (
     isJournaled: stored?.journaled_at != null,
   };
 });
+
+/** Applies the last change of the tags, unless D1 has a later one or another latest version. */
+const replayTags = (record: TagsRecord, origin: Origin) =>
+  replay(origin, [
+    [
+      `UPDATE items SET tags = ?2, tags_version = ?3, tags_changed_at = ?5, tags_journaled_at = ?6
+       WHERE id = ?1 AND deleted_at IS NULL AND latest_version = ?3
+         AND (tags_version IS NOT ?3 OR tags_changed_at < ?5)
+         AND EXISTS (SELECT 1 FROM versions
+                     WHERE item_id = ?1 AND version = ?3 AND fingerprint = ?4)`,
+      record.itemId,
+      JSON.stringify(record.tags),
+      record.version,
+      record.fingerprint,
+      record.changedAt,
+      origin === "backup" ? null : record.changedAt,
+    ],
+  ]);
 
 /** The item was made private, and the journal does not know that yet. */
 const IS_WITHDRAWING = "(visibility = 'private' AND sharing_revision > sharing_journaled)";

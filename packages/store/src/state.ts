@@ -34,6 +34,32 @@ export type ItemState = {
   deleted_at: string | null;
 };
 
+/**
+ * SQL for the tags of a published item `i`: what the owner changed them to since its latest version,
+ * or else those of that version. `latest` is the tags of the latter.
+ */
+export const tagsOfItem = (latest: string) =>
+  `COALESCE(CASE WHEN i.tags_version = i.latest_version THEN i.tags END, ${latest})`;
+export const LATEST_TAGS = `(SELECT v.tags FROM versions v
+  WHERE v.item_id = i.id AND v.version = i.latest_version)`;
+
+/** Null while nothing is published. */
+export const findTags = (itemId: string) =>
+  Effect.map(
+    first<{ tags: string | null }>(
+      `SELECT ${tagsOfItem(LATEST_TAGS)} AS tags FROM items i WHERE i.id = ?1`,
+      itemId,
+    ),
+    (row) => row?.tags ?? null,
+  );
+
+/**
+ * SQL for the time of a change of the tags. The journal keeps the latest one, so each has to be
+ * later than the one before, whatever the clock says.
+ */
+export const laterChange = (time: string) => `CASE WHEN tags_changed_at >= ${time}
+  THEN strftime('%Y-%m-%dT%H:%M:%fZ', tags_changed_at, '+0.001 seconds') ELSE ${time} END`;
+
 const ITEM_STATE = `
   SELECT workspace_id, public_id, visibility, sharing_revision, sharing_journaled, latest_version,
          draft_revision, deleted_at

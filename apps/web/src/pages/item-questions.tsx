@@ -26,8 +26,9 @@ export function restoreQuestion(item: ItemSummary, old: VersionSummary): Asked {
           {latestVersion} stays in the history.
         </p>
         <p>
-          Its summary and tags come back too
-          {old.title === title ? "." : `, and the title goes back to “${old.title}”.`}
+          Its summary comes back too
+          {old.title === title ? "." : `, and the title goes back to “${old.title}”.`} The tags stay
+          as they are now.
         </p>
         {isShared(item) && (
           <p>This page is shared, so readers see the restored version right away.</p>

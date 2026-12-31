@@ -7,6 +7,7 @@ import type { FileSystem } from "effect/FileSystem";
 import * as Scope from "effect/Scope";
 import { ApiClient } from "../src/api-client.ts";
 import * as backup from "../src/commands/backup.ts";
+import * as library from "../src/commands/library.ts";
 import * as content from "../src/content.ts";
 import type { Connection } from "../src/credentials.ts";
 import * as preview from "../src/preview-server.ts";
@@ -37,6 +38,15 @@ export const exportCommand = (api: Api, options: Parameters<typeof backup.export
   api.call(backup.exportCommand(options));
 export const importCommand = (api: Api, folder: string, options: { json: boolean }) =>
   api.call(backup.importCommand(folder, options));
+export const saveCommand = (api: Api, ...input: Parameters<typeof library.saveCommand>) =>
+  api.call(library.saveCommand(...input));
+export const publishCommand = (api: Api, ...input: Parameters<typeof library.publishCommand>) =>
+  api.call(library.publishCommand(...input));
+export const getCommand = (
+  api: Api,
+  id: string,
+  options: Parameters<typeof library.getCommand>[1],
+) => api.call(library.getCommand(id, options));
 
 export const readPage = (input: string, source?: string) => run(content.readPage(input, source));
 export const buildContent = (...args: Parameters<typeof content.buildContent>) =>

@@ -13,4 +13,5 @@ export * from "./sharing.ts";
 export { type Actor, StoreFault } from "./state.ts";
 export * from "./store.ts";
 export * from "./system.ts";
+export * from "./tags.ts";
 export * from "./transient.ts";

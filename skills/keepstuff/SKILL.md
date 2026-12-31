@@ -95,13 +95,13 @@ keepstuff publish ./edit --id <id> --expected-version 2 --json
 
 Use the `expectedVersion` (for `publish`) or `expectedRevision` (for `save`) that `get` returned.
 
-What happens to the title, summary and tags if you do not pass new ones:
+What happens to the title and summary if you do not pass new ones:
 
 - `publish ./edit` keeps those of the latest version. If nothing is published yet, it does not take them from the draft, so pass them again.
 - `save` keeps those of the last saved draft, even if a newer version was published since. Without a draft it keeps those of the latest version.
 - `publish --draft` always uses those of the draft and ignores new ones. To change them, download it with `get --draft` and `save` it again first.
 
-`--tag` replaces all tags, so repeat those that should stay.
+Tags belong to the page, not to a version, and the user can change them without publishing. They stay as they are unless you pass `--tag` to `publish ./edit`, or to the `save` whose draft is published later. Only the first `publish ./edit` of a page that was a draft until then does not know them, so pass them again. `--tag` replaces all tags, so repeat those that should stay.
 
 To bring back an old version, download it with `get --version <n>` and publish it on top of the latest one.
 

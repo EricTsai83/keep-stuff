@@ -1,10 +1,12 @@
 import {
   type DeletionRecord,
   DurableRecord,
+  fingerprint,
   Internal,
   isItemId,
   RECORD_SCHEMA_VERSION,
   type SharingRecord,
+  type TagsRecord,
   Unavailable,
   VersionConflict,
   type VersionRecord,
@@ -15,6 +17,7 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { BLOB_PREFIX } from "./blobs.ts";
 import { fromStorage, inBucket } from "./bucket.ts";
 import { all, batch, first, run } from "./database.ts";
 import { type FileRow, toStoredFile } from "./files.ts";
@@ -23,11 +26,13 @@ import { confirmCleanup, isLatestCleanup } from "./system-state.ts";
 
 /**
  * The journal keeps a second copy of what must survive losing or rewinding D1: every version,
- * the sharing history, deletions and revoked tokens. Writing it never decides whether an operation succeeded.
- * Records that could not be written stay marked in D1 until the hourly job catches up.
+ * the tags as they were last changed, the sharing history, deletions and revoked tokens. Writing it
+ * never decides whether an operation succeeded. Records that could not be written stay marked in D1
+ * until the hourly job catches up.
  */
 export const JOURNAL = {
   versions: "journal/versions/",
+  tags: "journal/tags/",
   sharing: "journal/sharing/",
   deletions: "journal/deletions/",
   revocations: "journal/revocations/",
@@ -50,14 +55,19 @@ export function journalKey(record: DurableRecord): string {
       return `${JOURNAL.sharing}${record.itemId}/${sequence(record.revision)}.json`;
     case "deletion":
       return `${JOURNAL.deletions}${record.itemId}.json`;
+    case "tags":
+      return keyOfTags(record.itemId);
   }
 }
+
+const keyOfTags = (itemId: string) => `${JOURNAL.tags}${itemId}.json`;
 
 /**
  * What tells a record from another one with the same number, stored so that listing shows it.
  */
 const markOf = (record: DurableRecord) => {
   if (record.type === "version") return record.fingerprint;
+  if (record.type === "tags") return `${record.version}:${record.fingerprint}:${record.changedAt}`;
   if (record.type !== "sharing") return null;
   const { visibility, publicId } = record;
   return visibility === "private" ? visibility : `${visibility}:${publicId}`;
@@ -128,6 +138,7 @@ export type VersionRow = {
   fingerprint: string;
   published_at: string;
   published_by: string;
+  is_restored: number;
 };
 export type SharingRow = {
   id: string;
@@ -140,6 +151,14 @@ export type SharingRow = {
  * of D1, the next one can have the same number.
  */
 export type SharingDecision = Omit<SharingRow, "id">;
+export type TagsRow = {
+  id: string;
+  version: number;
+  fingerprint: string;
+  tags: string;
+  changed_at: string;
+  journaled_at: string | null;
+};
 type DeletionRow = { id: string; latest_version: number; deleted_at: string; deleted_by: string };
 
 export const recordOf = {
@@ -159,6 +178,15 @@ export const recordOf = {
     deletedAt: row.deleted_at,
     deletedBy: row.deleted_by,
   }),
+  tags: (row: TagsRow): TagsRecord => ({
+    schemaVersion: RECORD_SCHEMA_VERSION,
+    type: "tags",
+    itemId: row.id,
+    version: row.version,
+    fingerprint: row.fingerprint,
+    tags: JSON.parse(row.tags),
+    changedAt: row.changed_at,
+  }),
 };
 
 export const journalVersion = Effect.fn("journalVersion")(function* (
@@ -168,7 +196,7 @@ export const journalVersion = Effect.fn("journalVersion")(function* (
   // Read at once. If D1 goes back in time and uses the number again, the files are of another one.
   const [versions, files] = yield* batch([
     [
-      `SELECT title, summary, tags, fingerprint, published_at, published_by
+      `SELECT title, summary, tags, fingerprint, published_at, published_by, is_restored
        FROM versions WHERE item_id = ?1 AND version = ?2`,
       itemId,
       version,
@@ -195,6 +223,7 @@ export const journalVersion = Effect.fn("journalVersion")(function* (
     fingerprint: row.fingerprint,
     publishedAt: row.published_at,
     publishedBy: row.published_by,
+    isRestored: row.is_restored === 1,
     files: ((files ?? []) as (FileRow & { r2_key: string })[]).map((file) => ({
       ...toStoredFile(file),
       r2Key: file.r2_key,
@@ -360,6 +389,84 @@ export const journalDeletion = Effect.fn("journalDeletion")(function* (itemId: s
   yield* run("UPDATE items SET tombstoned_at = ?2 WHERE id = ?1", itemId, yield* now);
 });
 
+/** Finds the tags of an item, if they were changed since its latest version. */
+export const CHANGED_TAGS = `
+  SELECT i.id, v.version, v.fingerprint, v.journaled_at, i.tags, i.tags_changed_at AS changed_at
+  FROM items i JOIN versions v ON v.item_id = i.id AND v.version = i.latest_version
+  WHERE i.id = ?1 AND i.tags_version = i.latest_version AND i.deleted_at IS NULL`;
+
+/** Only a version like this can be brought back. */
+export const isIntact = Effect.fnUntraced(function* (record: VersionRecord) {
+  const areStored = record.files.every(({ sha256, r2Key }) =>
+    r2Key?.startsWith(`${BLOB_PREFIX}${sha256}/`),
+  );
+  return areStored && (yield* fingerprint(record)) === record.fingerprint;
+});
+
+/** D1 may count on a version that R2 has lost since. */
+const hasVersionOf = Effect.fn("hasVersionOf")(function* (tags: TagsRecord) {
+  const key = keyOfListed("versions", tags.itemId, tags.version);
+  const object = yield* inBucket((bucket) => bucket.get(key));
+  const stored = object && (yield* parseRecord(object));
+  return (
+    stored?.type === "version" &&
+    journalKey(stored) === key &&
+    stored.fingerprint === tags.fingerprint &&
+    (yield* isIntact(stored))
+  );
+});
+
+/**
+ * The record is null if there is none that makes sense. Without its version it would never apply,
+ * and must not stand in the way of others.
+ */
+export const findTagsRecord = Effect.fn("findTagsRecord")(function* (itemId: string) {
+  const key = keyOfTags(itemId);
+  const existing = yield* inBucket((bucket) => bucket.get(key));
+  const record = existing && (yield* parseRecord(existing));
+  const isUseful =
+    record?.type === "tags" && journalKey(record) === key && (yield* hasVersionOf(record));
+  return { existing, stored: isUseful ? record : null };
+});
+
+/** One of the same version that has other content is about another history, and does not count. */
+export const isLaterChange = (a: TagsRecord, b: TagsRecord) =>
+  a.version === b.version
+    ? a.fingerprint === b.fingerprint && a.changedAt > b.changedAt
+    : a.version > b.version;
+
+/**
+ * Writes the current tags, in place of the ones before. Not before the version that they belong to,
+ * because without it they would mean nothing, and the ones before would be lost. If the journal has
+ * later ones, D1 went back in time. Those stay, and a rebuild brings them back.
+ */
+export const journalTags = Effect.fn("journalTags")(function* (itemId: string) {
+  const row = yield* first<TagsRow>(
+    `${CHANGED_TAGS} AND i.tags_changed_at IS NOT i.tags_journaled_at`,
+    itemId,
+  );
+  if (!row) return;
+  const record = recordOf.tags(row);
+  if (!row.journaled_at || !(yield* hasVersionOf(record))) {
+    return yield* new StoreFault({ message: "The journal has to have the version first" });
+  }
+  const key = journalKey(record);
+  const { existing, stored } = yield* findTagsRecord(itemId);
+  if (stored && isLaterChange(stored, record)) {
+    return yield* new StoreFault({ message: `${key} is later than the tags in the database` });
+  }
+  const unchanged = existing ? { etagMatches: existing.etag } : IF_ABSENT;
+  if (!(yield* putRecord(record, unchanged))) {
+    return yield* new StoreFault({ message: `${key} changed while it was being written` });
+  }
+  // Does not count for a change that came meanwhile.
+  yield* run(
+    "UPDATE items SET tags_journaled_at = ?2 WHERE id = ?1 AND tags_changed_at = ?2",
+    itemId,
+    row.changed_at,
+  );
+});
+
 const revocationKey = (tokenId: string) => `${JOURNAL.revocations}${tokenId}.json`;
 
 /**
@@ -426,6 +533,10 @@ const PENDING = {
              WHERE v.journaled_at IS NULL AND i.deleted_at IS NULL`,
   sharing: `SELECT id FROM items WHERE sharing_revision > sharing_journaled AND deleted_at IS NULL`,
   deletions: `SELECT id FROM items WHERE deleted_at IS NOT NULL AND tombstoned_at IS NULL`,
+  // What a newer version has replaced matters no more.
+  tags: `SELECT id FROM items
+         WHERE tags_changed_at IS NOT tags_journaled_at AND deleted_at IS NULL
+           AND tags_version = latest_version`,
   revocations: `SELECT id FROM api_tokens
                 WHERE revoked_at IS NOT NULL AND revocation_journaled_at IS NULL`,
 };
@@ -447,6 +558,9 @@ export const retryPendingJournal = Effect.fn("retryPendingJournal")(function* ()
   }
   for (const { id, version } of yield* pending<{ id: string; version: number }>(PENDING.versions)) {
     if (!(yield* tryJournal("version", id, journalVersion(id, version)))) failed++;
+  }
+  for (const { id } of yield* pending(PENDING.tags)) {
+    if (!(yield* tryJournal("tags", id, journalTags(id)))) failed++;
   }
   return { failed };
 });
@@ -475,6 +589,11 @@ const unlessItem = (condition: string) => `
   NOT EXISTS (SELECT 1 FROM items i WHERE i.id = record.value ->> 0
                 AND (i.deleted_at IS NOT NULL OR (${condition})))`;
 
+/** Matches no decision and no version. */
+const UNREADABLE = "unreadable";
+/** What the mark of the tags of version `v` begins with. The time follows. */
+const TAGS_OF_VERSION = "(v.version || ':' || v.fingerprint || ':')";
+
 const LISTED = {
   revocations: {
     key: /^journal\/revocations\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})()\.json$/,
@@ -498,6 +617,18 @@ const LISTED = {
                                  AND record.value ->> 2 IS NOT NULL
                                  AND ${MARK_OF_SHARING} IS NOT record.value ->> 2)))`,
   },
+  tags: {
+    key: /^journal\/tags\/([a-z0-9-]+)()\.json$/,
+    // Those of an earlier version are over. If D1 has lost the version, that one's own record says
+    // so, unless the owner chose another one.
+    unknown: `EXISTS (SELECT 1 FROM items i
+                      JOIN versions v ON v.item_id = i.id AND v.version = i.latest_version
+                      WHERE i.id = record.value ->> 0 AND i.deleted_at IS NULL
+                        AND (record.value ->> 2 = '${UNREADABLE}'
+                             OR (instr(record.value ->> 2, ${TAGS_OF_VERSION}) = 1
+                                 AND (i.tags_version IS NOT v.version OR i.tags_changed_at
+                                       < substr(record.value ->> 2, length(${TAGS_OF_VERSION}) + 1)))))`,
+  },
   versions: {
     // Longer numbers would be sorted, and replayed, before the ones that they follow.
     key: /^journal\/versions\/([a-z0-9-]+)\/(\d{8})\.json$/,
@@ -516,7 +647,7 @@ const KEPT_VERSION = `EXISTS (
       SELECT 1 FROM versions v WHERE v.item_id = i.id AND v.version = record.value ->> 1
         AND (v.fingerprint = record.value ->> 2
              OR (record.value ->> 2 IS NULL AND v.journaled_at IS NOT NULL))))`;
-const LISTED_NAMES = ["revocations", "deletions", "sharing", "versions"] as const;
+const LISTED_NAMES = ["revocations", "deletions", "sharing", "tags", "versions"] as const;
 export const isRecordName = (key: string) =>
   LISTED_NAMES.some((name) => LISTED[name].key.test(key));
 
@@ -536,17 +667,16 @@ export const listUnknownFolders = Effect.gen(function* () {
   return unknown;
 });
 
-/** Matches no decision and no version. */
-const UNREADABLE = "unreadable";
+/** The records that a listing cannot tell apart without a mark, and what to call them in the log. */
+const MARKED = { versions: "version", sharing: "sharing", tags: "tags" } as const;
+type Marked = keyof typeof MARKED;
+const isMarked = (name: keyof typeof JOURNAL): name is Marked => name in MARKED;
 
-const keyOfListed = (name: "versions" | "sharing", id: string, number: number) =>
-  `${JOURNAL[name]}${id}/${sequence(number)}.json`;
+const keyOfListed = (name: Marked, id: string, number: number) =>
+  name === "tags" ? keyOfTags(id) : `${JOURNAL[name]}${id}/${sequence(number)}.json`;
 
 /** A manual repair may lose object metadata. Compare the actual record without rewriting it. */
-const readMark = Effect.fn("readMark")(function* (
-  name: "versions" | "sharing",
-  listed: ListedRecord,
-) {
+const readMark = Effect.fn("readMark")(function* (name: Marked, listed: ListedRecord) {
   const [id, number] = listed;
   const key = keyOfListed(name, id, number);
   const object = yield* inBucket((bucket) => bucket.get(key));
@@ -568,16 +698,11 @@ export const compareRecords = Effect.fn("compareRecords")(function* () {
     let cursor: string | undefined;
     do {
       const page = yield* listRecords(name, cursor);
-      if (name === "versions" || name === "sharing") {
+      if (isMarked(name)) {
         const bare = page.records.filter(([, , mark]) => mark === null);
         yield* Effect.forEach(
           bare,
-          (record) =>
-            tryJournal(
-              name === "versions" ? "version" : "sharing",
-              record[0],
-              readMark(name, record),
-            ),
+          (record) => tryJournal(MARKED[name], record[0], readMark(name, record)),
           { concurrency: 10, discard: true },
         );
         const odd = bare.filter(([, , mark]) => mark === UNREADABLE);
@@ -618,6 +743,9 @@ const MARK_PENDING = {
     WHERE sharing_journaled > 0 AND deleted_at IS NULL AND ${isMissing(
       `'${JOURNAL.sharing}' || id || '/' || printf('%08d', sharing_journaled) || '.json'`,
     )}`,
+  tags: `UPDATE items SET tags_journaled_at = NULL
+    WHERE tags_journaled_at IS NOT NULL AND tags_version = latest_version AND deleted_at IS NULL
+      AND ${isMissing(`'${JOURNAL.tags}' || id || '.json'`)}`,
   versions: `UPDATE versions SET journaled_at = NULL
     WHERE journaled_at IS NOT NULL
       AND item_id IN (SELECT id FROM items WHERE deleted_at IS NULL) AND ${isMissing(
@@ -678,15 +806,20 @@ const listRecords = Effect.fn("listRecords")(function* (
   return listing;
 });
 
-/** Drops an item's version and sharing records. Its deletion record stays forever. */
+/** Drops an item's version, tags and sharing records. Its deletion record stays forever. */
 export const removeItemJournal = Effect.fn("removeItemJournal")(function* (
   itemId: string,
   cleanup: string,
 ) {
-  for (const prefix of [JOURNAL.versions, JOURNAL.sharing]) {
+  const prefixes = [
+    `${JOURNAL.versions}${itemId}/`,
+    keyOfTags(itemId),
+    `${JOURNAL.sharing}${itemId}/`,
+  ];
+  for (const prefix of prefixes) {
     let page: R2Objects;
     do {
-      page = yield* inBucket((bucket) => bucket.list({ prefix: `${prefix}${itemId}/` }));
+      page = yield* inBucket((bucket) => bucket.list({ prefix }));
       const keys = page.objects.map((object) => object.key);
       if (keys.length > 0) {
         yield* confirmCleanup(cleanup);

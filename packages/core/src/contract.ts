@@ -97,18 +97,22 @@ const normalized = <Item extends string>(
 const optionally = <S extends Schema.Top>(schema: S, value: S["Encoded"]) =>
   schema.pipe(Schema.withDecodingDefaultKey(Effect.succeed(value)));
 
+export const Tags = normalized(
+  Schema.Array(text(1, LIMITS.tagLength)).check(atMost(LIMITS.tags)),
+  (tags) => [...new Set(tags)].sort(),
+);
 export const VersionContent = Schema.Struct({
   title: text(1, LIMITS.titleLength),
   summary: optionally(text(0, LIMITS.summaryLength), ""),
-  tags: optionally(
-    normalized(Schema.Array(text(1, LIMITS.tagLength)).check(atMost(LIMITS.tags)), (tags) =>
-      [...new Set(tags)].sort(),
-    ),
-    [],
-  ),
+  tags: optionally(Tags, []),
   files: Files,
 });
 
+/**
+ * Whether the author chose the tags, which is so unless the CLI says otherwise. If not, publishing
+ * leaves the tags of the page as they are by then.
+ */
+const changesTags = Schema.optionalKey(Schema.Boolean);
 export const MissingBlobsInput = Schema.Struct({
   sha256: Schema.Array(Sha256).check(atMost(LIMITS.filesPerVersion)),
 });
@@ -118,9 +122,10 @@ export const SaveDraftInput = Schema.Struct({
   content: VersionContent,
   /** Only for an import, which may bring a draft that was followed by a version long ago. */
   savedAt: Schema.optionalKey(Timestamp),
+  changesTags,
 });
 export const PublishInput = Schema.Union([
-  Schema.Struct({ expectedVersion: Counter, content: VersionContent }),
+  Schema.Struct({ expectedVersion: Counter, content: VersionContent, changesTags }),
   Schema.Struct({ expectedVersion: Counter, draftRevision: Position }),
 ]);
 /** The last decision about sharing that the author knew of. */
@@ -136,6 +141,8 @@ export const ShareInput = Schema.Union([
     expectedSharing: Schema.optional(ExpectedSharing),
   }),
 ]);
+/** Changes the tags of an item, provided they still are what the owner saw. */
+export const SetTagsInput = Schema.Struct({ tags: Tags, expectedTags: Tags });
 export const DeleteItemInput = Schema.Struct({
   expectedVersion: Counter,
   expectedDraftRevision: Counter,
@@ -188,6 +195,7 @@ export type SaveDraftInput = typeof SaveDraftInput.Type;
 export type PublishInput = typeof PublishInput.Type;
 export type ExpectedSharing = typeof ExpectedSharing.Type;
 export type ShareInput = typeof ShareInput.Type;
+export type SetTagsInput = typeof SetTagsInput.Type;
 export type DeleteItemInput = typeof DeleteItemInput.Type;
 export type ListItemsInput = typeof ListItemsInput.Type;
 export type CreateTokenInput = typeof CreateTokenInput.Type;
@@ -218,6 +226,8 @@ export const VersionRecord = Schema.Struct({
   fingerprint: Sha256,
   publishedAt: Timestamp,
   publishedBy: Schema.String,
+  /** An old version that was published again. Records from before this was noted do not say. */
+  isRestored: Schema.optionalKey(Schema.Boolean),
   files: Schema.Array(Schema.Struct({ ...storedFile, r2Key: Schema.optionalKey(Schema.String) })),
 });
 export const SharingRecord = Schema.Struct({
@@ -237,15 +247,35 @@ export const DeletionRecord = Schema.Struct({
   deletedAt: Timestamp,
   deletedBy: Schema.String,
 });
+/** What the owner changed the tags to after a version was published. Only the last one is kept. */
+export const TagsRecord = Schema.Struct({
+  ...recordBase,
+  type: Schema.Literal("tags"),
+  itemId: ItemId,
+  /** The version that they were changed on, and what identifies it. A later one has its own. */
+  version: Position,
+  fingerprint: Sha256,
+  tags: Tags,
+  /** Always with milliseconds, so that the order of the texts is that of the times. */
+  changedAt: Timestamp.check(
+    Schema.makeFilter((time) => /^[0-8].*\.\d{3}Z$/.test(time) || "must have milliseconds"),
+  ),
+});
 /** Sharing decisions belong exclusively to the live journal. */
-export const BackupRecord = Schema.Union([VersionRecord, DeletionRecord]);
+export const BackupRecord = Schema.Union([VersionRecord, DeletionRecord, TagsRecord]);
 export type BackupRecord = typeof BackupRecord.Type;
-export const DurableRecord = Schema.Union([VersionRecord, SharingRecord, DeletionRecord]);
+export const DurableRecord = Schema.Union([
+  VersionRecord,
+  SharingRecord,
+  DeletionRecord,
+  TagsRecord,
+]);
 
 export type StoredFile = typeof StoredFile.Type;
 export type VersionRecord = typeof VersionRecord.Type;
 export type SharingRecord = typeof SharingRecord.Type;
 export type DeletionRecord = typeof DeletionRecord.Type;
+export type TagsRecord = typeof TagsRecord.Type;
 export type DurableRecord = typeof DurableRecord.Type;
 
 // ── Output ───────────────────────────────────────────────────────────────────────────────────
@@ -294,6 +324,8 @@ export const VersionSummary = Schema.Struct({
 export const ItemDetail = Schema.Struct({
   ...itemSummary,
   versions: Schema.Array(VersionSummary),
+  /** For a backup, if the owner has changed the tags since the latest version. */
+  tagsRecord: Schema.optional(Schema.NullOr(TagsRecord)),
 });
 export const ItemPage = Schema.Struct({
   items: Schema.Array(ItemSummary),
@@ -309,6 +341,8 @@ export const VersionDetail = Schema.Struct({
   fingerprint: Schema.String,
   publishedAt: Schema.String,
   publishedBy: Schema.String,
+  /** For a backup. */
+  isRestored: Schema.optional(Schema.Boolean),
   files: Schema.Array(StoredFile),
 });
 export const DraftDetail = Schema.Struct({
@@ -321,6 +355,8 @@ export const DraftDetail = Schema.Struct({
   fingerprint: Schema.String,
   updatedAt: Schema.String,
   updatedBy: Schema.String,
+  /** False if publishing it leaves the tags of the page as they are by then. */
+  changesTags: Schema.optional(Schema.Boolean),
   files: Schema.Array(StoredFile),
 });
 
@@ -355,6 +391,12 @@ export const ShareResult = Schema.Struct({
   shareUrl: NullableString,
   versionUrl: NullableString,
   manageUrl: Schema.String,
+  journalPending: Schema.Boolean,
+});
+/** With everything about the item, for the same reason as above. */
+export const SetTagsResult = Schema.Struct({
+  ok: Ok,
+  item: ItemDetail,
   journalPending: Schema.Boolean,
 });
 export const DeleteItemResult = Schema.Struct({
@@ -401,7 +443,14 @@ export const SystemStatus = Schema.Struct({
   maintenance: Schema.Boolean,
 });
 
-export const REBUILD_PHASES = ["revocations", "deletions", "versions", "sharing", "files"] as const;
+export const REBUILD_PHASES = [
+  "revocations",
+  "deletions",
+  "versions",
+  "tags",
+  "sharing",
+  "files",
+] as const;
 
 export const RebuildStep = Schema.Struct({
   phase: Schema.Literals(REBUILD_PHASES),
@@ -428,6 +477,7 @@ export type PublishResult = typeof PublishResult.Type;
 export type RestoreResult = typeof RestoreResult.Type;
 export type SaveDraftResult = typeof SaveDraftResult.Type;
 export type ShareResult = typeof ShareResult.Type;
+export type SetTagsResult = typeof SetTagsResult.Type;
 export type ApiTokenSummary = typeof ApiTokenSummary.Type;
 export type CreatedToken = typeof CreatedToken.Type;
 export type CleanupProblem = typeof CleanupProblem.Type;
