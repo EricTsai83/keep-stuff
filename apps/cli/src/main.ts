@@ -28,7 +28,8 @@ import {
   shareCommand,
 } from "./commands/library.ts";
 import { previewCommand, validateCommand } from "./commands/local.ts";
-import { installSkillCommand, warnAboutOldSkill } from "./commands/skill.ts";
+import { defaultUseCommand, installSkillCommand, warnAboutOldSkill } from "./commands/skill.ts";
+import { USES } from "./instructions.ts";
 import { printError, printHelp, printResult } from "./output.ts";
 
 // ── Flags ────────────────────────────────────────────────────────────────────────────────────
@@ -219,9 +220,30 @@ const installSkill = Command.make(
   installSkillCommand,
 ).pipe(Command.withDescription("install or update the skill for Claude Code and Codex"));
 
+const defaultUse = Command.make(
+  "default",
+  {
+    json,
+    use: optional(
+      last(
+        Flag.Literals("use", USES).pipe(
+          Flag.withDescription(
+            "always, sharing (only for what others should open) or never. Leave it out to be asked",
+          ),
+        ),
+      ),
+    ),
+  },
+  defaultUseCommand,
+).pipe(
+  Command.withDescription(
+    "choose whether agents use KeepStuff without being told to. Changes CLAUDE.md and AGENTS.md",
+  ),
+);
+
 const skill = Command.make("skill").pipe(
   Command.withDescription("teach AI agents to use this CLI"),
-  Command.withSubcommands([installSkill]),
+  Command.withSubcommands([installSkill, defaultUse]),
 );
 
 const keepstuff = Command.make(

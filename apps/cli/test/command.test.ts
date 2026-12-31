@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { chmod, mkdtemp, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -61,7 +61,8 @@ const anItem = (title: string) => ({
 });
 
 const urlOf = (port = (server.address() as AddressInfo).port) => `http://localhost:${port}`;
-function start(...args: string[]) {
+const start = (...args: string[]) => startWith({}, ...args);
+function startWith(environment: Record<string, string>, ...args: string[]) {
   const child = spawn(process.execPath, [command, ...args], {
     cwd: folder,
     env: {
@@ -70,6 +71,7 @@ function start(...args: string[]) {
       XDG_CONFIG_HOME: folder,
       KEEPSTUFF_URL: urlOf(),
       KEEPSTUFF_TOKEN: "ks_test",
+      ...environment,
     },
   });
   const end = new Promise<{ code: number | null; signal: string | null }>((resolve) =>
@@ -78,9 +80,10 @@ function start(...args: string[]) {
   return { child, end };
 }
 
-async function run(...args: string[]) {
+const run = (...args: string[]) => runWith({}, ...args);
+async function runWith(environment: Record<string, string>, ...args: string[]) {
   requests = [];
-  const { child, end } = start(...args);
+  const { child, end } = startWith(environment, ...args);
   child.stdin.end();
   const [out, err, { code }] = await Promise.all([text(child.stdout), text(child.stderr), end]);
   return { code, out, err, requests };
@@ -276,4 +279,39 @@ it("does not repeat a token that no request can carry", async () => {
   const [out, err] = await Promise.all([text(child.stdout), text(child.stderr), end]);
   expect(JSON.parse(out).error).toMatchObject({ code: "NOT_CONFIGURED" });
   expect(out + err).not.toContain("secret");
+});
+
+it("never changes the instructions of the agents unless somebody says so", async () => {
+  const file = join(folder, "home/.claude/CLAUDE.md");
+  await mkdir(join(folder, "home/.claude"), { recursive: true });
+  await writeFile(file, "Mine\n");
+  const home = {
+    HOME: join(folder, "home"),
+    XDG_CONFIG_HOME: join(folder, "home/.config"),
+    CLAUDE_CONFIG_DIR: "",
+    CODEX_HOME: "",
+  };
+  const runAtHome = (...args: string[]) => runWith(home, ...args);
+
+  const install = await runAtHome("skill", "install");
+  expect(install).toMatchObject({ code: 0, out: expect.stringContaining("Installed") });
+  expect(install.err).toContain("keepstuff skill default");
+  expect((await runAtHome("skill", "install", "--json")).err).toBe("");
+  const unclear = await runAtHome("skill", "default", "--json");
+  expect(unclear.code).toBe(1);
+  expect(JSON.parse(unclear.out).error).toMatchObject({ code: "INVALID_INPUT" });
+  expect(await readFile(file, "utf8")).toBe("Mine\n");
+
+  const always = await runAtHome("skill", "default", "--use", "always", "--json");
+  expect(JSON.parse(always.out)).toMatchObject({
+    ok: true,
+    use: "always",
+    files: [{ agents: ["Claude Code"], change: "added" }],
+  });
+  expect(await readFile(file, "utf8")).toContain("keepstuff:start");
+
+  await runAtHome("skill", "default", "--use", "never");
+  expect(await readFile(file, "utf8")).toBe("Mine\n");
+  // The answer is remembered, so the next update does not bring it up again.
+  expect((await runAtHome("skill", "install")).err).toBe("");
 });

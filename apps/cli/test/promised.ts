@@ -10,6 +10,7 @@ import * as backup from "../src/commands/backup.ts";
 import * as library from "../src/commands/library.ts";
 import * as content from "../src/content.ts";
 import type { Connection } from "../src/credentials.ts";
+import * as instructions from "../src/instructions.ts";
 import * as preview from "../src/preview-server.ts";
 import * as skill from "../src/skill.ts";
 
@@ -61,6 +62,10 @@ export async function startPreview(input: string) {
 export const installSkills = (text: string, folder?: string) =>
   run(skill.installSkills(text, folder));
 export const hasOutdatedSkill = (text: string) => run(skill.hasOutdatedSkill(text));
+
+export const findInstructionFiles = () => run(instructions.findInstructionFiles());
+export const writeInstructions = (...args: Parameters<typeof instructions.writeInstructions>) =>
+  run(instructions.writeInstructions(...args));
 
 export const sha256Hex = (data: string) => Effect.runPromise(core.sha256Hex(data));
 export const fingerprint = (version: VersionContent) =>

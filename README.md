@@ -46,7 +46,7 @@ To run the CLI as `keepstuff`, as in the rest of this page, run `pnpm cli:instal
 
 ## Change a page later
 
-Pages are kept in KeepStuff, not in the conversation that made them. Any agent that can run the CLI can pick one up again. `keepstuff skill install` teaches Claude Code and Codex [how](skills/keepstuff/SKILL.md). Then describe the page, or paste its link to be exact:
+Pages are kept in KeepStuff, not in the conversation that made them. Any agent that can run the CLI can pick one up again. `keepstuff skill install` teaches Claude Code and Codex [how](skills/keepstuff/SKILL.md), and asks whether they should use KeepStuff even when you do not name it. Then describe the page, or paste its link to be exact:
 
 > Find the page about font loading in KeepStuff and add a slow connection.
 
