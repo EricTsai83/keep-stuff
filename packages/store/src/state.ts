@@ -43,6 +43,14 @@ export const tagsOfItem = (latest: string) =>
 export const LATEST_TAGS = `(SELECT v.tags FROM versions v
   WHERE v.item_id = i.id AND v.version = i.latest_version)`;
 
+/**
+ * SQL that tells whether version ?2 of item ?1 only repeats an earlier one. That is how the CLI
+ * brings back an old version, and all that is known of versions from before it was noted.
+ */
+export const repeatsEarlier = (fingerprint: string) => `EXISTS (
+  SELECT 1 FROM versions earlier
+  WHERE earlier.item_id = ?1 AND earlier.version < ?2 AND earlier.fingerprint = ${fingerprint})`;
+
 /** Null while nothing is published. */
 export const findTags = (itemId: string) =>
   Effect.map(

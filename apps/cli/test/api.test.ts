@@ -321,6 +321,18 @@ it("backs up the tags that were changed since the last version, and restores the
   // The draft comes last, because its tags are compared with those of the page.
   expect(restored).toMatchObject([{ type: "version" }, tagsRecord, { changesTags: false }]);
 
+  // A copy from before the server said so does not tell whether the tags were chosen.
+  const copy = join(out, "items/a/draft/draft.json");
+  const { changesTags: _, ...before } = JSON.parse(await readFile(copy, "utf8"));
+  await writeFile(copy, JSON.stringify(before));
+  // The server went back to a time before the tags were changed.
+  sent = null;
+  await exportCommand(api, { out, json: true });
+  expect(JSON.parse(await readFile(copy, "utf8"))).toMatchObject({ changesTags: false });
+  const [aside = "", ...others] = (await names()).filter((name) => name.startsWith("tags"));
+  expect([aside.startsWith("tags.json.replaced-"), others]).toEqual([true, []]);
+  await rename(join(out, "items/a", aside), join(out, "items/a/tags.json"));
+
   sent = undefined; // As a server does that is older than this CLI.
   await exportCommand(api, { out, json: true });
   expect(await names()).toEqual(["draft", "tags.json", "versions"]);

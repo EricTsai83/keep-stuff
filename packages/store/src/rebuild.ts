@@ -39,11 +39,12 @@ import {
   listUnknownFolders,
   parseRecord,
   retryPendingJournal,
+  tryJournal,
   unreadableRecord,
 } from "./journal.ts";
 import { finishRebuild, startRebuild } from "./maintenance.ts";
 import { setSharing } from "./sharing.ts";
-import { type Actor, findItemState, now } from "./state.ts";
+import { type Actor, findItemState, now, repeatsEarlier } from "./state.ts";
 import { confirmRebuild, rebuildBatch } from "./system-state.ts";
 
 /**
@@ -331,7 +332,10 @@ const importTags = Effect.fn("importTags")(function* (actor: Actor, record: Tags
   const { stored } = yield* findTagsRecord(record.itemId);
   if (stored && stored.version > record.version) return;
   yield* replayTags(stored && isLaterChange(stored, record) ? stored : record, "backup");
-  yield* journalTags(record.itemId);
+  // R2 may have lost what D1 counts on.
+  if (!stored) yield* run("UPDATE items SET tags_journaled_at = NULL WHERE id = ?1", record.itemId);
+  // D1 may have kept others, whose version has a conflict. The rest of the backup still counts.
+  yield* tryJournal("tags", record.itemId, journalTags(record.itemId));
 });
 
 const markConflict = (itemId: string) =>
@@ -420,7 +424,7 @@ const replayVersion = Effect.fn("replayVersion")(function* (
     [
       `INSERT INTO versions (item_id, version, workspace_id, title, summary, tags, fingerprint,
                              published_by, published_at, journaled_at, is_restored)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?12
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, COALESCE(?12, ${repeatsEarlier("?7")})
        FROM items WHERE id = ?1 AND has_conflict = 0
          AND (deleted_at IS NULL OR (?11 AND purged_at IS NULL))
        ON CONFLICT (item_id, version) DO NOTHING`,
@@ -435,7 +439,7 @@ const replayVersion = Effect.fn("replayVersion")(function* (
       record.publishedAt,
       origin === "backup" ? null : restoredAt,
       origin === "backup" ? 0 : 1,
-      record.isRestored ? 1 : 0,
+      record.isRestored === undefined ? null : Number(record.isRestored),
     ],
     [
       `UPDATE items SET has_conflict = 1

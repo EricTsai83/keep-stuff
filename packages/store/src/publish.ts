@@ -23,6 +23,7 @@ import {
   LATEST_TAGS,
   now,
   overtaken,
+  repeatsEarlier,
   tagsOfItem,
 } from "./state.ts";
 
@@ -47,6 +48,7 @@ export const publishVersion = Effect.fn("publishVersion")(function* (
   return yield* publishContent(actor, itemId, expectedVersion, content, {
     draftRevision,
     keepsTags: !changesTags,
+    isRestored: false,
   });
 });
 
@@ -73,7 +75,8 @@ type PublishOptions = {
   expectedSharing?: ExpectedSharing | null;
   /** The new version takes the tags that the item has by now, whatever the content says. */
   keepsTags?: boolean;
-  isRestored?: boolean;
+  /** Whether an old version comes back. Null leaves it to the content. */
+  isRestored?: boolean | null;
 };
 
 const publishContent = (...input: Parameters<typeof tryPublish>) =>
@@ -92,7 +95,7 @@ const tryPublish = Effect.fn("publishContent")(function* (
     draftRevision = null,
     expectedSharing = null,
     keepsTags = false,
-    isRestored = false,
+    isRestored = null,
   }: PublishOptions = {},
 ) {
   const version = expectedVersion + 1;
@@ -134,7 +137,7 @@ const tryPublish = Effect.fn("publishContent")(function* (
       });
     }
     if (item && expectedSharing && !isAsSeen(item, expectedSharing)) return yield* overtaken(item);
-    if (kept !== null && (yield* findTags(itemId)) !== kept) {
+    if (keepsTags && (yield* findTags(itemId)) !== kept) {
       const message = "The tags were changed at the same time. Try again";
       return yield* new Unavailable({ message });
     }
@@ -159,7 +162,7 @@ const tryPublish = Effect.fn("publishContent")(function* (
                           AND (?4 IS NULL OR i.draft_revision = ?4)
                           AND (?11 IS NULL OR (i.sharing_revision = ?11 AND i.visibility = ?12))
                           AND (?13 IS NULL OR ${tagsOfItem(LATEST_TAGS)} = ?13)),
-               ?5, ?6, ?7, ?8, ?9, ?10, ?14)`,
+               ?5, ?6, ?7, ?8, ?9, ?10, COALESCE(?14, ${repeatsEarlier("?8")}))`,
       itemId,
       version,
       actor.workspaceId,
@@ -173,7 +176,7 @@ const tryPublish = Effect.fn("publishContent")(function* (
       expectedSharing?.revision ?? null,
       expectedSharing?.visibility ?? null,
       kept,
-      Number(isRestored),
+      isRestored === null ? null : Number(isRestored),
     ],
     [
       `INSERT INTO version_files (item_id, version, kind, path, sha256, media_type)

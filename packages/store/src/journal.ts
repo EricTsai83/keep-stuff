@@ -24,8 +24,9 @@ import { confirmCleanup, isLatestCleanup } from "./system-state.ts";
 
 /**
  * The journal keeps a second copy of what must survive losing or rewinding D1: every version,
- * the tags as they were last changed, the sharing history, deletions and revoked tokens. Writing it never decides whether an operation succeeded.
- * Records that could not be written stay marked in D1 until the hourly job catches up.
+ * the tags as they were last changed, the sharing history, deletions and revoked tokens. Writing it
+ * never decides whether an operation succeeded. Records that could not be written stay marked in D1
+ * until the hourly job catches up.
  */
 export const JOURNAL = {
   versions: "journal/versions/",
@@ -220,7 +221,7 @@ export const journalVersion = Effect.fn("journalVersion")(function* (
     fingerprint: row.fingerprint,
     publishedAt: row.published_at,
     publishedBy: row.published_by,
-    ...(row.is_restored === 1 && { isRestored: true }),
+    isRestored: row.is_restored === 1,
     files: ((files ?? []) as (FileRow & { r2_key: string })[]).map((file) => ({
       ...toStoredFile(file),
       r2Key: file.r2_key,
@@ -392,11 +393,29 @@ export const CHANGED_TAGS = `
   FROM items i JOIN versions v ON v.item_id = i.id AND v.version = i.latest_version
   WHERE i.id = ?1 AND i.tags_version = i.latest_version AND i.deleted_at IS NULL`;
 
-/** The record is null if there is none, or none that makes sense. */
+/** D1 may count on a version that R2 has lost since. */
+const hasVersionOf = Effect.fn("hasVersionOf")(function* (tags: TagsRecord) {
+  const key = keyOfListed("versions", tags.itemId, tags.version);
+  const object = yield* inBucket((bucket) => bucket.get(key));
+  const stored = object && (yield* parseRecord(object));
+  return (
+    stored?.type === "version" &&
+    journalKey(stored) === key &&
+    stored.fingerprint === tags.fingerprint
+  );
+});
+
+/**
+ * The record is null if there is none that makes sense. Without its version it would never apply,
+ * and must not stand in the way of others.
+ */
 export const findTagsRecord = Effect.fn("findTagsRecord")(function* (itemId: string) {
-  const existing = yield* inBucket((bucket) => bucket.get(keyOfTags(itemId)));
+  const key = keyOfTags(itemId);
+  const existing = yield* inBucket((bucket) => bucket.get(key));
   const record = existing && (yield* parseRecord(existing));
-  return { existing, stored: record?.type === "tags" ? record : null };
+  const isUseful =
+    record?.type === "tags" && journalKey(record) === key && (yield* hasVersionOf(record));
+  return { existing, stored: isUseful ? record : null };
 });
 
 /** One of the same version that has other content is about another history, and does not count. */
@@ -416,12 +435,10 @@ export const journalTags = Effect.fn("journalTags")(function* (itemId: string) {
     itemId,
   );
   if (!row) return;
-  // D1 may count on a record that R2 has lost since.
-  const versionKey = keyOfListed("versions", itemId, row.version);
-  if (!row.journaled_at || !(yield* inBucket((bucket) => bucket.head(versionKey)))) {
-    return yield* new StoreFault({ message: `${versionKey} has to be written first` });
-  }
   const record = recordOf.tags(row);
+  if (!row.journaled_at || !(yield* hasVersionOf(record))) {
+    return yield* new StoreFault({ message: "The journal has to have the version first" });
+  }
   const key = journalKey(record);
   const { existing, stored } = yield* findTagsRecord(itemId);
   if (stored && isLaterChange(stored, record)) {

@@ -171,7 +171,7 @@ keepstuff export --out ~/Backups/keepstuff
 
 有作品無法備份時，其他作品仍會完成，指令以 `BACKUP_INCOMPLETE` 結束並列出原因。這次不算完成的備份，管理介面的時間不會更新。
 
-伺服器還原後可能重複使用版本號，草稿也可能變回較舊的。匯出遇到不同的內容時，會把原來的副本改名為 `<版本>.replaced-<時間>` 或 `draft.replaced-<時間>`，並列在 `replaced`。匯入會略過這些副本。`sharing.json` 僅供查閱，匯入時不會套用。`tags.json` 是最新版發布後才改的標籤，匯入時會套用，沒有它的舊備份則採用該版的標籤。維護期間無法匯出。備份中的刪除紀錄只增不減，即使伺服器還原後忘了某次刪除也會保留。
+伺服器還原後可能重複使用版本號，草稿也可能變回較舊的。匯出遇到不同的內容時，會把原來的副本改名為 `<版本>.replaced-<時間>`、`draft.replaced-<時間>` 或 `tags.json.replaced-<時間>`，並列在 `replaced`。匯入會略過這些副本。`sharing.json` 僅供查閱，匯入時不會套用。`tags.json` 是最新版發布後才改的標籤，匯入時會套用，沒有它的舊備份則採用該版的標籤。維護期間無法匯出。備份中的刪除紀錄只增不減，即使伺服器還原後忘了某次刪除也會保留。
 
 備份是一般檔案，沒有 KeepStuff 也能直接打開 `items/<ID>/versions/<版本>/site/index.html`。
 
@@ -240,7 +240,7 @@ keepstuff export --out ~/Backups/keepstuff
 
 1. 取回舊紀錄：`pnpm wrangler r2 object get keepstuff/journal/versions/<ID>/<版本>.json --remote --file old.json`。
 2. 要留下舊內容時，依 `files` 的 `r2Key` 用相同指令逐一取回檔案，再以 `keepstuff publish` 發布成新版本。
-3. 刪除舊紀錄：`pnpm wrangler r2 object delete keepstuff/journal/versions/<ID>/<版本>.json --remote`。列出的每個版本都要處理。下一次整點排程會寫入目前的版本，並解除衝突，之後的分享與清理都恢復正常。`journal/tags/<ID>.json` 裡的 `version` 比目前的最新版大時也一併刪除，否則之後改的標籤會一直等待補記。
+3. 刪除舊紀錄：`pnpm wrangler r2 object delete keepstuff/journal/versions/<ID>/<版本>.json --remote`。列出的每個版本都要處理。下一次整點排程會寫入目前的版本，並解除衝突，之後的分享與清理都恢復正常。
 
 **刪除後無法復原**，舊內容的檔案之後會被清理。不確定時先保留 `old.json`。
 

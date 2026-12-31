@@ -90,10 +90,7 @@ const ITEMS = `
            AND NOT EXISTS (
              SELECT 1 FROM versions later
              WHERE later.item_id = i.id AND later.published_at >= d.updated_at
-               AND (later.fingerprint = d.fingerprint OR (later.is_restored = 0 AND NOT EXISTS (
-                 SELECT 1 FROM versions earlier
-                 WHERE earlier.item_id = i.id AND earlier.version < later.version
-                   AND earlier.fingerprint = later.fingerprint)))
+               AND (later.is_restored = 0 OR later.fingerprint = d.fingerprint)
            ) AS has_unpublished_changes
   FROM items i
   LEFT JOIN versions v ON v.item_id = i.id AND v.version = i.latest_version
@@ -147,7 +144,10 @@ export const listItems = Effect.fn("listItems")(function* (
        AND NOT EXISTS (
          SELECT 1 FROM json_each(?2) AS term
          WHERE instr(lower(concat_ws(' ', i.id, v.title, v.summary, ${TAGS},
-                                          d.title, d.summary, ${DRAFT_TAGS})), term.value) = 0)
+                             -- A draft that is done with is not shown anywhere.
+                             CASE WHEN has_unpublished_changes
+                               THEN concat_ws(' ', d.title, d.summary, ${DRAFT_TAGS}) END)),
+                     term.value) = 0)
        AND ((?3 IS NULL AND ?4 IS NULL) OR ${order.after})
      ORDER BY ${order.by} LIMIT ?5`,
     actor.workspaceId,
@@ -194,7 +194,8 @@ export const getVersion = Effect.fn("getVersion")(function* (
   // Read at once, for the same reason as in `journalVersion`.
   const [versions, files] = yield* batch([
     [
-      `SELECT v.title, v.summary, v.tags, v.fingerprint, v.published_at, v.published_by
+      `SELECT v.title, v.summary, v.tags, v.fingerprint, v.published_at, v.published_by,
+              v.is_restored
        FROM versions v JOIN items i ON i.id = v.item_id
        WHERE v.item_id = ?1 AND v.version = ?2 AND i.workspace_id = ?3 AND i.deleted_at IS NULL`,
       itemId,
@@ -220,6 +221,7 @@ export const getVersion = Effect.fn("getVersion")(function* (
     fingerprint: row.fingerprint,
     publishedAt: row.published_at,
     publishedBy: row.published_by,
+    isRestored: row.is_restored === 1,
     files: ((files ?? []) as FileRow[]).map(toStoredFile),
   };
   return detail;

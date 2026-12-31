@@ -296,8 +296,11 @@ const exportItem = Effect.fn("exportItem")(function* (
     draft.updatedAt === item.draftUpdatedAt;
   const hasDraft = yield* settleCopies(draftPlace, {
     name: `${item.id} draft`,
-    isCurrent: isSameDraft,
-    isReplaceable: (draft) => draft.revision < item.draftRevision,
+    // Copies from before the server said whether the tags were chosen are made again. One that is
+    // older than this CLI still does not say, nor does it send a record of the tags.
+    isCurrent: (draft) =>
+      isSameDraft(draft) && (draft.changesTags !== undefined || item.tagsRecord === undefined),
+    isReplaceable: (draft) => draft.revision < item.draftRevision || isSameDraft(draft),
     verify,
     replaced,
   });
@@ -331,9 +334,23 @@ const exportItem = Effect.fn("exportItem")(function* (
   // Last, so that a copy that is not finished keeps those of the version it has. An older server
   // says nothing about them.
   const tagsPath = join(folder, TAGS);
-  yield* confirmLock;
-  if (item.tagsRecord) yield* writeJson(tagsPath, item.tagsRecord);
-  else if (item.tagsRecord === null) yield* fs.remove(tagsPath, { force: true });
+  if (item.tagsRecord !== undefined) {
+    const current = item.tagsRecord;
+    const old = yield* readSaved(tagsPath, TagsRecord, () => Effect.succeed(true));
+    // Otherwise the server went back in time, and this may be all that is left of the change.
+    const isDoneWith = (saved: TagsRecord) =>
+      item.versions.some(
+        (one) => one.version === saved.version && one.fingerprint === saved.fingerprint,
+      ) &&
+      (saved.version < item.latestVersion ||
+        (current !== null && current.changedAt >= saved.changedAt));
+    if (old !== null && old !== DAMAGED && !isDoneWith(old)) {
+      yield* setAside(tagsPath, tagsPath, `${item.id} tags`, replaced);
+    }
+    yield* confirmLock;
+    if (current) yield* writeJson(tagsPath, current);
+    else yield* fs.remove(tagsPath, { force: true });
+  }
   return added;
 });
 

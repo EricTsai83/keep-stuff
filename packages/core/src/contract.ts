@@ -226,7 +226,7 @@ export const VersionRecord = Schema.Struct({
   fingerprint: Sha256,
   publishedAt: Timestamp,
   publishedBy: Schema.String,
-  /** An old version that was published again, which says nothing about the draft of its time. */
+  /** An old version that was published again. Records from before this was noted do not say. */
   isRestored: Schema.optionalKey(Schema.Boolean),
   files: Schema.Array(Schema.Struct({ ...storedFile, r2Key: Schema.optionalKey(Schema.String) })),
 });
@@ -341,6 +341,8 @@ export const VersionDetail = Schema.Struct({
   fingerprint: Schema.String,
   publishedAt: Schema.String,
   publishedBy: Schema.String,
+  /** For a backup. */
+  isRestored: Schema.optional(Schema.Boolean),
   files: Schema.Array(StoredFile),
 });
 export const DraftDetail = Schema.Struct({

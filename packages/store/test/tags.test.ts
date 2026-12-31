@@ -455,3 +455,91 @@ it("leaves nothing of the tags once a deleted item is purged", async () => {
   await publish("b", 0, "other");
   expect(await runDailyMaintenance(store)).toMatchObject({ problem: null });
 });
+
+it("restores a pending draft from a backup beside an old version that came back", async () => {
+  await publishTagged(0, "one", ["one"]);
+  await publishTagged(1, "two", ["two"]);
+  await saveTagged(0, "work", ["mine"], true);
+  await restoreVersion(store, actor, "a", 1, 2);
+  const versions = await Promise.all([1, 2, 3].map((one) => getVersion(store, actor, "a", one)));
+  expect(versions.map((one) => one.isRestored)).toEqual([false, false, true]);
+  const draft = await getDraft(store, actor, "a");
+  await wipeDatabase();
+  for (const html of ["one", "two"]) await content(html);
+  for (const version of versions) {
+    await importRecord(store, actor, { schemaVersion: 1, type: "version", ...version });
+  }
+  await saveDraft(store, actor, "a", {
+    ...{ expectedRevision: 0, baseVersion: 2, content: await content("work", { tags: ["mine"] }) },
+    ...{ savedAt: draft.updatedAt, changesTags: true },
+  });
+  expect(await itemOf()).toMatchObject({ hasUnpublishedChanges: true, tags: ["two"] });
+});
+
+it("is done with a draft that was published, also if it makes the page what it was before", async () => {
+  await publishTagged(0, "one", ["old"]);
+  await publishTagged(1, "one", ["new"]);
+  await saveTagged(0, "one", ["old"], false);
+  await publishVersion(store, actor, "a", { expectedVersion: 2, draftRevision: 1 });
+  expect(await itemOf()).toMatchObject({ hasUnpublishedChanges: false, tags: ["new"] });
+  // The CLI brings an old version back by publishing it, which says nothing about the draft.
+  await saveTagged(1, "work", ["new"], false);
+  await publishTagged(3, "one", ["old"]);
+  expect((await itemOf()).hasUnpublishedChanges).toBe(true);
+});
+
+it("does not let tags of a version that is lost stand in the way", async () => {
+  await publishTagged(0, "one", ["one"]);
+  await change(["one"], ["backup"]);
+  const { tagsRecord } = await getItem(store, actor, "a");
+  if (!tagsRecord) throw new Error("The tags are missing");
+  await publishTagged(1, "two", ["two"]);
+  await change(["two"], ["lost"]);
+  await bucket.delete("journal/versions/a/00000002.json");
+  await wipeDatabase();
+  await rebuild();
+  expect(await tagsOf()).toEqual(["one"]);
+  await importRecord(store, actor, tagsRecord);
+  expect(await tagsOf()).toEqual(["backup"]);
+  expect(await change(["backup"], ["mine"])).toEqual({ journalPending: false });
+});
+
+it("passes over a record that is in the place of another item", async () => {
+  await publishTagged(0, "one", ["one"]);
+  await change(["one"], ["mine"]);
+  const { tagsRecord } = await getItem(store, actor, "a");
+  if (!tagsRecord) throw new Error("The tags are missing");
+  const same = await content("one", { tags: ["one"] });
+  await publishVersion(store, actor, "b", { expectedVersion: 0, content: same });
+  const misplaced = { ...tagsRecord, itemId: "b", changedAt: "2990-01-01T00:00:00.000Z" };
+  await bucket.put(RECORD, JSON.stringify(misplaced));
+  await importRecord(store, actor, tagsRecord);
+  expect((await getItem(store, actor, "b")).item.tags).toEqual(["one"]);
+  // And writes again what D1 thought was there.
+  expect(await (await bucket.get(RECORD))?.json()).toMatchObject({ itemId: "a", tags: ["mine"] });
+});
+
+it("restores the rest of a backup if the version of the tags has a conflict", async () => {
+  await publishTagged(0, "one", ["one"]);
+  const restore = await takeSnapshot();
+  await publishTagged(1, "two", ["two"]);
+  await change(["two"], ["backup"]);
+  const { tagsRecord } = await getItem(store, actor, "a");
+  if (!tagsRecord) throw new Error("The tags are missing");
+  await restore();
+  await publishTagged(1, "other", ["other"]);
+  await change(["other"], ["mine"]);
+  await rebuild();
+  await importRecord(store, actor, tagsRecord);
+  expect(await tagsOf()).toEqual(["mine"]);
+  expect(await countPendingJournal(store)).toBeGreaterThan(0);
+});
+
+it("finds no page by tags that only a finished draft still has", async () => {
+  await publishTagged(0, "one", ["one"]);
+  await saveTagged(0, "two", ["secret"], true);
+  expect(await find("secret")).toBe(1);
+  await publishVersion(store, actor, "a", { expectedVersion: 1, draftRevision: 1 });
+  await change(["secret"], ["new"]);
+  expect([await find("secret"), await find("new")]).toEqual([0, 1]);
+});
