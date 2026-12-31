@@ -23,6 +23,7 @@ import {
   ItemPage,
   ListItemsInput,
   MissingBlobsInput,
+  OwnerSession,
   PreviewResult,
   PublishInput,
   PublishResult,
@@ -247,7 +248,7 @@ export class OwnerApi extends HttpApi.make("keepstuff-owner")
     HttpApiGroup.make("management", { topLevel: true })
       .add(
         // Whether the owner is signed in. The website asks before it shows one of their pages.
-        HttpApiEndpoint.get("getSession", "/session", { success: Done }).annotateMerge(
+        HttpApiEndpoint.get("getSession", "/session", { success: OwnerSession }).annotateMerge(
           owner("open"),
         ),
         listItems,

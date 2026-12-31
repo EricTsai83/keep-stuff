@@ -12,6 +12,7 @@
   "dependencies": {
     "@keepstuff/core": "workspace:*",
     "@keepstuff/store": "workspace:*",
+    "better-auth": "1.7.32",
     "effect": "4.2.2"
   },
   "devDependencies": {

@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Shell } from "../components/shell.tsx";
 import { useMaintenance } from "../queries.ts";
 import { Rebuild } from "./settings/rebuild.tsx";
+import { SignedIn } from "./settings/signed-in.tsx";
 import { System } from "./settings/system.tsx";
 import { Tokens } from "./settings/tokens.tsx";
 
@@ -22,6 +23,7 @@ export function Settings() {
           <Tokens />
           {maintenance && <Rebuild />}
           <System />
+          <SignedIn />
         </div>
       </main>
     </Shell>

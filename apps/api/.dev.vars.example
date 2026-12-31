@@ -1,3 +1,7 @@
 # Copy to .dev.vars. Both Workers must use the same value.
 PREVIEW_SIGNING_KEY="local-development-only"
 OWNER_EMAIL="owner@example.com"
+# To try signing in with Google at http://localhost:8788/sign-in. See docs/operations.md.
+GOOGLE_CLIENT_ID=""
+GOOGLE_CLIENT_SECRET=""
+SIGN_IN_SECRET="local-development-only-0123456789-abcdef"

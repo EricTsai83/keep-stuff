@@ -28,6 +28,15 @@ export default {
     }
     if (path.endsWith("/latest.json")) return new Response(null, { status: 404 });
     const who = request.headers.get("Cf-Access-Jwt-Assertion");
+    // As with an installation where people sign in with Google.
+    if (path === "/admin/api/session" && who === null && request.headers.has("Cookie")) {
+      if (request.headers.get("Cookie") === "session=owner") return Response.json({ ok: true });
+      if (request.headers.get("Cookie") === "session=unknown") {
+        return Response.json({ error: { code: "UNAVAILABLE" } }, { status: 503 });
+      }
+      const details = { signInPage: "/sign-in" };
+      return Response.json({ error: { code: "UNAUTHORIZED", details } }, { status: 401 });
+    }
     const isRefused = path === "/admin/api/session" && who !== "owner";
     return Response.json({ path, method: request.method, who }, { status: isRefused ? 401 : 200 });
   },

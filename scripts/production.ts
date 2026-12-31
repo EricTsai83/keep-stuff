@@ -1,4 +1,4 @@
-// What `pnpm release` and `pnpm secrets` share: the production settings and a way to run Wrangler.
+// What `pnpm release`, `pnpm secrets` and `pnpm google` share: the production settings and a way to run Wrangler.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { request } from "node:https";

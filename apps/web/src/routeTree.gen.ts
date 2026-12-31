@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as OwnerRouteImport } from './routes/_owner'
+import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as OwnerLibraryRouteImport } from './routes/_owner/_library'
 import { Route as OwnerSettingsRouteImport } from './routes/_owner/settings'
 import { Route as ExploreIndexRouteImport } from './routes/explore/index'
@@ -23,6 +24,11 @@ import { Route as OwnerArtifactIdReadRouteImport } from './routes/_owner/artifac
 
 const OwnerRoute = OwnerRouteImport.update({
   id: '/_owner',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SignInRoute = SignInRouteImport.update({
+  id: '/sign-in',
+  path: '/sign-in',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OwnerLibraryRoute = OwnerLibraryRouteImport.update({
@@ -77,6 +83,7 @@ const OwnerArtifactIdReadRoute = OwnerArtifactIdReadRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof OwnerLibraryIndexRoute
+  '/sign-in': typeof SignInRoute
   '/settings': typeof OwnerSettingsRoute
   '/explore/index.json': typeof ExploreIndexDotjsonRoute
   '/explore/': typeof ExploreIndexRoute
@@ -88,6 +95,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof OwnerLibraryIndexRoute
+  '/sign-in': typeof SignInRoute
   '/settings': typeof OwnerSettingsRoute
   '/explore/index.json': typeof ExploreIndexDotjsonRoute
   '/explore': typeof ExploreIndexRoute
@@ -100,6 +108,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_owner': typeof OwnerRouteWithChildren
+  '/sign-in': typeof SignInRoute
   '/_owner/_library': typeof OwnerLibraryRouteWithChildren
   '/_owner/settings': typeof OwnerSettingsRoute
   '/explore/index.json': typeof ExploreIndexDotjsonRoute
@@ -115,6 +124,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/sign-in'
     | '/settings'
     | '/explore/index.json'
     | '/explore/'
@@ -126,6 +136,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/sign-in'
     | '/settings'
     | '/explore/index.json'
     | '/explore'
@@ -137,6 +148,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/_owner'
+    | '/sign-in'
     | '/_owner/_library'
     | '/_owner/settings'
     | '/explore/index.json'
@@ -151,6 +163,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   OwnerRoute: typeof OwnerRouteWithChildren
+  SignInRoute: typeof SignInRoute
   ExploreIndexDotjsonRoute: typeof ExploreIndexDotjsonRoute
   ExploreIndexRoute: typeof ExploreIndexRoute
   ANameVersionsDotjsonRoute: typeof ANameVersionsDotjsonRoute
@@ -164,6 +177,13 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof OwnerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sign-in': {
+      id: '/sign-in'
+      path: '/sign-in'
+      fullPath: '/sign-in'
+      preLoaderRoute: typeof SignInRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_owner/_library': {
@@ -271,6 +291,7 @@ const OwnerRouteWithChildren = OwnerRoute._addFileChildren(OwnerRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   OwnerRoute: OwnerRouteWithChildren,
+  SignInRoute: SignInRoute,
   ExploreIndexDotjsonRoute: ExploreIndexDotjsonRoute,
   ExploreIndexRoute: ExploreIndexRoute,
   ANameVersionsDotjsonRoute: ANameVersionsDotjsonRoute,

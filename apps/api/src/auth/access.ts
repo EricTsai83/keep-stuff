@@ -1,4 +1,4 @@
-import { Forbidden, Unauthorized, Unavailable } from "@keepstuff/core";
+import { Forbidden, type SignIn, Unauthorized, Unavailable } from "@keepstuff/core";
 import * as Clock from "effect/Clock";
 import * as Console from "effect/Console";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -12,7 +12,9 @@ import * as Jwt from "effect/jose/Jwt";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
-import type { Bindings, Session } from "../context.ts";
+import { type Bindings, isOwner, type Session } from "../context.ts";
+import { googleUser, hasGoogle } from "./google.ts";
+import { SIGN_IN_PAGE } from "./paths.ts";
 
 /** Stands for the only workspace of the first release. */
 const OWNER_WORKSPACE = "default";
@@ -85,20 +87,37 @@ const signatures = Signature.layerWebCrypto.pipe(Layer.provide(SecureRandom.laye
 const isKeyOutage = ({ reason }: JoseError) => reason._tag === "KeySetUnavailable";
 
 /**
- * Lets the owner in. Cloudflare Access already asks for a sign-in at the edge. Checking its
- * token here as well keeps the UI closed if Access is ever removed or misconfigured.
+ * Lets the owner in, who signed in with Google here or with Cloudflare Access before the request
+ * came here. Access already asks at the edge. Checking its token here as well keeps the UI closed
+ * if Access is ever removed or misconfigured.
  */
 export const authenticateOwner = Effect.fn("authenticateOwner")(function* (
   request: Request,
   env: Bindings,
   accessKeys: AccessKeys,
 ) {
-  const email = devUser(request, env) ?? (yield* accessUser(request, env, accessKeys));
-  if (email.toLowerCase() !== env.OWNER_EMAIL.toLowerCase()) {
-    return yield* new Forbidden({ message: "This account cannot use this installation" });
+  const ownerWith = (signIn: SignIn, name: string): Session => ({
+    actor: { workspaceId: OWNER_WORKSPACE, name },
+    scopes: null,
+    signIn,
+  });
+  const google = yield* Effect.result(googleUser(request, env));
+  // Whoever was the owner when they signed in may not be any more, and has to sign in again.
+  if (google._tag === "Success" && google.success !== null && isOwner(google.success, env)) {
+    return ownerWith("google", google.success);
   }
-  const session: Session = { actor: { workspaceId: OWNER_WORKSPACE, name: email }, scopes: null };
-  return session;
+
+  const withAccess = Effect.gen(function* () {
+    const email = devUser(request, env) ?? (yield* accessUser(request, env, accessKeys));
+    if (!isOwner(email, env)) {
+      return yield* new Forbidden({ message: "This account cannot use this installation" });
+    }
+    return ownerWith("access", email);
+  });
+  // One way in is enough, so the other may be out of order. If neither leads in, that may be why.
+  return yield* google._tag === "Failure"
+    ? Effect.mapError(withAccess, () => google.failure)
+    : withAccess;
 });
 
 /** Cloudflare routes requests by host name, so a deployed Worker never sees localhost. */
@@ -107,16 +126,20 @@ function devUser(request: Request, env: Bindings): string | null {
   return (isLocal && env.DEV_USER_EMAIL) || null;
 }
 
+const ACCESS_HEADER = "Cf-Access-Jwt-Assertion";
 const AccessClaims = Schema.Struct({ email: Schema.String });
 
 const accessUser = Effect.fn("accessUser")(function* (
   request: Request,
-  { ACCESS_TEAM_DOMAIN: teamDomain, ACCESS_AUD: audience }: Env,
+  env: Bindings,
   accessKeys: AccessKeys,
 ) {
-  const token = request.headers.get("Cf-Access-Jwt-Assertion");
+  const { ACCESS_TEAM_DOMAIN: teamDomain, ACCESS_AUD: audience } = env;
+  const token = request.headers.get(ACCESS_HEADER);
   if (!token || !teamDomain || !audience) {
-    return yield* new Unauthorized({ message: "Sign in first" });
+    // Tells the website where to send them.
+    const details = hasGoogle(env) ? { signInPage: SIGN_IN_PAGE } : undefined;
+    return yield* new Unauthorized({ message: "Sign in first", ...(details && { details }) });
   }
   const { claims } = yield* Jwt.verifyWithKeySet(AccessClaims, token, {
     algorithms: ["RS256"],
@@ -137,13 +160,4 @@ const accessUser = Effect.fn("accessUser")(function* (
     ),
   );
   return claims.email;
-});
-
-/** Blocks writes that another site makes the owner's browser send. */
-export const requireSameOrigin = Effect.fn("requireSameOrigin")(function* (request: Request) {
-  if (request.method === "GET" || request.method === "HEAD") return;
-  const isSameOrigin = request.headers.get("Origin") === new URL(request.url).origin;
-  if (!isSameOrigin || request.headers.get("X-KeepStuff") !== "1") {
-    return yield* new Forbidden({ message: "This request did not come from the management UI" });
-  }
 });

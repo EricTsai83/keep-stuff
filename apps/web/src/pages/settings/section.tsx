@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-type SectionProps = { title: string; text?: string; action?: ReactNode; children: ReactNode };
+type SectionProps = { title: string; text?: string; action?: ReactNode; children?: ReactNode };
 
 export function Section({ title, text, action, children }: SectionProps) {
   return (
@@ -12,7 +12,7 @@ export function Section({ title, text, action, children }: SectionProps) {
         </div>
         {action}
       </div>
-      <div className="mt-4">{children}</div>
+      {children && <div className="mt-4">{children}</div>}
     </section>
   );
 }

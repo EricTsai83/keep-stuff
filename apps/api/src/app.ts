@@ -20,17 +20,16 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
-import {
-  type AccessKeys,
-  authenticateOwner,
-  remoteAccessKeys,
-  requireSameOrigin,
-} from "./auth/access.ts";
+import { type AccessKeys, authenticateOwner, remoteAccessKeys } from "./auth/access.ts";
+import { visitSignIn } from "./auth/google.ts";
+import { SIGN_IN_PATH } from "./auth/paths.ts";
+import { requireSameOrigin } from "./auth/same-origin.ts";
 import { requireToken } from "./auth/tokens.ts";
 import {
   type Bindings,
   Caller,
   CurrentActor,
+  CurrentSignIn,
   inMaintenance,
   type Session,
   WorkerEnv,
@@ -59,7 +58,8 @@ export function createApp({ accessKeys = remoteAccessKeys }: { accessKeys?: Acce
       const response = Effect.runPromise(respond(visit, accessKeys));
       // Cloudflare stops a request whose caller hangs up. A write could then be in D1 and not yet in
       // the journal.
-      if (!isRead(request)) context.waitUntil(response);
+      // Coming back from Google writes as well.
+      if (!isRead(request) || isUnder(visit.path, SIGN_IN_PATH)) context.waitUntil(response);
       return response;
     },
   };
@@ -106,6 +106,11 @@ const route = Effect.fn("route")(function* (visit: Visit, accessKeys: AccessKeys
   if (isUnder(path, "/admin/api")) {
     const authenticate = authenticateOwner(request, env, accessKeys);
     return yield* callApi(visit, ownerRoutes, authenticate, requireSameOrigin(request));
+  }
+  if (isUnder(path, SIGN_IN_PATH)) {
+    const response = yield* visitSignIn(request, env);
+    response.headers.set("Cache-Control", "no-store");
+    return response;
   }
   return yield* notFound;
 });
@@ -158,6 +163,7 @@ const callApi = Effect.fn("callApi")(function* <E>(
       Effect.mapError((error) => (error.reason._tag === "RouteNotFound" ? NO_ENDPOINT : error)),
       Effect.provideService(HttpServerRequest.HttpServerRequest, yield* readRequest(visit)),
       Effect.provideService(CurrentActor, session.actor),
+      Effect.provideService(CurrentSignIn, session.signIn ?? "access"),
       Effect.provideService(Caller, { scopes: session.scopes, inMaintenance: inMaintenance(env) }),
       Effect.provideService(WorkerEnv, env),
       Effect.scoped,

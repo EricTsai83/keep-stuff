@@ -23,7 +23,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Layer from "effect/Layer";
-import { CurrentActor, inMaintenance, WorkerEnv } from "../context.ts";
+import { CurrentActor, CurrentSignIn, inMaintenance, WorkerEnv } from "../context.ts";
 import { guard } from "../guard.ts";
 import { Presenter } from "../present.ts";
 import { answer, changeSharing, done, readHandlers } from "./library.ts";
@@ -32,7 +32,7 @@ import { answer, changeSharing, done, readHandlers } from "./library.ts";
 const management = HttpApiBuilder.group(OwnerApi, "management", (handlers) =>
   handlers.handleAll({
     ...readHandlers,
-    getSession: () => Effect.succeed(done),
+    getSession: () => Effect.map(CurrentSignIn, (signIn) => ({ ...done, signIn })),
     // The owner may hide what a restore brought back before anyone can see it, but not share.
     setSharing: ({ params, payload }) =>
       answer(
