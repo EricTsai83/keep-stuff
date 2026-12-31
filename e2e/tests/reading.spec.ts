@@ -218,8 +218,13 @@ test("the examples on the home page take turns until somebody chooses one", asyn
   const card = examples
     .getByText(/^(Only you|Anyone with the link)$/)
     .locator("xpath=ancestor::div[1]");
-  const rest = () => page.clock.runFor(6000);
-  const play = () => page.clock.runFor(10_000);
+  /** In steps, because each moment starts the timer for the next only once it is on the screen. */
+  const seconds = async (count: number) => {
+    for (let second = 0; second < count; second++) await page.clock.runFor(1000);
+  };
+  const rest = () => seconds(6);
+  /** Longer than any of them takes, with the rest after it. */
+  const play = () => seconds(120);
 
   await shown("Keep");
   await expect(card).toHaveCSS("opacity", "1");
@@ -234,7 +239,6 @@ test("the examples on the home page take turns until somebody chooses one", asyn
   await examples.hover();
   await page.mouse.move(0, 0);
   await play();
-  await rest();
   await shown("Share");
   await expect(card).toHaveCSS("opacity", "1");
   await example("Share").blur();
@@ -247,9 +251,8 @@ test("the examples on the home page take turns until somebody chooses one", asyn
   await example("Find again").blur();
   await page.mouse.move(0, 0);
   await play();
-  await expect(card).toHaveCSS("opacity", "1");
-  await play();
   await shown("Find again");
+  await expect(card).toHaveCSS("opacity", "1");
 
   // Without motion everything is there at once, even in the middle of one.
   await example("Update").click();
