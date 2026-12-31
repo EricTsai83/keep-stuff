@@ -146,7 +146,7 @@ test("only public items appear in the public list, and search finds them", async
   await expect(cards.filter({ hasText: word })).toHaveCount(1);
 });
 
-test("the home page is dark for everyone, and leads the owner to the dashboard", async ({
+test("the home page follows the theme, and leads the owner to the dashboard", async ({
   page,
   cli,
   word,
@@ -163,20 +163,22 @@ test("the home page is dark for everyone, and leads the owner to the dashboard",
   await expect(page).toHaveURL("/");
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
   const ground = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-  for (const colorScheme of ["light", "dark"] as const) {
+  const [light, dark] = ["rgb(252, 252, 252)", "rgb(10, 10, 10)"];
+  for (const [colorScheme, color] of [
+    ["dark", dark],
+    ["light", light],
+  ] as const) {
     await page.emulateMedia({ colorScheme });
-    expect(await ground()).toBe("rgb(10, 10, 10)");
+    expect(await ground()).toBe(color);
     await expect(page.getByRole("img", { name: "KeepStuff" })).toHaveCount(1);
   }
-  const pictures = page.locator(".wall img");
-  await expect(pictures).toHaveCount(16);
-  await expect
-    .poll(() =>
-      pictures.evaluateAll((all) =>
-        all.every((one) => one instanceof HTMLImageElement && one.naturalWidth > 0),
-      ),
-    )
-    .toBe(true);
+  // Only once React has started does anybody listen to it.
+  await expect(async () => {
+    await page.getByRole("button", { name: "Switch to dark mode" }).click({ timeout: 500 });
+    expect(await ground()).toBe(dark);
+  }).toPass();
+  await page.reload();
+  expect(await ground()).toBe(dark);
 
   for (const width of [1920, 1280, 800, 375, 320]) {
     await page.setViewportSize({ width, height: 700 });
@@ -243,7 +245,7 @@ test("the page about privacy is there for everybody, on any screen and in both t
   expect(refused).toEqual([]);
 
   await page.getByRole("link", { name: "host your own" }).click();
-  await expect(page.getByRole("heading", { name: "Put up a wall of your own." })).toBeInViewport();
+  await expect(page.getByRole("heading", { name: "Host your own." })).toBeInViewport();
   await page.getByRole("contentinfo").getByRole("link", { name: "Privacy" }).click();
   await expect(page).toHaveURL("/privacy");
 });

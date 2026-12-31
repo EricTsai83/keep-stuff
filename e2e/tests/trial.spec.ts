@@ -99,7 +99,9 @@ test("signing out leads to the home page", async ({ page, context, browserName }
   expect(await sessionOf(context)).toHaveProperty("guest");
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL("/");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Create with AI.");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Good AI answers deserve a link.",
+  );
   // On this computer, whoever is not signed in is the owner.
   expect(await sessionOf(context)).not.toHaveProperty("guest");
 });

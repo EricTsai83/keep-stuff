@@ -93,7 +93,7 @@ it("leads to the page for signing in, and from there back, where there is one", 
   for (const cookie of ["session=over", "session=unknown"]) {
     const shown = await visit("/", cookie);
     expect(shown.status, cookie).toBe(200);
-    expect(await shown.text()).toContain("Put up a wall of your own.");
+    expect(await shown.text()).toContain("Host your own.");
   }
   expect((await get("/", "owner")).headers.get("Location")).toBe("/dashboard");
 
@@ -236,13 +236,14 @@ it("says what KeepStuff is to anyone, whatever the content Worker says", async (
   expect(response.status).toBe(200);
   expect(response.headers.get("Cache-Control")).toBe("no-cache");
   const page = await response.text();
-  expect(page).toContain("Every tutorial, diagram and prototype your agent makes");
-  expect(page).toContain("Put up a wall of your own.");
+  expect(page).toContain("Good AI answers deserve");
+  expect(page).toContain("Host your own.");
   // What the owner makes public does not change it.
   expect(page).not.toContain("https://pages.example");
   expect(page).not.toContain(" style=");
   expect(page).toContain('<link rel="canonical" href="https://site.example/"');
-  const shown = /<img [^>]*src="(\/[^"]+\.webp)"/.exec(page)?.[1];
+  const signIn = await (await get("/sign-in", undefined, "GET", closed)).text();
+  const shown = /<img [^>]*src="(\/[^"]+\.webp)"/.exec(signIn)?.[1];
   const preview = /property="og:image" content="https:\/\/site\.example(\/[^"]+\.png)"/.exec(
     page,
   )?.[1];
