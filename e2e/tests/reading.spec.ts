@@ -241,7 +241,11 @@ test("the examples on the home page take turns until somebody chooses one", asyn
   await play();
   await shown("Share");
   await expect(card).toHaveCSS("opacity", "1");
+  await examples.hover();
   await example("Share").blur();
+  await rest();
+  await shown("Share");
+  await page.mouse.move(0, 0);
   await rest();
   await shown("Update");
 

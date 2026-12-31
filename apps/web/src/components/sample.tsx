@@ -227,13 +227,16 @@ export function Sample() {
   const [visible, setVisible] = useState(false);
   const box = useRef<HTMLElement>(null);
   const last = LAST[scene] ?? 0;
-  const now = MOMENTS[scene]?.[calm ? last : moment];
+  const now = MOMENTS[scene]?.[moment];
   const resting = moment === last;
   const waiting = calm || (resting && (chosen || hovered || focused || !visible));
 
   useEffect(() => {
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-    const follow = () => setCalm(reduced.matches);
+    const follow = () => {
+      setCalm(reduced.matches);
+      if (reduced.matches) setNow(({ scene }) => ({ scene, moment: LAST[scene] ?? 0 }));
+    };
     follow();
     reduced.addEventListener("change", follow);
     const seen = new IntersectionObserver(([entry]) => setVisible(!!entry?.isIntersecting));
