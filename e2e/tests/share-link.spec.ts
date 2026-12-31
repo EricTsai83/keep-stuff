@@ -285,4 +285,24 @@ test.describe("without JavaScript", () => {
     expect((await page.locator("iframe").boundingBox())?.height).toBeGreaterThan(600);
     await expect(page.locator("header time")).toContainText("UTC");
   });
+
+  test("a long date and the way to other pages fit on a small phone", async ({
+    page,
+    cli,
+    writePage,
+  }) => {
+    const { id } = await cli.create(await writePage("小"));
+    const { shareUrl } = await cli.share(id, "public");
+    await page.setViewportSize({ width: 320, height: 600 });
+    await page.goto(shareUrl);
+    const more = page.getByRole("link", { name: "More public pages" });
+    await expect(more).toBeInViewport({ ratio: 1 });
+    // The time as the server writes it is as long as one can be. It takes two lines, which are no
+    // higher than what stands there later, or the page below would move.
+    const bar = await page.locator("header").boundingBox();
+    await page.locator("header time").evaluate((time) => {
+      time.textContent = "14:14";
+    });
+    expect(await page.locator("header").boundingBox()).toEqual(bar);
+  });
 });

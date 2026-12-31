@@ -94,9 +94,12 @@ export function Share({ page }: { page: SharedPage }) {
       size="sm"
       href="/explore/"
       // Its text ends where the button above it does on a phone.
-      className="shrink-0 max-two:-mr-2.5"
+      className="shrink-0 max-two:-mr-2.5 max-two:ml-auto"
     >
-      More public pages
+      <span>
+        More {/* The title needs the room there. */}
+        <span className="two:max-lg:sr-only">public </span>pages
+      </span>
     </ButtonAnchor>
   );
   if (!latest) {

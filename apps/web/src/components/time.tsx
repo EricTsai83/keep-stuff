@@ -16,10 +16,10 @@ export function Time({ at, what }: Props) {
     <time dateTime={at} title={here ? exact(at) : undefined}>
       {what ? (
         <>
-          <span className="max-two:hidden">
+          <span className="max-lg:hidden">
             {what} {here ? inline(at) : universal}
           </span>
-          <span className="two:hidden">{short}</span>
+          <span className="lg:hidden">{short}</span>
         </>
       ) : (
         short
