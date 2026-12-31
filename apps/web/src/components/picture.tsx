@@ -22,26 +22,44 @@ type Props = Pick<Turn, "box" | "turn"> & {
   url: string | null;
   /** It was the draft of an item, and there is a newer one. */
   onReplaced?: (frame: HTMLIFrameElement) => void;
+  /** Where there is room for it, the page looks out from a tray like a sheet of paper. */
+  hasTray?: boolean;
   className?: string;
 };
 
 /** A page made small, or a plain sheet while there is none. */
-export function Picture({ box, turn, url, onReplaced, className }: Props) {
+export function Picture({ box, turn, url, onReplaced, hasTray, className }: Props) {
   return (
     <span
-      ref={box}
       // Nothing in there can be pressed, read out, or take the focus.
       inert
       aria-hidden
-      className={cn("relative block overflow-hidden bg-background", className)}
+      className={cn("relative block overflow-hidden", hasTray ? "bg-muted" : "border", className)}
     >
-      {url ? <Frame key={url} {...{ box, turn, url, onReplaced }} /> : <Sheet />}
+      {/* The same element with a tray and without, so that a page that is there does not load again. */}
+      <span
+        ref={box}
+        className={cn(
+          "absolute overflow-hidden bg-background",
+          hasTray
+            ? "inset-x-[7%] top-[14%] -bottom-px rounded-t-md border shadow-sm dark:border-foreground/15"
+            : "inset-0",
+        )}
+      >
+        {url ? <Frame key={url} {...{ box, turn, url, onReplaced }} /> : <Sheet />}
+      </span>
     </span>
   );
 }
 
-const Sheet = () => (
-  <span className="absolute inset-0 grid place-items-center bg-muted text-muted-foreground">
+/** Goes away slowly, so that the page does not jump out of it. */
+const Sheet = ({ isOver }: { isOver?: boolean }) => (
+  <span
+    className={cn(
+      "absolute inset-0 grid place-items-center bg-background text-muted-foreground transition-opacity duration-300",
+      isOver && "opacity-0",
+    )}
+  >
     <FileText className="size-[clamp(1rem,12%,2rem)]" strokeWidth={1.5} />
   </span>
 );
@@ -78,7 +96,7 @@ function Frame({ box, turn, url, onReplaced }: Props & { url: string }) {
         className="absolute top-0 left-0 max-w-none origin-top-left border-0"
         style={{ width: WIDTH, height: HEIGHT, transform: `scale(${scale})` }}
       />
-      {!loaded && <Sheet />}
+      <Sheet isOver={loaded} />
     </>
   );
 }

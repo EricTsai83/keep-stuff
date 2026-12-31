@@ -12,9 +12,9 @@ type Thumbnail = {
   show: (on: boolean) => void;
 };
 
-/** A window that most pages are made for. */
-export const WIDTH = 1280;
-export const HEIGHT = 800;
+/** A small window, so that a page can be read when it is made small, but not one of a phone. */
+export const WIDTH = 900;
+export const HEIGHT = 576;
 
 /**
  * The address of a page that is shown next to other things, and cannot take the focus from them. See
