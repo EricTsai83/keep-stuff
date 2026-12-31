@@ -19,6 +19,8 @@
 - 需要單色印刷、雕刻時，使用 [深色單色稿](mono/logo-light.svg) 或 [白色單色稿](mono/logo-dark.svg)。
 - 柔光只用在品牌圖示和字標。介面按鈕、標題及內文沿用清楚的純色文字。
 
-網站使用的圖檔在 `packages/theme/public/_keepstuff`，是 `icon-auto.svg`、`logo-auto.svg` 與 `favicon/favicon-light.ico` 的複本。更新圖案時要一起替換。
+網站使用的圖檔在 `packages/theme/public/_keepstuff`，是 `icon-auto.svg`、`logo-light.svg`、`logo-dark.svg` 與 `favicon/favicon-light.ico` 的複本。更新圖案時要一起替換。
+
+圖案只用 `clipPath` 裁切，不要用 `<mask>`。iPhone 的 Safari 會略過遮罩，讓圖示後面多出一塊方形底色。
 
 透明 PNG 在 png 資料夾。favicon 資料夾提供淺底與深底的 16、32、48 px 圖示和多尺寸 ICO。

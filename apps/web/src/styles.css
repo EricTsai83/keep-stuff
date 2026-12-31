@@ -267,6 +267,15 @@
   font-family: inherit !important;
   z-index: 40 !important;
 }
+/* Both are at the bottom there, and what the news offers can still be pressed. See news.tsx. */
+@media (width < 43.75rem) {
+  body:has([data-news-toast]) [data-sonner-toaster] {
+    bottom: calc(5rem + env(safe-area-inset-bottom)) !important;
+    @media (width < 18rem) {
+      bottom: calc(8.5rem + env(safe-area-inset-bottom)) !important;
+    }
+  }
+}
 [data-sonner-toast] [data-title] {
   @apply line-clamp-2;
 }

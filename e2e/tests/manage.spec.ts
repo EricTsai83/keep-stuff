@@ -3,7 +3,7 @@ import { CONTENT_ORIGIN, expect, SITE_ORIGIN, test } from "../support/keepstuff.
 
 const TIME = /(Today|Yesterday), \d{2}:\d{2}/;
 const rows = (page: Page) => page.locator("[data-item]");
-const panel = (page: Page) => page.getByRole("region", { name: "Selected item" });
+const panel = (page: Page) => page.getByRole("region", { name: "Selected page" });
 const preview = (page: Page) => panel(page).frameLocator("iframe").getByRole("heading");
 const question = (page: Page) => page.getByRole("alertdialog");
 const answer = (page: Page, name: string) =>
@@ -154,7 +154,7 @@ test("what is published or saved meanwhile does not take a page away", async ({
   await page.goto(`/artifact/${id}/read`);
   await work.getByLabel("Notes").fill("half done");
   await later();
-  await expect(page.getByText("Open for a while")).toBeVisible();
+  await expect(page.getByText("Links in here may have expired")).toBeVisible();
   await cli.run(
     ...["publish", await writePage("第二版"), "--id", id, "--title", "第二版"],
     ...["--expected-version", "1"],
@@ -171,7 +171,7 @@ test("what is published or saved meanwhile does not take a page away", async ({
   await later();
   await page.getByRole("button", { name: "Reload" }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByText("Open for a while")).toHaveCount(0);
+  await expect(page.getByText("Links in here may have expired")).toHaveCount(0);
   await expect(work.getByRole("heading")).toHaveText("第二版");
   await expect(page.locator("iframe")).toBeFocused();
 
@@ -233,7 +233,7 @@ for (const place of ["the list", "the panel", "full size", "the share link"])
 
     if (place !== "the share link") {
       await later(page);
-      await expect(page.getByText("Open for a while")).toBeVisible();
+      await expect(page.getByText("Links in here may have expired")).toBeVisible();
       expect(await frame.boundingBox()).toEqual(box);
     }
     if (isListed) {
@@ -297,7 +297,7 @@ for (const [title, place] of TITLES.flatMap((title) =>
     await cli.publish(id, await writePage(title), 1);
     await later(page);
     const isFixed = place.endsWith("1");
-    const news = page.getByText(isFixed ? "Open for a while" : "v2 is out");
+    const news = page.getByText(isFixed ? "Links in here may have expired" : "v2 is out");
     const button = page.getByRole("button", { name: isFixed ? "Reload" : "Update", exact: true });
     await expect(button).toBeVisible();
     for (const width of widths) {
@@ -306,9 +306,16 @@ for (const [title, place] of TITLES.flatMap((title) =>
       expect((await news.boundingBox())?.width, at).toBeGreaterThan(width < 300 ? 40 : 150);
       // Neither cut off nor over the next button.
       const press = await button.boundingBox();
-      const other = await page.getByRole("button", { name: /^Copy/ }).first().boundingBox();
+      const next = page.getByRole("button", { name: place ? "Close" : /^Copy/ }).first();
+      const other = await next.boundingBox();
       if (!press || !other) throw new Error("There is no button.");
       const isBeside = Math.abs(other.y - press.y) < 20 && other.x > press.x;
+      if (place) {
+        expect(isBeside, at).toBe(true);
+        await button.click({ trial: true });
+        await next.click({ trial: true });
+        expect(other.x + other.width, at).toBeLessThanOrEqual(width);
+      }
       expect(press.x + press.width, at).toBeLessThanOrEqual(isBeside ? other.x : width);
     }
     await page.close();
@@ -637,12 +644,14 @@ test("a reader on a low screen stays where they are", async ({ page, cli, writeP
   await page.clock.install();
   await page.setViewportSize({ width: 660, height: 320 });
   await page.goto(shareUrl);
-  await page.getByRole("link", { name: "v1", exact: true }).focus();
+  const link = page.getByRole("link", { name: "v1", exact: true });
+  await link.focus();
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   const box = await whole(page).boundingBox();
   await cli.publish(id, await writePage("二"), 1);
   await later(page);
-  await expect(update(page)).toBeFocused();
+  await expect(update(page)).toBeInViewport({ ratio: 1 });
+  await expect(link).toBeFocused();
   expect(await whole(page).boundingBox()).toEqual(box);
 });
 
@@ -748,8 +757,23 @@ for (const place of ["", "/read"])
     // The next address has expired as well by now, so the page is all there is.
     await failToRenew();
     await reload.click();
-    await expect(page.getByText("The page couldn’t be loaded. Try again.")).toBeVisible();
+    const failure = page.locator("[data-sonner-toast]");
+    await expect(failure).toHaveText("The page couldn’t be loaded. Try again.");
     await expect(notes).toHaveValue("half done");
+    // On a phone both are at the bottom, and it must not cover what can be pressed.
+    if (place)
+      for (const width of [188, 320, 650, 720]) {
+        await page.setViewportSize({ width, height: 700 });
+        await expect(async () => {
+          const said = await failure.boundingBox();
+          const news = await page.locator("[data-news-toast] > div").boundingBox();
+          if (!said || !news) throw new Error("Neither can be missing");
+          const isAbove = said.y + said.height <= news.y;
+          expect(isAbove || said.x + said.width <= news.x, `at ${width}`).toBe(true);
+        }).toPass({ timeout: 5000 });
+        await reload.click({ trial: true });
+        await page.getByRole("button", { name: "Close", exact: true }).click({ trial: true });
+      }
     await page.unroute(own);
     await reload.click();
     await expect(reload).toHaveCount(0);
@@ -801,7 +825,7 @@ test("the preview can be as narrow as on a phone, and the page in it goes on", a
   const work = frame.contentFrame();
   const notes = work.getByLabel("Notes");
   const width = () => work.locator("html").evaluate(() => innerWidth);
-  const phone = panel(page).getByRole("button", { name: "Phone size" });
+  const phone = panel(page).getByRole("button", { name: "Phone view" });
   await expect(phone).toHaveAttribute("aria-pressed", "false");
   await notes.fill("half done");
   const wide = await frame.boundingBox();
@@ -1070,7 +1094,7 @@ test("what was changed is shown, also when nothing can be asked for afterwards",
 }) => {
   const { id } = await cli.create(await writePage("斷線"));
   await page.goto(`/artifact/${id}`);
-  await shareWith(page, "Shown in the public list");
+  await shareWith(page, "Shown in Explore");
   await expect(question(page)).toBeVisible();
   const down = { status: 503, contentType: "application/json", body: "{}" };
   const failed = { list: 0, item: 0 };
@@ -1271,7 +1295,7 @@ test("a late answer does not hide what was decided after it", async ({ page, cli
   await (await seen).finished();
   send();
   await expect(question(page)).toHaveCount(0);
-  await expect(page.getByText("was changed again meanwhile")).toBeVisible();
+  await expect(page.getByText("just changed again")).toBeVisible();
   const visibility = panel(page).getByRole("combobox", { name: "Who can view" });
   await expect(visibility).toContainText("Private");
   await expect(page.locator(`[data-item="${id}"]`)).toContainText("Private");
@@ -1313,7 +1337,7 @@ test("a list that cannot be loaded is not called empty", async ({ page, cli, wri
   );
   await page.goto(`/artifact/${id}`);
   await expect(preview(page)).toHaveText("單獨");
-  const side = page.getByRole("region", { name: "Items" });
+  const side = page.getByRole("region", { name: "Pages" });
   await expect(side).toContainText("can’t be reached", { timeout: 15_000 });
   await expect(side).not.toContainText("empty");
   isDown = false;
@@ -1398,7 +1422,7 @@ test("a question that was open for too long cannot undo a withdrawal", async ({
 }) => {
   const { id } = await cli.create(await writePage("收回"));
   await page.goto(`/artifact/${id}`);
-  await shareWith(page, "Shown in the public list");
+  await shareWith(page, "Shown in Explore");
   await expect(question(page)).toBeVisible();
   // It ends as it was, but that was decided later.
   await cli.share(id, "link");
@@ -1566,7 +1590,7 @@ test("the author renames a tag on all pages, or makes one of two, and can undo i
   await expect(effect).toContainText(`“${lower}” is a tag already, on 2 pages.`);
   await expect(effect).toContainText(`On 3 pages, “${upper}” will become “${lower}”`);
   await expect(effect).toContainText("1 of them has both now.");
-  await expect(effect).toContainText("1 of them is public, so the public list changes too.");
+  await expect(effect).toContainText("1 of them is public, so Explore changes too.");
   await name.press("Enter");
   const undo = page.getByRole("button", { name: "Undo" });
   await expect(undo).toBeVisible();
@@ -1700,6 +1724,137 @@ test("renaming a tag takes nothing away from a draft that is open", async ({
   await panel(page).getByRole("button", { name: "Update" }).click();
   await expect(preview(page)).toContainText("二");
   await expect(notes).toHaveValue("");
+});
+
+test("a draft that a tag is renamed in once more is opened as it is by then", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const [old, next, last] = [`舊 ${word}`, `新 ${word}`, `最新 ${word}`];
+  const input = '<input aria-label="Notes">';
+  const { id } = await cli.run("save", await writePage("一", input), "--title", word, "--tag", old);
+  await page.goto(`/artifact/${id}`);
+  const notes = panel(page).frameLocator("iframe").getByLabel("Notes");
+  await notes.fill("half done");
+  await panel(page).getByRole("button", { name: old }).click();
+  const button = (name: string) => panel(page).getByRole("button", { name });
+  const rename = async (name: string) => {
+    await page.getByRole("button", { name: /^Rename tag/ }).click();
+    await page.getByRole("textbox", { name: "New name" }).fill(name);
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  };
+  /** What the website asks for after the change takes a while. */
+  const updateAfter = async (change: () => Promise<unknown>, text: string) => {
+    await expect(button("Update")).toBeVisible();
+    const answers = gate();
+    const items = /\/admin\/api\/items(\?|\/[^/]+$)/;
+    await page.route(items, async (route) => {
+      await answers.isOpen;
+      await route.fallback().catch(() => {}); // Nobody may be waiting any more.
+    });
+    await change();
+    await button("Update").click();
+    await expect(panel(page).getByText("Updating…")).toBeVisible();
+    await expect(notes).toHaveValue("half done");
+    answers.open();
+    await expect(notes).toHaveValue("");
+    await expect(preview(page)).toContainText(text);
+  };
+  const undo = async () => {
+    await page.getByRole("button", { name: "Undo" }).press("Enter");
+    await expect(page.getByText(`“${old}” is back`)).toBeVisible();
+  };
+  await rename(next);
+  await updateAfter(undo, "一");
+
+  // It was saved elsewhere too, which only the answer tells.
+  await notes.fill("half done");
+  await rename(next);
+  await expect(button("Update")).toBeVisible();
+  const names = ["--title", word, "--tag", next, "--id", id, "--expected-revision", "4"];
+  await cli.run("save", await writePage("二", input), ...names);
+  await updateAfter(() => rename(last), "二");
+});
+
+test("an update that takes long replaces nothing that somebody has gone on with", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const input = '<input aria-label="Notes">';
+  const { id } = await cli.run("save", await writePage("一", input), "--title", word);
+  const save = async (text: string, revision: number) =>
+    cli.run(
+      ...["save", await writePage(text, input), "--title", word],
+      ...["--id", id, "--expected-revision", String(revision)],
+    );
+  await page.clock.install();
+  await page.goto(`/artifact/${id}`);
+  const notes = panel(page).frameLocator("iframe").getByLabel("Notes");
+  await notes.fill("half done");
+  let answers = gate();
+  answers.open();
+  await page.route(new RegExp(`/admin/api/items/${id}$`), async (route) => {
+    await answers.isOpen;
+    await route.continue().catch(() => {}); // Nobody may be waiting any more.
+  });
+  const isIt = (request: Request) => new RegExp(`/admin/api/items/${id}$`).test(request.url());
+  const askAgain = async () => {
+    await page.clock.fastForward("01:00"); // Longer than nothing is asked for again.
+    const asked = page.waitForRequest(isIt);
+    await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+    await asked;
+  };
+  /** Until it was, nothing else is asked for. */
+  const answered = async (act: () => unknown, which = isIt) => {
+    const answer = page.waitForEvent("requestfinished", which);
+    await act();
+    await answer;
+    await page.waitForTimeout(500);
+  };
+  const news = panel(page).getByText("New draft saved");
+  const waiting = panel(page).getByText("Updating…");
+  await save("二", 1);
+  await answered(askAgain);
+  await expect(news).toBeVisible();
+
+  // After a while it is given up.
+  answers = gate();
+  await askAgain();
+  await update(page).click();
+  await expect(waiting).toBeVisible();
+  // Until then it cannot be used, as what is typed would be lost.
+  const work = panel(page).locator("[data-part=preview]");
+  await expect(work).toHaveAttribute("inert");
+  const next = page.waitForRequest(isIt);
+  await page.clock.fastForward("00:10");
+  await expect(page.getByText("The page couldn’t be loaded. Try again.")).toBeVisible();
+  await expect(work).not.toHaveAttribute("inert");
+  const latest = await next;
+  await expect(news).toBeVisible();
+  await answered(answers.open, (request) => request === latest);
+  await expect(notes).toHaveValue("half done");
+
+  // Or as soon as something else is opened.
+  answers = gate();
+  await askAgain();
+  await update(page).click();
+  await expect(waiting).toBeVisible();
+  await panel(page)
+    .getByRole("button", { name: /^Draft/ })
+    .click();
+  await expect(preview(page)).toContainText("二");
+  await notes.fill("half done");
+  await save("三", 2);
+  answers.open();
+  await expect(news).toBeVisible();
+  await expect(notes).toHaveValue("half done");
+  await update(page).click();
+  await expect(preview(page)).toContainText("三");
 });
 
 test("a page without tags gets some, also if it is only a draft so far", async ({
@@ -2085,7 +2240,7 @@ test("tags lead through the library, from the list and from an item", async ({
   await tags.getByRole("button", { name: both }).click();
   await expect(items).toHaveCount(2);
   // What a filter promises is what it shows.
-  await page.getByRole("button", { name: "Show: All items" }).click();
+  await page.getByRole("button", { name: "Show: All pages" }).click();
   await expect(page.getByRole("menuitemradio", { name: "Private" })).toHaveText("Private2");
   await page.keyboard.press("Escape");
   await search.fill(`三 ${word}`);
@@ -2100,7 +2255,7 @@ test("tags lead through the library, from the list and from an item", async ({
   // From an item it shows all that have the tag, whatever was looked for.
   await page.goto(`/artifact/${first.id}`);
   await search.fill(`三 ${word}`);
-  const own = page.getByLabel("Selected item").getByRole("button", { name: both });
+  const own = page.getByLabel("Selected page").getByRole("button", { name: both });
   // It says how far it leads, but not next to other numbers for what is looked for.
   await expect(own).toHaveText(both);
   await search.fill("");
@@ -2135,7 +2290,7 @@ test("tags lead through the library, from the list and from an item", async ({
   await expect(search).toHaveValue("");
 
   // A menu has them all by name where the line is too short, and the line then shows the chosen one.
-  const menu = page.getByRole("button", { name: "Tags by name" });
+  const menu = page.getByRole("button", { name: "Browse tags" });
   await menu.click();
   await page.getByRole("menuitemradio", { name: one }).click();
   await expect(items).toHaveCount(1);
@@ -2333,7 +2488,7 @@ test("on a phone the chosen tag stays in sight, and its list starts at the top",
   await expect(chip(often)).toBeInViewport({ ratio: 1 });
   // Said the same whether it is chosen or not, with the number after it.
   await expect(chip(often)).toHaveAccessibleName(often);
-  await expect(chip(often)).toHaveAccessibleDescription("4 items");
+  await expect(chip(often)).toHaveAccessibleDescription("4 pages");
   await search.fill(word);
 
   // What was let go is gone. The search would open the keyboard above what was found.
@@ -2346,11 +2501,11 @@ test("on a phone the chosen tag stays in sight, and its list starts at the top",
   // Nor if something else still hides it. Then the way out is next.
   await search.fill(word);
   await chip(often).click();
-  await page.getByRole("button", { name: "Show: All items" }).click();
+  await page.getByRole("button", { name: "Show: All pages" }).click();
   await page.getByRole("menuitemradio", { name: "Drafts" }).click();
   await search.fill(`五 ${word}`);
   await chip(often).click();
-  await expect(page.getByRole("button", { name: "Search all items" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Search all pages" })).toBeFocused();
 });
 
 test("the keyboard keeps its place when tags or their menu go", async ({
@@ -2368,7 +2523,7 @@ test("the keyboard keeps its place when tags or their menu go", async ({
   await find(page, word, 3);
   const tags = page.getByRole("group", { name: "Tags", exact: true });
   const chip = (name: string) => tags.getByRole("button", { name });
-  const menu = page.getByRole("button", { name: "Tags by name" });
+  const menu = page.getByRole("button", { name: "Browse tags" });
 
   // There is room for all of them while the menu is open, and it is still there to come back to.
   await menu.press("Enter");
@@ -2481,7 +2636,7 @@ test("what was deleted elsewhere does not stay in the list", async ({ page, cli,
   await expect(question(page)).toContainText("deleted already");
   await answer(page, "Cancel");
   await expect(page.locator(`[data-item="${id}"]`)).toHaveCount(0);
-  await expect(panel(page)).toContainText("This item doesn’t exist");
+  await expect(panel(page)).toContainText("This page doesn’t exist");
 });
 
 test("a token is shown once and stops working when it is revoked", async ({ page, request }) => {

@@ -61,7 +61,7 @@ export function PublicFrame({ children, links, className }: FrameProps) {
           <Logo />
         </a>
         <OwnerLink to={DASHBOARD} otherwise={links}>
-          Dashboard
+          Library
         </OwnerLink>
         <ThemeButton />
       </header>

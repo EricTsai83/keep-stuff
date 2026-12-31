@@ -45,7 +45,8 @@ export function Thumbnail({ item, hasTray, className }: ThumbnailProps) {
   return <Picture {...{ box, turn, hasTray, className }} url={shown} onReplaced={learnOnce} />;
 }
 
-const RENEW_LIMIT_MS = 10_000;
+/** Whoever asked for a page may go on working, so it must not take its place much later. */
+export const RENEW_LIMIT_MS = 10_000;
 
 /** Also a page in a page. */
 function isInside(source: MessageEventSource | null, frame: HTMLIFrameElement) {
@@ -150,7 +151,6 @@ export function Page({
     if (asking.current) return;
     const now = new AbortController();
     asking.current = now;
-    // Whoever asked may go on working, so it must not happen much later.
     const timer = setTimeout(() => now.abort(), RENEW_LIMIT_MS);
     try {
       const url = await renewPreview(id, target, now.signal);

@@ -30,7 +30,7 @@ export function Home({ canTry }: { canTry: boolean }) {
         </a>
         <nav aria-label="Main" className="mr-auto flex gap-0.5 two:ml-3">
           <ButtonAnchor variant="ghost" size="sm" href="/explore/" className={QUIET}>
-            Public pages
+            Explore
           </ButtonAnchor>
           <ButtonAnchor variant="ghost" size="sm" href={REPOSITORY} className={QUIET}>
             GitHub
@@ -74,7 +74,7 @@ export function Home({ canTry }: { canTry: boolean }) {
               {/* With a trial, the menu bar and the title are enough to get there. */}
               {!canTry && (
                 <ButtonAnchor variant="outline" href="/explore/" className={LARGE}>
-                  See public pages
+                  Explore pages
                 </ButtonAnchor>
               )}
             </div>

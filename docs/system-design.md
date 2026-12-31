@@ -275,7 +275,7 @@ journal/revocations/{token}.json   # 已撤銷 token 的識別碼，不含 token
 - 首頁的外觀與後台一致：同樣的選單列、細線、按鈕與深淺色，也能切換主題。範例作品是畫出來的，不載入圖片，也不會隨公開作品改變。登入頁旁的作品牆是固定的圖片，放在 `apps/web/src/wall`。
 - 共同連結與公開清單左上角的標誌都通往這裡。
 - `/privacy` 說明會存哪些個人資料。它不問其他 Worker，所以服務停擺時也看得到。首頁、登入頁與 Settings 都連過去。每個自架的網站都有這一頁，所以不寫任何一位擁有者的資料。
-- 首頁的 Sign in 連到 `/dashboard`，登入後回到那裡。在登入過管理介面的瀏覽器裡，公開清單的 About 會換成 Dashboard。
+- 首頁的 Sign in 連到 `/dashboard`，登入後回到那裡。在登入過管理介面的瀏覽器裡，公開清單的 About 會換成 Library。
 - 貼在聊天或社群時的預覽圖是 `packages/theme` 的 `preview.png`，首頁與公開清單共用。作品頁只有自己的標題與摘要。
 
 ## 6. CLI 與 API
@@ -305,6 +305,8 @@ keepstuff import ./backup                             # 只能在維護模式執
 keepstuff login --url https://ks.ericts.com
 keepstuff manage                                      # 開啟遠端管理介面
 keepstuff skill install                               # 安裝或更新 Agent Skill
+keepstuff skill default                               # 選擇 Agent 是否預設使用 KeepStuff
+keepstuff skill uninstall                             # 移除 Skill 與加進 Agent 設定的說明
 ```
 
 - **不帶 `--id` 就是新作品**，CLI 產生 ID，所以新作品不可能存進既有的作品。帶 `--id` 時作品必須存在，並要說明取代的是哪一個版本或修訂。
@@ -318,6 +320,8 @@ keepstuff skill install                               # 安裝或更新 Agent Sk
 - 不代為執行專案的安裝或建置指令。框架專案先由作者或 Agent 建置，再把成品作為輸入。
 - `--json` 的結果寫到 stdout，進度寫到 stderr，失敗時回傳非零退出碼。輸出不含憑證。
 - Skill 編譯在 CLI 裡，兩者一起更新。安裝的檔案由 CLI 管理，更新時直接取代。CLI 偵測 Claude Code 與 Codex，並記住另外指定的資料夾，一次更新全部。不做成 plugin，因為 plugin 與 CLI 分開更新，版本會對不上。過期時只提醒，由使用者決定何時更新。
+- Agent 每次對話只先看到 Skill 的簡介，內建的 artifact 或 Sites 卻有完整說明，所以使用者沒說「KeepStuff」時常選錯。`skill default` 因此在全域的 `CLAUDE.md` 與 `AGENTS.md` 加上一段說明。這些檔案屬於使用者：CLI 先顯示內容與每個檔案的改變，取得同意才寫入，游標預設停在不更改。確認期間檔案有變就全部不寫。CLI 只更改 `<!-- keepstuff:start -->` 與 `<!-- keepstuff:end -->` 之間的文字，更新 CLI 時也不會改寫它。
+- `CLAUDE.md` 用 `@` 匯入 Codex 的 `AGENTS.md`，或是連到它的連結時，只寫進 `AGENTS.md` 一次。Codex 有 `AGENTS.override.md` 時只讀它，所以寫進那裡。
 - CLI 發布到 npm，與網站分開更新。`/api/v1` 因此只做相容的改變，並且先部署網站，再發布 CLI。依賴全部打包進單一檔案，安裝時不會帶入其他 package。規則見[發布 CLI](releasing.md)。
 - **CLI 與 token API 不提供刪除功能。**
 

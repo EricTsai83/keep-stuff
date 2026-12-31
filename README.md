@@ -13,7 +13,7 @@ KeepStuff turns AI-made HTML tutorials, diagrams and prototypes into standalone 
 
 - Publish an HTML file or a folder of web assets with one command.
 - Share one link that always shows the latest version. Readers with the page open are told when a new one appears.
-- Link to or embed a fixed version that never changes. Every version shows when it was published.
+- Link to or embed a fixed version that never changes. Your library shows when each one was published.
 - New pages are visible only to you. Share them by link, or make them public. When you stop sharing, every link and embed stops working. Sharing by link again makes a new link, while a page made public again returns to its old public address.
 - Preview, share, restore and delete pages in a web UI that works on a phone.
 - Let AI agents save drafts, and find and update your pages from any conversation, through a CLI with JSON output.
@@ -46,7 +46,7 @@ To run the CLI as `keepstuff`, as in the rest of this page, run `pnpm cli:instal
 
 ## Change a page later
 
-Pages are kept in KeepStuff, not in the conversation that made them. Any agent that can run the CLI can pick one up again. `keepstuff skill install` teaches Claude Code and Codex [how](skills/keepstuff/SKILL.md). Then describe the page, or paste its link to be exact:
+Pages are kept in KeepStuff, not in the conversation that made them. Any agent that can run the CLI can pick one up again. `keepstuff skill install` teaches Claude Code and Codex [how](skills/keepstuff/SKILL.md), and asks whether they should use KeepStuff even when you do not name it. Then describe the page, or paste its link to be exact:
 
 > Find the page about font loading in KeepStuff and add a slow connection.
 

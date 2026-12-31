@@ -48,11 +48,13 @@ type Props = CopyProps & {
   label: string;
   /** The one thing to do here. */
   main?: boolean;
+  /** Only its icon on a phone, where it shares a row with much else. */
+  short?: boolean;
   className?: string;
 };
 
 /** Says so in place. The width stays, so nothing next to it moves. */
-export function CopyButton({ text, onCopied, label, main, className }: Props) {
+export function CopyButton({ text, onCopied, label, main, short, className }: Props) {
   const { self, done, run, beside } = useCopy({ text, onCopied });
   const says = done && !main;
   // Pressed earlier it would do nothing, and what gets pasted is something that was copied before.
@@ -69,11 +71,11 @@ export function CopyButton({ text, onCopied, label, main, className }: Props) {
         <span className="grid justify-items-center *:flex *:items-center *:gap-1.5 *:[grid-area:1/1]">
           <span className={says ? "invisible" : ""}>
             <Copy />
-            <span>{label}</span>
+            <span className={short ? "max-two:sr-only" : ""}>{label}</span>
           </span>
           <span className={says ? "" : "invisible"}>
             <Check className="text-success" />
-            Copied
+            <span className={short ? "max-two:sr-only" : ""}>Copied</span>
           </span>
         </span>
       </Button>

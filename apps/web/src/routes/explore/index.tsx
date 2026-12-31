@@ -5,7 +5,7 @@ import { Unavailable } from "../../pages/problems.tsx";
 import { previewOf } from "../../preview.ts";
 import { readPublic, siteOrigin } from "../../read-public.ts";
 
-const TITLE = "Public list · KeepStuff";
+const TITLE = "Explore · KeepStuff";
 const DESCRIPTION = "Pages worth keeping, made with AI.";
 
 export const Route = createFileRoute("/explore/")({

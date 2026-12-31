@@ -30,7 +30,7 @@ export function TagMenu({ tags, value, onChange, isNeeded }: TagMenuProps) {
       // By then its button has the focus again.
       onOpenChangeComplete={(next) => next || requestAnimationFrame(() => setOpen(false))}
     >
-      <Hint label="Tags by name">
+      <Hint label="Browse tags">
         <DropdownMenuTrigger
           render={
             <Button
@@ -38,7 +38,7 @@ export function TagMenu({ tags, value, onChange, isNeeded }: TagMenuProps) {
               onBlur={() => setFocused(false)}
               variant="ghost"
               size="icon-sm"
-              aria-label="Tags by name"
+              aria-label="Browse tags"
               className="mr-3 ml-1 text-muted-foreground"
             />
           }

@@ -22,7 +22,7 @@ import type {
 } from "@keepstuff/core";
 
 const MESSAGES: Record<ErrorCode, string> = {
-  INVALID_INPUT: "Something in there isn’t valid.",
+  INVALID_INPUT: "Something doesn’t look right. Check it and try again.",
   UNAUTHORIZED: "Your sign-in has expired. Reload the page to sign in again.",
   FORBIDDEN: "This account isn’t allowed to do that.",
   NOT_FOUND: "This doesn’t exist any more.",

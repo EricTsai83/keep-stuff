@@ -90,21 +90,22 @@ export function Share({ page }: { page: SharedPage }) {
   const { version, title, publishedAt, url } = shown;
   // Who got a link that only some people have was not sent here to look around.
   const more = visibility === "public" && (
-    <ButtonAnchor
-      variant="ghost"
-      size="sm"
-      href="/explore/"
-      // Its text ends where the button above it does on a phone.
-      className="shrink-0 max-two:-mr-2.5"
-    >
-      More pages
+    <ButtonAnchor variant="ghost" href="/explore/" className="text-muted-foreground">
+      <span>
+        Explore<span className="max-two:sr-only"> more</span>
+      </span>
     </ButtonAnchor>
+  );
+  const elsewhere = (
+    <OwnerLink to={managePath(id)} otherwise={more}>
+      Manage
+    </OwnerLink>
   );
   if (!latest) {
     return (
       <Room>
-        <PageBar title={title} home={HOME} version={null} at={null} beside={more} news={null}>
-          <OwnerLink to={managePath(id)}>Manage</OwnerLink>
+        <PageBar title={title} home={HOME} version={null} at={null} news={null}>
+          {elsewhere}
         </PageBar>
         <main role="status" className="grid flex-1 place-items-center">
           <Message
@@ -146,11 +147,10 @@ export function Share({ page }: { page: SharedPage }) {
           </a>
         }
         at={publishedAt}
-        beside={more}
         news={news || null}
       >
-        <CopyButton text={shareUrl} label="Copy link" className="noscript:hidden" />
-        <OwnerLink to={managePath(id)}>Manage</OwnerLink>
+        <CopyButton text={shareUrl} label="Copy link" short className="noscript:hidden" />
+        {elsewhere}
       </PageBar>
       <main className="contents">
         {shown === first ? <FirstWork {...first} /> : <Work key={url} title={title} url={url} />}

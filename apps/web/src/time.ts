@@ -22,7 +22,9 @@ export function day(iso: string) {
   return at.toLocaleDateString("en-US", { month: "short", day: "numeric", year });
 }
 
-export const moment = (iso: string) => `${day(iso)}, ${time.format(new Date(iso))}`;
+export const clock = (iso: string) => time.format(new Date(iso));
+
+export const moment = (iso: string) => `${day(iso)}, ${clock(iso)}`;
 
 /** For the middle of a sentence: "published today, 09:30". */
 export const inline = (iso: string) =>

@@ -74,7 +74,7 @@ export function Rebuild() {
   const isIdle = !progress && !data && !error;
   return (
     <Section
-      title="Rebuild from the backup records"
+      title="Rebuild from the recovery records"
       text="Run this after you restore the database. Deleted pages won’t come back."
       action={
         <Button
@@ -119,7 +119,7 @@ function Finished({ processed, missing, conflicts }: Result) {
           <>
             Finished: {processed} records, and no files are missing.{" "}
             {isWaiting
-              ? "Wait until no backup records are waiting. Then look over your library, and turn maintenance off with "
+              ? "Wait until no recovery records are waiting. Then look over your library, and turn maintenance off with "
               : "Look over your library, then turn maintenance off with "}
             <code className={code}>pnpm release</code>.
           </>
