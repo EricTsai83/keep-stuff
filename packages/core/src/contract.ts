@@ -437,6 +437,8 @@ export type SignIn = typeof SignIn.Type;
 export const OwnerSession = Schema.Struct({
   ok: Ok,
   signIn: SignIn,
+  /** Of the Google account, for nobody but the one who signed in with it. */
+  email: Schema.optional(Schema.String),
   /** Without it, this is the owner. A trial ends, and for a member `endsAt` is null. */
   guest: Schema.optional(Schema.Struct({ id: Schema.String, endsAt: NullableString })),
 });

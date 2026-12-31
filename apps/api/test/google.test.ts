@@ -38,7 +38,11 @@ it("signs the owner in with Google, and keeps no more about them than it needs",
 
   const answer = await session({ Cookie: cookie });
   expect(answer.status).toBe(200);
-  expect(await answer.json()).toEqual({ ok: true, signIn: "google" });
+  expect(await answer.json()).toEqual({
+    ok: true,
+    signIn: "google",
+    email: "owner@example.com",
+  });
 
   expect(await rows("user")).toMatchObject([
     { email: "owner@example.com", name: "", image: null, emailVerified: 1 },

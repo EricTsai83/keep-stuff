@@ -105,9 +105,9 @@ export const authenticateVisitor = Effect.fn("authenticateVisitor")(function* (
   // Whoever was the owner when they signed in may not be any more, and has to sign in again.
   if (google._tag === "Success" && google.success !== null) {
     const { id, email } = google.success;
-    if (isOwner(email, env)) return ownerWith("google", email);
+    if (isOwner(email, env)) return { ...ownerWith("google", email), email };
     const guest = yield* guestOf(id, env);
-    if (guest) return guest;
+    if (guest) return { ...guest, email };
   }
 
   const withAccess = Effect.gen(function* () {

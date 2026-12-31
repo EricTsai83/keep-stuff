@@ -1,10 +1,12 @@
 import { TRIAL, type TrialState } from "@keepstuff/core";
-import { LogIn, TriangleAlert } from "lucide-react";
+import { cn } from "cn";
+import { TriangleAlert } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { WELCOME } from "../addresses.ts";
 import { startSignIn } from "../api.ts";
-import { Button } from "../components/ui/button.tsx";
-import { Problem } from "./problems.tsx";
+import { GoogleButton } from "../components/google-button.tsx";
+import { PublicFrame } from "../components/public-frame.tsx";
+import { Wall } from "../components/wall.tsx";
 
 type Props = {
   /** The page to go on to. */
@@ -56,45 +58,62 @@ export function SignIn({ to, error, trial }: Props) {
   // Whoever has had their turn is not asked again.
   const canTry = trial === "open" && error !== "trial_over";
   return (
-    <Problem
-      icon={<LogIn />}
-      title={canTry ? `Try KeepStuff for ${TRIAL.hours} hours` : "Sign in"}
-      text={
-        canTry
-          ? "Sign in with Google, and you get a library of your own."
-          : trial === "full"
-            ? "The owner of this site and people with a trial can sign in. All places for new trials are taken right now."
-            : "Only the owner of this site can manage it."
-      }
-    >
-      {problem && (
-        <p role="alert" className="flex gap-2 text-left">
-          <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
-          {problem}
-        </p>
-      )}
-      {canTry && <Terms />}
-      <Button disabled={busy} onClick={start}>
-        {busy ? "Opening Google…" : "Continue with Google"}
-      </Button>
-      {canTry && (
-        <p className="text-[0.8125rem] text-muted-foreground">
-          The owner of this site signs in here too. For a library that stays,{" "}
-          <a href={`${WELCOME}#host`} className="underline underline-offset-3">
-            host your own
-          </a>
-          .
-        </p>
-      )}
-    </Problem>
+    <div className="relative isolate overflow-clip">
+      <Wall beside />
+      <PublicFrame className="max-w-[100rem]">
+        {/* On its own ground, which covers the wall from here on. With more room the wall ends beside it. */}
+        <main className="mt-auto flex flex-col items-start gap-5 [--fade:8rem] bg-[linear-gradient(transparent,var(--background)_var(--fade))] px-5 pt-36 pb-8 two:px-8 two:pb-14 lg:my-auto lg:w-[min(50%,45rem)] lg:bg-none lg:pt-4 lg:pb-20 [@media(height<32rem)]:[--fade:2.5rem] [@media(height<32rem)]:pt-10">
+          <h1
+            className={cn(
+              "text-[min(11.8vw,2.875rem)] leading-none font-semibold tracking-[-0.05em] text-balance",
+              canTry ? "lg:text-6xl lg:leading-none" : "lg:text-[4.75rem] lg:leading-none",
+            )}
+          >
+            {canTry ? `Try KeepStuff for ${TRIAL.hours} hours` : "Sign in"}
+          </h1>
+          <p className="max-w-120 text-base text-pretty text-muted-foreground two:text-lg">
+            {canTry
+              ? "Sign in with Google, and you get a library of your own."
+              : trial === "full"
+                ? "The owner of this site and people with a trial can sign in. All places for new trials are taken right now."
+                : "Only the owner of this site can manage it."}
+          </p>
+          {canTry && <Terms />}
+          {problem && (
+            <p
+              role="alert"
+              className="flex max-w-120 gap-2.5 rounded-lg bg-warning-surface px-3.5 py-3 text-[0.9375rem] text-pretty"
+            >
+              <TriangleAlert className="mt-0.5 size-4.5 shrink-0 text-warning" />
+              {problem}
+            </p>
+          )}
+          <GoogleButton busy={busy} onClick={start} aria-describedby={canTry ? TERMS : undefined} />
+          {canTry && (
+            <p className="text-[0.8125rem] text-pretty text-muted-foreground">
+              The owner of this site signs in here too. For a library that stays,{" "}
+              <a href={`${WELCOME}#host`} className="underline underline-offset-3">
+                host your own
+              </a>
+              .
+            </p>
+          )}
+        </main>
+      </PublicFrame>
+    </div>
   );
 }
 
 const UP_TO_MB = `up to ${TRIAL.versionBytes / 1_000_000}\u00a0MB`;
 
+const TERMS = "terms";
+
 /** What somebody has to know before they start, as nothing can be brought back. */
 const Terms = () => (
-  <dl className="flex w-full flex-col gap-3 rounded-lg border bg-side p-4 text-left">
+  <dl
+    id={TERMS}
+    className="grid gap-x-8 gap-y-4 border-t border-foreground/20 pt-4.5 two:grid-cols-2"
+  >
     <Term name="What you can keep">
       {TRIAL.pages} pages with {TRIAL.versions} versions each, {UP_TO_MB} per version. You can’t
       share them, and nobody else who tries KeepStuff can see them.

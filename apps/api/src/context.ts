@@ -26,6 +26,8 @@ export type Session = {
   readonly scopes: readonly Scope[] | null;
   /** How the owner signed in. A token does not say. */
   readonly signIn?: SignIn;
+  /** Of whoever signed in with Google. It is only there to be shown to them. */
+  readonly email?: string;
   /** Set for everybody but the owner. */
   readonly guest?: Guest;
 };
@@ -33,8 +35,11 @@ export const CurrentGuest = Context.Reference<Guest | null>("keepstuff/Guest", {
   defaultValue: () => null,
 });
 /** What the owner signed in with. The website offers to sign out where that is up to KeepStuff. */
-export const CurrentSignIn = Context.Reference<SignIn>("keepstuff/SignIn", {
-  defaultValue: () => "access",
+export const CurrentSignIn = Context.Reference<{
+  readonly signIn: SignIn;
+  readonly email?: string | undefined;
+}>("keepstuff/SignIn", {
+  defaultValue: () => ({ signIn: "access" }),
 });
 export class CurrentActor extends Context.Service<CurrentActor, Actor>()("keepstuff/Actor") {}
 

@@ -2377,7 +2377,10 @@ test("the way back from Google leads to a button that works", async ({ page }) =
   await page.route("**/to-google", (route) => route.fulfill({ status: 204 }));
   await page.goto("/sign-in");
   await page.getByRole("button", { name: "Continue with Google" }).click();
-  await expect(page.getByRole("button", { name: "Opening Google…" })).toBeDisabled();
+  const opening = page.getByRole("button", { name: "Opening Google…" });
+  await expect(opening).toBeDisabled();
+  // Whoever uses the keyboard does not have to look for it again if it fails.
+  await expect(opening).toBeFocused();
   await page.evaluate(() =>
     dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
   );
