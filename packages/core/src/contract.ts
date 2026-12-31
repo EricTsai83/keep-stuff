@@ -5,7 +5,7 @@ import { SCOPES, VISIBILITIES } from "./access.ts";
 import { isItemId } from "./ids.ts";
 import { LIMITS } from "./limits.ts";
 import { siteMediaType } from "./media-types.ts";
-import { ENTRY_FILE, FILE_KINDS, findPathCollision, pathProblem } from "./paths.ts";
+import { ENTRY_FILE, FILE_KINDS, findPathConflict, pathProblem } from "./paths.ts";
 import { tokenNameKey } from "./token-names.ts";
 
 // ── Building blocks ──────────────────────────────────────────────────────────────────────────
@@ -82,8 +82,8 @@ const Files = Schema.Array(FileRef).check(
   Schema.makeFilter((list) => {
     const issues: string[] = [];
     for (const kind of FILE_KINDS) {
-      const collision = findPathCollision(list.filter((f) => f.kind === kind).map((f) => f.path));
-      if (collision) issues.push(`${collision[0]} and ${collision[1]} differ only by letter case`);
+      const conflict = findPathConflict(list.filter((f) => f.kind === kind).map((f) => f.path));
+      if (conflict) issues.push(`${conflict.path} ${conflict.reason}`);
     }
     if (!list.some((file) => file.kind === "site" && file.path === ENTRY_FILE)) {
       issues.push(`${ENTRY_FILE} is required at the top level`);

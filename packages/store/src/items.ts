@@ -1,5 +1,6 @@
 import {
   type FileKind,
+  hasWords,
   type ListItemsInput,
   NotFound,
   type VersionDetail,
@@ -122,43 +123,55 @@ const toItem = (row: ItemRow): LibraryItem => ({
   updatedAt: row.updated_at,
 });
 
+/** D1 fails a query that returns more than 50 MB, and an item can have some kilobytes of text. */
+const SEARCHED_AT_ONCE = 500;
 const ORDER = {
   updated: {
-    after: "(i.updated_at, i.id) < (?3, ?4)",
+    after: "(i.updated_at, i.id) < (?2, ?3)",
     by: "i.updated_at DESC, i.id DESC",
     cursor: (item: LibraryItem) => `${item.updatedAt}|${item.id}`,
   },
-  id: { after: "i.id > ?4", by: "i.id", cursor: (item: LibraryItem) => `|${item.id}` },
+  id: { after: "i.id > ?3", by: "i.id", cursor: (item: LibraryItem) => `|${item.id}` },
 };
 
-/** Lists items a page at a time. Every search term must match somewhere. */
+/** What a search looks at. A draft that is done with is not shown anywhere. */
+const textsOf = ({ id, title, summary, tags, draft }: LibraryItem) => [
+  id,
+  title,
+  summary,
+  ...tags,
+  ...(draft ? [draft.title, draft.summary, ...draft.tags] : []),
+];
+
+/** Lists items a page at a time. A search reads on until it has a page, because SQL cannot tell. */
 export const listItems = Effect.fn("listItems")(function* (
   actor: Actor,
   { query, cursor, limit, sort }: ListItemsInput,
 ) {
-  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const [updatedAt = null, id = null] = cursor?.split("|") ?? [];
   const order = ORDER[sort];
-  const rows = yield* all<ItemRow>(
-    `${ITEMS}
-       AND NOT EXISTS (
-         SELECT 1 FROM json_each(?2) AS term
-         WHERE instr(lower(concat_ws(' ', i.id, v.title, v.summary, ${TAGS},
-                             -- A draft that is done with is not shown anywhere.
-                             CASE WHEN has_unpublished_changes
-                               THEN concat_ws(' ', d.title, d.summary, ${DRAFT_TAGS}) END)),
-                     term.value) = 0)
-       AND ((?3 IS NULL AND ?4 IS NULL) OR ${order.after})
-     ORDER BY ${order.by} LIMIT ?5`,
-    actor.workspaceId,
-    JSON.stringify(terms),
-    updatedAt,
-    id,
-    limit + 1,
-  );
-  const items = rows.slice(0, limit).map(toItem);
+  const atOnce = query ? SEARCHED_AT_ONCE : limit + 1;
+  const found: LibraryItem[] = [];
+  let from = cursor;
+  let read: LibraryItem[];
+  do {
+    const [updatedAt = null, id = null] = from?.split("|") ?? [];
+    const rows = yield* all<ItemRow>(
+      `${ITEMS}
+         AND ((?2 IS NULL AND ?3 IS NULL) OR ${order.after})
+       ORDER BY ${order.by} LIMIT ?4`,
+      actor.workspaceId,
+      updatedAt,
+      id,
+      atOnce,
+    );
+    read = rows.map(toItem);
+    found.push(...read.filter((item) => hasWords(textsOf(item), query)));
+    const end = read.at(-1);
+    if (end) from = order.cursor(end);
+  } while (found.length <= limit && read.length === atOnce);
+  const items = found.slice(0, limit);
   const last = items.at(-1);
-  return { items, nextCursor: rows.length > limit && last ? order.cursor(last) : null };
+  return { items, nextCursor: found.length > limit && last ? order.cursor(last) : null };
 });
 
 export const getItem = Effect.fn("getItem")(function* (actor: Actor, itemId: string) {

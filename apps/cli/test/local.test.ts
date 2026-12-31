@@ -110,6 +110,17 @@ describe("checking a page", () => {
     expect((await readPage(`${root}/real/../page.html`)).metadata.title).toBe("Seen");
   });
 
+  it("rejects what other disks could not hold", async () => {
+    const files = { "index.html": "", [`${"x".repeat(252)}.js`]: "" };
+    expect(await codes(files)).toEqual([]);
+    // Linux takes no such name, and a Mac no such folder next to the file.
+    const [other, code] =
+      process.platform === "darwin"
+        ? [`${"圖".repeat(90)}.js`, "FORBIDDEN_FILE"]
+        : ["INDEX.HTML/a.js", "PATH_COLLISION"];
+    expect(await codes({ ...files, [other]: "" })).toEqual([`error ${code}`]);
+  });
+
   it("leaves private files out of the source with a warning", async () => {
     const site = await folder({ "index.html": "" });
     const source = await folder({ "App.tsx": "x", ".env": "SECRET=1", "node_modules/a.js": "" });

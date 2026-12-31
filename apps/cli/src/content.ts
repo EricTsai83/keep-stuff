@@ -55,6 +55,7 @@ export const readPublishablePage = Effect.fn("readPublishablePage")(function* (
   source?: string,
 ) {
   const page = yield* readPage(input, source);
+  for (const issue of page.issues) yield* progress(formatIssue(issue));
   if (hasErrors(page.issues)) {
     return yield* new CliError({
       code: "INVALID_INPUT",
@@ -62,7 +63,6 @@ export const readPublishablePage = Effect.fn("readPublishablePage")(function* (
       details: { issues: page.issues },
     });
   }
-  for (const issue of page.issues) yield* progress(formatIssue(issue));
   return page;
 });
 

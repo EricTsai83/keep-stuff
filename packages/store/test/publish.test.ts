@@ -239,6 +239,16 @@ it("searches all terms and pages through every item once", async () => {
   expect(await search("NEXT.JS 效能")).toEqual(["search-fonts", "search-images"]);
   expect(await search("0% 完")).toEqual(["search-percent"]);
   expect(await search("next.js 不存在")).toEqual([]);
+  await make("search-case", "Über uns", ["ПРИВЕТ"]);
+  for (const query of ["Über", "über", "ÜBER привет", "Привет"]) {
+    expect(await search(query), query).toEqual(["search-case"]);
+  }
+  const sought = { query: "載入", sort: "id", limit: 1 } as const;
+  const first = await listItems(store, actor, sought);
+  expect(first.items.map(({ id }) => id)).toEqual(["search-fonts"]);
+  const second = await listItems(store, actor, { ...sought, cursor: first.nextCursor ?? "" });
+  expect(second.items.map(({ id }) => id)).toEqual(["search-images"]);
+  expect(second.nextCursor).toBeNull();
 
   for (const sort of ["updated", "id"] as const) {
     const seen: string[] = [];
@@ -250,6 +260,46 @@ it("searches all terms and pages through every item once", async () => {
     } while (cursor);
     expect(new Set(seen).size).toBe(seen.length);
     expect(seen).toHaveLength(await count("items", "deleted_at IS NULL"));
+  }
+});
+
+it("searches a library that is too large to be read at once", async () => {
+  await publish("item", 0, "one");
+  await store.db
+    .prepare(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1200)
+       INSERT INTO items (id, workspace_id, latest_version, created_by, created_at, updated_at)
+       SELECT printf('copy-%04d', i), workspace_id, 1, created_by, created_at, updated_at
+       FROM items, n WHERE id = 'item'`,
+    )
+    .run();
+  await store.db
+    .prepare(
+      `INSERT INTO versions (item_id, version, workspace_id, title, summary, tags, fingerprint,
+                             published_by, published_at)
+       SELECT i.id, 1, v.workspace_id, iif(i.id IN ('copy-0500', 'copy-0501', 'copy-1200'), 'Über', 'x'),
+              v.summary, v.tags, v.fingerprint, v.published_by, v.published_at
+       FROM items i, versions v WHERE v.item_id = 'item' AND i.id <> 'item'`,
+    )
+    .run();
+  const ids = async (input: { sort: "id" | "updated"; limit: number }) => {
+    const all: string[] = [];
+    let cursor: string | null | undefined;
+    do {
+      const page = await listItems(store, actor, {
+        query: "über",
+        ...input,
+        ...(cursor && { cursor }),
+      });
+      all.push(...page.items.map(({ id }) => id));
+      cursor = page.nextCursor;
+    } while (cursor);
+    return all;
+  };
+  const sought = ["copy-0500", "copy-0501", "copy-1200"];
+  for (const limit of [1, 2, 3, 100]) {
+    expect(await ids({ sort: "id", limit })).toEqual(sought);
+    expect(await ids({ sort: "updated", limit })).toEqual(sought.toReversed());
   }
 });
 

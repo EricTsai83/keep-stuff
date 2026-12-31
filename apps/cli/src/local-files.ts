@@ -3,7 +3,7 @@ import {
   ENTRY_FILE,
   type FileKind,
   type FileRef,
-  findPathCollision,
+  findPathConflict,
   LIMITS,
   pathProblem,
   sha256Hex,
@@ -103,11 +103,8 @@ const findFiles = Effect.fn("findFiles")(function* (kind: FileKind, root: string
   }
   yield* visit(start.absolutePath, "");
 
-  const collision = findPathCollision(files.map((file) => file.path));
-  if (collision)
-    issues.push(
-      error("PATH_COLLISION", collision[1], `differs from ${collision[0]} only by letter case`),
-    );
+  const conflict = findPathConflict(files.map((file) => file.path));
+  if (conflict) issues.push(error("PATH_COLLISION", conflict.path, conflict.reason));
   issues.push(...sizeIssues(files));
   return { files, issues };
 });

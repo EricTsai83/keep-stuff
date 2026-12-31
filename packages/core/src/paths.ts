@@ -1,3 +1,4 @@
+import { foldCase } from "./letter-case.ts";
 import { LIMITS } from "./limits.ts";
 
 export const FILE_KINDS = ["site", "source"] as const;
@@ -7,6 +8,9 @@ export const ENTRY_FILE = "index.html";
 /** Served by KeepStuff itself next to the entry file. */
 export const RESERVED_SITE_FILE = "manifest.json";
 
+/** What nearly every file system allows for the name of a file or folder. */
+const NAME_BYTES = 255;
+const encoder = new TextEncoder();
 const FORBIDDEN_SEGMENTS = new Set(["node_modules", "__macosx"]);
 const ALLOWED_HIDDEN_SOURCE_FILES = new Set([".gitignore", ".editorconfig", ".nvmrc"]);
 const PRIVATE_KEY_FILE = /(^id_(rsa|dsa|ecdsa|ed25519)|\.(pem|key|p12|pfx|keystore|jks))$/i;
@@ -24,6 +28,8 @@ export function pathProblem(kind: FileKind, path: string): string | null {
   for (const segment of segments) {
     if (segment === "" || segment === "." || segment === "..")
       return "path is not a clean relative path";
+    if (encoder.encode(segment).length > NAME_BYTES)
+      return `path contains a name of more than ${NAME_BYTES} bytes`;
     if (FORBIDDEN_SEGMENTS.has(segment.toLowerCase())) return `"${segment}" must not be uploaded`;
     if (
       segment.startsWith(".") &&
@@ -39,14 +45,25 @@ export function pathProblem(kind: FileKind, path: string): string | null {
   return null;
 }
 
-/** Finds paths that would collide on a case-insensitive file system. */
-export function findPathCollision(paths: Iterable<string>): [string, string] | null {
-  const seen = new Map<string, string>();
+/**
+ * Finds a file that could not be written next to the others on every disk, so that the page could
+ * not be downloaded or backed up. Many disks take names for the same that differ by letter case.
+ */
+export function findPathConflict(
+  paths: readonly string[],
+): { path: string; reason: string } | null {
+  const files = new Map<string, string>();
   for (const path of paths) {
-    const key = path.toLowerCase();
-    const other = seen.get(key);
-    if (other !== undefined) return [other, path];
-    seen.set(key, path);
+    const other = files.get(foldCase(path));
+    if (other !== undefined) return { path, reason: `is the same file as ${other} on many disks` };
+    files.set(foldCase(path), path);
+  }
+  for (const path of paths) {
+    const names = path.split("/");
+    for (let depth = 1; depth < names.length; depth++) {
+      const file = files.get(foldCase(names.slice(0, depth).join("/")));
+      if (file !== undefined) return { path, reason: `needs a folder where the file ${file} is` };
+    }
   }
   return null;
 }
