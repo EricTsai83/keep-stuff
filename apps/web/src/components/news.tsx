@@ -80,6 +80,8 @@ export function NewsToast({ news }: { news: News | null }) {
     <div
       ref={box}
       {...watching}
+      // Other notices keep clear of it. See styles.css.
+      data-news-toast={shown ? "" : undefined}
       className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] two:justify-end two:p-4"
     >
       <div

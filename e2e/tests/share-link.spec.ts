@@ -130,6 +130,46 @@ test("on a phone the bar is one row without the title, and its owner gets back f
   }
 });
 
+// A test for each, as WebKit does not ask for the scripts again.
+for (const width of [200, 288, 319, 320])
+  test(`a page does not move when React writes the date anew, ${width} wide`, async ({
+    page,
+    cli,
+    writePage,
+  }) => {
+    const { id } = await cli.create(await writePage("一"));
+    const { shareUrl } = await cli.share(id, "public");
+    /** With its typeface and its buttons at their size. WebKit says nothing of it while scripts load. */
+    const settled = async () => {
+      let last = "";
+      await expect(async () => {
+        await page.waitForTimeout(300);
+        const before = last;
+        last = JSON.stringify(await page.locator("iframe").boundingBox());
+        expect(last).toBe(before);
+      }).toPass({ timeout: 5000 });
+      return last;
+    };
+    let arrive = () => {};
+    const slow = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    await page.route("**/_keepstuff/assets/*.js", async (route) => {
+      await slow;
+      await route.continue();
+    });
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto(shareUrl, { waitUntil: "commit" });
+    await expect(work(page)).toBeVisible();
+    const time = page.locator("header time");
+    await expect(time).toContainText("UTC");
+    const before = await settled();
+    arrive();
+    await expect(page.getByRole("button", { name: "Copy link" })).toBeEnabled();
+    await expect(time).toContainText("Today");
+    expect(await settled()).toBe(before);
+  });
+
 for (const width of [320, 1000])
   test(`an offer takes nothing away, and stays closed until there is another, ${width} wide`, async ({
     page,
@@ -166,8 +206,7 @@ for (const width of [320, 1000])
     await expect(work(page)).toHaveText("一");
 
     await cli.publish(id, await writePage("三"), 2);
-    // Each check without news doubles the wait for the next one.
-    await page.clock.fastForward(600_000);
+    await nextCheck(page);
     await expect(page.getByRole("status").getByText("v3 is out")).toBeVisible();
     await update(page).click();
     await expect(work(page)).toHaveText("三");

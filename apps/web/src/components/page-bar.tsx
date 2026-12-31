@@ -34,7 +34,8 @@ export function PageBar(props: Props) {
       <header
         className={cn(
           "flex min-h-12 shrink-0 items-center gap-3 border-b px-4 py-2 max-two:gap-y-1",
-          isOneRow ? "max-[18rem]:flex-wrap" : "max-two:flex-wrap",
+          // Any narrower, the date as the server writes it would take three lines, and move the page.
+          isOneRow ? "max-[20rem]:flex-wrap" : "max-two:flex-wrap",
         )}
       >
         {home ? (
@@ -50,7 +51,7 @@ export function PageBar(props: Props) {
           className={cn(
             "flex min-w-0 flex-1 items-center gap-x-3",
             isOneRow
-              ? "max-[18rem]:order-1 max-[18rem]:basis-full"
+              ? "max-[20rem]:order-1 max-[20rem]:basis-full"
               : "max-two:order-1 max-two:basis-full",
           )}
         >
