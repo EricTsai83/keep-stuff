@@ -211,6 +211,40 @@ test("a page is laid out the same next to others as on its own", async ({ page, 
   }
 });
 
+test("a page looks as chosen, or as the system does", async ({ page, context }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/explore/");
+  const ground = (of = page) => of.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const [light, dark] = ["rgb(252, 252, 252)", "rgb(10, 10, 10)"];
+  const press = (mode: string) =>
+    page.getByRole("button", { name: `Switch to ${mode} mode` }).press("Enter");
+  expect(await ground()).toBe(light);
+
+  await press("dark");
+  await expect.poll(() => ground()).toBe(dark);
+  // Before React is there, and in another tab as well.
+  const other = await context.newPage();
+  await other.emulateMedia({ colorScheme: "light" });
+  await other.route("**/_keepstuff/assets/*.js", (route) => route.abort());
+  await other.goto("/explore/");
+  expect(await ground(other)).toBe(dark);
+
+  await press("light");
+  await expect.poll(() => ground()).toBe(light);
+  await expect.poll(() => ground(other)).toBe(light);
+  await page.emulateMedia({ colorScheme: "dark" });
+  expect(await ground()).toBe(light);
+
+  // What looks different comes first, so now the system comes last.
+  await press("system");
+  await expect.poll(() => ground()).toBe(dark);
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect.poll(() => ground()).toBe(light);
+  await page.reload();
+  expect(await ground()).toBe(light);
+  await expect(page.getByRole("button", { name: "Switch to dark mode" })).toBeVisible();
+});
+
 test.describe("in dark mode", () => {
   test.use({ colorScheme: "dark" });
   test("a page keeps the background its text was made for", async ({ page, cli, folder }) => {

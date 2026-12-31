@@ -100,33 +100,6 @@ test("the part that the address names is there from the start, and nothing typed
   await expect(page).toHaveURL("/explore/");
 });
 
-test("a share link works without the script that puts the page in its place", async ({
-  page,
-  cli,
-  writePage,
-}) => {
-  const body =
-    '<p style="height:3000px"></p><h2 id="price">Price</h2><p style="height:3000px"></p>';
-  const { id } = await cli.create(await writePage("一", body));
-  const { shareUrl } = await cli.share(id, "link");
-  await page.route("**/_keepstuff/theme.js", (route) => route.fulfill({ status: 503 }));
-  await page.clock.install();
-  await page.goto(`${shareUrl}#price`);
-  const frame = page.frameLocator("iframe");
-  await expect(frame.getByRole("heading", { level: 1 })).toHaveText("一");
-  const top = () => frame.locator("html").evaluate(() => window.scrollY);
-  await expect.poll(top).toBeGreaterThan(2500);
-
-  await cli.publish(id, await writePage("二"), 1);
-  await nextCheck(page);
-  await update(page).click();
-  await expect(work(page)).toHaveText("二");
-  await cli.run("share", id, "--to", "private");
-  await nextCheck(page);
-  await expect(gone(page)).toBeVisible();
-  await expect(page.locator("iframe")).toHaveCount(0);
-});
-
 test("the page behind a share link does not wait for the look of what is around it", async ({
   page,
   cli,

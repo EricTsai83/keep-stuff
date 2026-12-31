@@ -155,26 +155,16 @@ const WORK = "min-h-0 w-full flex-1 border-0 tight:h-dvh tight:flex-none";
 
 /**
  * As the server writes it: ready, but not in its place yet, because only the browser knows which part
- * of the page the address names. theme.js puts it there, long before React knows about this page, and
+ * of the page the address names. first.js puts it there, long before React knows about this page, and
  * React leaves alone what is in here. Without scripts, the page is there at once.
  */
 function FirstWork({ title, url }: WorkProps) {
-  const room = useRef<HTMLDivElement>(null);
   const frame = `<iframe class="${WORK}" src="${inAttribute(url)}" title="${inAttribute(title)}" sandbox="${WORK_SANDBOX}" allow="fullscreen" referrerpolicy="no-referrer"></iframe>`;
   const [html] = useState({
     __html: `<template>${frame}</template><noscript class="noscript:contents">${frame}</noscript>`,
   });
-  // Still there if theme.js did not arrive.
-  useEffect(() => {
-    const template = room.current?.querySelector("template");
-    const work = template?.content.firstElementChild;
-    if (!(work instanceof HTMLIFrameElement)) return;
-    work.src += location.hash;
-    template?.replaceWith(work);
-  }, []);
   return (
     <div
-      ref={room}
       data-work
       className="contents"
       suppressHydrationWarning

@@ -76,7 +76,7 @@ it("sends its files as safely as its pages", async () => {
   const hashed = "public, max-age=31536000, immutable";
   for (const [path, cached] of [
     [script, hashed],
-    ["/_keepstuff/theme.js", "public, max-age=0, must-revalidate"],
+    ["/_keepstuff/theme.css", "public, max-age=0, must-revalidate"],
   ]) {
     // Files are sent before the Worker is asked, so this goes the way a browser does.
     const response = await server.fetch(String(path));

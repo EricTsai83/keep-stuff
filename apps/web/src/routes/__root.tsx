@@ -1,4 +1,5 @@
-import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
+import { createRootRoute, HeadContent, Outlet, ScriptOnce, Scripts } from "@tanstack/react-router";
+import first from "../first.js?raw";
 import styles from "../styles.css?url";
 
 export const Route = createRootRoute({
@@ -29,10 +30,15 @@ function Document() {
     // The first script says which theme it is, before React knows about the page.
     <html lang="en" suppressHydrationWarning>
       <head>
-        {/* Before the first paint, so that a chosen theme never flashes. */}
-        <script src="/_keepstuff/theme.js" />
-        {/* After it, or the script would wait for the styles, and the page behind a share link with it.
-            In `links` above, the router would let React put them first. */}
+        {/* Before the first paint, so that a chosen theme never flashes. See theme.ts.
+
+            It also puts the page behind a share link in its place, and leads it to the part that the
+            address names, which only the browser knows. It must not happen later: a page may look for
+            that part just once, when it starts. Loading it again would throw away what somebody has
+            typed by then, and in Safari may need another press on "back". See share.tsx. */}
+        <ScriptOnce>{first}</ScriptOnce>
+        {/* After it, or the script would wait for the styles, and that page with it. In `links` above,
+            the router would let React put them first. */}
         <link rel="stylesheet" href={styles} />
         <HeadContent />
       </head>
