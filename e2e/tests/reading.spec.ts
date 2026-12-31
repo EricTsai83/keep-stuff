@@ -214,7 +214,8 @@ test("the public list can be looked through by tag, and the address keeps it", a
   await expect(chip(one)).toHaveCount(0);
   await expect(cards.getByRole("link")).toBeFocused();
 
-  await search.fill("");
+  await page.goto("/explore/?tag=");
+  await expect(cards.filter({ hasText: word })).toHaveCount(2);
   await page.goto(`/explore/?tag=${encodeURIComponent(`無 ${word}`)}`);
   await expect(page.getByRole("heading", { level: 2 })).toHaveText(`Nothing tagged “無 ${word}”`);
   await page.getByRole("link", { name: "Show all pages" }).click();
@@ -229,7 +230,9 @@ test("the public list finds what was typed before the page had started", async (
   word,
   writePage,
 }) => {
-  const { id } = await cli.create(await writePage(`公開 ${word}`));
+  // A browser in Chinese has another order for these than the server.
+  const tags = ["--tag", `甲 ${word}`, "--tag", `a ${word}`];
+  const { id } = await cli.create(await writePage(`公開 ${word}`), ...tags);
   await cli.share(id, "public");
   let start = () => {};
   const typed = new Promise<void>((resolve) => {

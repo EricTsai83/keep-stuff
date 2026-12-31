@@ -10,8 +10,9 @@ const DESCRIPTION = "Pages worth keeping, made with AI.";
 export const Route = createFileRoute("/explore/")({
   validateSearch: ({ q, tag }: Record<string, unknown>): Sought => ({
     // A field has one line. It would drop the breaks, and join the words around them.
-    ...(q ? { q: String(q).replace(/[\r\n]+/g, " ") } : {}),
-    ...(tag ? { tag: String(tag) } : {}),
+    q: q ? String(q).replace(/[\r\n]+/g, " ") : undefined,
+    // Said in so many words, as the router would keep an empty one.
+    tag: String(tag ?? "").trim() || undefined,
   }),
   loader: () => readPublic<PublicList>("/explore/index.json"),
   // Looking for something changes the address, but not the list.

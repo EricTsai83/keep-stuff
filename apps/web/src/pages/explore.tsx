@@ -24,7 +24,7 @@ const TagMenu = lazy(() =>
 );
 
 /** What is looked for, as in the address. */
-export type Sought = { q?: string; tag?: string };
+export type Sought = { q?: string | undefined; tag?: string | undefined };
 
 type Props = {
   description: string;
@@ -120,7 +120,9 @@ export function Explore({ description, items, initial, onChange }: Props) {
             text={
               !text
                 ? "Other pages are in the list."
-                : `Try other words${tag === null ? "" : " or another tag"}.`
+                : tag === null
+                  ? "Try other words."
+                  : `Try other words, or ${tags.length > 1 ? "another tag" : "remove the tag"}.`
             }
           >
             <ButtonLink

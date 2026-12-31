@@ -28,7 +28,7 @@ function ToggleGroup({
   ...props
 }: ToggleGroupPrimitive.Props &
   VariantProps<typeof toggleVariants> & {
-    spacing?: number;
+    spacing?: 0 | 2;
     orientation?: "horizontal" | "vertical";
   }) {
   return (
