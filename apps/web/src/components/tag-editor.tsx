@@ -223,6 +223,8 @@ export function TagEditor({ item, known, close }: Props) {
             enterKeyHint="done"
             className="h-6.5 min-w-24 flex-1 bg-transparent px-1.5 text-base outline-none placeholder:text-muted-foreground max-two:h-10 md:text-sm pointer-coarse:h-10"
             onKeyDown={(event) => {
+              // Where nothing can be deleted, WebKit on a Mac can take it for the way back.
+              if (busy && event.key === "Backspace") event.preventDefault();
               // It would remove tags, all of them with Escape.
               if (isComposing(event) || (event.key === "Escape" && !isOpen)) {
                 event.preventBaseUIHandler();

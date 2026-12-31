@@ -46,7 +46,9 @@ test("somebody who tries KeepStuff has a library of their own, and nothing of th
   expect(shared).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
 
   await page.goto(settings);
-  await expect(page.getByRole("heading", { name: "Sign-in" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Account" })).toBeVisible();
+  // Which of their accounts it is.
+  await expect(page.getByText(emailOf(`${browserName}-library`))).toBeVisible();
   await expect(page.getByRole("heading", { name: "System" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Trials" })).toHaveCount(0);
   await page.getByRole("button", { name: "New token" }).click();

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-type SectionProps = { title: string; text?: string; action?: ReactNode; children?: ReactNode };
+type SectionProps = { title: string; text?: ReactNode; action?: ReactNode; children?: ReactNode };
 
 export function Section({ title, text, action, children }: SectionProps) {
   return (

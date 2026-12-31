@@ -1406,10 +1406,10 @@ test("the author changes the tags of a page, which makes no new version", async 
   await field.pressSequentially(word);
   const options = page.getByRole("option");
   await expect(options).toHaveText([`New tag “${word}”`, `${often}1 page`, `${wrong}1 page`]);
-  // "Enter" takes what was typed, unless a tag starts with it.
-  await field.fill("常用");
-  await expect(options.first()).toHaveText(`${often}1 page`);
-  await expect(options.last()).toHaveText("New tag “常用”");
+  // "Enter" takes what was typed, unless a tag starts with it. No tag of another test does.
+  const start = often.slice(0, -1);
+  await field.fill(start);
+  await expect(options).toHaveText([`${often}1 page`, `New tag “${start}”`]);
   await field.press("Enter");
   await expect(field).toHaveValue("");
   await field.pressSequentially(fresh);
@@ -1506,7 +1506,9 @@ test("tags that another window has changed can be looked for as soon as they are
   await changeTags(page, id, [old], [fresh]);
   let asked = 0;
   page.on("request", (request) => {
-    if (new URL(request.url()).pathname === "/admin/api/items") asked++;
+    // A long list comes in parts, and each but the first has a cursor.
+    const { pathname, searchParams } = new URL(request.url());
+    if (pathname === "/admin/api/items" && !searchParams.has("cursor")) asked++;
   });
   // The list has not been asked again, but the page is asked for the first time.
   await rows(page)
@@ -2377,7 +2379,10 @@ test("the way back from Google leads to a button that works", async ({ page }) =
   await page.route("**/to-google", (route) => route.fulfill({ status: 204 }));
   await page.goto("/sign-in");
   await page.getByRole("button", { name: "Continue with Google" }).click();
-  await expect(page.getByRole("button", { name: "Opening Google…" })).toBeDisabled();
+  const opening = page.getByRole("button", { name: "Opening Google…" });
+  await expect(opening).toBeDisabled();
+  // Whoever uses the keyboard does not have to look for it again if it fails.
+  await expect(opening).toBeFocused();
   await page.evaluate(() =>
     dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
   );

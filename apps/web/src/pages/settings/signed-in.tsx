@@ -9,7 +9,10 @@ import { useSession } from "../../queries.ts";
 import { inline } from "../../time.ts";
 import { Section } from "./section.tsx";
 
-/** Signing out. Cloudflare Access has its own way, so there is nothing to show for it. */
+/**
+ * Which account it is, and the way out. Cloudflare Access has its own, so there is nothing to show
+ * for it.
+ */
 export function SignedIn() {
   const { data } = useSession();
   const [busy, setBusy] = useState(false);
@@ -32,13 +35,17 @@ export function SignedIn() {
   };
   return (
     <Section
-      title="Sign-in"
+      title="Account"
       text={
-        data.guest?.endsAt
-          ? `You signed in with Google. Your trial ends ${inline(data.guest.endsAt)}.`
-          : data.guest
-            ? `You signed in with Google. The owner of this site gives you room for ${MEMBER.pages} pages and ${MEMBER.storedBytes / 1_000_000}\u00a0MB.`
-            : "You signed in with Google. In this browser, that lasts for 30 days."
+        <>
+          {data.email && <span className="block text-foreground">{data.email}</span>}
+          Signed in with Google.{" "}
+          {data.guest?.endsAt
+            ? `Your trial ends ${inline(data.guest.endsAt)}.`
+            : data.guest
+              ? `The owner of this site gives you room for ${MEMBER.pages} pages and ${MEMBER.storedBytes / 1_000_000}\u00a0MB.`
+              : "In this browser, that lasts for 30 days."}
+        </>
       }
       action={
         <Button variant="outline" disabled={busy} onClick={leave}>
