@@ -1,4 +1,5 @@
 import { Forbidden, type SignIn, Unauthorized, Unavailable } from "@keepstuff/core";
+import { findGuestOf, OWNER_WORKSPACE } from "@keepstuff/store";
 import * as Clock from "effect/Clock";
 import * as Console from "effect/Console";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -12,12 +13,10 @@ import * as Jwt from "effect/jose/Jwt";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
-import { type Bindings, isOwner, type Session } from "../context.ts";
-import { googleUser, hasGoogle } from "./google.ts";
+import { type Bindings, hasGoogle, inMaintenance, isOwner, type Session } from "../context.ts";
+import { guestLimit } from "../trials.ts";
+import { googleUser } from "./google.ts";
 import { SIGN_IN_PAGE } from "./paths.ts";
-
-/** Stands for the only workspace of the first release. */
-const OWNER_WORKSPACE = "default";
 
 /** Returns the keys that Cloudflare Access signs with, for a team domain. */
 export type AccessKeys = (teamDomain: string) => Jwks.Jwks["Service"];
@@ -89,9 +88,10 @@ const isKeyOutage = ({ reason }: JoseError) => reason._tag === "KeySetUnavailabl
 /**
  * Lets the owner in, who signed in with Google here or, where it is set up, with Cloudflare Access
  * before the request came here. Access already asks at the edge. Checking its token here as well
- * keeps the UI closed if Access is ever removed or misconfigured.
+ * keeps the UI closed if Access is ever removed or misconfigured. Anybody else has to be a guest, and
+ * `guest` then says so.
  */
-export const authenticateOwner = Effect.fn("authenticateOwner")(function* (
+export const authenticateVisitor = Effect.fn("authenticateVisitor")(function* (
   request: Request,
   env: Bindings,
   accessKeys: AccessKeys,
@@ -103,8 +103,11 @@ export const authenticateOwner = Effect.fn("authenticateOwner")(function* (
   });
   const google = yield* Effect.result(googleUser(request, env));
   // Whoever was the owner when they signed in may not be any more, and has to sign in again.
-  if (google._tag === "Success" && google.success !== null && isOwner(google.success, env)) {
-    return ownerWith("google", google.success);
+  if (google._tag === "Success" && google.success !== null) {
+    const { id, email } = google.success;
+    if (isOwner(email, env)) return ownerWith("google", email);
+    const guest = yield* guestOf(id, env);
+    if (guest) return guest;
   }
 
   const withAccess = Effect.gen(function* () {
@@ -118,6 +121,17 @@ export const authenticateOwner = Effect.fn("authenticateOwner")(function* (
   return yield* google._tag === "Failure"
     ? Effect.mapError(withAccess, () => google.failure)
     : withAccess;
+});
+
+/** Their address stays with the sign-in, and out of what they make. */
+const guestOf = Effect.fn("guestOf")(function* (userId: string, env: Bindings) {
+  const guest = guestLimit(env) ? yield* findGuestOf(userId) : null;
+  if (!guest) return null;
+  if (inMaintenance(env)) {
+    return yield* new Unavailable({ message: "Maintenance is in progress. Try again later" });
+  }
+  const actor = { workspaceId: guest.id, name: "guest" };
+  return { actor, scopes: null, signIn: "google", guest } satisfies Session;
 });
 
 /** Cloudflare routes requests by host name, so a deployed Worker never sees localhost. */

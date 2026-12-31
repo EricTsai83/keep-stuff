@@ -2,11 +2,13 @@ import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: { include: ["test/**/*.test.ts"] },
+  // Whichever test signs in first also waits for Better Auth to load: seconds on a busy computer.
+  test: { include: ["test/**/*.test.ts"], testTimeout: 20_000 },
   plugins: [
     cloudflareTest(async () => ({
       miniflare: {
         compatibilityDate: "2026-12-17",
+        // Without a limit on requests, only the owner can come in. Tests about others bring one.
         d1Databases: ["DB"],
         r2Buckets: ["BUCKET"],
         bindings: {

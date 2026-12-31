@@ -11,14 +11,22 @@ import { NARROW } from "./components/screen.ts";
 import { Toaster } from "./components/ui/sonner.tsx";
 import { TooltipProvider } from "./components/ui/tooltip.tsx";
 import { Library } from "./pages/library.tsx";
-import { queryClient } from "./queries.ts";
+import { queryClient, useSession } from "./queries.ts";
 
-// Only the owner gets this far. Share pages look for the mark to offer the owner a way back here.
-// See public-frame.tsx.
-try {
-  localStorage.setItem("keepstuff-owner", "1");
-} catch {
-  // Storage is blocked. Share pages then look the way readers see them.
+/** Share pages look for the mark to offer the owner a way back here. See public-frame.tsx. */
+function MarkOwner() {
+  const { data } = useSession();
+  useEffect(() => {
+    if (!data) return;
+    try {
+      // The public pages are not those of a guest.
+      if (data.guest) localStorage.removeItem("keepstuff-owner");
+      else localStorage.setItem("keepstuff-owner", "1");
+    } catch {
+      // Storage is blocked. Share pages then look the way readers see them.
+    }
+  }, [data]);
+  return null;
 }
 
 export function App() {
@@ -57,6 +65,7 @@ export function App() {
     // The page's policy allows no styles but those in its own file. See styles.css.
     <CSPProvider disableStyleElements>
       <QueryClientProvider client={queryClient}>
+        <MarkOwner />
         <TooltipProvider>
           {/* Nearly every visit starts there. The server can only name the files of this route ahead of
               time, so with a component of its own the library would have to wait for another one. */}

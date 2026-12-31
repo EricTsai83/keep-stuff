@@ -20,7 +20,7 @@ import * as Schema from "effect/Schema";
 import { compareBlobs, DAMAGED_ITEMS } from "./blobs.ts";
 import { inBucket } from "./bucket.ts";
 import { all, batch, first, run, type Statement } from "./database.ts";
-import { assertFilesReady, mediaTypeOf } from "./files.ts";
+import { assertFilesReady, isOwners, mediaTypeOf } from "./files.ts";
 import {
   applyRevocations,
   confirmWithdrawals,
@@ -45,8 +45,9 @@ import {
 } from "./journal.ts";
 import { finishRebuild, startRebuild } from "./maintenance.ts";
 import { setSharing } from "./sharing.ts";
-import { type Actor, findItemState, now } from "./state.ts";
+import { type Actor, findItemState, now, OWNER, requireOwnId } from "./state.ts";
 import { confirmRebuild, rebuildBatch } from "./system-state.ts";
+import { eraseAllTrials } from "./trials.ts";
 
 /**
  * Rebuilding replays journal records into D1 after it was lost or rewound. Every step can run
@@ -54,6 +55,9 @@ import { confirmRebuild, rebuildBatch } from "./system-state.ts";
  *
  * Records come from the journal or from a backup. Those of the journal are durable already. Those
  * of a backup stay marked as pending in D1 until this installation's own journal has them.
+ *
+ * All of this is about the owner. A guest may have taken an ID that D1 had lost, and nothing here
+ * changes what they have.
  */
 type Origin = "backup" | { readonly rebuild: string };
 
@@ -97,6 +101,8 @@ const prepareRebuild = Effect.gen(function* () {
   const [folder] = yield* listUnknownFolders;
   if (folder) return yield* unreadableRecord(folder);
   yield* settleWithdrawals;
+  // They last a day, and must not be in the way of what the owner had.
+  yield* eraseAllTrials();
   return rebuild;
 });
 
@@ -245,6 +251,7 @@ export const importRecord = Effect.fn("importRecord")(function* (
       message: `The ${record.type} of "${record.itemId}" is damaged`,
     });
   }
+  yield* requireOwnId(actor, record.itemId);
   switch (record.type) {
     case "deletion":
       yield* replayDeletion(actor, record, "backup");
@@ -376,7 +383,8 @@ const replayDeletion = Effect.fn("replayDeletion")(function* (
          latest_version = MAX(latest_version, excluded.latest_version),
          deleted_at = COALESCE(deleted_at, excluded.deleted_at),
          deleted_by = COALESCE(deleted_by, excluded.deleted_by),
-         tombstoned_at = COALESCE(excluded.tombstoned_at, tombstoned_at)`,
+         tombstoned_at = COALESCE(excluded.tombstoned_at, tombstoned_at)
+         WHERE workspace_id = excluded.workspace_id`,
       record.itemId,
       actor.workspaceId,
       record.latestVersion,
@@ -389,7 +397,7 @@ const replayDeletion = Effect.fn("replayDeletion")(function* (
 
 /** True once D1 holds this very version. The fingerprint covers the list of files. */
 const HAS_VERSION = `EXISTS (SELECT 1 FROM versions
-  WHERE item_id = ?1 AND version = ?2 AND fingerprint = ?3)`;
+  WHERE item_id = ?1 AND version = ?2 AND fingerprint = ?3 AND workspace_id = ${OWNER})`;
 
 /** All that tells of an old version that came back, if the record is from before that was noted. */
 const REPEATS_EARLIER = `EXISTS (
@@ -430,7 +438,7 @@ const replayVersion = Effect.fn("replayVersion")(function* (
       `INSERT INTO versions (item_id, version, workspace_id, title, summary, tags, fingerprint,
                              published_by, published_at, journaled_at, is_restored)
        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, COALESCE(?12, ${REPEATS_EARLIER})
-       FROM items WHERE id = ?1 AND has_conflict = 0
+       FROM items WHERE id = ?1 AND workspace_id = ?3 AND has_conflict = 0
          AND (deleted_at IS NULL OR (?11 AND purged_at IS NULL))
        ON CONFLICT (item_id, version) DO NOTHING`,
       itemId,
@@ -448,23 +456,27 @@ const replayVersion = Effect.fn("replayVersion")(function* (
     ],
     [
       `UPDATE items SET has_conflict = 1
-       WHERE id = ?1 AND deleted_at IS NULL AND NOT ${HAS_VERSION}`,
+       WHERE id = ?1 AND workspace_id = ${OWNER} AND deleted_at IS NULL AND NOT ${HAS_VERSION}`,
       ...identity,
     ],
     // The journal has another version than D1 counts on. Until the owner has settled that, D1
     // is behind, and nothing is cleaned up.
     [
       `UPDATE versions SET journaled_at = NULL
-       WHERE item_id = ?1 AND version = ?2 AND fingerprint <> ?3 AND ?4`,
+       WHERE item_id = ?1 AND version = ?2 AND fingerprint <> ?3 AND ?4
+         AND workspace_id = ${OWNER}`,
       ...identity,
       origin === "backup" ? 0 : 1,
     ],
-    // A known file stays where D1 says. If it is not there, the last phase looks for other copies.
+    // A known file stays where D1 says, unless only guests had it. If it is not there, the last phase
+    // looks for other copies.
     [
       `INSERT INTO blobs (sha256, r2_key, size, created_at)
        SELECT value ->> 'sha256', value ->> 'r2Key', value ->> 'size', ?5 FROM json_each(?4)
        WHERE value ->> 'r2Key' IS NOT NULL AND ${HAS_VERSION} GROUP BY value ->> 'sha256'
-       ON CONFLICT (sha256) DO NOTHING`,
+       ON CONFLICT (sha256) DO UPDATE
+         SET r2_key = excluded.r2_key, created_at = excluded.created_at, missing_since = NULL
+         WHERE NOT ${isOwners("blobs.r2_key")}`,
       ...identity,
       files,
       restoredAt,
@@ -486,7 +498,8 @@ const replayVersion = Effect.fn("replayVersion")(function* (
     ],
     [
       `SELECT i.deleted_at, v.fingerprint, v.journaled_at FROM items i
-       LEFT JOIN versions v ON v.item_id = i.id AND v.version = ?2 WHERE i.id = ?1`,
+       LEFT JOIN versions v ON v.item_id = i.id AND v.version = ?2
+       WHERE i.id = ?1 AND i.workspace_id = ${OWNER}`,
       itemId,
       version,
     ],
@@ -507,7 +520,8 @@ const replayTags = (record: TagsRecord, origin: Origin) =>
        WHERE id = ?1 AND deleted_at IS NULL AND latest_version = ?3
          AND (tags_version IS NOT ?3 OR tags_changed_at < ?5)
          AND EXISTS (SELECT 1 FROM versions
-                     WHERE item_id = ?1 AND version = ?3 AND fingerprint = ?4)`,
+                     WHERE item_id = ?1 AND version = ?3 AND fingerprint = ?4
+                       AND workspace_id = ${OWNER})`,
       record.itemId,
       JSON.stringify(record.tags),
       record.version,

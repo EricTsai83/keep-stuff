@@ -18,6 +18,7 @@ export default {
       return new Response(null, { status: 503, headers: { "X-KeepStuff-Maintenance": "true" } });
     }
     const { pathname: path, searchParams } = new URL(request.url);
+    if (path === "/api/auth/trial" && env.TRIAL) return Response.json({ state: env.TRIAL });
     if (path === "/explore/index.json") return Response.json({ items: [item] });
     const { id, title, summary, publishedAt, version, tags, ...urls } = item;
     const lesson = { id, title, summary, publishedAt, version, visibility: "public", ...urls };

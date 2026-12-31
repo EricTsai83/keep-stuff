@@ -13,6 +13,7 @@ import type {
   SetTagsResult,
   ShareResult,
   SystemStatus,
+  TrialsStatus,
   Visibility,
 } from "@keepstuff/core";
 
@@ -34,9 +35,12 @@ export class ApiError extends Error {
   readonly code: ErrorCode;
   /** What the server said, in English. For problems the owner has to look into. */
   readonly detail: string | undefined;
-  constructor(code: ErrorCode, detail?: string) {
-    super(MESSAGES[code]);
+  /** What there would be too much of. Then only the server knows how much is allowed. */
+  readonly limit: string | undefined;
+  constructor(code: ErrorCode, detail?: string, limit?: string) {
+    super(limit && detail ? `${detail}.` : MESSAGES[code]);
     this.detail = detail;
+    this.limit = limit;
     this.name = "ApiError";
     this.code = code;
   }
@@ -48,6 +52,8 @@ export const isConflict = (error: unknown) =>
   (error.code === "VERSION_CONFLICT" || error.code === "DRAFT_CONFLICT");
 export const isUnauthorized = (error: unknown) =>
   error instanceof ApiError && error.code === "UNAUTHORIZED";
+/** It is there for the owner, but not for a guest. */
+export const isForOwner = (error: unknown) => error instanceof ApiError && error.limit === "guest";
 export const isGone = (error: unknown) =>
   error instanceof ApiError && (error.code === "NOT_FOUND" || error.code === "ITEM_DELETED");
 
@@ -90,7 +96,8 @@ async function request<T>(
   // Something on the way may have answered, in its own words.
   const failure = (await response.json().catch(() => null)) as Partial<ErrorBody> | null;
   const code = failure?.error?.code ?? (response.status >= 500 ? "UNAVAILABLE" : "INTERNAL");
-  throw new ApiError(code, failure?.error?.message);
+  const limit = failure?.error?.details?.limit;
+  throw new ApiError(code, failure?.error?.message, typeof limit === "string" ? limit : undefined);
 }
 
 const sharingOf = ({ sharingRevision, visibility }: ItemSummary) => ({
@@ -167,6 +174,11 @@ export const api = {
     request<{ token: string; summary: ApiTokenSummary }>("POST", "/tokens", { name, scopes }),
   revokeToken: (id: string) => request<{ ok: true }>("DELETE", `/tokens/${id}`),
   getSystem: () => request<SystemStatus>("GET", "/system"),
+  getTrials: () => request<TrialsStatus>("GET", "/trials"),
+  /** Only what was decided, as another device may have changed the rest. */
+  setTrials: (change: { isOpen: boolean } | { seats: number }) =>
+    request<TrialsStatus>("PUT", "/trials", change),
+  endTrials: (ids: readonly string[]) => request<TrialsStatus>("POST", "/trials/end", { ids }),
   rebuild: (cursor: string | null) =>
     request<RebuildStep>(
       "POST",

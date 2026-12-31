@@ -1,4 +1,4 @@
-import { AgentApi, InvalidInput } from "@keepstuff/core";
+import { AgentApi, Forbidden, InvalidInput, MEMBER } from "@keepstuff/core";
 import {
   findMissingBlobs,
   getDraft,
@@ -9,13 +9,15 @@ import {
   publishVersion,
   putBlob,
   recordBackup,
+  requireFileSize,
   saveDraft,
+  spendUpload,
   withdrawForImport,
 } from "@keepstuff/store";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Layer from "effect/Layer";
-import { Caller, CurrentActor, WorkerEnv } from "../context.ts";
+import { Caller, CurrentActor, CurrentGuest, WorkerEnv } from "../context.ts";
 import { guard } from "../guard.ts";
 import { Presenter } from "../present.ts";
 import { answer, changeSharing, done, download, readHandlers } from "./library.ts";
@@ -87,6 +89,15 @@ const library = HttpApiBuilder.group(AgentApi, "library", (handlers) =>
           if (!Number.isSafeInteger(size) || size < 0) {
             return yield* new InvalidInput({ message: "Content-Length is required" });
           }
+          // What is refused anyway must not use up a trial.
+          yield* requireFileSize(size);
+          const guest = yield* CurrentGuest;
+          if (guest && !(yield* spendUpload(guest.id, size))) {
+            const message = guest.endsAt
+              ? "This trial has uploaded as much as it can"
+              : `This account holds at most ${inMB(MEMBER.storedBytes)}, and can upload ${inMB(MEMBER.uploadedBytesPerDay)} in ${MEMBER.uploadsPerDay} files a day. Delete what you no longer need, or go on tomorrow`;
+            return yield* new Forbidden({ message, details: { limit: "uploads" } });
+          }
           const { body } = request.source as Request;
           yield* putBlob(params.sha256, body ?? new Blob([]).stream(), size);
           return done;
@@ -94,6 +105,8 @@ const library = HttpApiBuilder.group(AgentApi, "library", (handlers) =>
       ),
     ),
 );
+
+const inMB = (bytes: number) => `${bytes / 1_000_000} MB`;
 
 export const agentApi = HttpApiBuilder.layer(AgentApi).pipe(
   Layer.provide(library),

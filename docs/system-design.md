@@ -129,6 +129,7 @@ SQL 集中在單一資料存取模組。第一版不另外建立多供應商抽�
 | `drafts`、`draft_files`     | 每件作品一份草稿                             |
 | `blobs`                     | SHA-256 對應到 R2 的位置                     |
 | `workspaces`、`api_tokens`  | 工作區，以及 token 的雜湊與權限              |
+| `guests`、`guest_files`     | 其他使用者與他們上傳過的檔案，見 9.5 節      |
 | `system_state`              | 上次異地備份、排程、重建與清理的狀態         |
 
 | 欄位                                                   | 用途                                                                                         |
@@ -153,6 +154,7 @@ SQL 集中在單一資料存取模組。第一版不另外建立多供應商抽�
 
 ```text
 blobs/{sha256}/{uploadId}          # 檔案，寫入後不修改
+guest-blobs/{sha256}/{uploadId}    # 只有擁有者以外的人才有的檔案，見 9.5 節
 journal/versions/{id}/{n}.json     # 該版的完整紀錄、時間與檔案位置
 journal/tags/{id}.json             # 最後一次修改的標籤，以及是對哪一版所做的修改
 journal/sharing/{id}/{rev}.json    # 每次變更後的可見範圍與分享金鑰
@@ -269,7 +271,7 @@ journal/revocations/{token}.json   # 已撤銷 token 的識別碼，不含 token
 沒登入的人開啟 `ks.ericts.com`，會轉到 `/welcome`：KeepStuff 是什麼、怎麼用、怎麼自己架。擁有者登入後，同一個網址仍是作品清單。
 
 - 介紹頁是獨立的網址，因為公開頁面和管理介面使用不同的安全標頭與載入方式。
-- 最上面是一面作品牆，圖片固定放在 `apps/web/src/wall`，不會隨公開作品改變。整頁不讀取任何資料，其他服務停擺時照常顯示。
+- 最上面是一面作品牆，圖片固定放在 `apps/web/src/wall`，不會隨公開作品改變。整頁只問 API 現在能不能試用，問不到時就不顯示試用按鈕，所以其他服務停擺時照常顯示。
 - 介紹頁一律是深色，不跟隨讀者選的主題，所以沒有切換主題的按鈕。
 - 共同連結與公開清單左上角的標誌都通往這裡。
 - 公開頁面的 Manage 連到 `/manage`，再轉到作品清單。如果直接連到首頁，登入過期的擁有者會被帶回介紹頁。
@@ -359,7 +361,9 @@ keepstuff skill install                               # 安裝或更新 Agent Sk
 | `POST /admin/api/items/{id}/previews`                           | 產生臨時預覽網址                       | 只限管理介面登入                |
 | `DELETE /admin/api/items/{id}`                                  | 刪除作品                               | 只限管理介面登入                |
 | `POST`、`DELETE /admin/api/tokens`                              | 建立、撤銷 token                       | 只限管理介面登入                |
-| `POST /api/auth/google`、`GET /api/auth/callback/google`        | 開始 Google 登入，以及從 Google 返回   | 公開，只接受擁有者的帳號        |
+| `POST /api/auth/google`、`GET /api/auth/callback/google`        | 開始 Google 登入，以及從 Google 返回   | 公開，只接受 9.5 節列出的人     |
+| `GET /api/auth/trial`                                           | 現在能不能開始試用                     | 公開                            |
+| `GET`、`PUT /admin/api/trials`、`POST /admin/api/trials/end`    | 查看、開關與結束試用                   | 只限擁有者登入                  |
 | `POST /api/auth/sign-out`                                       | 登出                                   | 只接受網站送出的請求            |
 | `GET /admin/api/system`、`POST /admin/api/system/rebuild`       | 系統狀態，以及在維護模式中重播紀錄     | 只限管理介面登入                |
 
@@ -552,8 +556,8 @@ base-uri 'none'; form-action 'none'; frame-ancestors https:
 ### 9.4 管理端
 
 - **登入。** 擁有者用 Google 登入，由 [Better Auth](https://www.better-auth.com/) 在 API Worker 執行。網站前面沒有另一道關卡，所以每個請求都由 API Worker 自己判斷身分。
-  - 只開放三個動作：開始登入、從 Google 返回、登出。Better Auth 的其他端點都是 404。
-  - 每次登入都先檢查 Email 已驗證且等於 `OWNER_EMAIL`，才寫入資料庫。之後每個請求也會再比對一次。
+  - Better Auth 只開放三個動作：開始登入、從 Google 返回、登出。它的其他端點都是 404。
+  - 每次登入都先檢查 Email 已驗證，而且是 `OWNER_EMAIL`、`guests` 裡的人或能開始試用的人，才寫入資料庫。之後每個請求也會再比對一次。
   - 登入狀態存在 D1，刪除後下一次請求就失效。Cookie 內的代碼有簽章，只拿到資料庫不能登入。Cookie 使用 `__Host-` 前綴，只屬於網站，作品的主機名稱收不到也不能覆寫。
   - 前往 Google 途中的狀態加密存在瀏覽器，所以陌生人按登入不會寫入資料庫。
   - 它的四個資料表由 Better Auth 自己讀寫，是「SQL 集中在 `packages/store`」的例外。以後升級或加外掛時不必改寫它的查詢。測試會確認資料表符合安裝的版本。
@@ -565,7 +569,32 @@ base-uri 'none'; form-action 'none'; frame-ancestors https:
 - **介面的程式是公開的。** 管理介面的 JavaScript 和樣式放在開放的 `/_keepstuff/assets/`，由 Cloudflare 直接送出並長期快取。裡面只有開源的程式，不能放任何秘密或資料。資料只來自要求登入的 API。
 - **紀錄。** 每個寫入要求記錄操作、作品 ID、token 名稱、結果與耗時，不記錄內容、token、作者的 Email 或讀者身分。
 
-### 9.5 輸入限制
+### 9.5 其他使用者
+
+擁有者可以讓別人用 Google 登入試用 24 小時，也可以把其中幾位留下來。設定方式與各項上限見[部署文件第 10 節](operations.md#10-開放試用選用)，數字集中在 `packages/core/src/limits.ts` 的 `TRIAL` 與 `MEMBER`。
+
+所有人的資料在同一個資料庫，用身分分開。這樣留下一個人只要改一個欄位，不必搬資料。
+
+| 身分     | workspace | `guests.role` | 期限 | 用量限制     | 分享、`journal/`、系統管理 |
+| -------- | --------- | ------------- | ---- | ------------ | -------------------------- |
+| 擁有者   | `default` | 不在這個表    | 沒有 | 沒有         | 有                         |
+| 試用者   | 自己的    | `trial`       | 有   | 整段試用累計 | 沒有                       |
+| 留下的人 | 自己的    | `member`      | 沒有 | 每天與總容量 | 沒有                       |
+
+- **擁有者的工作只認 `default`。** `journal/`、重建、匯入、系統狀態、遺失檔案與每日清理都指名這個 workspace，不是「排除試用者」。以後多一種身分時，它也不會被當成擁有者。
+- **試用的清理只認 `trial`。** 刪除的每個 SQL 都重新確認身分，所以清理途中改成 `member` 的人也不會被刪。`guests` 不接受 `default`，擁有者的資料不可能在名單裡。
+- **刪除帳號就刪除一切。** `guests` 跟著 `user` 一起刪除，沒有主人的 workspace 再由每小時的清理刪除。
+- **檔案分開放。** 擁有者的檔案在 `blobs/`，只有其他人才有的檔案在 `guest-blobs/`，兩邊的清理都不刪除另一個資料夾。相同的檔案只有一筆紀錄，擁有者也有時一律指向 `blobs/`。擁有者上傳一個只有試用者才有的檔案時會另存一份，不依賴隨時會消失的那一份。
+- **檔案各自擁有。** 其他人要自己上傳過才能使用一個檔案，只知道 SHA-256 不行。最後一位有它的人離開時，`guest-blobs/` 裡的檔案立刻刪除。`member` 上傳後超過 24 小時沒有任何版本或草稿使用的檔案，也由每小時的清理刪除。
+- **作品 ID 全站唯一。** 建立作品時，別人用過的 ID 會回覆不能使用，所以其他人能猜出某個 ID 存在。讀取時一律是 404，看不到內容，也看不出是誰的。
+- **預設關閉，也預設拒絕。** 沒有請求限制（`TRIAL_RATE`）時，只有擁有者能進來。API 的每個端點都要在 `packages/core/src/api.ts` 標明可供其他人使用，沒標明的一律拒絕。分享、系統狀態、匯入、備份與試用管理都不開放。公開頁面也只讀 `default` 的作品。
+- **用量在同一個 SQL 內檢查並計數，** 所以同時送出的請求不能一起越過上限。
+- **到期立刻失效。** 登入、token 與預覽在每次讀取時都檢查結束時間，不等清理。預覽網址的簽章包含對方的代號，改掉代號或拿去讀別人的作品都無效，檔案也不放進快取。
+- **直接刪除。** 刪除與到期都不寫 `journal/`，也沒有 30 天保留期。結束後只留 Google 帳號代號的 HMAC 30 天，防止重複試用。HMAC 的金鑰自動產生並存在 D1，不用登入的簽章金鑰，因為後者更換後大家就能重新試用。
+- **資料庫落後時不清理未知的檔案。** 每小時的工作發現 D1 比 `journal/` 舊時，過期的試用照樣刪除，但 D1 不認得的檔案先留著。
+- **請求次數。** 每位使用者與每個登入來源有每分鐘上限。登入時先確認不是擁有者才計算，所以別人用完次數也擋不住擁有者。這能減少資料庫用量，但 Cloudflare 仍會計算被拒絕的請求。
+
+### 9.6 輸入限制
 
 CLI 與 API Worker 都要驗證，不可只相信 CLI。
 

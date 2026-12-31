@@ -77,9 +77,11 @@ export async function wipeDatabase() {
 
 async function eraseEverything() {
   await wipeDatabase();
-  for (const table of ["system_state", "api_tokens"]) {
+  // The guests go with their accounts.
+  for (const table of ["system_state", "api_tokens", '"user"', "past_trials"]) {
     await store.db.prepare(`DELETE FROM ${table}`).run();
   }
+  await store.db.prepare("DELETE FROM workspaces WHERE id <> 'default'").run();
   await eraseBucket();
 }
 

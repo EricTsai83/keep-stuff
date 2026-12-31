@@ -1,18 +1,19 @@
-import { InvalidInput, LIMITS, toHex } from "@keepstuff/core";
+import { InvalidInput, toHex, Unavailable } from "@keepstuff/core";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import { inBucket } from "./bucket.ts";
-import { all, batch, first, type Statement } from "./database.ts";
-import { now, StoreFault } from "./state.ts";
+import { all, batch, first, run, type Statement } from "./database.ts";
+import { BLOBS, GUEST_BLOBS, isOwners, usable } from "./files.ts";
+import { now, OWNER, StoreFault } from "./state.ts";
 import {
   cleanupBatch,
   confirmCleanup,
+  GUEST_CLEANUP_RUN,
   isLatestCleanup,
   type rebuildBatch,
   startCleanup,
 } from "./system-state.ts";
-
-export const BLOB_PREFIX = "blobs/";
+import { CurrentTerms } from "./terms.ts";
 
 /** Uploads and unreferenced files younger than this are never cleaned up. */
 const GRACE_MS = 24 * 60 * 60 * 1000;
@@ -22,13 +23,30 @@ const PAGE = 1000;
 export const findMissingBlobs = Effect.fn("findMissingBlobs")(function* (
   hashes: readonly string[],
 ) {
+  const terms = yield* CurrentTerms;
+  const { isTrial, filesPerVersion } = terms;
+  // Said before the first upload, which would count.
+  if (isTrial && hashes.length > filesPerVersion) {
+    const message = `A version can hold at most ${filesPerVersion} files`;
+    return yield* new InvalidInput({ message, details: { limit: "files" } });
+  }
+  const own = usable(terms, "?2");
   const rows = yield* all<{ sha256: string }>(
     `SELECT DISTINCT wanted.value AS sha256 FROM json_each(?1) AS wanted
      WHERE NOT EXISTS (SELECT 1 FROM blobs b
-                       WHERE b.sha256 = wanted.value AND b.missing_since IS NULL)`,
+                       WHERE b.sha256 = wanted.value AND b.missing_since IS NULL AND ${own.sql})`,
     JSON.stringify(hashes),
+    ...own.values,
   );
   return rows.map((row) => row.sha256);
+});
+
+/** Refuses a file that is too large, before anything is done with it. */
+export const requireFileSize = Effect.fn("requireFileSize")(function* (size: number) {
+  const { fileBytes, isTrial } = yield* CurrentTerms;
+  if (size <= fileBytes) return;
+  const message = `A file can hold at most ${fileBytes} bytes`;
+  return yield* new InvalidInput({ message, ...(isTrial && { details: { limit: "bytes" } }) });
 });
 
 /**
@@ -40,30 +58,39 @@ export const putBlob = Effect.fn("putBlob")(function* (
   body: ReadableStream,
   size: number,
 ) {
-  if (size > LIMITS.fileBytes) {
-    const message = `A file can hold at most ${LIMITS.fileBytes} bytes`;
-    return yield* new InvalidInput({ message });
-  }
+  const { guest } = yield* CurrentTerms;
+  yield* requireFileSize(size);
   const mismatch = () =>
     new InvalidInput({ message: "The uploaded bytes do not match their SHA-256" });
-  if (yield* isStored(sha256)) {
+  const known = yield* first<{ isOwners: number; isMissing: number }>(
+    `SELECT ${isOwners("r2_key")} AS isOwners, missing_since IS NOT NULL AS isMissing
+     FROM blobs WHERE sha256 = ?1`,
+    sha256,
+  );
+  // What only guests have goes with them, so the owner needs a copy of it.
+  if (known && !known.isMissing && (guest !== null || known.isOwners)) {
     if ((yield* hashOfStream(body)) !== sha256) return yield* mismatch();
-    return;
+    return guest === null ? undefined : yield* claim(guest, sha256);
   }
-  const key = `${BLOB_PREFIX}${sha256}/${crypto.randomUUID()}`;
+  // If the owner's copy was lost, one from a guest repairs it.
+  const folder = guest === null || known?.isOwners ? BLOBS : GUEST_BLOBS;
+  const key = `${folder}${sha256}/${crypto.randomUUID()}`;
   yield* inBucket((bucket) => bucket.put(key, body, { sha256 })).pipe(
     // R2 reports a failed integrity check as error 10037.
     Effect.catchIf((error) => error.message.includes("(10037)"), mismatch),
   );
-  yield* batch([
-    // A row whose bytes were lost moves to the new copy, which repairs every version using it.
+  const store = batch([
+    // A row whose bytes were lost moves to the new copy, which repairs every version using it. So
+    // does one of the guests when the owner has the file as well, and never the other way round.
     // Any other row means that a simultaneous upload was faster. This copy then stays until the
     // daily cleanup: a rebuild may just have begun to use it, so it must not be removed here.
     [
       `INSERT INTO blobs (sha256, r2_key, size, created_at) VALUES (?1, ?2, ?3, ?4)
        ON CONFLICT (sha256) DO UPDATE
          SET r2_key = excluded.r2_key, created_at = excluded.created_at, missing_since = NULL
-         WHERE missing_since IS NOT NULL`,
+         WHERE CASE WHEN ${isOwners("excluded.r2_key")}
+               THEN missing_since IS NOT NULL OR NOT ${isOwners("blobs.r2_key")}
+               ELSE missing_since IS NOT NULL AND NOT ${isOwners("blobs.r2_key")} END`,
       sha256,
       key,
       size,
@@ -77,14 +104,38 @@ export const putBlob = Effect.fn("putBlob")(function* (
       sha256,
       key,
     ],
+    ...(guest === null ? [] : [claimOf(guest, sha256, yield* now)]),
   ]);
+  if (folder === BLOBS) return yield* store;
+  // No rebuild ever uses a copy of a guest, so one that came second can go at once.
+  const removeUnused = Effect.gen(function* () {
+    const row = yield* first<{ key: string }>(
+      "SELECT r2_key AS key FROM blobs WHERE sha256 = ?1",
+      sha256,
+    );
+    if (row?.key !== key) yield* inBucket((bucket) => bucket.delete(key));
+  });
+  // The trial may have ended during the upload, and nothing of it may stay. If this fails as well,
+  // the clean-up finds the file.
+  yield* Effect.tapError(store, () => Effect.ignore(removeUnused));
+  yield* removeUnused;
 });
 
-const isStored = (sha256: string) =>
-  Effect.map(
-    first("SELECT 1 FROM blobs WHERE sha256 = ?1 AND missing_since IS NULL", sha256),
-    (row) => row !== null,
-  );
+/** Nothing happens if the file is gone, and it fails if the guest is. */
+const claimOf = (guest: string, sha256: string, time: string): Statement => [
+  `INSERT INTO guest_files (workspace_id, sha256, claimed_at)
+   SELECT ?1, sha256, ?3 FROM blobs WHERE sha256 = ?2 AND missing_since IS NULL
+   ON CONFLICT DO UPDATE SET claimed_at = excluded.claimed_at`,
+  guest,
+  sha256,
+  time,
+];
+
+/** Whoever has the bytes of a file may use it, unless it was cleaned up just now. */
+const claim = Effect.fnUntraced(function* (guest: string, sha256: string) {
+  if ((yield* run(...claimOf(guest, sha256, yield* now))) > 0) return;
+  return yield* new Unavailable({ message: "The file could not be stored. Try again" });
+});
 
 const hashOfStream = (body: ReadableStream) =>
   Effect.promise(async () => {
@@ -115,14 +166,16 @@ type Recording = Effect.Effect<
  * Compares a page of stored files with D1 and records which files are lost. Both sides are read
  * in key order, so one listing and one query cover the same range. With `record`, a rebuild or a
  * cleanup records nothing once it is over, because a later one may have listed the files since.
+ * Those of the owner and those of the guests are never compared together.
  */
 export const compareBlobs = Effect.fn("compareBlobs")(function* (
   after: string,
   createdBefore: string,
   record: (statements: readonly Statement[]) => Recording = batch,
+  folder: typeof BLOBS | typeof GUEST_BLOBS = BLOBS,
 ) {
   const page = yield* inBucket((bucket) =>
-    bucket.list({ prefix: BLOB_PREFIX, limit: PAGE, ...(after && { startAfter: after }) }),
+    bucket.list({ prefix: folder, limit: PAGE, ...(after && { startAfter: after }) }),
   );
   const lastListed = page.truncated ? page.objects.at(-1)?.key : null;
   if (lastListed === undefined) {
@@ -132,9 +185,11 @@ export const compareBlobs = Effect.fn("compareBlobs")(function* (
   }
   const rows = yield* all<BlobRow>(
     `SELECT sha256, r2_key, created_at, missing_since FROM blobs
-     WHERE r2_key > ?1 AND (?2 IS NULL OR r2_key <= ?2) ORDER BY r2_key LIMIT ${PAGE}`,
+     WHERE r2_key > ?1 AND (?2 IS NULL OR r2_key <= ?2) AND r2_key GLOB ?3
+     ORDER BY r2_key LIMIT ${PAGE}`,
     after,
     lastListed,
+    `${folder}*`,
   );
   // Where many files are lost, a full page of rows ends before the listing does.
   const next = rows.length === PAGE ? (rows.at(-1)?.r2_key ?? null) : lastListed;
@@ -143,7 +198,7 @@ export const compareBlobs = Effect.fn("compareBlobs")(function* (
   const known = new Set(rows.map((row) => row.r2_key));
   // A newer row may belong to a file that was uploaded after the listing.
   const absent = rows.filter((row) => !stored.has(row.r2_key) && row.created_at < createdBefore);
-  const copies = yield* findCopies(absent, objects, [after, next ?? ""], createdBefore);
+  const copies = yield* findCopies(absent, objects, [after, next ?? ""], createdBefore, folder);
   const lost = absent.filter((row) => !copies.has(row.sha256));
   const found = rows.filter((row) => stored.has(row.r2_key) && row.missing_since !== null);
 
@@ -194,6 +249,7 @@ const findCopies = Effect.fn("findCopies")(function* (
   listed: R2Object[],
   pageEnds: string[],
   uploadedBefore: string,
+  folder: string,
 ) {
   const copies = new Map<string, string>();
   if (absent.length === 0) return copies;
@@ -206,7 +262,14 @@ const findCopies = Effect.fn("findCopies")(function* (
     // Copies of a file are neighbours, so only the ends of a page can separate them.
     if (!copy && pageEnds.some((key) => hashOf(key) === sha256)) {
       const { objects } = yield* inBucket((bucket) =>
-        bucket.list({ prefix: `${BLOB_PREFIX}${sha256}/` }),
+        bucket.list({ prefix: `${folder}${sha256}/` }),
+      );
+      copy = settled(objects)[0]?.key;
+    }
+    // The owner had the file as well, and D1 has forgotten that the guests used that copy.
+    if (!copy && folder === GUEST_BLOBS) {
+      const { objects } = yield* inBucket((bucket) =>
+        bucket.list({ prefix: `${BLOBS}${sha256}/` }),
       );
       copy = settled(objects)[0]?.key;
     }
@@ -274,6 +337,10 @@ const withoutLastCopies = Effect.fn("withoutLastCopies")(function* (keys: string
   return keys.filter((key) => !inUse.has(key) && !needed.has(hashOf(key)));
 });
 
+const IS_UNUSED = ["guest_files", "version_files", "draft_files"]
+  .map((table) => `NOT EXISTS (SELECT 1 FROM ${table} f WHERE f.sha256 = blobs.sha256)`)
+  .join(" AND ");
+
 const deleteUnreferencedBlobs = Effect.fn("deleteUnreferencedBlobs")(function* (
   cutoff: Date,
   cleanup: string,
@@ -281,9 +348,8 @@ const deleteUnreferencedBlobs = Effect.fn("deleteUnreferencedBlobs")(function* (
   // The row goes first. A publish racing with this fails on its foreign key and uploads again.
   const rows = yield* all<{ r2_key: string }>(
     `DELETE FROM blobs
-     WHERE created_at < ?1 AND ${isLatestCleanup("?2")}
-       AND NOT EXISTS (SELECT 1 FROM version_files f WHERE f.sha256 = blobs.sha256)
-       AND NOT EXISTS (SELECT 1 FROM draft_files f WHERE f.sha256 = blobs.sha256)
+     WHERE created_at < ?1 AND ${isLatestCleanup("?2")} AND ${isOwners("r2_key")}
+       AND ${IS_UNUSED}
      RETURNING r2_key`,
     cutoff.toISOString(),
     cleanup,
@@ -296,13 +362,90 @@ const deleteUnreferencedBlobs = Effect.fn("deleteUnreferencedBlobs")(function* (
   return keys.length;
 });
 
-/** Pairs lost files with the live items that need them, for a version or a draft. */
+/**
+ * Lets go of what members uploaded and no longer use, such as the files of a draft that was replaced.
+ * A trial keeps all of it until its end, which is not far.
+ */
+export const releaseUnusedFiles = Effect.fn("releaseUnusedFiles")(function* (cleanup: string) {
+  const cutoff = new Date((yield* Clock.currentTimeMillis) - GRACE_MS).toISOString();
+  const isUsedIn = (table: string) => `EXISTS (
+    SELECT 1 FROM ${table} f JOIN items i ON i.id = f.item_id
+    WHERE f.sha256 = guest_files.sha256 AND i.workspace_id = guest_files.workspace_id)`;
+  yield* run(
+    `DELETE FROM guest_files
+     WHERE claimed_at < ?1
+       AND workspace_id IN (SELECT workspace_id FROM guests WHERE role = 'member')
+       AND NOT ${isUsedIn("version_files")} AND NOT ${isUsedIn("draft_files")}
+       AND ${isLatestCleanup("?2", GUEST_CLEANUP_RUN)}`,
+    cutoff,
+    cleanup,
+  );
+});
+
+/** An object that D1 does not know after this time is from an upload of a guest that failed. */
+const GUEST_GRACE_MS = 10 * 60 * 1000;
+
+/**
+ * Removes the files that no guest has any more. Never touches a file of the owner. As part of a
+ * `cleanup`, it stops when D1 is restored, because such a file may then be needed again.
+ */
+export const removeUnusedGuestBlobs = Effect.fn("removeUnusedGuestBlobs")(function* (
+  cleanup?: string,
+) {
+  // The row goes first. Whoever is about to use such a file finds it gone, and uploads it again.
+  const rows = yield* all<{ key: string }>(
+    `DELETE FROM blobs WHERE r2_key GLOB '${GUEST_BLOBS}*' AND ${IS_UNUSED}
+       AND (?1 IS NULL OR ${isLatestCleanup("?1", GUEST_CLEANUP_RUN)})
+     RETURNING r2_key AS key`,
+    cleanup ?? null,
+  );
+  const unused = rows.map(({ key }) => key);
+  for (let i = 0; i < unused.length; i += PAGE) {
+    if (cleanup) yield* confirmCleanup(cleanup, GUEST_CLEANUP_RUN);
+    yield* inBucket((bucket) => bucket.delete(unused.slice(i, i + PAGE)));
+  }
+  return unused.length;
+});
+
+/**
+ * Finds lost files of guests again. With `erase`, also removes the objects that D1 does not know,
+ * which is only right while D1 can be trusted.
+ */
+export const sweepGuestBlobs = Effect.fn("sweepGuestBlobs")(function* (
+  cleanup: string,
+  erase: boolean,
+) {
+  let removed = 0;
+  const cutoff = new Date((yield* Clock.currentTimeMillis) - GUEST_GRACE_MS);
+  // Starts behind the files of the owner, which may be many.
+  let after: string | null = GUEST_BLOBS;
+  while (after !== null) {
+    const page: BlobPage = yield* compareBlobs(
+      after,
+      cutoff.toISOString(),
+      (statements) => cleanupBatch(cleanup, statements, GUEST_CLEANUP_RUN),
+      GUEST_BLOBS,
+    );
+    const old = erase ? page.orphans.filter(({ uploaded }) => uploaded < cutoff) : [];
+    const orphans: string[] = yield* withoutLastCopies(old.map(({ key }) => key));
+    if (orphans.length > 0) {
+      yield* confirmCleanup(cleanup, GUEST_CLEANUP_RUN);
+      yield* inBucket((bucket) => bucket.delete(orphans));
+    }
+    removed += orphans.length;
+    after = page.next;
+  }
+  return removed;
+});
+
+/** Pairs lost files of the owner with the live items that need them, for a version or a draft. */
 export const DAMAGED_ITEMS = ["version_files", "draft_files"]
   .map(
     (table) => `
       SELECT b.sha256, f.item_id FROM blobs b
       JOIN ${table} f ON f.sha256 = b.sha256
       JOIN items i ON i.id = f.item_id
-      WHERE b.missing_since IS NOT NULL AND i.deleted_at IS NULL`,
+      WHERE b.missing_since IS NOT NULL AND i.deleted_at IS NULL
+        AND i.workspace_id = ${OWNER}`,
   )
   .join(" UNION ");

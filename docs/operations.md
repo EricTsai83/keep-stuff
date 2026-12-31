@@ -51,7 +51,7 @@ pnpm wrangler r2 bucket create keepstuff --location apac
 
 第 4 節會把它們存進 Cloudflare。部署後開啟 `https://ks.ericts.com/sign-in`，按 Continue with Google。Google 顯示沒有存取權時，在同意畫面的「目標對象」把自己加入測試使用者。
 
-只有 `OWNER_EMAIL` 能登入，其他人的資料不會留下。登入維持 30 天，資料庫只存 Email 與 Google 帳號代號，不存姓名、頭像、IP 或 Google 的權杖。
+除非你依第 10 節開放試用，否則只有 `OWNER_EMAIL` 能登入，其他人的資料不會留下。登入維持 30 天，資料庫只存 Email 與 Google 帳號代號，不存姓名、頭像、IP 或 Google 的權杖。
 
 **要換成另一個 Email 時**，再執行一次 `pnpm run secrets`。原本的帳號立刻失去權限。這也會更換預覽金鑰，開啟中的預覽會失效，作品不受影響。
 
@@ -192,9 +192,21 @@ keepstuff export --out ~/Backups/keepstuff
 
 **A．還原資料庫**
 
-1. `pnpm release --maintenance`，讀者會看到 503，所有寫入停止。部署後，舊版本還會繼續回應約半分鐘，所以指令會等到 API 與內容 Worker 連續一分鐘都確定關閉才結束。**看到 `Closed.` 之前不要還原**，否則已停止分享的作品可能短暫公開。維護期間自動部署會拒絕執行，不會讓網站提早開放。D1 已遺失時這個指令會失敗，先做第 2 步。每日清理在 19:30 UTC（台灣時間 03:30）開始，實際時間可能稍晚，最多執行 15 分鐘，關閉網站後不會再開始新的清理。在 19:30 到 21:00 之間關閉網站時，從關閉起等 15 分鐘再還原，否則還原點若剛好在清理途中，清理會以為自己仍可繼續。
+1. `pnpm release --maintenance`，讀者會看到 503，所有寫入停止。部署後，舊版本還會繼續回應約半分鐘，所以指令會等到 API 與內容 Worker 連續一分鐘都確定關閉才結束。**看到 `Closed.` 之前不要還原**，否則已停止分享的作品可能短暫公開。維護期間自動部署會拒絕執行，不會讓網站提早開放。D1 已遺失時這個指令會失敗，先做第 2 步。**看到之後，再等 15 分鐘才還原。** 每小時與每日的清理最多執行 15 分鐘，關閉網站後不會再開始新的。不等的話，還原點若剛好在清理途中，清理會以為自己仍可繼續。有 `member` 時（第 10 節），趁這時在 `apps/api` 記下名單：
+
+   ```sh
+   pnpm wrangler d1 execute DB --env production --remote --command \
+     "SELECT u.email, g.role FROM guests g JOIN \"user\" u ON u.id = g.user_id"
+   ```
+
 2. 在 `apps/api` 執行 `pnpm wrangler d1 time-travel restore DB --env production --timestamp=<時間>`。Cloudflare 會選擇指定時間之前的還原點，可能早好幾分鐘。這段差距裡已發布的版本、分享與刪除會由第 4 步補回，草稿則會遺失。若 D1 已遺失，改為建立新的 D1 並更新 `database_id`。
 3. **再執行一次 `pnpm release --maintenance`**，補上還原時間點之後的資料表變更。少了這一步，Settings 可能無法顯示系統狀態。
+
+   有 `member` 時，再列一次名單，和還原前的比較：
+
+   - 該留下卻變回 `trial` 的人，再改成 `member`。**沒改就按 Start rebuild，會永久刪除他的作品與檔案。**
+   - 還原前已經刪除、現在又出現的人，再刪除一次。
+
 4. 開啟管理介面的 Settings，按 Start rebuild。它會依序套用 token 撤銷、刪除、版本、標籤與分享紀錄，再檢查檔案。
 5. 顯示 no files are missing 後，依「重新開放前的檢查」確認，再執行 `pnpm release`。用 Google 登入時，在 `pnpm release` 之前先執行 `pnpm run google`，因為還原會讓已登出的瀏覽器恢復登入。缺少檔案時先做 C。草稿不在備份紀錄內，重建不會提示缺少。D1 曾經遺失時，也要在開放前依 C 匯入異地備份，否則草稿的檔案之後會被清理。
 
@@ -277,6 +289,13 @@ keepstuff export --out ~/Backups/keepstuff
 - 每小時的排程也會核對資料庫與備份紀錄。資料庫比較舊時會警告，每日清理也不會執行，因為無法判斷哪些檔案還有用。依第 7 節 A 重建。
 - 程式出錯時，可用 `pnpm wrangler rollback --env production` 回到上一版。這不會還原資料庫。密鑰可能一起回到當時的值，所以用 Google 登入時，再執行一次 `pnpm run google`。`journal/` 裡已有舊程式不認得的資料夾時（例如 `tags/`），舊程式會警告資料庫比較舊，也無法重建。資料沒有遺失，更新到新的程式就會恢復。
 
+  **開放過試用時，不要直接回到還沒有試用功能的版本。** 那時的程式不認得其他人：他們的 token 不再有期限與限制，作品紀錄也會混進你的 `journal/`，之後無法清理或重建。有 `member` 時不要回到那些版本，改為修正後重新部署。否則先按 Close trials 和 End all，等到下一次整點排程執行完，在 `apps/api` 用以下指令確認是 0 再回復：
+
+  ```sh
+  pnpm wrangler d1 execute DB --env production --remote --command \
+    "SELECT COUNT(*) FROM workspaces WHERE id <> 'default'"
+  ```
+
 ## 9. 自動部署（選用）
 
 [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/) 會在 `main` 更新時執行測試，通過後執行 `pnpm release`。
@@ -303,3 +322,70 @@ keepstuff export --out ~/Backups/keepstuff
 
 - 只有公開清單正常回應時才部署。網站在維護模式、故障或無法連線時都會停止，改由你在本機執行 `pnpm release`。
 - 部署時沿用線上的維護設定。檢查後才進入維護模式，也不會被重新開放。
+
+## 10. 開放試用（選用）
+
+別人可以用 Google 登入你的網站，試用 24 小時。**預設是關閉的**，要到 Settings 開啟才有人能進來。不必建立資料庫或 bucket，也不必另外維護：過期的資料每小時自動刪除。
+
+| 項目     | 每位試用者的上限                                                 |
+| -------- | ---------------------------------------------------------------- |
+| 時間     | 從第一次登入起 24 小時，重新登入不會延長。結束後 30 天內不能再試 |
+| 作品     | 3 件，每件 5 版，每版 1 MB、20 個檔案                            |
+| 總用量   | 上傳 60 次共 20 MB，變更 200 次，刪除作品也不會歸還              |
+| 分享     | 不能分享。預覽網址最多 1 小時，並且不會超過試用結束的時間        |
+| 同時人數 | 200 人，可在 Settings 改為 10 到 500 人                          |
+
+**開放試用時：**
+
+1. 依第 3 節設定 Google 登入。使用 Cloudflare Access 的網站要先拿掉 Access，否則試用者到不了登入頁。
+2. 建議在 Google Cloud 同意畫面的「目標對象」把應用程式發布為正式版，它才是給所有人用的狀態。KeepStuff 只要求 Email 與基本登入，依 [Google 的說明](https://support.google.com/cloud/answer/15549945)，測試狀態下使用者也不必在測試名單內。先用名單外的帳號登入一次確認。
+3. 到 Settings 的 Trials 按 Open trials。登入頁與介紹頁這時才會出現試用的入口。
+
+**停止試用時**，按 Close trials，新的人就進不來，已經開始的人可以用到時間結束。要立刻結束所有人，再按 End all。頁面、檔案和帳號資料會馬上刪除。
+
+**讓某個人留下來時**，把他的身分從 `trial` 改成 `member`。在他的試用結束前，於 `apps/api` 執行：
+
+```sh
+pnpm wrangler d1 execute DB --env production --remote --command \
+  "UPDATE guests SET role = 'member' WHERE user_id = (SELECT id FROM \"user\" WHERE email = '對方的 Email')"
+```
+
+原有的作品、token 與登入都照舊，不會搬移。他不再有期限，也不會被清理或 End all 刪除。上表的限制改為：
+
+| 項目     | 每位 `member` 的上限                                         |
+| -------- | ------------------------------------------------------------ |
+| 作品     | 100 件，每件 100 版，每版 50 MB、100 個檔案                  |
+| 總容量   | 檔案共 500 MB，刪除作品會歸還                                |
+| 每天     | 變更 1000 次，其中上傳 500 次共 500 MB。台灣時間早上 8 點重新計算 |
+
+數字在 `packages/core/src/limits.ts` 的 `MEMBER`。目前 `member` 還有這些限制：
+
+- 作品只有他自己看得到，**還不能分享**。
+- **沒有備份。** 你的 `keepstuff export` 與 `journal/` 不包含他的作品，他刪除的作品也會立刻消失。他可以用自己的 token 執行 `keepstuff get` 下載。
+- 費用由你付。R2 每月 10 GB 內免費，約等於 20 位用滿容量的 `member`。
+
+**刪除一個人時**，試用者在 Settings 按 End。`member` 則刪除他的帳號，他會立刻被登出，作品、token 與檔案在一小時內跟著刪除，無法復原：
+
+```sh
+pnpm wrangler d1 execute DB --env production --remote --command \
+  "DELETE FROM \"user\" WHERE email = '對方的 Email'"
+```
+
+**作品 ID 不能重複。** 所有人共用同一組 ID。你想用的 ID 被別人占用時，換一個，或先結束他的試用。
+
+**留下的資料。** 試用期間會保存 Email 與 Google 帳號代號，只用來登入，以及讓你在 Settings 看到是誰。結束後只留一個看不出是誰的代碼 30 天，防止同一個人重複試用。D1 的時光回溯可能保留已刪除的資料最多 30 天。
+
+**費用。** 上表的限制讓每個人的用量很小，但擋不住惡意的大量請求：Worker 執行後才拒絕的請求也會計次。Workers 免費方案每天 10 萬次，用完就停到隔天（台灣時間早上 8 點），不會收費，但你的網站也會停。開放前建議在 Cloudflare 後台設定：
+
+- **花費上限**（付費方案）：**Billing → Spend Management → Workers → Edit the spending limit**。到達金額後，帳號裡所有 Worker 都會停止，直到下個帳單週期或你調高上限。計算有延遲，可能稍微超過。R2 不在這個上限內，但檔案只能經由 Worker 讀寫。
+- **請求限制**：網域的 **Security rules → Create rule → Rate limiting rules**。Worker 執行前就擋下，不計次。免費網域只有一條規則，而且套用到整個網域。例如同一個 IP 在 10 秒內超過 200 次就封鎖。
+
+發現異常時按 Close trials。
+
+**還原你的資料時**，Start rebuild 會先結束所有試用，避免他們占用的 ID 擋到你的作品。`member` 不會被結束，但他們在還原時間點之後的變更可能遺失。**在還原點之後才改成 `member` 的人會變回 `trial`**，要先依第 7 節 A 的第 3 步改回來，否則會被刪除。試用是否開放也會回到當時的設定，重新開放網站前到 Trials 確認。重建顯示有作品衝突時，也可能是 `member` 用了同一個 ID。他的作品會保留，你的那件不會恢復，每日清理也會暫停。要解除時：
+
+1. 依第 7 節取回你要的舊內容，換一個 ID 發布。
+2. 沒有 `journal/deletions/<ID>.json` 時，依第 7 節「無法讀取的紀錄」的格式寫入一份，表示你的那件已刪除。這樣它以後不會再出現，舊的分享紀錄也不會生效。
+3. 刪除 `journal/versions/<ID>/` 列出的每個紀錄。
+
+這個 ID 之後就不能再用。日後這位 `member` 離開時，Settings 可能警告資料庫比較舊，再重建一次即可。

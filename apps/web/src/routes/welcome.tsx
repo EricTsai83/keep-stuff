@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { WELCOME } from "../addresses.ts";
 import { Welcome } from "../pages/welcome.tsx";
 import { previewOf } from "../preview.ts";
-import { siteOrigin } from "../read-public.ts";
+import { siteOrigin, trialState } from "../read-public.ts";
 
 const TITLE = "KeepStuff: keep what AI makes for you";
 const DESCRIPTION =
@@ -10,7 +10,7 @@ const DESCRIPTION =
 
 /** Where the name of the site leads everybody but its owner. See owner-only.ts. */
 export const Route = createFileRoute("/welcome")({
-  loader: () => ({ origin: siteOrigin() }),
+  loader: async () => ({ origin: siteOrigin(), trial: await trialState() }),
   staleTime: Number.POSITIVE_INFINITY,
   head: ({ loaderData }) => ({
     meta: [
@@ -22,5 +22,9 @@ export const Route = createFileRoute("/welcome")({
     ],
     links: loaderData ? [{ rel: "canonical", href: loaderData.origin + WELCOME }] : [],
   }),
-  component: Welcome,
+  component: Page,
 });
+
+function Page() {
+  return <Welcome canTry={Route.useLoaderData().trial === "open"} />;
+}

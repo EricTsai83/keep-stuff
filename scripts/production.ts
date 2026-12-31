@@ -173,7 +173,7 @@ export function requireRebuild(state: "closed" | { problem: string }): void {
  * stops, also when D1 was restored to a time at which it had begun already.
  */
 export function forgetRuns(): void {
-  const keys = "'rebuilt_at', 'rebuild_run', 'cleanup_run'";
+  const keys = "'rebuilt_at', 'rebuild_run', 'cleanup_run', 'guest_cleanup_run'";
   queryDatabase(`DELETE FROM system_state WHERE key IN (${keys})`);
 }
 

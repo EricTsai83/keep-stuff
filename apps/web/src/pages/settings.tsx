@@ -1,13 +1,16 @@
 import { useEffect } from "react";
 import { Shell } from "../components/shell.tsx";
-import { useMaintenance } from "../queries.ts";
+import { useMaintenance, useSession } from "../queries.ts";
 import { Rebuild } from "./settings/rebuild.tsx";
 import { SignedIn } from "./settings/signed-in.tsx";
 import { System } from "./settings/system.tsx";
 import { Tokens } from "./settings/tokens.tsx";
+import { Trials } from "./settings/trials.tsx";
 
 export function Settings() {
   const maintenance = useMaintenance();
+  const { data: session, isError } = useSession();
+  const isOwner = session ? !session.guest : isError;
   useEffect(() => {
     document.title = "Settings · KeepStuff";
   }, []);
@@ -22,7 +25,8 @@ export function Settings() {
           <h1 className="title-page">Settings</h1>
           <Tokens />
           {maintenance && <Rebuild />}
-          <System />
+          {isOwner && <Trials />}
+          {isOwner && <System />}
           <SignedIn />
         </div>
       </main>

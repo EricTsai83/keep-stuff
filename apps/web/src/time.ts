@@ -8,7 +8,7 @@ const full = new Intl.DateTimeFormat("en-US", {
 });
 const DAY = 86_400_000;
 
-/** "Today", "Yesterday", "Dec 26", or "Dec 26, 2025" for another year. */
+/** "Today", "Yesterday", "Tomorrow", "Dec 26", or "Dec 26, 2025" for another year. */
 export function day(iso: string) {
   const at = new Date(iso);
   const now = new Date();
@@ -17,6 +17,7 @@ export function day(iso: string) {
   );
   if (days === 0) return "Today";
   if (days === 1) return "Yesterday";
+  if (days === -1) return "Tomorrow";
   const year = at.getFullYear() === now.getFullYear() ? undefined : "numeric";
   return at.toLocaleDateString("en-US", { month: "short", day: "numeric", year });
 }
@@ -25,6 +26,6 @@ export const moment = (iso: string) => `${day(iso)}, ${time.format(new Date(iso)
 
 /** For the middle of a sentence: "published today, 09:30". */
 export const inline = (iso: string) =>
-  moment(iso).replace(/^(Today|Yesterday)/, (word) => word.toLowerCase());
+  moment(iso).replace(/^(Today|Yesterday|Tomorrow)/, (word) => word.toLowerCase());
 
 export const exact = (iso: string) => full.format(new Date(iso));

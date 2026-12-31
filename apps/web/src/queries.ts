@@ -2,13 +2,15 @@ import {
   type ApiTokenSummary,
   type ItemDetail,
   type ItemSummary,
+  type OwnerSession,
   PREVIEW_LIFETIME_SECONDS,
   type PreviewTarget,
   type ShareResult,
+  type TrialsStatus,
 } from "@keepstuff/core";
 import { QueryClient, queryOptions, usePrefetchQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
-import { ApiError, api } from "./api.ts";
+import { ApiError, api, isForOwner } from "./api.ts";
 
 /** Only that is worth another try. Every other answer would be the same. */
 const isOutage = (error: unknown) => !(error instanceof ApiError && error.code !== "UNAVAILABLE");
@@ -41,20 +43,47 @@ export const useItem = (id: string | null) =>
     enabled: id !== null,
   });
 
-export const useSession = () => useQuery({ queryKey: ["session"], queryFn: api.getSession });
+/**
+ * Who is signed in stays the same until the page is loaded anew. In another tab somebody else may
+ * have signed in since, and what is on screen would not be theirs.
+ */
+const SESSION = queryOptions({
+  queryKey: ["session"],
+  queryFn: async () => {
+    const session = await api.getSession();
+    const known = queryClient.getQueryData<OwnerSession>(["session"]);
+    if (known && known.guest?.id !== session.guest?.id) location.reload();
+    return session;
+  },
+  staleTime: Number.POSITIVE_INFINITY,
+  refetchOnWindowFocus: "always",
+});
+export const useSession = () => useQuery(SESSION);
+/** Set for everybody but the owner. Everything the owner alone can do is left out then. */
+export const useGuest = () => useSession().data?.guest;
 
 export const useTokens = () => useQuery({ queryKey: ["tokens"], queryFn: api.listTokens });
 
 const SYSTEM = queryOptions({
   queryKey: ["system"],
-  queryFn: api.getSystem,
+  // Asked together with who is signed in, as nearly always that is the owner.
+  queryFn: () =>
+    api.getSystem().catch((error: unknown) => {
+      if (isForOwner(error)) return null;
+      throw error;
+    }),
   staleTime: 60_000,
 });
-export const useSystem = () => useQuery({ ...SYSTEM, refetchInterval: 5 * 60_000 });
+export const useSystem = () =>
+  useQuery({
+    ...SYSTEM,
+    refetchInterval: ({ state }) => (state.data === null ? false : 5 * 60_000),
+  });
 
 /** On the first visit, asks while the library is being drawn, and not only afterwards. */
 export function useLibraryAhead() {
   usePrefetchQuery(ITEMS);
+  usePrefetchQuery(SESSION);
   usePrefetchQuery(SYSTEM);
 }
 
@@ -275,3 +304,12 @@ const without = (all: ApiTokenSummary[], id: string) => all.filter((token) => to
 export const created = (token: ApiTokenSummary) =>
   changeTokens((all) => [token, ...without(all, token.id)]);
 export const revoked = (id: string) => changeTokens((all) => without(all, id));
+
+const TRIALS = ["trials"];
+/** People who try KeepStuff here. They come and go while the page is open. */
+export const useTrials = () =>
+  useQuery({ queryKey: TRIALS, queryFn: api.getTrials, refetchInterval: 60_000 });
+export async function trialsChanged(status: TrialsStatus) {
+  await queryClient.cancelQueries({ queryKey: TRIALS });
+  queryClient.setQueryData(TRIALS, status);
+}

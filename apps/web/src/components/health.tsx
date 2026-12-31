@@ -2,7 +2,8 @@ import type { SystemStatus } from "@keepstuff/core";
 import { Link } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useSyncExternalStore } from "react";
 import { isSignedOut, onSignIn } from "../api.ts";
-import { queryClient, useItems, useSystem } from "../queries.ts";
+import { queryClient, useGuest, useItems, useSystem } from "../queries.ts";
+import { inline } from "../time.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
 const BACKUP_WARNING_MS = 2 * DAY;
@@ -16,6 +17,8 @@ type Problem = {
    * The others only show in Settings.
    */
   everywhere?: "top" | "bottom";
+  /** Nothing is wrong. It is only good to know. */
+  calm?: boolean;
   title: string;
   text: ReactNode;
   /** What to run against it. */
@@ -107,10 +110,24 @@ function problemsOf(status: SystemStatus | undefined): Problem[] {
   return problems;
 }
 
+const endOf = (endsAt: string): Problem => ({
+  name: "trial",
+  everywhere: "top",
+  calm: true,
+  title: "This is a trial.",
+  text: `It ends ${inline(endsAt)}. Then you can’t open your pages any more, and they are deleted.`,
+});
+
 export const useSignedOut = () => useSyncExternalStore(onSignIn, isSignedOut);
 
 export function useProblems(): Problem[] {
-  const problems = problemsOf(useSystem().data);
+  const system = useSystem().data;
+  const guest = useGuest();
+  const problems = !guest
+    ? problemsOf(system ?? undefined)
+    : guest.endsAt
+      ? [endOf(guest.endsAt)]
+      : [];
   const signedOut = useSignedOut();
   // As long as there is nothing else to see, that is what the page itself says.
   const hasSome = queryClient

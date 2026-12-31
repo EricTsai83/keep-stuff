@@ -1,7 +1,8 @@
 import type { PreviewClaims, SharedAddress, Visibility } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
 import { all, batch, first } from "./database.ts";
-import { tagsOfItem } from "./state.ts";
+import { OWNER, tagsOfItem } from "./state.ts";
+import { isRunning } from "./trials.ts";
 
 /**
  * Everything the content Worker may read. Each query checks access itself, in the same statement
@@ -16,7 +17,8 @@ import { tagsOfItem } from "./state.ts";
  */
 export type ReaderAddress = { name: string; key: string | null };
 
-const SHARED = `i.deleted_at IS NULL AND i.visibility <> 'private'
+/** Guests cannot share anything. */
+const SHARED = `i.workspace_id = ${OWNER} AND i.deleted_at IS NULL AND i.visibility <> 'private'
   AND (i.public_id = ?1 OR (i.id = ?1 AND (i.visibility = 'public' OR i.public_id = ?2)))`;
 
 export type PublicFile = {
@@ -42,8 +44,11 @@ export const findSharedFile = ({ name, key }: ReaderAddress, version: number, pa
     path,
   );
 
-/** The caller must have verified the token these claims come from. */
-export function findPreviewFile({ itemId, target }: PreviewClaims, path: string) {
+/**
+ * The caller must have verified the token these claims come from. The item has to belong to whom they
+ * say, as somebody else may use the ID once a guest is gone. A trial has to be running at `time`.
+ */
+export function findPreviewFile({ itemId, target, guest }: PreviewClaims, path: string, time = "") {
   const files =
     target.type === "version"
       ? "version_files f ON f.item_id = i.id AND f.version = ?2"
@@ -52,10 +57,15 @@ export function findPreviewFile({ itemId, target }: PreviewClaims, path: string)
     `SELECT ${FILE_COLUMNS}
      FROM items i JOIN ${files} AND f.kind = 'site' AND f.path = ?3
      JOIN blobs b ON b.sha256 = f.sha256
-     WHERE i.id = ?1 AND i.deleted_at IS NULL`,
+     WHERE i.id = ?1 AND i.deleted_at IS NULL
+       AND i.workspace_id = COALESCE(?4, ${OWNER})
+       AND (?4 IS NULL OR EXISTS (
+         SELECT 1 FROM guests g WHERE g.workspace_id = ?4 AND ${isRunning("?5")}))`,
     itemId,
     target.number,
     path,
+    guest ?? null,
+    time,
   );
 }
 
@@ -63,12 +73,14 @@ export function findPreviewFile({ itemId, target }: PreviewClaims, path: string)
  * Whether the draft made way for a newer one, whose files are the only ones left. Like above, only
  * for claims from a verified token.
  */
-export const isDraftReplaced = ({ itemId, target }: PreviewClaims) =>
+export const isDraftReplaced = ({ itemId, target, guest }: PreviewClaims) =>
   target.type === "draft"
     ? first(
-        "SELECT 1 FROM items WHERE id = ?1 AND deleted_at IS NULL AND draft_revision > ?2",
+        `SELECT 1 FROM items WHERE id = ?1 AND deleted_at IS NULL AND draft_revision > ?2
+           AND workspace_id = COALESCE(?3, ${OWNER})`,
         itemId,
         target.number,
+        guest ?? null,
       ).pipe(Effect.map((row) => row !== null))
     : Effect.succeed(false);
 
@@ -145,7 +157,7 @@ export const listPublicItems = Effect.fn("listPublicItems")(function* (limit = 1
   const rows = yield* all<SharedItem & { tags: string }>(
     `SELECT ${ITEM_COLUMNS}, ${tagsOfItem("v.tags")} AS tags
      FROM items i JOIN versions v ON v.item_id = i.id AND v.version = i.latest_version
-     WHERE i.visibility = 'public' AND i.deleted_at IS NULL
+     WHERE i.workspace_id = ${OWNER} AND i.visibility = 'public' AND i.deleted_at IS NULL
      ORDER BY v.published_at DESC LIMIT ?1`,
     limit,
   );

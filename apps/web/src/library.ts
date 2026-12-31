@@ -29,10 +29,18 @@ export const VISIBILITY: Record<Visibility, { name: string; icon: LucideIcon; no
   public: { name: "Public", icon: Globe, note: "Anyone. Shown in the public list." },
 };
 
-export const SCOPES: Record<Scope, { name: string; note: string }> = {
-  read: { name: "Read", note: "Find and download pages, and export a backup." },
+export const SCOPES: Record<Scope, { name: string; note: string; forGuests?: string }> = {
+  read: {
+    name: "Read",
+    note: "Find and download pages, and export a backup.",
+    forGuests: "Find and download pages.",
+  },
   write: { name: "Save drafts", note: "Add and update private drafts." },
-  publish: { name: "Publish", note: "Add versions. Shared pages update right away." },
+  publish: {
+    name: "Publish",
+    note: "Add versions. Shared pages update right away.",
+    forGuests: "Add versions.",
+  },
   share: { name: "Change sharing", note: "Let others see a page. Safer to do that here yourself." },
   restore: {
     name: "Import a backup",

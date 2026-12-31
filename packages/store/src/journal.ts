@@ -17,12 +17,12 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { BLOB_PREFIX } from "./blobs.ts";
 import { fromStorage, inBucket } from "./bucket.ts";
 import { all, batch, first, run } from "./database.ts";
-import { type FileRow, toStoredFile } from "./files.ts";
-import { now, StoreFault } from "./state.ts";
+import { BLOBS, type FileRow, toStoredFile } from "./files.ts";
+import { now, OWNER, StoreFault } from "./state.ts";
 import { confirmCleanup, isLatestCleanup } from "./system-state.ts";
+import { CurrentTerms } from "./terms.ts";
 
 /**
  * The journal keeps a second copy of what must survive losing or rewinding D1: every version,
@@ -398,7 +398,7 @@ export const CHANGED_TAGS = `
 /** Only a version like this can be brought back. */
 export const isIntact = Effect.fnUntraced(function* (record: VersionRecord) {
   const areStored = record.files.every(({ sha256, r2Key }) =>
-    r2Key?.startsWith(`${BLOB_PREFIX}${sha256}/`),
+    r2Key?.startsWith(`${BLOBS}${sha256}/`),
   );
   return areStored && (yield* fingerprint(record)) === record.fingerprint;
 });
@@ -526,19 +526,32 @@ export const tryJournal = <A, E, R>(
   record: RecordType,
   itemId: string,
   write: Effect.Effect<A, E, R>,
-) => Effect.map(attemptJournal(record, itemId, write), Option.isSome);
+) =>
+  Effect.flatMap(CurrentTerms, ({ guest }) =>
+    // Guests have no journal, so nothing is missing from it.
+    guest === null
+      ? Effect.map(attemptJournal(record, itemId, write), Option.isSome)
+      : Effect.succeed(true),
+  );
 
+/** Only of the owner. What guests have never gets into the journal. */
 const PENDING = {
   versions: `SELECT v.item_id AS id, v.version FROM versions v JOIN items i ON i.id = v.item_id
-             WHERE v.journaled_at IS NULL AND i.deleted_at IS NULL`,
-  sharing: `SELECT id FROM items WHERE sharing_revision > sharing_journaled AND deleted_at IS NULL`,
-  deletions: `SELECT id FROM items WHERE deleted_at IS NOT NULL AND tombstoned_at IS NULL`,
+             WHERE v.journaled_at IS NULL AND i.deleted_at IS NULL
+               AND i.workspace_id = ${OWNER}`,
+  sharing: `SELECT id FROM items
+            WHERE sharing_revision > sharing_journaled AND deleted_at IS NULL
+              AND workspace_id = ${OWNER}`,
+  deletions: `SELECT id FROM items
+              WHERE deleted_at IS NOT NULL AND tombstoned_at IS NULL
+                AND workspace_id = ${OWNER}`,
   // What a newer version has replaced matters no more.
   tags: `SELECT id FROM items
          WHERE tags_changed_at IS NOT tags_journaled_at AND deleted_at IS NULL
-           AND tags_version = latest_version`,
+           AND tags_version = latest_version AND workspace_id = ${OWNER}`,
   revocations: `SELECT id FROM api_tokens
-                WHERE revoked_at IS NOT NULL AND revocation_journaled_at IS NULL`,
+                WHERE revoked_at IS NOT NULL AND revocation_journaled_at IS NULL
+                  AND workspace_id = ${OWNER}`,
 };
 
 /** Writes the records that an earlier operation could not. Withdrawals go first. */
@@ -584,9 +597,12 @@ export const confirmWithdrawals = Effect.fn("confirmWithdrawals")(function* () {
   });
 });
 
-/** Finds the item of a record, unless it was deleted, which settles every other record. */
+/**
+ * Finds the item of a record, unless it was deleted, which settles every other record. A guest may
+ * have taken the ID of an item that D1 has lost, and that settles nothing.
+ */
 const unlessItem = (condition: string) => `
-  NOT EXISTS (SELECT 1 FROM items i WHERE i.id = record.value ->> 0
+  NOT EXISTS (SELECT 1 FROM items i WHERE i.id = record.value ->> 0 AND i.workspace_id = ${OWNER}
                 AND (i.deleted_at IS NOT NULL OR (${condition})))`;
 
 /** Matches no decision and no version. */
@@ -602,7 +618,11 @@ const LISTED = {
   },
   deletions: {
     key: /^journal\/deletions\/([a-z0-9-]+)()\.json$/,
-    unknown: unlessItem("false"),
+    // A guest who has the ID now is not in the way: the page stays deleted. Once they are gone, D1
+    // is behind until a rebuild.
+    unknown: `${unlessItem("false")}
+      AND NOT EXISTS (SELECT 1 FROM items i
+                      WHERE i.id = record.value ->> 0 AND i.workspace_id <> ${OWNER})`,
   },
   sharing: {
     key: /^journal\/sharing\/([a-z0-9-]+)\/(\d+)\.json$/,
@@ -610,7 +630,8 @@ const LISTED = {
     // say so. If the journal has lost them too, no rebuild can ever apply this one. Without a mark,
     // the same number says nothing yet.
     unknown: `EXISTS (SELECT 1 FROM items i
-                      WHERE i.id = record.value ->> 0 AND i.deleted_at IS NULL
+                      WHERE i.id = record.value ->> 0 AND i.workspace_id = ${OWNER}
+                        AND i.deleted_at IS NULL
                         AND i.latest_version > 0
                         AND (i.sharing_revision < record.value ->> 1
                              OR (i.sharing_revision = record.value ->> 1
@@ -623,7 +644,8 @@ const LISTED = {
     // so, unless the owner chose another one.
     unknown: `EXISTS (SELECT 1 FROM items i
                       JOIN versions v ON v.item_id = i.id AND v.version = i.latest_version
-                      WHERE i.id = record.value ->> 0 AND i.deleted_at IS NULL
+                      WHERE i.id = record.value ->> 0 AND i.workspace_id = ${OWNER}
+                        AND i.deleted_at IS NULL
                         AND (record.value ->> 2 = '${UNREADABLE}'
                              OR (instr(record.value ->> 2, ${TAGS_OF_VERSION}) = 1
                                  AND (i.tags_version IS NOT v.version OR i.tags_changed_at
@@ -642,7 +664,8 @@ const LISTED = {
 /** Versions that the journal has of a deleted item, and D1 has not. They are kept until its purge. */
 const KEPT_VERSION = `EXISTS (
   SELECT 1 FROM items i
-  WHERE i.id = record.value ->> 0 AND i.deleted_at IS NOT NULL AND i.purged_at IS NULL
+  WHERE i.id = record.value ->> 0 AND i.workspace_id = ${OWNER}
+    AND i.deleted_at IS NOT NULL AND i.purged_at IS NULL
     AND NOT EXISTS (
       SELECT 1 FROM versions v WHERE v.item_id = i.id AND v.version = record.value ->> 1
         AND (v.fingerprint = record.value ->> 2

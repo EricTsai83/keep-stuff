@@ -1,9 +1,11 @@
+import { MEMBER } from "@keepstuff/core";
 import { LogOut } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { signOut } from "../../api.ts";
 import { Button } from "../../components/ui/button.tsx";
 import { useSession } from "../../queries.ts";
+import { inline } from "../../time.ts";
 import { Section } from "./section.tsx";
 
 /** Signing out. Cloudflare Access has its own way, so there is nothing to show for it. */
@@ -30,7 +32,13 @@ export function SignedIn() {
   return (
     <Section
       title="Sign-in"
-      text="You signed in with Google. In this browser, that lasts for 30 days."
+      text={
+        data.guest?.endsAt
+          ? `You signed in with Google. Your trial ends ${inline(data.guest.endsAt)}.`
+          : data.guest
+            ? `You signed in with Google. The owner of this site gives you room for ${MEMBER.pages} pages and ${MEMBER.storedBytes / 1_000_000}\u00a0MB.`
+            : "You signed in with Google. In this browser, that lasts for 30 days."
+      }
       action={
         <Button variant="outline" disabled={busy} onClick={leave}>
           <LogOut />

@@ -1,16 +1,25 @@
 import {
   type AppError,
   ERROR_STATUS,
+  Forbidden,
   httpsLocation,
   Internal,
   InvalidInput,
   isAppError,
   MAINTENANCE_HEADER,
+  MEMBER,
   NotFound,
   toErrorBody,
   Unavailable,
 } from "@keepstuff/core";
-import { isTransientFailure, type Store, storeLayer } from "@keepstuff/store";
+import {
+  asGuest,
+  type Guest,
+  isTransientFailure,
+  type Store,
+  spendChange,
+  storeLayer,
+} from "@keepstuff/store";
 import * as ByteSize from "effect/ByteSize";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -20,7 +29,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
-import { type AccessKeys, authenticateOwner, remoteAccessKeys } from "./auth/access.ts";
+import { type AccessKeys, authenticateVisitor, remoteAccessKeys } from "./auth/access.ts";
 import { visitSignIn } from "./auth/google.ts";
 import { SIGN_IN_PATH } from "./auth/paths.ts";
 import { requireSameOrigin } from "./auth/same-origin.ts";
@@ -29,6 +38,7 @@ import {
   type Bindings,
   Caller,
   CurrentActor,
+  CurrentGuest,
   CurrentSignIn,
   inMaintenance,
   type Session,
@@ -36,6 +46,7 @@ import {
 } from "./context.ts";
 import { agentApi } from "./routes/agent-api.ts";
 import { ownerApi } from "./routes/owner-api.ts";
+import { guestLimit } from "./trials.ts";
 
 /** Large enough for the file list of a full version. Files themselves are streamed. */
 const JSON_LIMIT = ByteSize.bytes(1_000_000);
@@ -104,7 +115,7 @@ const route = Effect.fn("route")(function* (visit: Visit, accessKeys: AccessKeys
     return yield* callApi(visit, agentRoutes, authenticate);
   }
   if (isUnder(path, "/admin/api")) {
-    const authenticate = authenticateOwner(request, env, accessKeys);
+    const authenticate = authenticateVisitor(request, env, accessKeys);
     return yield* callApi(visit, ownerRoutes, authenticate, requireSameOrigin(request));
   }
   if (isUnder(path, SIGN_IN_PATH)) {
@@ -159,15 +170,25 @@ const callApi = Effect.fn("callApi")(function* <E>(
   const response = yield* Effect.gen(function* () {
     session = yield* authenticate;
     yield* checkRequest;
-    const answer = yield* routes.pipe(
+    const { guest = null } = session;
+    const store = yield* Effect.context<Store>();
+    if (guest) yield* guestLimit(env)?.(`guest ${guest.id}`) ?? notFound;
+    const handled = routes.pipe(
       Effect.mapError((error) => (error.reason._tag === "RouteNotFound" ? NO_ENDPOINT : error)),
       Effect.provideService(HttpServerRequest.HttpServerRequest, yield* readRequest(visit)),
       Effect.provideService(CurrentActor, session.actor),
       Effect.provideService(CurrentSignIn, session.signIn ?? "access"),
-      Effect.provideService(Caller, { scopes: session.scopes, inMaintenance: inMaintenance(env) }),
+      Effect.provideService(CurrentGuest, guest),
+      Effect.provideService(Caller, {
+        scopes: session.scopes,
+        inMaintenance: inMaintenance(env),
+        spend: guest && Effect.provide(Effect.mapError(spend(guest), toAppError), store),
+      }),
       Effect.provideService(WorkerEnv, env),
       Effect.scoped,
     );
+    // The handlers do not choose whose terms apply, so none can forget to.
+    const answer = yield* guest ? asGuest(guest)(handled) : handled;
     return HttpServerResponse.toWeb(answer, { withoutBody: request.method === "HEAD" });
   }).pipe(
     Effect.provide(storeLayer(env)),
@@ -181,6 +202,15 @@ const callApi = Effect.fn("callApi")(function* <E>(
   // Strangers have no session, so they cannot fill the log.
   if (session) logWrite(visit, session, response.status, Date.now() - started);
   return response;
+});
+
+/** What a guest does has to end somewhere, also if a program does it. */
+const spend = Effect.fn("spend")(function* ({ id, endsAt }: Guest) {
+  if (yield* spendChange(id)) return;
+  const message = endsAt
+    ? "This trial has made as many changes as it can"
+    : `This account can make ${MEMBER.changesPerDay} changes a day. Go on tomorrow`;
+  return yield* new Forbidden({ message, details: { limit: "changes" } });
 });
 
 const readRequest = Effect.fn("readRequest")(function* (visit: Visit) {
@@ -223,8 +253,13 @@ function firstOfEach(url: string): string {
 /** Who changed what, without its content. Uploads are left out: a publish names its files. */
 function logWrite({ request, path }: Visit, session: Session, status: number, duration: number) {
   if (isRead(request) || asRouted(path).startsWith("/api/v1/blobs/")) return;
-  // Token names tell agents apart. The owner's name is an email address and stays out.
-  const by = session.scopes === null ? "owner" : session.actor.name;
+  // Token names tell agents apart. The owner's name is an email address and stays out, and so is
+  // whatever a guest calls a token.
+  const by = session.guest
+    ? `guest ${session.guest.id}`
+    : session.scopes === null
+      ? "owner"
+      : session.actor.name;
   console.log({
     event: "write",
     method: request.method,

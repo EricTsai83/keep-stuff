@@ -29,9 +29,11 @@ const WALL = [
 
 const MARGIN = "mx-auto w-full max-w-[100rem] px-5 two:px-10 lg:px-14";
 const LARGE = "h-12 rounded-[0.625rem] px-5 text-base";
+const MAIN = `${LARGE} bg-foreground text-background hover:bg-white`;
+const OTHER = `${LARGE} bg-white/12 text-foreground hover:bg-white/20`;
 
 /** Always dark, whatever the reader chose for the rest. See .wall in styles.css. */
-export function Welcome() {
+export function Welcome({ canTry }: { canTry: boolean }) {
   return (
     <div data-theme="dark" data-always-dark className="bg-background text-foreground">
       <div className="relative isolate flex min-h-[min(100svh,50rem)] flex-col overflow-clip two:min-h-[clamp(40rem,100svh,60rem)]">
@@ -57,16 +59,15 @@ export function Welcome() {
             embed it, come back to it.
           </p>
           <div className="mt-6 flex flex-wrap gap-2.5 two:mt-8">
-            <ButtonAnchor
-              href="#host"
-              className={`${LARGE} bg-foreground text-background hover:bg-white`}
-            >
+            {canTry && (
+              <ButtonAnchor href="/sign-in" className={MAIN}>
+                Try it for a day
+              </ButtonAnchor>
+            )}
+            <ButtonAnchor href="#host" className={canTry ? OTHER : MAIN}>
               Host your own
             </ButtonAnchor>
-            <ButtonAnchor
-              href="/explore/"
-              className={`${LARGE} bg-white/12 text-foreground hover:bg-white/20`}
-            >
+            <ButtonAnchor href="/explore/" className={OTHER}>
               See public pages
             </ButtonAnchor>
           </div>
@@ -123,16 +124,10 @@ export function Welcome() {
                 use.
               </p>
               <div className="flex flex-wrap gap-2.5 pt-3">
-                <ButtonAnchor
-                  href={REPOSITORY}
-                  className={`${LARGE} bg-foreground text-background hover:bg-white`}
-                >
+                <ButtonAnchor href={REPOSITORY} className={MAIN}>
                   View on GitHub
                 </ButtonAnchor>
-                <ButtonAnchor
-                  href={SETUP_GUIDE}
-                  className={`${LARGE} bg-white/12 text-foreground hover:bg-white/20`}
-                >
+                <ButtonAnchor href={SETUP_GUIDE} className={OTHER}>
                   Setup guide (in Chinese)
                 </ButtonAnchor>
               </div>

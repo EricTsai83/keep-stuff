@@ -10,6 +10,8 @@ export type ServeOptions = {
   cacheControl: string;
   noindex: boolean;
   calm: Calm | null;
+  /** Whether a copy may stay near the reader. */
+  isCached?: boolean;
 };
 
 /** Streams a file. The caller has already checked in D1 that the reader may see it. */
@@ -17,7 +19,7 @@ export const serveFile = Effect.fnUntraced(function* (
   request: Request,
   context: ExecutionContext,
   file: PublicFile,
-  { baseUrl, frameAncestors, cacheControl, noindex, calm }: ServeOptions,
+  { baseUrl, frameAncestors, cacheControl, noindex, calm, isCached = true }: ServeOptions,
 ) {
   const isPage = file.mediaType.startsWith("text/html");
   // Not what a page fetches to put it together itself.
@@ -35,7 +37,7 @@ export const serveFile = Effect.fnUntraced(function* (
   }
   if (mode) {
     if (request.method === "HEAD") return new Response(null, { headers });
-    return new Response(calmed(yield* openFile(context, file, null), mode), { headers });
+    return new Response(calmed(yield* openFile(context, file, null, isCached), mode), { headers });
   }
   if (request.method === "HEAD") {
     headers.set("Content-Length", String(file.size));
@@ -47,7 +49,7 @@ export const serveFile = Effect.fnUntraced(function* (
     headers.set("Content-Range", `bytes */${file.size}`);
     return new Response(null, { status: 416, headers });
   }
-  const body = yield* openFile(context, file, range);
+  const body = yield* openFile(context, file, range, isCached);
   if (range) {
     const last = range.offset + range.length - 1;
     headers.set("Content-Range", `bytes ${range.offset}-${last}/${file.size}`);
