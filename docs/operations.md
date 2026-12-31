@@ -72,7 +72,7 @@ KeepStuff 也接受 [Cloudflare Access](https://developers.cloudflare.com/cloudf
    | `/explore/*`    | 公開清單                 |
    | `/_keepstuff/*` | 上面兩種頁面的樣式與程式 |
 
-   想讓陌生人看到 KeepStuff 的介紹頁時，再加上 `/welcome`。
+   想讓陌生人也看到首頁時，再加上 `/`，**後面不可加 `*`**，否則整個網站都不再經過 Access。加上後用無痕視窗確認：首頁打得開，`/dashboard` 仍要求登入。公開後 Access 不再檢查首頁的身分，所以你自己開啟首頁時可能不會自動轉到後台，按 Sign in 即可。
 
 4. 把團隊網域 `https://<team>.cloudflareaccess.com` 與應用程式的 AUD tag，填入 `apps/api/wrangler.jsonc` 的 `ACCESS_TEAM_DOMAIN` 與 `ACCESS_AUD`，再部署。
 
@@ -118,7 +118,7 @@ pnpm --filter @keepstuff/web release
 
 **部署後檢查：**
 
-- [ ] 用無痕視窗開啟 `https://ks.ericts.com` 會看到介紹頁，從 Sign in 登入後看得到作品清單
+- [ ] 用無痕視窗開啟 `https://ks.ericts.com` 會看到首頁，從 Sign in 登入後到 `/dashboard`，看得到作品清單。之後再開啟首頁會直接轉到 `/dashboard`，從 Settings 登出後又看到首頁
 - [ ] 還沒登入時，`https://ks.ericts.com/settings` 會先要求登入
 - [ ] 用無痕視窗開啟 `https://ks.ericts.com/explore/`，不需登入，樣式正常
 - [ ] `https://ks.ericts.com/api/v1/items` 回傳 JSON 的 `UNAUTHORIZED`，而不是登入頁
@@ -339,7 +339,7 @@ keepstuff export --out ~/Backups/keepstuff
 
 1. 依第 3 節設定 Google 登入。使用 Cloudflare Access 的網站要先拿掉 Access，否則試用者到不了登入頁。
 2. 建議在 Google Cloud 同意畫面的「目標對象」把應用程式發布為正式版，它才是給所有人用的狀態。KeepStuff 只要求 Email 與基本登入，依 [Google 的說明](https://support.google.com/cloud/answer/15549945)，測試狀態下使用者也不必在測試名單內。先用名單外的帳號登入一次確認。
-3. 到 Settings 的 Trials 按 Open trials。登入頁與介紹頁這時才會出現試用的入口。
+3. 到 Settings 的 Trials 按 Open trials。登入頁與首頁這時才會出現試用的入口。
 
 **停止試用時**，按 Close trials，新的人就進不來，已經開始的人可以用到時間結束。要立刻結束所有人，再按 End all。頁面、檔案和帳號資料會馬上刪除。
 

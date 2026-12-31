@@ -2,7 +2,7 @@ import { TRIAL, type TrialState } from "@keepstuff/core";
 import { cn } from "cn";
 import { TriangleAlert } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { WELCOME } from "../addresses.ts";
+import { HOME } from "../addresses.ts";
 import { startSignIn } from "../api.ts";
 import { GoogleButton } from "../components/google-button.tsx";
 import { PublicFrame } from "../components/public-frame.tsx";
@@ -92,7 +92,7 @@ export function SignIn({ to, error, trial }: Props) {
           {canTry && (
             <p className="text-[0.8125rem] text-pretty text-muted-foreground">
               The owner of this site signs in here too. For a library that stays,{" "}
-              <a href={`${WELCOME}#host`} className="underline underline-offset-3">
+              <a href={`${HOME}#host`} className="underline underline-offset-3">
                 host your own
               </a>
               .

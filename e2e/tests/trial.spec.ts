@@ -16,7 +16,7 @@ test("somebody who tries KeepStuff has a library of their own, and nothing of th
   writePage,
 }) => {
   const owned = await cli.create(await writePage(`${word} of the owner`));
-  await page.goto("/");
+  await page.goto("/dashboard");
   await expect(page.getByText(`${word} of the owner`).first()).toBeVisible();
   // As if they had signed in with another tab, and then came back to this one.
   await signInAs(context, `${browserName}-library`);
@@ -25,6 +25,9 @@ test("somebody who tries KeepStuff has a library of their own, and nothing of th
   );
   await expect(page.getByRole("heading", { name: "Keep your first page" })).toBeVisible();
   await expect(page.getByText(/^This is a trial\. It ends tomorrow/)).toBeVisible();
+  // The site's own address leads them there as well.
+  await page.goto("/");
+  await expect(page).toHaveURL("/dashboard");
 
   const theirs = new Cli(SITE_ORIGIN, await createToken(page.request, SITE_ORIGIN, SCOPES));
   const { id } = await theirs.create(await writePage(`${word} of a visitor`));

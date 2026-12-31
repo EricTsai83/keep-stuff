@@ -1,28 +1,48 @@
 import { env } from "cloudflare:workers";
 import { type ErrorBody, managePolicy } from "@keepstuff/core";
 import { createMiddleware } from "@tanstack/react-start";
-import { WELCOME } from "./addresses.ts";
+import { DASHBOARD } from "./addresses.ts";
 import { ask } from "./services.ts";
 
+/** What may say who somebody is. */
+const CREDENTIALS = ["Cf-Access-Jwt-Assertion", "Cookie"];
+
 /**
- * For pages that only the owner may open. The API Worker decides who that is, here as with every
- * other request, so there is a single place that knows how people sign in.
+ * Whether this is the owner. The API Worker decides that, here as with every other request, so there
+ * is a single place that knows how people sign in.
  */
-export const ownerOnly = createMiddleware().server(async ({ request, next, context }) => {
+function askWho(request: Request): Promise<Response> {
   const headers = new Headers();
-  // Either of them may say who it is.
-  for (const name of ["Cf-Access-Jwt-Assertion", "Cookie"]) {
+  for (const name of CREDENTIALS) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
-  const session = new Request(new URL("/admin/api/session", request.url), { headers });
-  const answer = await ask(env.API, session);
+  return ask(env.API, new Request(new URL("/admin/api/session", request.url), { headers }));
+}
+
+/** For pages that only the owner may open. */
+export const ownerOnly = createMiddleware().server(async ({ request, next, context }) => {
+  const answer = await askWho(request);
   if (answer.status === 401) return (await toSignIn(answer, request)) ?? answer;
   if (!answer.ok) return answer;
 
   const result = await next();
   keepPrivate(result.response.headers, context.nonce);
   return result;
+});
+
+/**
+ * For the home page. Whoever is signed in, also with a trial, goes straight on to the dashboard. If
+ * nobody can say who it is, the home page still works.
+ */
+export const homeForStrangers = createMiddleware().server(async ({ request, next }) => {
+  // Most visitors bring nothing that has to be looked at, so they need not wait for an answer.
+  if (CREDENTIALS.some((name) => request.headers.has(name))) {
+    const answer = await askWho(request);
+    await answer.body?.cancel();
+    if (answer.ok) return leadTo(DASHBOARD);
+  }
+  return next();
 });
 
 /** For the page where the owner signs in. Another site must not show it as its own. */
@@ -46,10 +66,7 @@ async function toSignIn(answer: Response, request: Request): Promise<Response | 
   const page = body?.error?.details?.signInPage;
   if (typeof page !== "string") return null;
   const { pathname, search } = new URL(request.url);
-  // Somebody who only typed the name of the site may not know yet what it is.
-  if (pathname === "/" && !search) return leadTo(WELCOME);
-  const location = `${page}?${new URLSearchParams({ to: pathname + search })}`;
-  return leadTo(location);
+  return leadTo(`${page}?${new URLSearchParams({ to: pathname + search })}`);
 }
 
 const leadTo = (location: string) =>

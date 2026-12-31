@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { DASHBOARD } from "../addresses.ts";
 import { neverFramed } from "../owner-only.ts";
 import { SignIn } from "../pages/sign-in.tsx";
 import { trialState } from "../read-public.ts";
@@ -19,7 +20,7 @@ export const Route = createFileRoute("/sign-in")({
 });
 
 function Page() {
-  const { to = "/", error } = Route.useSearch();
+  const { to = DASHBOARD, error } = Route.useSearch();
   const { trial } = Route.useLoaderData();
   return <SignIn to={to} error={error} trial={trial} />;
 }

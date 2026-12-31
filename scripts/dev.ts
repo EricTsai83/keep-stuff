@@ -10,4 +10,4 @@ stopTogether([
   startWorker("api", { state, port: 8789 }),
   startWebsite({ state, port: 8788 }),
 ]);
-console.log("\nKeepStuff: http://localhost:8788\n");
+console.log("\nKeepStuff: http://localhost:8788/dashboard\n");

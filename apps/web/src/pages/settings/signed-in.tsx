@@ -2,6 +2,7 @@ import { MEMBER } from "@keepstuff/core";
 import { LogOut } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { HOME } from "../../addresses.ts";
 import { signOut } from "../../api.ts";
 import { Button } from "../../components/ui/button.tsx";
 import { useSession } from "../../queries.ts";
@@ -30,7 +31,7 @@ export function SignedIn() {
     } catch {
       // Storage is blocked, so there was no mark. See app.tsx.
     }
-    location.assign("/sign-in");
+    location.assign(HOME);
   };
   return (
     <Section

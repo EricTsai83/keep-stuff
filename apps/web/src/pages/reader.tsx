@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { FileX, Wrench } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
+import { DASHBOARD } from "../addresses.ts";
 import { isGone } from "../api.ts";
 import { Logo, ThemeButton } from "../components/brand.tsx";
 import { ButtonAnchor, ButtonLink, PageLink } from "../components/button-link.tsx";
@@ -92,7 +93,7 @@ function Alone({ children }: { children: ReactNode }) {
     <div data-scroll className="fixed inset-0 flex flex-col overflow-auto bg-background">
       <header className="flex h-16 shrink-0 items-center gap-2 px-5 two:px-8">
         <Logo />
-        <ButtonLink variant="ghost" to="/" className="ml-auto text-muted-foreground">
+        <ButtonLink variant="ghost" to={DASHBOARD} className="ml-auto text-muted-foreground">
           Library
         </ButtonLink>
         <ThemeButton />
@@ -154,7 +155,7 @@ function Opened({ item, versions, version }: OpenedProps) {
         text: "Your sign-in has expired.",
         button: (
           // In another tab, so that this one keeps what is in it.
-          <ButtonAnchor variant="outline" size="sm" href="/" target="_blank" rel="noopener">
+          <ButtonAnchor variant="outline" size="sm" href={DASHBOARD} target="_blank" rel="noopener">
             Sign in again
           </ButtonAnchor>
         ),

@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
+import { DASHBOARD } from "../addresses.ts";
 import { isGone } from "../api.ts";
 import { stepBackToList } from "../back.ts";
 import { Failure } from "../components/failure.tsx";
@@ -139,7 +140,7 @@ export function Library() {
   /** Shows it next to the list. On a narrow screen it would cover the list. */
   const show = (item: string) => (NARROW.matches ? select(item) : open(item, { replace: true }));
   /** Without leaving a second copy of the list behind. */
-  const close = () => stepBackToList(() => navigate({ to: "/", replace: true }));
+  const close = () => stepBackToList(() => navigate({ to: DASHBOARD, replace: true }));
   const items = useItems();
   const all = items.data ?? [];
   const closed = useMaintenance();
@@ -393,7 +394,7 @@ export function Library() {
     if (!narrow) return change(next === tag ? goBack(look, id ?? "") : pick(look, next, id ?? ""));
     // A step forward from there, which "back" leads to again.
     change(pick(look, next, stepOf()));
-    navigate({ to: "/" });
+    navigate({ to: DASHBOARD });
   };
   /** Above the list. */
   const chooseTag = (next: string | null) => {
