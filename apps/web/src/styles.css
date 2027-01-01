@@ -399,8 +399,7 @@
   [aria-label="Layout"] [aria-pressed="true"],
   [aria-label="Examples"] [aria-pressed="true"],
   [data-tag][aria-pressed="true"],
-  nav [aria-current],
-  li:has(> button[aria-pressed="true"]:not([data-tag])) {
+  nav [aria-current] {
     position: relative;
     &::after {
       content: "";

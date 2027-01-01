@@ -14,6 +14,7 @@ import {
   Ellipsis,
   FileX,
   Fingerprint,
+  Link2,
   Maximize2,
   Minimize2,
   Pencil,
@@ -36,7 +37,6 @@ import { Hint } from "../components/hint.tsx";
 import { Swap } from "../components/news.tsx";
 import { Page, RENEW_LIMIT_MS } from "../components/page-frame.tsx";
 import { usePlace } from "../components/place.ts";
-import { Line } from "../components/placeholder.tsx";
 import { useNarrow } from "../components/screen.ts";
 import { isFree, TagEditor } from "../components/tag-editor.tsx";
 import { pagesOf, TAG, TagText } from "../components/tags.tsx";
@@ -76,13 +76,13 @@ import {
 } from "../library.ts";
 import { refresh, useGuest, useMaintenance } from "../queries.ts";
 import { day, exact, inline, moment } from "../time.ts";
-import { History } from "./item-history.tsx";
 import {
   deleteQuestion,
   restoreQuestion,
   shareQuestion,
   unshareQuestion,
 } from "./item-questions.tsx";
+import { VersionMenu } from "./version-menu.tsx";
 
 type Props = {
   item: ItemSummary;
@@ -132,6 +132,9 @@ const PHONE = {
 const INSTEAD =
   "grid place-content-center justify-items-center gap-2 bg-side p-4 text-center text-muted-foreground";
 
+/** What the line about the version only says with enough room, which it shares from 56rem on. */
+const LONG = "hidden @md:inline @min-[56rem]:hidden @min-[68rem]:inline";
+
 const isSame = (one: PreviewTarget, other: PreviewTarget) =>
   one.type === other.type && one.number === other.number;
 
@@ -179,7 +182,8 @@ export function ItemPanel({
       replace: true,
       state: true, // Still knows that it was opened from the list.
     });
-  const bar = useRef<HTMLElement>(null);
+  /** Says under the title what is in the preview, and what else there is. */
+  const bar = useRef<HTMLDivElement>(null);
   /** For the buttons in the bar, which are replaced by others when they are used. */
   const pickInBar = (next: Shown | null) => {
     setPicked(next);
@@ -193,7 +197,7 @@ export function ItemPanel({
   useLayoutEffect(() => {
     if (focused()?.isConnected === false) bar.current?.focus({ preventScroll: true });
   });
-  const restored = usePlace(pane, "item", item.id);
+  usePlace(pane, "item", item.id);
   // Keeps whatever has the focus clear of the header, whose height depends on the title.
   useEffect(() => {
     const box = pane.current;
@@ -231,42 +235,17 @@ export function ItemPanel({
     content.current.style.minHeight = "";
     content.current.style.minHeight = `${content.current.offsetHeight}px`;
   };
-  /** Brings the preview into view, and says whether that was needed. */
-  const reveal = () => {
-    const box = pane.current;
-    const line = bar.current;
-    if (!box || !line) return false;
-    const { top, bottom } = box.getBoundingClientRect();
-    const own = line.getBoundingClientRect();
-    const head = box.querySelector("header")?.getBoundingClientRect().bottom ?? top;
-    if (own.top >= Math.max(top, head) + 80 && own.bottom <= bottom) return false;
-    line.parentElement?.scrollIntoView({ block: "start" });
-    // On a low screen the bar matters more than the top of the page.
-    const below = line.getBoundingClientRect().bottom - bottom;
-    if (below > 0) box.scrollTop += below + 8;
-    return true;
-  };
+  /** The preview comes first, right below the header. */
+  const reveal = () => pane.current?.scrollTo(0, 0);
   const land = () => {
     reveal();
     bar.current?.focus({ preventScroll: true });
   };
   const rest = () => bar.current;
-  // The address may ask for a version, which should then be in view from the start.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only when the item appears.
-  useEffect(() => {
-    if (picked !== null && !restored.current) reveal();
-  }, []);
-  /** From the history, which may be far below the preview. The focus goes along then. */
-  const pickInHistory = (next: Shown | null) => {
-    // The bar has to have its new words before it can be measured.
-    flushSync(() => {
-      setPicked(next);
-      // The latest one is picked already when the page in the preview is behind it.
-      if (next !== marked) setHeld(null);
-    });
-    if (!reveal()) return null;
-    bar.current?.focus({ preventScroll: true });
-    return bar.current;
+  const pickInMenu = (next: Shown) => {
+    setPicked(next);
+    setHeld(null);
+    reveal();
   };
   const [question, setQuestion] = useState<(Question & { about?: ItemSummary }) | null>(null);
   /** Asked for by its number, also if that is the latest one: links then go on leading there. */
@@ -351,14 +330,8 @@ export function ItemPanel({
       : again && !lost
         ? { text: LATE, button: inBar("Reload", again) }
         : null;
-  /**
-   * All the bar has to say is in the list as well, so a large preview takes its room. It is only out
-   * of sight, as it still gets the focus.
-   */
-  const isQuiet =
-    isLarge && !news && shown === latest && !(fixed && shared) && !(latestVersion > 0 && draft);
   useEffect(() => onTitle(seen.title), [onTitle, seen.title]);
-  /** An older draft is not in the history any more. The one that is there would open the new one. */
+  /** An older draft cannot be chosen any more. The one that is there would open the new one. */
   const marked = isBehind && seen.shown === "draft" ? null : seen.shown;
   /** The link that goes on showing the latest version, or the one that stays with this version. */
   const link = fixed ? showing?.versionUrl : item.shareUrl;
@@ -445,18 +418,13 @@ export function ItemPanel({
     lastNarrow = !isNarrow;
     flushSync(() => setNarrow(lastNarrow));
     shrink();
-    reveal();
     // On a low screen the header goes along, and with it the button that was pressed.
-    const box = pane.current;
-    const head = box?.querySelector("header");
-    if (!box || !head) return;
-    if (head.getBoundingClientRect().top < box.getBoundingClientRect().top - 1) box.scrollTop = 0;
+    reveal();
   };
   const enlarge = () => {
     flushSync(() => setLarge(!isLarge));
     shrink();
-    // The button that was pressed is up there.
-    if (pane.current) pane.current.scrollTop = 0;
+    reveal();
   };
   /** Of the page, and of what is there instead of it. */
   const size = isLarge ? "h-full w-full" : "aspect-[8/5] w-full";
@@ -535,14 +503,14 @@ export function ItemPanel({
         isLarge && "flex flex-col",
       )}
     >
-      <header className="sticky [@media(height<32rem)]:static top-0 z-10 shrink-0 border-b bg-background px-4">
+      <header className="sticky [@media(height<32rem)_or_(width<18rem)]:static top-0 z-10 shrink-0 border-b bg-background px-4">
         <div className="relative flex min-h-14 flex-wrap items-center gap-x-2 gap-y-2 py-3 two:gap-x-4">
           {back}
           {/*
            * On a phone the two share the row below the buttons, where there is no room for more. In a
            * narrow panel it has a row of its own, so that longer labels never wrap the buttons anew.
            */}
-          <div className="max-two:order-1 flex basis-full flex-wrap items-center gap-2 two:@min-[40rem]:basis-auto">
+          <div className="max-two:order-1 flex basis-full flex-wrap items-center gap-2 two:@min-[36rem]:basis-auto">
             <h2
               tabIndex={-1}
               data-heading
@@ -596,7 +564,7 @@ export function ItemPanel({
               </SelectContent>
             </Select>
           </div>
-          <div className="flex max-w-full flex-wrap gap-2 max-two:shrink-0 two:@min-[40rem]:ml-auto">
+          <div className="flex max-w-full flex-wrap gap-2 max-two:shrink-0 two:@min-[36rem]:ml-auto @min-[56rem]:order-2">
             {frozen || gone ? (
               <Button disabled>
                 {open}
@@ -663,6 +631,14 @@ export function ItemPanel({
               <DropdownMenuContent align="end" className="w-56">
                 {isComplete && versions?.[0]?.versionUrl && (
                   <DropdownMenuItem
+                    onClick={() => copy(versions[0]?.versionUrl ?? "", `Link to v${latestVersion}`)}
+                  >
+                    <Link2 />
+                    Copy link to v{latestVersion}
+                  </DropdownMenuItem>
+                )}
+                {isComplete && versions?.[0]?.versionUrl && (
+                  <DropdownMenuItem
                     onClick={() =>
                       copy(embedCode(versions[0]?.versionUrl ?? "", item.title), "Embed code")
                     }
@@ -683,6 +659,104 @@ export function ItemPanel({
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
+          <div
+            ref={bar}
+            tabIndex={-1}
+            data-part="version"
+            className={cn(
+              // As high as with buttons, so nothing below moves when they come and go.
+              "relative -mx-2 -mt-1 -mb-1.5 flex min-h-8 min-w-0 grow basis-full items-center rounded-md text-[0.8125rem] outline-none focus-visible:ring-2 focus-visible:ring-ring max-two:order-2 max-two:min-h-10 pointer-coarse:min-h-10",
+              // With enough room for the longest labels it is between the others, in the same row.
+              "@min-[56rem]:order-1 @min-[56rem]:m-0 @min-[56rem]:basis-0",
+              shown === latest && !news ? "text-muted-foreground" : "bg-accent",
+            )}
+          >
+            {/* With hardly any room, the news takes the whole bar. */}
+            <span className={cn("flex shrink-0", news && "max-[18rem]:invisible")}>
+              <VersionMenu
+                item={item}
+                versions={versions}
+                seen={seen.shown}
+                marked={marked}
+                failed={!!failure}
+                pick={pickInMenu}
+              />
+            </span>
+            <Swap news={news} className="flex-1 pr-0.5 pl-1.5">
+              <div className="flex flex-wrap items-center gap-x-2">
+                <span role="status">
+                  <span className="sr-only">{nameOf(seen.shown)} </span>
+                  {lost && "Not available"}
+                  {seen.shown === "draft" && !lost && <span className="@md:hidden">Only you</span>}
+                  {seen.at && !lost && (
+                    <time
+                      dateTime={seen.at}
+                      title={exact(seen.at)}
+                      className={cn("fact", seen.shown === "draft" && LONG)}
+                    >
+                      <span className={LONG}>
+                        {seen.shown === "draft" ? "Saved" : "Published"} {inline(seen.at)}
+                      </span>
+                      {/* The menu has the exact time, so a narrow bar can stay on one line. */}
+                      <span
+                        className={cn(
+                          "hidden @md:hidden",
+                          shown === latest ? "@min-[22.5rem]:inline" : "@min-[26rem]:inline",
+                          "@min-[56rem]:inline @min-[68rem]:hidden",
+                        )}
+                      >
+                        {moment(seen.at)}
+                      </span>
+                      <span
+                        className={
+                          shown === latest ? "@min-[22.5rem]:hidden" : "@min-[26rem]:hidden"
+                        }
+                      >
+                        {day(seen.at)}
+                      </span>
+                    </time>
+                  )}
+                  {seen.shown === "draft" && !lost && (
+                    <span className="hidden @md:inline">
+                      <span className={cn("fact", LONG)}>{" · "}</span>Only you
+                      <span className="hidden @min-[32rem]:inline"> can see this</span>
+                    </span>
+                  )}
+                </span>
+                <span className="ml-auto flex @md:gap-1 max-[14rem]:flex-wrap max-[14rem]:justify-end">
+                  {shown !== latest ? (
+                    <>
+                      {shown !== "draft" && !lost && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={frozen || !versions}
+                          onClick={() => restore(shown)}
+                        >
+                          Restore…
+                        </Button>
+                      )}
+                      <Button variant="ghost" size="sm" onClick={() => pickInBar(null)}>
+                        Back to {nameOf(latest)}
+                      </Button>
+                    </>
+                  ) : fixed && shared ? (
+                    // Asked for by its number, so the buttons above lead to this version for good.
+                    <Button variant="ghost" size="sm" onClick={() => pickInBar(null)}>
+                      Use main link
+                    </Button>
+                  ) : (
+                    latestVersion > 0 &&
+                    draft && (
+                      <Button variant="ghost" size="sm" onClick={() => pickInBar("draft")}>
+                        View draft
+                      </Button>
+                    )
+                  )}
+                </span>
+              </div>
+            </Swap>
+          </div>
         </div>
       </header>
 
@@ -698,9 +772,7 @@ export function ItemPanel({
       >
         <figure
           data-part="stage"
-          className={
-            isLarge ? "relative flex min-h-0 flex-1 flex-col" : "overflow-hidden rounded-lg border"
-          }
+          className={isLarge ? "flex min-h-0 flex-1 flex-col" : "overflow-hidden rounded-lg border"}
         >
           {lost ? (
             <div className={cn(INSTEAD, size)}>
@@ -757,86 +829,6 @@ export function ItemPanel({
               />
             </div>
           )}
-          <figcaption
-            ref={bar}
-            tabIndex={-1}
-            className={cn(
-              // As high as with buttons, so nothing below moves when they come and go.
-              "flex min-h-[calc(2.5rem+1px)] shrink-0 items-center border-t max-two:min-h-[calc(3.25rem+1px)] pointer-coarse:min-h-[calc(3.25rem+1px)] py-1.5 pr-1 pl-3 text-[0.8125rem] outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-              isLarge ? "pl-4" : "focus-visible:rounded-b-lg",
-              shown === latest && !news ? "bg-side text-muted-foreground" : "bg-accent",
-              // Its margin would make the panel scroll.
-              isQuiet && "sr-only bottom-px",
-            )}
-          >
-            <Swap news={news} className="flex-1">
-              <div className="flex flex-wrap items-center gap-x-2">
-                <span role="status">
-                  <span
-                    className={cn("font-medium text-foreground", seen.shown !== "draft" && "fact")}
-                  >
-                    {nameOf(seen.shown)}
-                  </span>
-                  <span className="fact">{" · "}</span>
-                  {/* The history below has the exact time, so a narrow bar can stay on one line. */}
-                  {lost && "Not available"}
-                  {seen.shown === "draft" && !lost && <span className="@md:hidden">Only you</span>}
-                  {seen.at && !lost && (
-                    <time
-                      dateTime={seen.at}
-                      title={exact(seen.at)}
-                      className={cn("fact", seen.shown === "draft" && "hidden @md:inline")}
-                    >
-                      <span className="hidden @md:inline">
-                        {seen.shown === "draft" ? "Saved" : "Published"} {inline(seen.at)}
-                      </span>
-                      <span className="hidden @min-[22.5rem]:inline @md:hidden">
-                        {moment(seen.at)}
-                      </span>
-                      <span className="@min-[22.5rem]:hidden">{day(seen.at)}</span>
-                    </time>
-                  )}
-                  {seen.shown === "draft" && !lost && (
-                    <span className="hidden @md:inline">
-                      <span className="fact">{" · "}</span>Only you
-                      <span className="hidden @min-[32rem]:inline"> can see this</span>
-                    </span>
-                  )}
-                </span>
-                <span className="ml-auto flex @md:gap-1 max-[14rem]:flex-wrap max-[14rem]:justify-end">
-                  {shown !== latest ? (
-                    <>
-                      {shown !== "draft" && !lost && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          disabled={frozen || !versions}
-                          onClick={() => restore(shown)}
-                        >
-                          Restore…
-                        </Button>
-                      )}
-                      <Button variant="ghost" size="sm" onClick={() => pickInBar(null)}>
-                        Back to {nameOf(latest)}
-                      </Button>
-                    </>
-                  ) : fixed && shared ? (
-                    // Asked for by its number, so the buttons above lead to this version for good.
-                    <Button variant="ghost" size="sm" onClick={() => pickInBar(null)}>
-                      Use main link
-                    </Button>
-                  ) : (
-                    latestVersion > 0 &&
-                    draft && (
-                      <Button variant="ghost" size="sm" onClick={() => pickInBar("draft")}>
-                        View draft
-                      </Button>
-                    )
-                  )}
-                </span>
-              </div>
-            </Swap>
-          </figcaption>
         </figure>
 
         <div ref={tagRow} className={cn("flex flex-col gap-3", isLarge && "hidden")}>
@@ -878,36 +870,19 @@ export function ItemPanel({
           )}
         </div>
 
-        {/* Also while newer ones are on their way, so that nothing moves. */}
-        <section className={cn("min-w-0 border-t pt-5", isLarge && "hidden")}>
-          <h3 className="mb-1.5 font-medium">Versions</h3>
-          {versions && (
-            <History
-              item={item}
-              versions={versions}
-              shown={marked}
-              pick={pickInHistory}
-              restore={restore}
-            />
-          )}
-          {!isComplete &&
-            (failure ? (
-              <p role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="text-muted-foreground">
-                  {isUnauthorized(failure)
-                    ? "Your sign-in has expired."
-                    : "They couldn’t be loaded."}
-                </span>
-                <RetryButton error={failure} retry={retry} size="sm" />
-              </p>
-            ) : (
-              !versions && (
-                <div role="status" aria-label="Loading" className="flex h-9 items-center">
-                  <Line className="w-48" />
-                </div>
-              )
-            ))}
-        </section>
+        {!isComplete && failure && (
+          <p
+            role="alert"
+            className={cn("flex flex-wrap items-center gap-x-3 gap-y-1", isLarge && "hidden")}
+          >
+            <span className="text-muted-foreground">
+              {isUnauthorized(failure)
+                ? "Your sign-in has expired."
+                : "The versions couldn’t be loaded."}
+            </span>
+            <RetryButton error={failure} retry={retry} size="sm" />
+          </p>
+        )}
       </div>
       <Confirm
         question={question}
