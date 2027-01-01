@@ -10,7 +10,15 @@ import {
 } from "@keepstuff/core";
 import { QueryClient, queryOptions, usePrefetchQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
-import { ApiError, api, confirmSignIn, isForOwner, onReturn } from "./api.ts";
+import {
+  ApiError,
+  api,
+  confirmSignIn,
+  isForOwner,
+  isUnauthorized,
+  onReturn,
+  turnsSoFar,
+} from "./api.ts";
 
 /** Only that is worth another try. Every other answer would be the same. */
 const isOutage = (error: unknown) => !(error instanceof ApiError && error.code !== "UNAVAILABLE");
@@ -43,6 +51,18 @@ export const useItem = (id: string | null) =>
     enabled: id !== null,
   });
 
+/** If somebody has left or returned since it was asked, the answer may be from before that. */
+async function askWhoItIs(): Promise<OwnerSession> {
+  const turns = turnsSoFar();
+  try {
+    const session = await api.getSession();
+    if (turns === turnsSoFar()) return session;
+  } catch (error) {
+    if (turns === turnsSoFar() || !isUnauthorized(error)) throw error;
+  }
+  return askWhoItIs();
+}
+
 /**
  * Who is signed in stays the same until the page is loaded anew. In another tab somebody else may
  * have signed in since, and what is on screen would not be theirs.
@@ -50,7 +70,7 @@ export const useItem = (id: string | null) =>
 const SESSION = queryOptions({
   queryKey: ["session"],
   queryFn: async () => {
-    const session = await api.getSession();
+    const session = await askWhoItIs();
     const known = queryClient.getQueryData<OwnerSession>(["session"]);
     if (known && known.guest?.id !== session.guest?.id) location.reload();
     else confirmSignIn();

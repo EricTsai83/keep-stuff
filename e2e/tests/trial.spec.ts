@@ -227,7 +227,7 @@ test("without an answer to who it is, Settings has no tabs and does not ask over
   await expect(page.getByRole("heading", { name: "Access tokens" })).toBeVisible();
   await page.waitForTimeout(1000);
   await expect(tabs).toHaveCount(0);
-  expect(asked).toBeLessThan(5);
+  expect(asked).toBeLessThan(10);
 
   await page.goto(`${settings}/admin`);
   await expect(page.getByRole("button", { name: "Sign in again" })).toBeVisible();
@@ -314,6 +314,69 @@ test("who has a trial is gone from the page with the sign-in, but not in an outa
   await expect(tabs).toHaveCount(0);
   expect(await page.evaluate(() => sessionStorage.getItem("seen"))).toBeNull();
 });
+
+for (const first of ["leaves", "returns"] as const) {
+  test(`an old answer to who it is does not count once the owner ${first}`, async ({
+    page,
+    browserName,
+  }) => {
+    const tabs = page.getByRole("navigation", { name: "Settings" });
+    const person = page.getByText(emailOf(`${browserName}-marked`));
+    const again = page.getByRole("button", { name: "Sign in again" });
+    let isIn = true;
+    let held: Promise<void> | null = null;
+    /** The next answer to who it is says how it was when that was asked, and comes late. */
+    const askLate = async () => {
+      let answer = () => {};
+      held = new Promise((done) => {
+        answer = done;
+      });
+      const asked = page.waitForRequest(SESSION);
+      await page.evaluate(() =>
+        document.dispatchEvent(new Event("visibilitychange", { bubbles: true })),
+      );
+      await asked;
+      return () => answer();
+    };
+    await page.route(API, async (route) => {
+      const wait = SESSION.test(route.request().url()) ? held : null;
+      if (wait) held = null;
+      const response = isIn ? await route.fetch() : null;
+      await wait;
+      await route.fulfill(response ? { response } : { status: 401, body: "{}" });
+    });
+    await page.goto(`${settings}/admin`);
+    await expect(person).toBeVisible();
+
+    if (first === "leaves") {
+      const answer = await askLate();
+      // The route has looked by now whether they are signed in.
+      await page.waitForTimeout(200);
+      isIn = false;
+      await tabs.getByRole("link", { name: "Personal" }).click();
+      await expect(tabs).toHaveCount(0);
+      answer();
+      await page.waitForTimeout(300);
+      await expect(tabs).toHaveCount(0);
+      await page.goBack();
+      await expect(again).toBeVisible();
+      await expect(person).toHaveCount(0);
+      return;
+    }
+    isIn = false;
+    (await askLate())();
+    await expect(again).toBeVisible();
+    const answer = await askLate();
+    await page.waitForTimeout(200);
+    isIn = true;
+    const tokens = page.waitForResponse(/\/admin\/api\/tokens$/);
+    await page.getByRole("link", { name: "Settings" }).click();
+    await tokens;
+    await page.waitForTimeout(200);
+    answer();
+    await expect(tabs).toBeVisible();
+  });
+}
 
 test("the tabs push nothing down when they come", async ({ page }) => {
   await page.goto(settings);

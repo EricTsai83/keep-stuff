@@ -80,6 +80,10 @@ function setSignedOut(next: boolean) {
 /** For whoever has asked who it is, and found the same person as before. */
 export const confirmSignIn = () => setSignedOut(false);
 
+/** Grows whenever an answer about something else says that somebody has left or returned. */
+let turns = 0;
+export const turnsSoFar = () => turns;
+
 let askWho = () => {};
 /** Runs when somebody seems to be signed in again. */
 export const onReturn = (ask: () => void) => {
@@ -109,11 +113,13 @@ async function request<T>(
     throw new ApiError("UNAVAILABLE");
   }
   const isSignedOut = response.type === "opaqueredirect" || response.status === 401;
+  const hasReturned = signedOut && response.ok;
+  if (path !== WHO && (isSignedOut || hasReturned)) turns += 1;
   if (isSignedOut) {
     setSignedOut(true);
     throw new ApiError("UNAUTHORIZED");
   }
-  if (signedOut && response.ok && path !== WHO) askWho();
+  if (hasReturned && path !== WHO) askWho();
   if (response.ok) return response.json();
   // Something on the way may have answered, in its own words.
   const failure = (await response.json().catch(() => null)) as Partial<ErrorBody> | null;
