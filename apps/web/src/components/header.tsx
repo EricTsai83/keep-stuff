@@ -7,9 +7,18 @@ import { Logo, ThemeButton } from "./brand.tsx";
 import { ButtonAnchor, ButtonLink } from "./button-link.tsx";
 import { useProblems } from "./health.tsx";
 
+/** A dot on what leads to a problem that only shows in the settings. */
+export function Attention() {
+  if (useProblems().every(({ everywhere }) => everywhere)) return null;
+  return (
+    <span className="size-1.5 rounded-full bg-warning">
+      <span className="sr-only">needs attention</span>
+    </span>
+  );
+}
+
 export function Header() {
   const inLibrary = !!useMatch({ from: "/_owner/_library", shouldThrow: false });
-  const attention = useProblems().some(({ everywhere }) => !everywhere);
   const look = {
     variant: "ghost",
     size: "sm",
@@ -39,11 +48,7 @@ export function Header() {
         </ButtonAnchor>
         <ButtonLink {...look} to="/settings">
           Settings
-          {attention && (
-            <span className="size-1.5 rounded-full bg-warning">
-              <span className="sr-only">needs attention</span>
-            </span>
-          )}
+          <Attention />
         </ButtonLink>
       </nav>
       <ThemeButton />

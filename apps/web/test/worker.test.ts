@@ -42,6 +42,7 @@ it("shows the owner's pages only to whom the API Worker lets in", async () => {
   for (const path of [
     "/dashboard",
     "/settings",
+    "/settings/admin",
     "/artifact/lesson",
     "/artifact/lesson/read",
     "/items/x",

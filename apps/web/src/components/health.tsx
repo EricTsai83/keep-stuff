@@ -153,7 +153,7 @@ const LINK = "underline underline-offset-3";
 
 function SettingsLink() {
   return (
-    <Link to="/settings" className={LINK}>
+    <Link to="/settings/admin" className={LINK}>
       Settings
     </Link>
   );

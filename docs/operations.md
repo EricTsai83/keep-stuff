@@ -200,7 +200,7 @@ keepstuff export --out ~/Backups/keepstuff
 | R2 或整個帳號遺失           | B．重新部署後匯入異地備份 |
 | 管理介面顯示有檔案遺失      | C．匯入異地備份補回檔案   |
 
-管理介面的 Settings 顯示 recovery records are waiting 時，先等它完成再還原，否則已停止分享或刪除的作品可能重新出現。
+管理介面的 Settings → Admin 顯示 recovery records are waiting 時，先等它完成再還原，否則已停止分享或刪除的作品可能重新出現。
 
 **A．還原資料庫**
 
@@ -219,7 +219,7 @@ keepstuff export --out ~/Backups/keepstuff
    - 該留下卻變回 `trial` 的人，再改成 `member`。**沒改就按 Start rebuild，會永久刪除他的作品與檔案。**
    - 還原前已經刪除、現在又出現的人，再刪除一次。
 
-4. 開啟管理介面的 Settings，按 Start rebuild。它會依序套用 token 撤銷、刪除、版本、標籤與分享紀錄，再檢查檔案。
+4. 開啟管理介面的 Settings → Admin，按 Start rebuild。它會依序套用 token 撤銷、刪除、版本、標籤與分享紀錄，再檢查檔案。
 5. 顯示 no files are missing 後，依「重新開放前的檢查」確認，再執行 `pnpm release`。用 Google 登入時，在 `pnpm release` 之前先執行 `pnpm run google`，因為還原會讓已登出的瀏覽器恢復登入。缺少檔案時先做 C。草稿不在備份紀錄內，重建不會提示缺少。D1 曾經遺失時，也要在開放前依 C 匯入異地備份，否則草稿的檔案之後會被清理。
 
 網站關閉後若沒有重建過，`pnpm release` 會拒絕重新開放，因為已停止分享的作品可能重新公開。確定沒有還原任何資料時，才用 `pnpm release --without-rebuild` 略過。
@@ -279,7 +279,7 @@ keepstuff export --out ~/Backups/keepstuff
 1. 依第 2 到 4 節重新建立服務，最後改用 `pnpm release --maintenance`。
 2. 在管理介面建立一個 token，勾選 Read、Save drafts 與 Import a backup，並執行 `keepstuff login --url https://<管理網址>`。
 3. 執行 `keepstuff import ~/Backups/keepstuff`。同一個網站一次只執行一個匯入，期間不要重建或更改分享。若回報 `RESTORE_INCOMPLETE`，依 `failed` 的原因修正後重新執行到完成。用 `--json` 可取得已確認停止分享的 ID 清單 `unshared`。**匯入失敗的作品也可能已停止分享**，例如停止分享後才發現本機缺檔，這件作品就會同時列在 `failed` 和 `unshared`。若整個程序被中止，先前處理過的作品也可能已停止分享，請重新執行匯入到完成。
-4. 在 Settings 按 Start rebuild，確認 no files are missing。
+4. 在 Settings → Admin 按 Start rebuild，確認 no files are missing。
 5. 依「重新開放前的檢查」確認，撤銷這個 token，再執行 `pnpm release`。
 
 發布時間會保留。重新開放後，先預覽再決定是否分享。選 Link only 會產生新的金鑰，請更新連結及嵌入。選 Public 會使用原本以作品 ID 組成的公開網址。API token 不在備份內，需重新建立。
@@ -288,7 +288,7 @@ keepstuff export --out ~/Backups/keepstuff
 
 1. `pnpm release --maintenance`。
 2. 依 B 的第 2、3 步匯入。**即使只需補回一個檔案，匯入整份備份仍會停止分享所有匯入的作品。** CLI 只上傳遺失的檔案，保留網站已有的版本和草稿。版本號相同但內容不同或草稿衝突時，會列在 `conflicts`。有版本衝突時，該作品後續的版本也略過。
-3. 在 Settings 按 Start rebuild，確認 no files are missing，撤銷 token，再執行 `pnpm release`。
+3. 在 Settings → Admin 按 Start rebuild，確認 no files are missing，撤銷 token，再執行 `pnpm release`。
 
 管理介面會列出受影響的作品。遺失的檔案只屬於草稿時，直接用 `keepstuff save` 重新保存那份草稿即可，不需要進入維護模式。
 
@@ -297,7 +297,7 @@ keepstuff export --out ~/Backups/keepstuff
 ## 8. 觀察與排錯
 
 - API Worker 的紀錄在 Cloudflare 後台的 Workers Logs。每次寫入都有一筆 `write`，包含操作、作品與 token 名稱。三個 Worker 都不記錄共同連結的網址，因為連結本身就是存取權限。
-- 每小時的排程補寫備份紀錄。每天 03:30（台北時間）清除刪除滿 30 天的作品，以及超過 24 小時且沒有任何版本或草稿使用的檔案。Settings 會顯示上次執行的時間，停止超過 3 小時或清理失敗時會警告。
+- 每小時的排程補寫備份紀錄。每天 03:30（台北時間）清除刪除滿 30 天的作品，以及超過 24 小時且沒有任何版本或草稿使用的檔案。Settings → Admin 會顯示上次執行的時間，停止超過 3 小時或清理失敗時會警告。
 - 每小時的排程也會核對資料庫與備份紀錄。資料庫比較舊時會警告，每日清理也不會執行，因為無法判斷哪些檔案還有用。依第 7 節 A 重建。
 - 清單的縮圖拍好時有一筆 `thumbnail`，失敗時是 `thumbnail_failed`，並附上原因。一直顯示圖示時先看這裡。**每一件都失敗、原因是等不到 `html[inert]`** 時，通常是網域的機器人防護擋住了截圖，因為 [Browser Run 的請求一律會標示為機器人](https://developers.cloudflare.com/browser-run/faq/)。Cloudflare 預設不擋，開了 Bot Fight Mode 之類的功能才會。單獨放行 Browser Run 的規則只有 Enterprise 方案能設定，其他方案要關掉那項功能。原因是 `HTTP 429` 時是超過方案的上限，會自動再試，次數用完則由下一次整點的排程補拍。單獨一件失敗則是那件作品在 20 秒內載入不完，隔天會再試。
 - 程式出錯時，可用 `pnpm wrangler rollback --env production` 回到上一版。這不會還原資料庫。密鑰可能一起回到當時的值，所以用 Google 登入時，再執行一次 `pnpm run google`。`journal/` 裡已有舊程式不認得的資料夾時（例如 `tags/`），舊程式會警告資料庫比較舊，也無法重建。資料沒有遺失，更新到新的程式就會恢復。
@@ -338,7 +338,7 @@ keepstuff export --out ~/Backups/keepstuff
 
 ## 10. 開放試用（選用）
 
-別人可以用 Google 登入你的網站，試用 24 小時。**預設是關閉的**，要到 Settings 開啟才有人能進來。不必建立資料庫或 bucket，也不必另外維護：過期的資料每小時自動刪除。
+別人可以用 Google 登入你的網站，試用 24 小時。**預設是關閉的**，要到 Settings → Admin 開啟才有人能進來。不必建立資料庫或 bucket，也不必另外維護：過期的資料每小時自動刪除。
 
 | 項目     | 每位試用者的上限                                                 |
 | -------- | ---------------------------------------------------------------- |
@@ -346,7 +346,7 @@ keepstuff export --out ~/Backups/keepstuff
 | 作品     | 3 件，每件 5 版，每版 1 MB、20 個檔案                            |
 | 總用量   | 上傳 60 次共 20 MB，變更 200 次，刪除作品也不會歸還              |
 | 分享     | 不能分享。預覽網址最多 1 小時，並且不會超過試用結束的時間        |
-| 同時人數 | 200 人，可在 Settings 改為 10 到 500 人                          |
+| 同時人數 | 200 人，可在 Settings → Admin 改為 10 到 500 人                  |
 
 **開放試用時：**
 
@@ -354,7 +354,7 @@ keepstuff export --out ~/Backups/keepstuff
 2. 看一次你網站的 `/privacy`。它說明會存哪些資料、存多久、誰看得到，登入頁與首頁都連到這裡。內容依程式的行為寫成，也說明這裡只供體驗、沒有客服，不會列出你的姓名或聯絡方式。改過程式或限制時要一起改，文字在 `apps/web/src/pages/privacy.tsx`。它不是法律意見，你所在的地方另有規定時請自行補充。
 3. 在 Google Cloud 的[品牌設定](https://console.developers.google.com/auth/branding)填入首頁 `https://ks.ericts.com`、隱私權政策 `https://ks.ericts.com/privacy`，並把 `ericts.com` 列為已授權網域。[Google 要求](https://support.google.com/cloud/answer/15549049)對外的正式版都要有。同一頁的支援 Email 會顯示給登入的人。
 4. 建議在 Google Cloud 同意畫面的「目標對象」把應用程式發布為正式版，它才是給所有人用的狀態。KeepStuff 只要求姓名、頭像、Email 與基本登入，依 [Google 的說明](https://support.google.com/cloud/answer/15549945)，測試狀態下使用者也不必在測試名單內。先用名單外的帳號登入一次確認。
-5. 到 Settings 的 Trials 按 Open trials。登入頁與首頁這時才會出現試用的入口。
+5. 到 Settings → Admin 的 Trials 按 Open trials。登入頁與首頁這時才會出現試用的入口。
 
 **停止試用時**，按 Close trials，新的人就進不來，已經開始的人可以用到時間結束。要立刻結束所有人，再按 End all。頁面、檔案和帳號資料會馬上刪除。
 
@@ -379,7 +379,7 @@ pnpm wrangler d1 execute DB --env production --remote --command \
 - **沒有備份。** 你的 `keepstuff export` 與 `journal/` 不包含他的作品，他刪除的作品也會立刻消失。他可以用自己的 token 執行 `keepstuff get` 下載。
 - 費用由你付。R2 每月 10 GB 內免費，約等於 20 位用滿容量的 `member`。
 
-**刪除一個人時**，試用者在 Settings 按 End。`member` 則刪除他的帳號，他會立刻被登出，作品、token 與檔案在一小時內跟著刪除，無法復原：
+**刪除一個人時**，試用者在 Settings → Admin 按 End。`member` 則刪除他的帳號，他會立刻被登出，作品、token 與檔案在一小時內跟著刪除，無法復原：
 
 ```sh
 pnpm wrangler d1 execute DB --env production --remote --command \

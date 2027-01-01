@@ -58,10 +58,10 @@ async function start() {
   addEventListener("beforeunload", stay);
   try {
     change({ data: await replay((progress) => change({ progress })) });
-    if (listeners.size === 0) toast.success("The rebuild has finished. See Settings.");
+    if (listeners.size === 0) toast.success("The rebuild has finished. See “Admin” in Settings.");
   } catch (error) {
     change({ error: error as Error });
-    if (listeners.size === 0) toast.error("The rebuild stopped. See Settings.");
+    if (listeners.size === 0) toast.error("The rebuild stopped. See “Admin” in Settings.");
   } finally {
     removeEventListener("beforeunload", stay);
     queryClient.invalidateQueries();
