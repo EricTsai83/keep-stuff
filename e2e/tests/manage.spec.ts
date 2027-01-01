@@ -243,8 +243,9 @@ for (const place of ["the list", "the panel", "full size", "the share link"])
       await later(page);
       await expect(rows(page)).toHaveCount(2);
     }
-    // It does not fit what was searched for any more.
-    const names = ["--id", id, "--title", "二", "--expected-version", "1"];
+    // It does not fit what was searched for any more, but its name takes as many lines.
+    const name = `二 ${[...word].reverse().join("")}`;
+    const names = ["--id", id, "--title", name, "--expected-version", "1"];
     await cli.run("publish", await writePage("二", long), ...names);
     await later(page);
     const news = page.getByText("v2 is out");

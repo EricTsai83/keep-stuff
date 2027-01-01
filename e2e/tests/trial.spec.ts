@@ -73,7 +73,7 @@ test("somebody who tries KeepStuff has a library of their own, and nothing of th
   await expect(page.getByText("Sharing is for the owner of this site.")).toBeVisible();
   for (const name of ["Link only", "Public"])
     await expect(page.getByRole("option", { name })).toBeDisabled();
-  await expect(page.getByRole("listbox")).toBeFocused();
+  await expect(page.getByRole("option", { name: "Private" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("listbox")).toHaveCount(0);
 
