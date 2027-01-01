@@ -3213,6 +3213,55 @@ test("a page whose scripts do not come says so, and can be loaded again", async 
   await expect(reload).toHaveCount(0);
 });
 
+for (const reducedMotion of ["no-preference", "reduce"] as const) {
+  test(`what is said about a slow start stays until the page is there, motion: ${reducedMotion}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion });
+    const reload = page.getByRole("link", { name: "Reload" });
+    const start = Promise.withResolvers<void>();
+    const rest = Promise.withResolvers<void>();
+    await page.route("**/_keepstuff/assets/*.js", async (route) => {
+      const isRest = route.request().url().includes("/_owner-");
+      await (isRest ? rest : start).promise;
+      await route.continue();
+    });
+    const styles = page.waitForEvent("requestfinished", (one) => one.url().endsWith(".css"));
+    // It does not count as loaded before its scripts are there.
+    await page.goto("/library", { waitUntil: "commit" });
+    await styles;
+    // WebKit would draw it as soon as Playwright turns to the page, even if only to wait there.
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    const drawn = () => performance.getEntriesByName("first-contentful-paint").length;
+    expect(await page.evaluate(drawn)).toBe(1);
+    await expect(reload).toBeHidden();
+    await expect(reload).toBeVisible({ timeout: 15_000 });
+
+    /** For each picture that the browser draws from here on, whether the text and the link are in it. */
+    const pictures = await page.evaluateHandle(() => {
+      const complete: boolean[] = [];
+      const look = () => {
+        const said = [...document.querySelectorAll("main p, main a")];
+        const seen = said.filter((one) => one.checkVisibility({ visibilityProperty: true }));
+        complete.push(seen.length === 2);
+        requestAnimationFrame(look);
+      };
+      look();
+      return complete;
+    });
+    // React takes over, but the library is still on its way.
+    const before = await page.getByRole("main").elementHandle();
+    start.resolve();
+    await page.waitForFunction((main) => !main?.checkVisibility(), before);
+    await page.waitForTimeout(500);
+    expect(await pictures.evaluate((complete) => complete.filter((one) => !one).length)).toBe(0);
+
+    rest.resolve();
+    await expect(page.locator("[data-item]").or(page.getByRole("heading")).first()).toBeVisible();
+    await expect(reload).toHaveCount(0);
+  });
+}
+
 test("the library needs no file that the page does not name from the start", async ({ page }) => {
   const response = await page.goto("/library");
   const start = await response?.text();

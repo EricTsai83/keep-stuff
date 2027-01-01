@@ -453,7 +453,7 @@
   display: none;
 }
 
-/* While the theme changes, so that nothing fades between the two. */
+/* While the theme changes, so that nothing fades between the two. Also for starting.tsx. */
 .still,
 .still * {
   transition: none !important;
