@@ -6,6 +6,12 @@ const full = new Intl.DateTimeFormat("en-US", {
   timeStyle: "short",
   hourCycle: "h23",
 });
+const short = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+const dated = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
 const DAY = 86_400_000;
 
 /** "Today", "Yesterday", "Tomorrow", "Dec 26", or "Dec 26, 2025" for another year. */
@@ -18,8 +24,7 @@ export function day(iso: string) {
   if (days === 0) return "Today";
   if (days === 1) return "Yesterday";
   if (days === -1) return "Tomorrow";
-  const year = at.getFullYear() === now.getFullYear() ? undefined : "numeric";
-  return at.toLocaleDateString("en-US", { month: "short", day: "numeric", year });
+  return (at.getFullYear() === now.getFullYear() ? short : dated).format(at);
 }
 
 export const clock = (iso: string) => time.format(new Date(iso));

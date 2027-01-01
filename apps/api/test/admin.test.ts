@@ -195,6 +195,9 @@ describe("signing in", () => {
 describe("managing items", () => {
   it("previews a private version and a draft", async () => {
     await publish(agent, "previewed", 0, "one");
+    const preview = (type: string, number: number) =>
+      owner("POST", "/items/previewed/previews", { type, number });
+    expect((await preview("draft", 1)).status).toBe(404);
     const content = await contentOf(agent, "draft");
     await agent.call("PUT", "/items/previewed/draft", { expectedRevision: 0, content });
     for (const type of ["version", "draft"] as const) {
@@ -208,8 +211,11 @@ describe("managing items", () => {
       );
       expect(claims).toMatchObject({ itemId: "previewed", target: { type, number: 1 } });
     }
-    const missing = { type: "version", number: 5 };
-    expect((await owner("POST", "/items/previewed/previews", missing)).status).toBe(404);
+    expect((await preview("version", 5)).status).toBe(404);
+    expect(await preview("draft", 2)).toMatchObject({
+      status: 409,
+      body: { error: { code: "DRAFT_CONFLICT", details: { currentRevision: 1 } } },
+    });
   });
 
   it("restores an old version", async () => {
@@ -291,6 +297,10 @@ describe("managing items", () => {
     const current = { expectedVersion: 2, expectedDraftRevision: 0 };
     expect((await owner("DELETE", "/items/deletable", current)).status).toBe(200);
     expect((await owner("GET", "/items/deletable")).status).toBe(410);
+    const preview = (type: string) =>
+      owner("POST", "/items/deletable/previews", { type, number: 1 });
+    expect((await preview("version")).status).toBe(404);
+    expect((await preview("draft")).status).toBe(410);
     expect((await publish(agent, "deletable", 2, "three")).status).toBe(410);
     const { body } = await agent.call<{ deletions: unknown[] }>("GET", "/deletions");
     expect(body.deletions).toMatchObject([{ record: { itemId: "deletable" }, purgedAt: null }]);

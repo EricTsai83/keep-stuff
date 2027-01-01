@@ -123,8 +123,23 @@ test("only public items appear in the public list, and search finds them", async
   await page.goto(`${SITE_ORIGIN}/explore/`);
   const search = page.getByLabel("Search public pages");
   await search.fill(word);
+  await search.press("Enter");
   const cards = page.getByRole("listitem");
   await expect(cards).toHaveCount(1);
+  await expect(cards.getByRole("link")).toBeFocused();
+  // Whoever types on right after Enter stays in the field.
+  await search.evaluate((input: HTMLInputElement, word) => {
+    const type = (value: string) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    input.focus();
+    type("");
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    type(word);
+  }, word);
+  await expect(cards).toHaveCount(1);
+  await expect(search).toBeFocused();
   await expect(page.getByRole("status")).toHaveText("1 page");
   // There is an icon in place of a picture, and it does not get in the way of the link.
   await expect(cards.locator("svg")).toBeVisible();
@@ -140,6 +155,8 @@ test("only public items appear in the public list, and search finds them", async
   await expect(page.getByRole("heading", { level: 2 })).toHaveText(
     `Nothing found for “${word} missing”`,
   );
+  await search.press("ArrowDown");
+  await expect(page.getByRole("link", { name: "Show all pages" })).toBeFocused();
   await page.getByRole("link", { name: "Show all pages" }).click();
   await expect(search).toBeFocused();
   await expect(cards.filter({ hasText: word })).toHaveCount(1);
@@ -173,7 +190,9 @@ test("the home page follows the theme, and leads the owner to the dashboard", as
   }
   // Only once React has started does anybody listen to it.
   await expect(async () => {
-    await page.getByRole("button", { name: "Switch to dark mode" }).click({ timeout: 500 });
+    // On a slow computer a click can work and still run out of time. The button then has another name.
+    if ((await ground()) !== dark)
+      await page.getByRole("button", { name: "Switch to dark mode" }).click({ timeout: 500 });
     expect(await ground()).toBe(dark);
   }).toPass();
   await page.reload();

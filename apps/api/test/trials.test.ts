@@ -432,6 +432,13 @@ describe("apart from everybody else", () => {
     await open();
     const ann = await guest(ANN);
     await ann.publish("lesson", 0, "one");
+    const draft = { expectedRevision: 0, content: await ann.contentOf("Ann’s draft") };
+    expect((await ann.cli("PUT", "/items/lesson/draft", draft)).status).toBe(200);
+    const bob = await guest(BOB);
+    for (const type of ["version", "draft"]) {
+      const result = await bob.web("POST", "/items/lesson/previews", { type, number: 1 });
+      expect(result.status).toBe(404);
+    }
     const soon = new Date(Date.now() + 5 * 60_000).toISOString();
     await db.prepare("UPDATE guests SET ends_at = ?1").bind(soon).run();
     const target = { type: "version", number: 1 };
