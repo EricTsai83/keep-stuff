@@ -1,7 +1,6 @@
 import { ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { byName } from "../library.ts";
-import { Hint } from "./hint.tsx";
 import type { TagMenuProps } from "./tags.tsx";
 import { Button } from "./ui/button.tsx";
 import {
@@ -30,22 +29,20 @@ export function TagMenu({ tags, value, onChange, isNeeded }: TagMenuProps) {
       // By then its button has the focus again.
       onOpenChangeComplete={(next) => next || requestAnimationFrame(() => setOpen(false))}
     >
-      <Hint label="Browse tags">
-        <DropdownMenuTrigger
-          render={
-            <Button
-              onFocus={() => setFocused(true)}
-              onBlur={() => setFocused(false)}
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Browse tags"
-              className="mr-3 ml-1 text-muted-foreground"
-            />
-          }
-        >
-          <ChevronDown />
-        </DropdownMenuTrigger>
-      </Hint>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Browse tags"
+            className="mr-3 ml-1 text-muted-foreground"
+          />
+        }
+      >
+        <ChevronDown />
+      </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
         className="max-h-[min(24rem,var(--available-height))] w-64 max-w-(--available-width)"

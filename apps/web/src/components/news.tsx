@@ -113,7 +113,6 @@ export function NewsToast({ news }: { news: News | null }) {
             <Button
               variant="ghost"
               size="icon-sm"
-              title="Close"
               aria-label="Close"
               onClick={close}
               className="text-muted-foreground"

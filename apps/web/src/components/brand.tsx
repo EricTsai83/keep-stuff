@@ -44,10 +44,7 @@ export const LogoSymbol = () =>
     />
   ));
 
-/**
- * Follows the system until it is used for the first time. Without scripts it could do nothing. Its
- * hint is the browser's own, because ours would be a third of what a reader has to load.
- */
+/** Follows the system until it is used for the first time. Without scripts it could do nothing. */
 export function ThemeButton() {
   const next = useTheme() === "dark" ? "light" : "dark";
   const label = `Switch to ${next} mode`;
@@ -55,7 +52,6 @@ export function ThemeButton() {
     <Button
       variant="ghost"
       size="icon"
-      title={label}
       aria-label={label}
       onClick={() => setTheme(next)}
       className="noscript:hidden"

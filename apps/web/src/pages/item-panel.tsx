@@ -476,7 +476,6 @@ export function ItemPanel({
         size="xs"
         aria-pressed={tag === undefined ? undefined : name === tag}
         aria-description={pagesOf(uses?.get(name))}
-        title={`${name === tag ? "Stop showing only pages" : "Show all pages"} tagged “${name}”`}
         // The whole name, as two may only differ at their end.
         className={cn(
           "h-auto min-h-6 max-w-full text-left text-[0.8125rem] leading-5 whitespace-normal",
@@ -706,20 +705,13 @@ export function ItemPanel({
               </Button>
             </Hint>
             <DropdownMenu>
-              <Hint label="More actions">
-                <DropdownMenuTrigger
-                  render={
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label="More actions"
-                      className={QUIET}
-                    />
-                  }
-                >
-                  <Ellipsis />
-                </DropdownMenuTrigger>
-              </Hint>
+              <DropdownMenuTrigger
+                render={
+                  <Button variant="ghost" size="icon" aria-label="More actions" className={QUIET} />
+                }
+              >
+                <Ellipsis />
+              </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">
                 {isComplete && versions?.[0]?.versionUrl && (
                   <DropdownMenuItem
@@ -776,7 +768,7 @@ export function ItemPanel({
                 {...(opensTab && {
                   target: "_blank",
                   rel: "noopener",
-                  title: "Opens in a new tab",
+                  "aria-description": "Opens in a new tab",
                 })}
               >
                 Open

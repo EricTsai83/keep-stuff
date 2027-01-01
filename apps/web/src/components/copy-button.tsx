@@ -77,7 +77,6 @@ export function CopyButton({
       <Button
         ref={self}
         variant={main ? "default" : quiet ? "ghost" : "outline"}
-        title={name}
         aria-label={name && (says ? "Copied" : name)}
         className={className}
         disabled={!isReady}
