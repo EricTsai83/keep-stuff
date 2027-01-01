@@ -33,10 +33,6 @@ export function FirstSteps({ creating, setCreating }: Props) {
           <Command>npm install --global keepstuff</Command>
         </Step>
         <Step number={2} title="Create an access token" done={hasToken}>
-          <p className="text-muted-foreground">
-            Run this command, then paste your token when KeepStuff asks for it.
-          </p>
-          <Command>{`keepstuff login --url ${location.origin}`}</Command>
           <div className="flex flex-wrap gap-2">
             <Button
               variant={hasToken ? "outline" : "default"}
@@ -57,6 +53,10 @@ export function FirstSteps({ creating, setCreating }: Props) {
               <RetryButton error={problem.error} retry={() => problem.refetch()} />
             </div>
           )}
+          <p className="mt-1 text-muted-foreground">
+            Then sign in on your computer, and paste the token when it asks:
+          </p>
+          <Command>{`keepstuff login --url ${location.origin}`}</Command>
         </Step>
         <Step number={3} title="Teach Claude Code or Codex to keep pages">
           <Command>keepstuff skill install</Command>
