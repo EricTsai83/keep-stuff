@@ -224,7 +224,9 @@ for (const place of ["the list", "the panel", "full size", "the share link"])
     writePage,
   }) => {
     const long = '<p style="height:200rem"></p>';
-    const { id } = await cli.create(await writePage(`${word} 一`, long));
+    // More than the three lines that are shown, so that every name takes as many.
+    const title = `${word} ${"一".repeat(60)}`;
+    const { id } = await cli.create(await writePage(`${word} 一`, long), "--title", title);
     const { shareUrl } = await cli.share(id, "link");
     const isListed = place === "the list";
     await page.clock.install();
@@ -254,7 +256,7 @@ for (const place of ["the list", "the panel", "full size", "the share link"])
       await expect(rows(page)).toHaveCount(2);
     }
     // It does not fit what was searched for any more, but its name takes as many lines.
-    const name = `二 ${[...word].reverse().join("")}`;
+    const name = "二".repeat(80);
     const names = ["--id", id, "--title", name, "--expected-version", "1"];
     await cli.run("publish", await writePage("二", long), ...names);
     await later(page);
