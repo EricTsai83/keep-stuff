@@ -36,9 +36,20 @@ export function Swap({
       {...watching}
       className={cn("grid min-w-0 grid-cols-1 items-center *:[grid-area:1/1]", className)}
     >
-      <div data-news className="flex min-w-0 items-center justify-between gap-3">
+      <div
+        data-news
+        className={cn(
+          "flex min-w-0 items-center justify-between gap-3",
+          // With hardly any room, over all of the nearest box that is positioned.
+          news && "max-[18rem]:absolute max-[18rem]:inset-x-2 max-[18rem]:inset-y-0",
+        )}
+      >
         {/* There from the start, so that what it says later is read out. */}
-        <span role="status" title={news?.text} className="min-w-0 truncate text-[0.8125rem]">
+        <span
+          role="status"
+          title={news?.text}
+          className="line-clamp-2 min-w-0 text-[0.8125rem] leading-4"
+        >
           {news?.text}
         </span>
         {news && <span className="shrink-0">{news.button}</span>}
