@@ -2,32 +2,33 @@ import { useSyncExternalStore } from "react";
 import { api, isUnauthorized, signOut } from "./api.ts";
 
 const OWNER = "keepstuff-owner";
-/** When somebody has last signed out in this browser, and how far that has got. */
+/** When somebody has last signed out in this browser. Only the next time replaces it. */
 const LAST = "keepstuff-signed-out";
-/** The server has not said yet whether it worked, and whoever has pressed it may be gone by then. */
-const ASKED = "asked";
-const DONE = "done";
-const FAILED = "failed";
-/** By then the server has answered nearly always. If not, coming back to the page asks as well. */
-const ANSWERED_MS = 3000;
+/**
+ * When somebody has pressed it, as long as it is not known whether that worked. They may have closed
+ * the window before the server answered, so the others find out by themselves.
+ */
+const PRESSED = "keepstuff-signing-out";
+const AGAIN_MS = 3000;
+/** Whoever is still signed in by then has not signed out. */
+const SETTLED_MS = 60_000;
 
-const last = () => {
+const read = (key: string) => {
   try {
-    return localStorage.getItem(LAST);
+    return localStorage.getItem(key);
   } catch {
     return null; // Storage is blocked, or this is the server.
   }
 };
-const before = last();
-const write = (state: string) => {
+const write = (key: string, value: string | null) => {
   try {
-    // First, as the others look for it as soon as they hear of this. See app.tsx.
-    if (state === DONE) localStorage.removeItem(OWNER);
-    localStorage.setItem(LAST, `${state} ${new Date().toISOString()}`);
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
   } catch {
     // Storage is blocked, so only this window knows.
   }
 };
+const before = read(LAST);
 
 /** From then on nobody is there, also if somebody signs in elsewhere. Loading the page starts over. */
 let isOut = false;
@@ -35,6 +36,14 @@ const listeners = new Set<() => void>();
 function leave() {
   isOut = true;
   for (const listener of listeners) listener();
+}
+/** It is certain now, so every window of this browser hears of it. */
+function settle() {
+  // First, as the others look for it as soon as they hear of this. See app.tsx.
+  write(OWNER, null);
+  write(PRESSED, null);
+  write(LAST, String(Date.now()));
+  leave();
 }
 
 /** Without an answer, nobody knows. */
@@ -46,15 +55,27 @@ const isSignedIn = () =>
 
 /** Looks whether somebody has signed out since this page was loaded. */
 async function look() {
-  const now = last();
-  if (isOut || !now || now === before) return;
-  if (now.startsWith(DONE)) leave();
-  else if (now.startsWith(ASKED) && (await isSignedIn()) === false) leave();
+  if (isOut) return;
+  const now = read(LAST);
+  if (now !== null && now !== before) return leave();
+  const pressed = read(PRESSED);
+  if (pressed === null) return;
+  const isIn = await isSignedIn();
+  // Another window may have found out meanwhile, or somebody has pressed it once more.
+  if (isOut || read(PRESSED) !== pressed) return;
+  if (isIn === false) settle();
+  else if (Date.now() - Number(pressed) < SETTLED_MS) lookLater();
+  else if (isIn) write(PRESSED, null);
+}
+let timer: ReturnType<typeof setTimeout> | undefined;
+function lookLater() {
+  clearTimeout(timer);
+  timer = setTimeout(look, AGAIN_MS);
 }
 const hear = ({ key, newValue }: StorageEvent) => {
-  if (key !== LAST) return;
-  if (newValue?.startsWith(ASKED)) setTimeout(look, ANSWERED_MS);
-  else look();
+  if (key === LAST) look();
+  // Nearly always the window where it was pressed says soon that it is done.
+  if (key === PRESSED && newValue !== null) lookLater();
 };
 
 const subscribe = (listener: () => void) => {
@@ -63,8 +84,11 @@ const subscribe = (listener: () => void) => {
   // Nobody tells a page that the browser only keeps to go back to, or has put to sleep.
   addEventListener("pageshow", look);
   document.addEventListener("visibilitychange", look);
+  // Or one that was still being loaded.
+  look();
   return () => {
     listeners.delete(listener);
+    clearTimeout(timer);
     removeEventListener("storage", hear);
     removeEventListener("pageshow", look);
     document.removeEventListener("visibilitychange", look);
@@ -79,15 +103,15 @@ export const useHasSignedOut = () => useSyncExternalStore(subscribe, () => isOut
 
 /** Signs out, and tells every window of this browser. Throws if that did not work. */
 export async function signOutEverywhere() {
-  write(ASKED);
+  write(PRESSED, String(Date.now()));
   try {
     await signOut();
   } catch (error) {
     // It may have worked, and only the answer was lost.
     const isIn = await isSignedIn();
-    if (isIn) write(FAILED);
+    if (isIn) write(PRESSED, null);
+    if (isIn === null) lookLater();
     if (isIn !== false) throw error;
   }
-  write(DONE);
-  leave();
+  settle();
 }

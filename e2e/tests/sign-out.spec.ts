@@ -7,6 +7,10 @@ const signOut = async (page: Page) => {
   await page.getByRole("button", { name: "Account" }).click();
   await page.getByRole("button", { name: "Sign out" }).click();
 };
+const stored = (page: Page, key: string) =>
+  page.evaluate((name) => localStorage.getItem(name), key);
+const comeBack = (page: Page) =>
+  page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
 const farewell = (page: Page) => page.getByRole("heading", { name: "You have signed out" });
 
 /** As if the owner had signed in with Google, which cannot take part in these tests. */
@@ -95,15 +99,13 @@ test("who has a trial is gone with the owner, also if the window stays or is com
   await expect(farewell(other)).toBeVisible();
   await expect(person(other)).toHaveCount(0);
   // Signing in again elsewhere does not bring it back. Only loading the page does.
-  await other.evaluate(() =>
-    document.dispatchEvent(new Event("visibilitychange", { bubbles: true })),
-  );
+  await comeBack(other);
   await expect(farewell(other)).toBeVisible();
   await other.getByRole("button", { name: "Sign in again" }).click();
   await expect(person(other)).toBeVisible();
 
   // The browser keeps a page to go back to, and tells it nothing meanwhile.
-  await other.evaluate(() => localStorage.setItem("keepstuff-signed-out", "done later"));
+  await other.evaluate(() => localStorage.setItem("keepstuff-signed-out", "later"));
   await expect(person(other)).toBeVisible();
   await other.evaluate(() =>
     dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
@@ -127,12 +129,21 @@ test("whoever closes the window right after signing out leaves nothing either", 
     other.route(/\/api\/auth\/sign-out$/, () => done());
   });
   await other.goto(settings);
-  await page.route(/\/admin\/api\//, (route) => route.fulfill({ status: 401, body: "{}" }));
+  // And it takes its time: whoever asks at first hears that they are still there.
+  let answers = 0;
+  await page.route(/\/admin\/api\/session$/, (route) => {
+    answers += 1;
+    return answers === 1 ? route.continue() : route.fulfill({ status: 401, body: "{}" });
+  });
   await signOut(other);
   await asked;
   await other.close();
-  await expect(farewell(page)).toBeVisible();
+  await expect(farewell(page)).toBeVisible({ timeout: 15_000 });
   await expect(person).toHaveCount(0);
+  expect(answers).toBe(2);
+  // Pages that the browser has kept learn of it as well, also if somebody has signed in by then.
+  expect(await stored(page, "keepstuff-signed-out")).not.toBeNull();
+  expect(await stored(page, "keepstuff-signing-out")).toBeNull();
 });
 
 test("a sign-out that fails changes nothing, here and in other windows", async ({
@@ -151,15 +162,18 @@ test("a sign-out that fails changes nothing, here and in other windows", async (
   await page.keyboard.press("Escape");
   await expect(tokens(page)).toBeVisible();
   await expect(farewell(page)).toHaveCount(0);
-  await expect
-    .poll(() => page.evaluate(() => localStorage.getItem("keepstuff-signed-out")))
-    .toMatch(/^failed/);
+  await expect.poll(() => stored(page, "keepstuff-signing-out")).toBeNull();
+
+  // Nor does one stay open about which nobody could say anything at the time.
+  await other.evaluate(() =>
+    localStorage.setItem("keepstuff-signing-out", String(Date.now() - 120_000)),
+  );
+  await comeBack(other);
+  await expect.poll(() => stored(other, "keepstuff-signing-out")).toBeNull();
 
   // Much later the sign-in expires. Nobody has left then either.
   await other.route(/\/admin\/api\//, (route) => route.fulfill({ status: 401, body: "{}" }));
-  await other.evaluate(() =>
-    document.dispatchEvent(new Event("visibilitychange", { bubbles: true })),
-  );
+  await comeBack(other);
   await expect(other.getByText("Your sign-in has expired.")).toBeVisible();
   // Longer than it takes to ask after a sign-out.
   await other.waitForTimeout(3500);
