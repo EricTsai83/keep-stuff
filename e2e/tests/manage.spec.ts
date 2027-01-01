@@ -953,6 +953,65 @@ test("the preview can have all the room next to the list, and the page in it goe
   await expect.poll(async () => (await frame.boundingBox())?.height).toBe(before?.height);
 });
 
+test("the list can be made narrower or wider, and the page in the preview goes on", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  const { id } = await cli.create(await writePage("寬窄", '<input aria-label="Notes">'));
+  await page.goto(`/artifact/${id}`);
+  const notes = whole(page).contentFrame().getByLabel("Notes");
+  await notes.fill("half done");
+  const list = page.getByRole("region", { name: "Pages" });
+  const line = page.getByRole("separator", { name: "Width of the list" });
+  const widthOf = async (side: Locator) => Math.round((await side.boundingBox())?.width ?? 0);
+  const width = () => widthOf(list);
+  /** To the right, or to the left if it is less than nothing. Over the page in the preview as well. */
+  const drag = async (by: number) => {
+    const { x = 0, y = 0, width = 0 } = (await line.boundingBox()) ?? {};
+    const [from, down] = [x + width / 2, y + 300];
+    await page.mouse.move(from, down);
+    await page.mouse.down();
+    await page.mouse.move(from + by / 2, down, { steps: 4 });
+    await page.mouse.move(from + by, down, { steps: 4 });
+    await page.mouse.up();
+  };
+  const first = await width();
+  await drag(120);
+  await expect.poll(width).toBe(first + 120);
+  await expect(line).toHaveAttribute("aria-valuenow", String(Math.round((first + 120) / 12.8)));
+  await expect(notes).toHaveValue("half done");
+
+  // It stays like that, and neither side gets too narrow.
+  await page.reload();
+  await expect.poll(width).toBe(first + 120);
+  await drag(-500);
+  await expect.poll(width).toBe(256);
+  await drag(900);
+  await expect.poll(() => widthOf(panel(page))).toBe(384);
+
+  // What was asked for beyond that is forgotten, so the keyboard goes on from there.
+  const most = await width();
+  await line.press("ArrowLeft");
+  await expect.poll(width).toBe(most - 16);
+  await line.press("Home");
+  await expect.poll(width).toBe(256);
+
+  // Next to the thumbnails it is the panel that gets a width, and it has one of its own.
+  await page.getByRole("button", { name: "Thumbnails" }).click();
+  const before = await widthOf(panel(page));
+  await drag(-200);
+  await expect.poll(() => widthOf(panel(page))).toBe(before + 200);
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  await expect.poll(width).toBe(256);
+  await line.dblclick();
+  await expect.poll(width).toBe(first);
+
+  // On a phone there is only one of the two.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(line).toBeHidden();
+});
+
 test("the name of the open page is said once, where the list does not show it", async ({
   page,
   cli,
