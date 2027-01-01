@@ -4,6 +4,16 @@ import { CONTENT_ORIGIN, expect, SITE_ORIGIN, test } from "../support/keepstuff.
 const TIME = /(Today|Yesterday), \d{2}:\d{2}/;
 const rows = (page: Page) => page.locator("[data-item]");
 const panel = (page: Page) => page.getByRole("region", { name: "Selected page" });
+/** What is said about the version in the preview, under the title. */
+const bar = (page: Page) => panel(page).locator("[data-part=version]");
+const versionMenu = (page: Page) => panel(page).getByRole("button", { name: /choose a version$/ });
+const versions = (page: Page) => page.getByRole("menuitemradio", { name: /^v\d/ });
+const pickVersion = async (page: Page, name: string) => {
+  await versionMenu(page).click();
+  await versions(page)
+    .filter({ hasText: new RegExp(`^${name}(?!\\d)`) })
+    .click();
+};
 const preview = (page: Page) => panel(page).frameLocator("iframe").getByRole("heading");
 const question = (page: Page) => page.getByRole("alertdialog");
 const answer = (page: Page, name: string) =>
@@ -51,10 +61,10 @@ test("the author previews, shares, restores and deletes an item", async ({
   await panel(page).getByRole("button", { name: "View draft" }).click();
   await expect(preview(page)).toContainText("草稿");
   await expect(panel(page).getByText("Only you can see this")).toBeVisible();
-  const versions = panel(page).getByRole("button", { name: /^v\d/ });
-  await expect(versions).toHaveCount(2);
-  for (const version of await versions.all()) await expect(version).toContainText(TIME);
-  await versions.nth(1).click();
+  await versionMenu(page).click();
+  await expect(versions(page)).toHaveCount(2);
+  for (const version of await versions(page).all()) await expect(version).toContainText(TIME);
+  await versions(page).nth(1).click();
   await expect(preview(page)).toContainText("一");
 
   // Choosing an option asks first. Cancelling changes nothing.
@@ -74,7 +84,7 @@ test("the author previews, shares, restores and deletes an item", async ({
 
   await panel(page).getByRole("button", { name: "Restore…" }).click();
   await answer(page, "Publish as v3");
-  await expect(versions).toHaveCount(3);
+  await expect(versionMenu(page)).toHaveAccessibleName(/^v3,/);
   await expect(preview(page)).toContainText("一");
   await reader.reload();
   await expect(reader.frameLocator("iframe").getByRole("heading")).toContainText("一");
@@ -324,7 +334,7 @@ for (const [title, place] of TITLES.flatMap((title) =>
     await page.close();
   });
 
-test("the bar below a preview keeps the focus when it says something else", async ({
+test("the line above a preview keeps the focus when it says something else", async ({
   page,
   cli,
   writePage,
@@ -371,16 +381,16 @@ test("a draft that is published meanwhile moves nothing and takes no focus away"
   await panel(page).getByRole("link", { name: "Open draft" }).focus();
   await publishDraft();
   expect(await whole(page).boundingBox()).toEqual(box);
-  await expect(panel(page).locator("figcaption")).toBeFocused();
+  await expect(bar(page)).toBeFocused();
 
   await save();
   await page.goto(`/artifact/${id}`);
   await expect(whole(page)).toHaveCSS("opacity", "1");
   await panel(page).getByRole("button", { name: "View draft" }).focus();
-  const bar = await panel(page).locator("figcaption").boundingBox();
+  const line = await bar(page).boundingBox();
   await publishDraft();
   await expect(update(page)).toBeFocused();
-  expect(await panel(page).locator("figcaption").boundingBox()).toEqual(bar);
+  expect(await bar(page).boundingBox()).toEqual(line);
 
   // Nor does it close what somebody is copying from.
   await page.evaluate(() => {
@@ -404,7 +414,7 @@ test("a page that was left for a moment stays too", async ({ page, cli, writePag
   await expect(whole(page)).toHaveCSS("opacity", "1");
   // Back before the other one has come.
   await page.route(PREVIEWS, () => {});
-  await panel(page).getByRole("button", { name: /^v1/ }).click();
+  await pickVersion(page, "v1");
   await expect(whole(page)).toHaveCount(0);
   await panel(page).getByRole("button", { name: "Back to v2" }).click();
   await expect(preview(page)).toHaveText("二");
@@ -415,25 +425,21 @@ test("a page that was left for a moment stays too", async ({ page, cli, writePag
   await expect(preview(page)).toHaveText("二");
 });
 
-test("the history stays while a new version is on its way", async ({ page, cli, writePage }) => {
+test("the versions stay open while a new one is on its way", async ({ page, cli, writePage }) => {
   const { id } = await cli.create(await writePage("第 1 版"));
-  await cli.share(id, "link");
-  for (let version = 1; version < 6; version++)
-    await cli.publish(id, await writePage(`第 ${version + 1} 版`), version);
+  await cli.publish(id, await writePage("第 2 版"), 1);
   // Its row goes at once, and the version that takes its place comes later.
-  await cli.run("save", await writePage("第 7 版"), "--id", id, "--expected-revision", "0");
+  await cli.run("save", await writePage("第 3 版"), "--id", id, "--expected-revision", "0");
   await page.clock.install();
   await page.setViewportSize({ width: 390, height: 700 });
   await page.goto(`/artifact/${id}`);
   await expect(whole(page)).toHaveCSS("opacity", "1");
-  const versions = panel(page).getByRole("button", { name: /^v\d/ });
-  await expect(versions).toHaveCount(6);
-  await panel(page)
-    .locator("[data-scroll]")
-    .evaluate((pane) => pane.scrollTo(0, pane.scrollHeight));
-  await panel(page).getByRole("button", { name: "Actions for v2" }).click();
-  await expect(page.getByRole("menu")).toBeVisible();
-  const box = await whole(page).boundingBox();
+  await versionMenu(page).click();
+  const menu = page.getByRole("menu");
+  await expect(versions(page)).toHaveCount(2);
+  await expect(menu.getByRole("menuitemradio", { name: /^Draft/ })).toBeVisible();
+  const own = page.locator("[data-part=preview] iframe");
+  const box = await own.boundingBox();
 
   let answer = () => {};
   const slow = new Promise<void>((resolve) => {
@@ -443,35 +449,45 @@ test("the history stays while a new version is on its way", async ({ page, cli, 
     await slow;
     await route.continue();
   });
-  await cli.run("publish", "--draft", "--id", id, "--expected-version", "6");
+  await cli.run("publish", "--draft", "--id", id, "--expected-version", "2");
   await later(page);
-  await expect(page.getByText("v7 is out")).toBeAttached();
-  await expect(versions).toHaveCount(6);
-  await expect(page.getByRole("menu")).toBeVisible();
-  expect(await whole(page).boundingBox()).toEqual(box);
+  await expect(page.getByText("v3 is out")).toBeAttached();
+  await expect(versions(page)).toHaveCount(2);
+  await expect(menu).toBeVisible();
+  expect(await own.boundingBox()).toEqual(box);
   answer();
-  await expect(versions).toHaveCount(7);
-  await expect(page.getByRole("menu")).toBeVisible();
-  expect(await whole(page).boundingBox()).toEqual(box);
+  await expect(versions(page)).toHaveCount(3);
+  await expect(menu).toBeVisible();
+  expect(await own.boundingBox()).toEqual(box);
+  // The page in the preview is still the one before.
+  await expect(versions(page).nth(1)).toBeChecked();
   await page.keyboard.press("Escape");
-  await expect(panel(page).getByRole("button", { name: "Actions for v2" })).toBeFocused();
+  await expect(versionMenu(page)).toBeFocused();
 
-  // Also when it only shows the latest ones.
-  await page.unroute(`**/items/${id}`);
-  await page.reload();
-  await expect(versions).toHaveCount(5);
-  await panel(page).getByRole("button", { name: "Actions for v3" }).click();
-  await cli.publish(id, await writePage("第 8 版"), 7);
-  await later(page);
-  await expect(versions).toHaveCount(6);
-  await expect(page.getByRole("menu")).toBeVisible();
+  // It can be chosen here as well as with the button.
+  await pickVersion(page, "v3");
+  await expect(preview(page)).toHaveText("第 3 版");
+  await expect(update(page)).toHaveCount(0);
+});
 
-  // What was shown for an old one stays, so that no empty room is left behind.
-  await page.goto(`/artifact/${id}?version=1`);
-  await expect(versions).toHaveCount(8);
-  await panel(page).getByRole("button", { name: "Back to v8" }).click();
-  await expect(preview(page)).toHaveText("第 8 版");
-  await expect(versions).toHaveCount(8);
+test("many versions scroll in their menu, and each has its own link", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  const { id } = await cli.create(await writePage("第 1 版"));
+  await cli.share(id, "link");
+  for (let version = 1; version < 12; version++)
+    await cli.publish(id, await writePage(`第 ${version + 1} 版`), version);
+  await page.goto(`/artifact/${id}`);
+  await versionMenu(page).click();
+  await expect(versions(page)).toHaveCount(12);
+  expect((await page.getByRole("menu").boundingBox())?.height).toBeLessThan(360);
+  await versions(page).last().click();
+  await expect(preview(page)).toHaveText("第 1 版");
+  await expect(panel(page).getByRole("button", { name: "Copy v1 link" })).toBeVisible();
+  await panel(page).getByRole("button", { name: "More actions" }).click();
+  await expect(page.getByRole("menuitem", { name: "Copy link to v12" })).toBeVisible();
 });
 
 test("Reload keeps the page until there is an address for it", async ({ page, cli, writePage }) => {
@@ -594,9 +610,9 @@ test("Reload is not about a page that was opened since", async ({ page, cli, wri
     page.waitForEvent("requestfinished", isIt),
   ]);
   await reload.click();
-  await panel(page).getByRole("button", { name: /^v2/ }).click();
+  await pickVersion(page, "v2");
   await expect(preview(page)).toHaveText("二");
-  await panel(page).getByRole("button", { name: /^v1/ }).click();
+  await pickVersion(page, "v1");
   const notes = whole(page).contentFrame().getByLabel("Notes");
   await notes.fill("half done");
   await page.waitForTimeout(1100); // As in `later`: only then is it another address.
@@ -660,14 +676,15 @@ test("the focus goes from one notice to the next, and neither moves anything", a
   await page.goto(`/artifact/${id}?version=1`);
   await expect(whole(page)).toHaveCSS("opacity", "1");
   await page.evaluate(() => document.fonts.ready);
-  const bar = await panel(page).locator("figcaption").boundingBox();
+  const line = await bar(page).boundingBox();
   await later(page);
   await expect(page.getByRole("button", { name: "Reload" })).toBeVisible();
   // With an older version there is more to choose from.
   await cli.publish(id, await writePage("二"), 1);
   await later(page);
-  await expect(panel(page).getByRole("button", { name: /^v2/ })).toBeAttached();
-  expect(await panel(page).locator("figcaption").boundingBox()).toEqual(bar);
+  // Out of sight, as the news takes the whole bar at this width.
+  await expect(bar(page).locator("[aria-label$='choose a version']")).toBeAttached();
+  expect(await bar(page).boundingBox()).toEqual(line);
 
   await page.setViewportSize({ width: 1000, height: 800 });
   await page.goto(`/artifact/${id}/read`);
@@ -796,7 +813,7 @@ test("the preview can be as narrow as on a phone, and the page in it goes on", a
   const wide = await frame.boundingBox();
 
   // From far below the preview as well.
-  await panel(page).getByRole("heading", { name: "Versions" }).scrollIntoViewIfNeeded();
+  await panel(page).getByRole("button", { name: "Add tags" }).scrollIntoViewIfNeeded();
   await phone.click();
   await expect(phone).toHaveAttribute("aria-pressed", "true");
   await expect(phone).toBeFocused();
@@ -887,8 +904,8 @@ test("a page in the preview gets the keyboard when it is pressed, and shows what
   await page.keyboard.type("wasd");
   await expect(work.locator("output")).toHaveText("wasd");
 
-  await panel(page).getByRole("button", { name: "Actions for v1" }).click();
-  await page.getByRole("menuitem", { name: "Restore…" }).click();
+  await pickVersion(page, "v1");
+  await panel(page).getByRole("button", { name: "Restore…" }).click();
   await expect(question(page)).toContainText("The page in the preview starts over");
   await answer(page, "Publish as v3");
   await expect(preview(page)).toHaveText("舊遊戲");
@@ -919,13 +936,12 @@ test("a question that comes too late does not take away what somebody typed", as
   await expect(field).toHaveValue("notes");
 
   // Everything else says that this is the older one, and leads to the newer one.
-  const row = (name: string) => panel(page).getByRole("listitem").filter({ hasText: name });
-  await expect(row("v1").getByRole("button").first()).toHaveAttribute("aria-pressed", "true");
+  await expect(versionMenu(page)).toHaveAccessibleName(/^v1,/);
   await expect(panel(page).locator("iframe")).toHaveAttribute("title", "Preview of 筆記一");
   await expect(page).toHaveTitle("筆記一 · KeepStuff");
-  await row("v2").getByRole("button").first().click();
+  await pickVersion(page, "v2");
   await expect(preview(page)).toHaveText("筆記二");
-  await expect(row("v2").getByRole("button").first()).toHaveAttribute("aria-pressed", "true");
+  await expect(versionMenu(page)).toHaveAccessibleName(/^v2,/);
 });
 
 test("looking at the latest keeps what somebody typed, as long as the page is the same", async ({
@@ -940,7 +956,7 @@ test("looking at the latest keeps what somebody typed, as long as the page is th
   await page.goto(`/artifact/${id}?version=1`);
   const field = panel(page).frameLocator("iframe").getByLabel("Notes");
   await expect(field).toBeVisible();
-  await panel(page).getByRole("button", { name: "More actions" }).focus();
+  await panel(page).getByRole("button", { name: "Use main link" }).focus();
   await page.keyboard.press("Tab");
   await page.keyboard.type("notes");
   await page.getByRole("button", { name: "Use main link" }).click();
@@ -1090,8 +1106,8 @@ test("a restored version is shown with all that belongs to it, also in an outage
   await cli.run("save", await writePage("草稿"), "--id", id, "--expected-revision", "0");
   await page.goto(`/artifact/${id}`);
   await expect(panel(page)).toContainText("後來的摘要");
-  await panel(page).getByRole("button", { name: "Actions for v1" }).click();
-  await page.getByRole("menuitem", { name: "Restore…" }).click();
+  await pickVersion(page, "v1");
+  await panel(page).getByRole("button", { name: "Restore…" }).click();
   await expect(question(page)).toBeVisible();
   const down = { status: 503, contentType: "application/json", body: "{}" };
   await page.route(/\/admin\/api\/items(\?|\/[^/]+$)/, (route) => route.fulfill(down));
@@ -1099,7 +1115,9 @@ test("a restored version is shown with all that belongs to it, also in an outage
   await expect(question(page)).toHaveCount(0);
   await expect(preview(page)).toHaveText("最早");
   await expect(panel(page)).toContainText("最早的摘要");
-  await expect(panel(page).getByRole("button", { name: /^v\d/ })).toHaveCount(3);
+  await versionMenu(page).click();
+  await expect(versions(page)).toHaveCount(3);
+  await page.keyboard.press("Escape");
   // The draft has nothing to do with it.
   await expect(panel(page).getByRole("button", { name: "View draft" })).toBeVisible();
   await askToDelete(page);
@@ -1318,8 +1336,8 @@ test("a version is not restored for readers that nobody knew of", async ({
   const { id } = await cli.create(await writePage("舊"));
   await cli.publish(id, await writePage("新"), 1);
   await page.goto(`/artifact/${id}`);
-  await panel(page).getByRole("button", { name: "Actions for v1" }).click();
-  await page.getByRole("menuitem", { name: "Restore…" }).click();
+  await pickVersion(page, "v1");
+  await panel(page).getByRole("button", { name: "Restore…" }).click();
   await expect(question(page)).toBeVisible();
   await cli.share(id, "public", 2);
   await answer(page, "Publish as v3");
@@ -1481,7 +1499,8 @@ test("the author changes the tags of a page, which makes no new version", async 
 
   await page.reload();
   await expect(tags.getByRole("listitem")).toHaveText([`${often}2`, `${fresh}1`]);
-  await expect(panel(page).getByRole("button", { name: /^v\d/ })).toHaveCount(1);
+  await expect(bar(page)).toContainText("v1");
+  await expect(versionMenu(page)).toHaveCount(0);
   expect(await cli.run("history", id)).toMatchObject({ tags: [often, fresh].sort() });
 });
 
@@ -1751,14 +1770,15 @@ test("an update that takes long replaces nothing that somebody has gone on with"
   writePage,
 }) => {
   const input = '<input aria-label="Notes">';
-  const { id } = await cli.run("save", await writePage("一", input), "--title", word);
+  const { id } = await cli.create(await writePage("已發布"), "--title", word);
   const save = async (text: string, revision: number) =>
     cli.run(
       ...["save", await writePage(text, input), "--title", word],
       ...["--id", id, "--expected-revision", String(revision)],
     );
   await page.clock.install();
-  await page.goto(`/artifact/${id}`);
+  await save("一", 0);
+  await page.goto(`/artifact/${id}?version=draft`);
   const notes = panel(page).frameLocator("iframe").getByLabel("Notes");
   await notes.fill("half done");
   let answers = gate();
@@ -1809,9 +1829,8 @@ test("an update that takes long replaces nothing that somebody has gone on with"
   await askAgain();
   await update(page).click();
   await expect(waiting).toBeVisible();
-  await panel(page)
-    .getByRole("button", { name: /^Draft/ })
-    .click();
+  await versionMenu(page).click();
+  await page.getByRole("menuitemradio", { name: /^Draft/ }).click();
   await expect(preview(page)).toContainText("二");
   await notes.fill("half done");
   await save("三", 2);
@@ -2981,8 +3000,7 @@ test.describe("on a phone", () => {
     await find(page, word);
     const steps = await page.evaluate(() => history.length);
     await page.locator(`[data-item="${id}"]`).click();
-    const older = panel(page).getByRole("listitem").filter({ hasText: "v1" });
-    await older.getByRole("button").first().click();
+    await pickVersion(page, "v1");
     await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}?version=1`);
     await panel(page).getByRole("button", { name: "Library" }).click();
     await expect(page).toHaveURL(`${SITE_ORIGIN}/dashboard`);
