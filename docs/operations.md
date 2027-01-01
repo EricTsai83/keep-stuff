@@ -30,7 +30,7 @@ D1、R2 與 Queues 由下一節的指令建立，不必另外申請。
 
 ## 2. 建立資料庫與儲存空間
 
-需要 Node.js 22.18 以上與 pnpm。
+需要 Node.js 22.19 以上與 pnpm。
 
 ```sh
 pnpm install
