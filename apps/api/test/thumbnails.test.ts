@@ -18,7 +18,7 @@ const THUMBNAILS = {
     sent.push({ body, delaySeconds });
   },
   sendBatch: async (messages: Iterable<MessageSendRequest<ThumbnailJob>>) => {
-    for (const { body } of messages) sent.push({ body });
+    for (const { body, delaySeconds } of messages) sent.push({ body, delaySeconds });
   },
 } as unknown as Queue;
 const BROWSER = {
@@ -197,15 +197,21 @@ it("keeps the address of a page out of the log", async () => {
   expect(logged).not.toContain(token);
 });
 
-it("asks every hour for what is missing", async () => {
+it("asks every hour for what is missing, one after the other", async () => {
   await publish(agent, "forgotten", 0, "one");
+  await publish(agent, "forgotten-too", 0, "two");
   await env.DB.prepare(
-    "UPDATE versions SET published_at = '2026-01-01T00:00:00.000Z' WHERE item_id = 'forgotten'",
+    `UPDATE versions SET published_at = CASE item_id WHEN 'forgotten' THEN '2026-01-02T00:00:00.000Z'
+       ELSE '2026-01-01T00:00:00.000Z' END WHERE item_id LIKE 'forgotten%'`,
   ).run();
   const controller = createScheduledController({
     cron: "0 * * * *",
     scheduledTime: new Date(),
   });
   await worker.scheduled(controller, { ...env, ...withPictures });
-  expect(sent.map(({ body }) => body)).toEqual([version("forgotten", 1)]);
+  // All at once, the free plan of Cloudflare would turn away most of them.
+  expect(sent).toEqual([
+    { body: version("forgotten", 1), delaySeconds: 0 },
+    { body: version("forgotten-too", 1), delaySeconds: 15 },
+  ]);
 });
