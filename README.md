@@ -23,7 +23,7 @@ Pages must be self-contained: no CDNs, remote images or API calls, and no browse
 
 ## Try it locally
 
-You need Node.js 22.18 or later and pnpm. No Cloudflare account is needed.
+You need Node.js 22.19 or later and pnpm. No Cloudflare account is needed.
 
 ```sh
 pnpm install

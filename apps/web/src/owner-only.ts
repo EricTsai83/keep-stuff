@@ -27,35 +27,31 @@ export const ownerOnly = createMiddleware().server(async ({ request, next, conte
   if (!answer.ok) return answer;
 
   const result = await next();
-  keepPrivate(result.response.headers, context.nonce);
+  const { headers } = result.response;
+  headers.set("Content-Security-Policy", managePolicy(env.CONTENT_ORIGIN, context.nonce));
+  headers.set("Cache-Control", "private, no-cache");
   return result;
 });
 
 /**
  * For the home page. Whoever is signed in, also with a trial, goes straight on to the dashboard. If
- * nobody can say who it is, the home page still works.
+ * nobody can say who it is, the home page still works, and this returns null.
  */
-export const homeForStrangers = createMiddleware().server(async ({ request, next }) => {
+export async function pastHome(request: Request): Promise<Response | null> {
   // Most visitors bring nothing that has to be looked at, so they need not wait for an answer.
-  if (CREDENTIALS.some((name) => request.headers.has(name))) {
-    const answer = await askWho(request);
-    await answer.body?.cancel();
-    if (answer.ok) return leadTo(DASHBOARD);
-  }
-  return next();
-});
+  if (!CREDENTIALS.some((name) => request.headers.has(name))) return null;
+  const answer = await askWho(request);
+  await answer.body?.cancel();
+  return answer.ok ? leadTo(DASHBOARD) : null;
+}
 
 /** For the page where the owner signs in. Another site must not show it as its own. */
 export const neverFramed = createMiddleware().server(async ({ next, context }) => {
   const result = await next();
-  keepPrivate(result.response.headers, context.nonce);
+  const policy = managePolicy(env.CONTENT_ORIGIN, context.nonce);
+  result.response.headers.set("Content-Security-Policy", policy);
   return result;
 });
-
-function keepPrivate(headers: Headers, nonce: string) {
-  headers.set("Content-Security-Policy", managePolicy(env.CONTENT_ORIGIN, nonce));
-  headers.set("Cache-Control", "private, no-cache");
-}
 
 /** Leads to the page that the API Worker names, if there is one, and from there back to here. */
 async function toSignIn(answer: Response, request: Request): Promise<Response | null> {

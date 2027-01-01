@@ -22,6 +22,11 @@
     "logs": { "enabled": true, "invocation_logs": false },
     "traces": { "enabled": false }
   },
+  // Keeps the pages for everyone, so that each is made once. The way in has no cache, because it looks
+  // at who is there. See src/public-pages.ts.
+  "exports": { "PublicPages": { "type": "worker", "cache": { "enabled": true } } },
+  // Another version may make another page from the same content.
+  "version_metadata": { "binding": "VERSION" },
   "env": {
     "production": {
       "name": "keepstuff-web",
@@ -33,7 +38,9 @@
       "vars": {
         "SITE_ORIGIN": "https://ks.ericts.com",
         "CONTENT_ORIGIN": "https://ksusercontent.ericts.com"
-      }
+      },
+      "exports": { "PublicPages": { "type": "worker", "cache": { "enabled": true } } },
+      "version_metadata": { "binding": "VERSION" }
     }
   }
 }
