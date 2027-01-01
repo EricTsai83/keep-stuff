@@ -1144,6 +1144,16 @@ test("the list can be hidden, and the page in the preview goes on", async ({
   await hide.click();
   await expect.poll(() => widthOf(panel(page))).toBe(all);
 
+  // The search brings it back while the line is being dragged, and it stays.
+  await page.getByRole("button", { name: "Show the list" }).click();
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  await hide.click();
+  await drag(60);
+  await page.keyboard.press("/");
+  await page.mouse.up();
+  await expect(list).toBeVisible();
+  await hide.click();
+
   // On a phone there is only one of the two anyway, and without a page only the list.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(show).toBeHidden();
@@ -1154,6 +1164,48 @@ test("the list can be hidden, and the page in the preview goes on", async ({
   await expect(list).toBeHidden();
   await page.goto("/library/00000000-0000-4000-8000-000000000000");
   await expect(page.getByText("This page doesn’t exist.")).toBeVisible();
+  await expect(list).toBeVisible();
+});
+
+test("the list that came back as no page was left stays, and can be shown while it loads", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  await cli.create(await writePage(`${word} 一`));
+  await cli.create(await writePage(`${word} 二`));
+  const list = page.getByRole("region", { name: "Pages" });
+  const hide = page.getByRole("button", { name: "Hide the list" });
+  const show = page.getByRole("button", { name: "Show the list" });
+  await page.goto("/library");
+  await find(page, `${word} 一`);
+  await rows(page).click();
+  await expect(preview(page)).toHaveText(`${word} 一`);
+  await hide.click();
+  await askToDelete(page);
+  await answer(page, "Delete");
+  await expect(list).toBeVisible();
+  await find(page, word);
+  await expect(preview(page)).toHaveText(`${word} 二`);
+  await expect(list).toBeVisible();
+  await expect(page.getByRole("searchbox")).toBeFocused();
+
+  await hide.click();
+  const { promise: answered, resolve: goOn } = Promise.withResolvers<void>();
+  await page.route("**/admin/api/items**", async (route) => {
+    await answered;
+    await route.continue();
+  });
+  await page.reload();
+  await expect(show).toBeVisible();
+  await page.getByRole("separator", { name: "Width of the list" }).press("Enter");
+  await expect(list).toBeVisible();
+  await hide.click();
+  await show.click();
+  await expect(hide).toBeFocused();
+  goOn();
+  await expect(rows(page).first()).toBeVisible();
   await expect(list).toBeVisible();
 });
 

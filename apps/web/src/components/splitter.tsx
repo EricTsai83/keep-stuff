@@ -1,4 +1,12 @@
-import { type KeyboardEvent, type PointerEvent, type RefObject, useEffect, useState } from "react";
+import {
+  type KeyboardEvent,
+  type PointerEvent,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 type Props = {
   /** What is divided. Its styles read `--split`, and say how narrow either side may get. */
@@ -40,6 +48,12 @@ export function Splitter({ box, start, keeps, onChange, isFolded, onFold, label 
     watch.observe(own);
     return () => watch.disconnect();
   }, [box, start]);
+
+  /** Something else may fold or unfold it while the line is dragged. */
+  const rendered = useRef(isFolded);
+  useLayoutEffect(() => {
+    rendered.current = isFolded;
+  }, [isFolded]);
 
   /** As wide as it is on the screen, whatever was asked for. */
   const width = () => {
@@ -85,8 +99,8 @@ export function Splitter({ box, start, keeps, onChange, isFolded, onFold, label 
       if (folds) all.style.setProperty("--split", split);
       else keep();
       // From here on it is as it is rendered.
-      all.toggleAttribute("data-folded", isFolded);
-      if (folds !== isFolded) onFold?.(folds);
+      all.toggleAttribute("data-folded", rendered.current);
+      if (folds !== rendered.current) onFold?.(folds);
     };
     line.addEventListener("pointermove", move);
     // Also when it is let go or taken away.

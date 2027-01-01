@@ -343,7 +343,14 @@ export function Library() {
   };
   const [wantsFolded, setWantsFolded] = useState(lastFolded);
   /** Without a page to read, or the button above it, the list is all there is. */
-  const isFolded = wantsFolded && !narrow && (!!selected || items.isPending || detailed.isFetching);
+  const canFold = !!selected || items.isPending || detailed.isFetching;
+  const isFolded = wantsFolded && !narrow && canFold;
+  // Once it had to come back it stays, or it would go again under the hands of who uses it.
+  useEffect(() => {
+    if (!wantsFolded || narrow || canFold) return;
+    lastFolded = false;
+    setWantsFolded(false);
+  }, [wantsFolded, narrow, canFold]);
   const setFolded = (next: boolean) => {
     lastFolded = next;
     flushSync(() => setWantsFolded(next));
@@ -683,7 +690,7 @@ export function Library() {
                   size="icon-sm"
                   aria-label="Hide the list"
                   className="mr-1 text-muted-foreground max-two:hidden"
-                  disabled={!selected}
+                  disabled={!canFold}
                   onClick={() => foldWith(true)}
                 >
                   <PanelLeftClose />
@@ -821,7 +828,7 @@ export function Library() {
             keeps={view === "list" ? "start" : "end"}
             onChange={setWidth}
             isFolded={isFolded}
-            onFold={selected && setFolded}
+            onFold={canFold ? setFolded : undefined}
             label="Width of the list"
           />
         </div>
