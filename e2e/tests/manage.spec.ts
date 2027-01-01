@@ -2253,6 +2253,8 @@ test("tags lead through the library, from the list and from an item", async ({
   await page.getByRole("button", { name: "Show: All pages" }).click();
   await expect(page.getByRole("menuitemradio", { name: "Private" })).toHaveText("Private0");
   await page.keyboard.press("Escape");
+  // Closing it gives the focus back, which must not come after the next key.
+  await expect(page.getByRole("menu")).toHaveCount(0);
   // Let go, it is gone, and the keyboard has to be somewhere.
   await tags.getByRole("button", { name: both }).press("Enter");
   await expect(items).toHaveCount(1);
