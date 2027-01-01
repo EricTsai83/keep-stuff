@@ -107,11 +107,11 @@ export async function signOutEverywhere() {
   try {
     await signOut();
   } catch (error) {
-    // It may have worked, and only the answer was lost.
-    const isIn = await isSignedIn();
-    if (isIn) write(PRESSED, null);
-    if (isIn === null) lookLater();
-    if (isIn !== false) throw error;
+    // It may have worked, and only the answer was lost. Or it still will, so this asks again.
+    if ((await isSignedIn()) !== false) {
+      lookLater();
+      throw error;
+    }
   }
   settle();
 }

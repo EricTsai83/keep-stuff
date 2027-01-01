@@ -162,9 +162,8 @@ test("a sign-out that fails changes nothing, here and in other windows", async (
   await page.keyboard.press("Escape");
   await expect(tokens(page)).toBeVisible();
   await expect(farewell(page)).toHaveCount(0);
-  await expect.poll(() => stored(page, "keepstuff-signing-out")).toBeNull();
 
-  // Nor does one stay open about which nobody could say anything at the time.
+  // They are still signed in after more than a minute, so that is over.
   await other.evaluate(() =>
     localStorage.setItem("keepstuff-signing-out", String(Date.now() - 120_000)),
   );
@@ -193,5 +192,24 @@ test("a sign-out counts although its answer was lost", async ({ page, context })
   });
   await signOut(page);
   await expect(page).toHaveURL("/");
+  await expect(farewell(other)).toBeVisible();
+});
+
+test("a sign-out counts although it only worked after its answer was lost", async ({
+  page,
+  context,
+}) => {
+  const other = await context.newPage();
+  await other.goto(settings);
+  await expect(other.getByRole("heading", { name: "Access tokens" })).toBeVisible();
+  await withGoogle(page);
+  await page.goto(settings);
+  await page.route(/\/api\/auth\/sign-out$/, (route) => route.abort());
+  await signOut(page);
+  await expect(page.getByText("KeepStuff can’t be reached. Try again.")).toBeVisible();
+  for (const one of [page, other]) {
+    await one.route(/\/admin\/api\//, (route) => route.fulfill({ status: 401, body: "{}" }));
+  }
+  await expect(farewell(page)).toBeVisible({ timeout: 15_000 });
   await expect(farewell(other)).toBeVisible();
 });
