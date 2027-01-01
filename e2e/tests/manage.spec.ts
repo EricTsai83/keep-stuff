@@ -2892,6 +2892,35 @@ test("what was deleted elsewhere does not stay in the list", async ({ page, cli,
   await expect(panel(page)).toContainText("This page doesn’t exist");
 });
 
+test("back closes what is on top also where the page before is another one", async ({ page }) => {
+  await page.goto("/dashboard");
+  await page.getByRole("link", { name: "Settings" }).click();
+  // Until then, the menu bar is that of the page before.
+  await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+  const dialog = page.getByRole("dialog");
+  await page.getByRole("button", { name: /^Inbox/ }).click();
+  await expect(dialog).toBeVisible();
+  await page.goBack();
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL("/settings");
+
+  // A token that nobody has copied stays, as it is shown only once.
+  await page.getByRole("button", { name: "New token" }).click();
+  await dialog.getByLabel("Name").fill(`上一頁 ${crypto.randomUUID()}`);
+  await dialog.getByRole("button", { name: "Create token" }).click();
+  const token = await dialog.locator("[data-token] code").innerText();
+  await page.goBack();
+  await expect(dialog.getByRole("button", { name: "Close anyway" })).toBeVisible();
+  await expect(dialog.locator("[data-token] code")).toHaveText(token);
+  await expect(page).toHaveURL("/settings");
+  await dialog.getByRole("button", { name: "Close anyway" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  // With nothing on top, it leads to the page before.
+  await page.goBack();
+  await expect(page).toHaveURL("/dashboard");
+});
+
 test("the inbox says once that there is something new, and keeps it", async ({ page }) => {
   const day = 24 * 60 * 60 * 1000;
   const ago = (days: number) => new Date(Date.now() - days * day).toISOString();
