@@ -9,7 +9,7 @@ import { ButtonAnchor } from "./button-link.tsx";
  * app.tsx leaves this mark. It only decides whether the way to the library is worth showing. Opening
  * it still takes a sign-in.
  */
-function isOwnerBrowser() {
+export function isOwnerBrowser() {
   try {
     return localStorage.getItem("keepstuff-owner") === "1";
   } catch {

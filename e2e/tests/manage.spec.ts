@@ -2949,7 +2949,7 @@ test.describe("the inbox", () => {
     const status = { ...healthy(), lastBackupAt: null as string | null };
     await answerWith(page, status);
     const { unread, inbox, notices } = partsOf(page);
-    await page.goto("/settings");
+    await page.goto("/settings/admin");
     await expect(page.getByText("Your inbox says what.")).toBeVisible();
     await unread.click();
     await expect(notices).toContainText("No backup yet.");
@@ -2985,7 +2985,7 @@ test.describe("the inbox", () => {
     Object.assign(status, { cleanupProblem: "FAILED", cleanupFailedSince: ago(3 * DAY) });
     await answerWith(page, status);
     const { unread, inbox, notices } = partsOf(page);
-    await page.goto("/settings");
+    await page.goto("/settings/admin");
     await unread.click();
     await expect(notices).toContainText("The last cleanup didn’t finish.");
     await page.reload();
@@ -3000,9 +3000,9 @@ test.describe("the inbox", () => {
     await answerWith(page, { ...healthy(), items: 0, lastBackupAt: null });
     const other = await context.newPage();
     await answerWith(other, { ...healthy(), lastBackupAt: null });
-    await page.goto("/settings");
+    await page.goto("/settings/admin");
     await expect(page.getByText("Everything is working.")).toBeVisible();
-    await other.goto("/settings");
+    await other.goto("/settings/admin");
     await page.evaluate(() => {
       addEventListener("storage", () => {
         document.body.dataset.writes = String(Number(document.body.dataset.writes ?? 0) + 1);
@@ -3027,7 +3027,7 @@ test.describe("the inbox", () => {
     });
     await answerWith(page, { ...healthy(), lastBackupAt: null });
     const { unread, inbox } = partsOf(page);
-    await page.goto("/settings");
+    await page.goto("/settings/admin");
     await unread.click();
     await page.keyboard.press("Escape");
     await expect(inbox).toBeVisible();
@@ -3037,7 +3037,7 @@ test.describe("the inbox", () => {
     await page.clock.install();
     await answerWith(page, healthy());
     const { unread, inbox, notices } = partsOf(page);
-    await page.goto("/settings");
+    await page.goto("/settings/admin");
     await expect(page.getByText("the backup is up to date")).toBeVisible();
     await expect(inbox).toBeVisible();
     await page.clock.fastForward("04:00:00");
