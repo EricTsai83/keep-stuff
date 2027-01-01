@@ -103,7 +103,7 @@ test("who has a trial is gone with the owner, also if the window stays or is com
   await expect(person(other)).toBeVisible();
 
   // The browser keeps a page to go back to, and tells it nothing meanwhile.
-  await other.evaluate(() => localStorage.setItem("keepstuff-signed-out", "later"));
+  await other.evaluate(() => localStorage.setItem("keepstuff-signed-out", "done later"));
   await expect(person(other)).toBeVisible();
   await other.evaluate(() =>
     dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
@@ -146,13 +146,38 @@ test("a sign-out that fails changes nothing, here and in other windows", async (
   await withGoogle(page);
   await page.route(/\/api\/auth\/sign-out$/, (route) => route.fulfill({ status: 503, body: "" }));
   await page.goto(settings);
-  const askedAgain = other.waitForResponse(/\/admin\/api\/session$/);
   await signOut(page);
   await expect(page.getByText("KeepStuff can’t be reached. Try again.")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(tokens(page)).toBeVisible();
   await expect(farewell(page)).toHaveCount(0);
-  await (await askedAgain).finished();
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem("keepstuff-signed-out")))
+    .toMatch(/^failed/);
+
+  // Much later the sign-in expires. Nobody has left then either.
+  await other.route(/\/admin\/api\//, (route) => route.fulfill({ status: 401, body: "{}" }));
+  await other.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true })),
+  );
+  await expect(other.getByText("Your sign-in has expired.")).toBeVisible();
+  // Longer than it takes to ask after a sign-out.
+  await other.waitForTimeout(3500);
   await expect(tokens(other)).toBeVisible();
   await expect(farewell(other)).toHaveCount(0);
+});
+
+test("a sign-out counts although its answer was lost", async ({ page, context }) => {
+  const other = await context.newPage();
+  await other.goto(settings);
+  await expect(other.getByRole("heading", { name: "Access tokens" })).toBeVisible();
+  await withGoogle(page);
+  await page.goto(settings);
+  await page.route(/\/api\/auth\/sign-out$/, async (route) => {
+    await page.route(/\/admin\/api\//, (next) => next.fulfill({ status: 401, body: "{}" }));
+    await route.abort();
+  });
+  await signOut(page);
+  await expect(page).toHaveURL("/");
+  await expect(farewell(other)).toBeVisible();
 });
