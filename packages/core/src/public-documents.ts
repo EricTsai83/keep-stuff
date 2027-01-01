@@ -12,6 +12,8 @@ export type PublicListItem = PublicUrls & {
   tags: readonly string[];
   version: number;
   publishedAt: string;
+  /** A picture of it, once there is one. Another picture has another address. */
+  thumbnailUrl?: string;
 };
 
 /** `/explore/index.json`, with the latest first. */

@@ -28,6 +28,8 @@ prepareWorkers(main, restore);
 fillDatabase(main, visitorsSql());
 buildWebsite();
 const site = { CONTENT_ORIGIN, SITE_ORIGIN };
+/** Each picture would start a browser of its own. */
+const withoutPictures = { DEV_NO_THUMBNAILS: "true" };
 const restoring = { CONTENT_ORIGIN, SITE_ORIGIN: RESTORE_ORIGIN };
 // Browsers and the CLI only know the website, which passes on what is for the API.
 const installations = [
@@ -35,13 +37,13 @@ const installations = [
     state: main,
     port: API_PORT,
     https: true,
-    variables: { ...site, ...SIGN_IN },
+    variables: { ...site, ...SIGN_IN, ...withoutPictures },
   }),
   startWorker("api", {
     state: restore,
     port: RESTORE_API_PORT,
     https: true,
-    variables: { ...restoring, MAINTENANCE: "true" },
+    variables: { ...restoring, ...withoutPictures, MAINTENANCE: "true" },
   }),
   startWorker("web", { state: main, port: portOf(SITE_ORIGIN), https: true, variables: site }),
   startWorker("web", {

@@ -199,7 +199,8 @@ const callApi = Effect.fn("callApi")(function* <E>(
     Effect.catchCause((cause) => failed(visit, cause)),
   );
 
-  response.headers.set("Cache-Control", "no-store");
+  // Only a picture says something else.
+  if (!response.headers.has("Cache-Control")) response.headers.set("Cache-Control", "no-store");
   if (response.status === ERROR_STATUS.UNAVAILABLE) {
     response.headers.set("Retry-After", RETRY_AFTER_SECONDS);
   }

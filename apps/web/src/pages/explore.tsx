@@ -5,7 +5,7 @@ import { lazy, memo, useDeferredValue, useLayoutEffect, useMemo, useRef, useStat
 import { flushSync } from "react-dom";
 import { ButtonLink } from "../components/button-link.tsx";
 import { Message } from "../components/message.tsx";
-import { Frame, Picture, useTurn } from "../components/picture.tsx";
+import { Picture } from "../components/picture.tsx";
 import { AboutLink, PublicFrame } from "../components/public-frame.tsx";
 import { Marked, SearchField } from "../components/search.tsx";
 import { TagRow } from "../components/tags.tsx";
@@ -167,17 +167,14 @@ export function Explore({ description, items, initial, onChange }: Props) {
 type CardProps = { item: PublicListItem; query: string };
 
 const Card = memo(function Card({ item, query }: CardProps) {
-  const { title, summary, tags, version, publishedAt, shareUrl, versionUrl } = item;
-  const { box, turn, on } = useTurn();
+  const { title, summary, tags, version, publishedAt, shareUrl, thumbnailUrl } = item;
   return (
     <li className="group relative min-w-0">
       <Picture
-        box={box}
         hasTray
+        url={thumbnailUrl}
         className="aspect-[8/5] rounded-xl transition-colors group-hover:bg-accent"
-      >
-        {on && <Frame key={versionUrl} {...{ box, turn }} url={versionUrl} />}
-      </Picture>
+      />
       <h2 className="mt-3 leading-6 font-medium group-hover:text-brand">
         {/* The whole card leads there. */}
         <a

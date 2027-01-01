@@ -9,6 +9,7 @@
 | [Cloudflare 帳號](https://dash.cloudflare.com/sign-up)                     | 以下所有服務                   | 免費                                                                               |
 | [Workers](https://developers.cloudflare.com/workers/platform/pricing/)     | 執行程式與 D1 資料庫           | 付費方案，每月 5 美元起，還原期限 30 天。免費方案只適合試用：剛啟動的 Worker 產生頁面時可能超過 CPU 上限，讀者會看到錯誤頁 |
 | [R2](https://developers.cloudflare.com/r2/pricing/)                        | 存放作品檔案，需在後台啟用一次 | 每月 10 GB 內免費                                                                  |
+| [Queues](https://developers.cloudflare.com/queues/platform/pricing/) 與 [Browser Run](https://developers.cloudflare.com/browser-run/pricing/) | 拍攝清單的縮圖                 | 包含在 Workers 付費方案：每月 100 萬次操作、10 小時瀏覽器時間，約可拍 3,600 張。超過後每小時 0.09 美元 |
 | [Google Cloud 專案](https://console.cloud.google.com/)                       | 管理介面的登入                 | 免費                                                                               |
 | 一個網域，DNS 由 Cloudflare 管理                                           | 網站與作品各用一個子網域       | 依網域而定                                                                         |
 
@@ -25,7 +26,7 @@
 
 兩個名稱都會留在外部：共同連結使用 `ks`，固定版與嵌入使用 `ksusercontent`。分享作品後若要更換，舊名稱必須繼續轉址到新名稱，已分享的連結才會有效。目前沒有內建這項轉址。
 
-D1 與 R2 由下一節的指令建立，不必另外申請。
+D1、R2 與 Queues 由下一節的指令建立，不必另外申請。
 
 ## 2. 建立資料庫與儲存空間
 
@@ -37,9 +38,12 @@ cd apps/api
 pnpm wrangler login
 pnpm wrangler d1 create keepstuff --location apac
 pnpm wrangler r2 bucket create keepstuff --location apac
+pnpm wrangler queues create keepstuff-thumbnails
 ```
 
 若 Wrangler 詢問是否自動加入設定檔，請選否。R2 bucket 維持預設的非公開狀態，不要設定公開網域。
+
+**從還沒有縮圖圖片的版本更新時**，也要先執行最後一行，否則 `pnpm release` 會停在 API Worker：資料庫與內容 Worker 已經更新，API 與網站仍是舊版。這不影響使用，建立後重新部署即可。原有作品的縮圖由每小時的排程補上，每次最多 100 件。
 
 ## 3. 設定登入
 
@@ -295,6 +299,7 @@ keepstuff export --out ~/Backups/keepstuff
 - API Worker 的紀錄在 Cloudflare 後台的 Workers Logs。每次寫入都有一筆 `write`，包含操作、作品與 token 名稱。三個 Worker 都不記錄共同連結的網址，因為連結本身就是存取權限。
 - 每小時的排程補寫備份紀錄。每天 03:30（台北時間）清除刪除滿 30 天的作品，以及超過 24 小時且沒有任何版本或草稿使用的檔案。Settings 會顯示上次執行的時間，停止超過 3 小時或清理失敗時會警告。
 - 每小時的排程也會核對資料庫與備份紀錄。資料庫比較舊時會警告，每日清理也不會執行，因為無法判斷哪些檔案還有用。依第 7 節 A 重建。
+- 清單的縮圖拍好時有一筆 `thumbnail`，失敗時是 `thumbnail_failed`，並附上原因。一直顯示圖示時先看這裡。**每一件都失敗、原因是等不到 `html[inert]`** 時，通常是網域的機器人防護擋住了截圖，因為 [Browser Run 的請求一律會標示為機器人](https://developers.cloudflare.com/browser-run/faq/)。Cloudflare 預設不擋，開了 Bot Fight Mode 之類的功能才會。單獨放行 Browser Run 的規則只有 Enterprise 方案能設定，其他方案要關掉那項功能。單獨一件失敗則是那件作品在 20 秒內載入不完，隔天會再試。
 - 程式出錯時，可用 `pnpm wrangler rollback --env production` 回到上一版。這不會還原資料庫。密鑰可能一起回到當時的值，所以用 Google 登入時，再執行一次 `pnpm run google`。`journal/` 裡已有舊程式不認得的資料夾時（例如 `tags/`），舊程式會警告資料庫比較舊，也無法重建。資料沒有遺失，更新到新的程式就會恢復。
 
   **開放過試用時，不要直接回到還沒有試用功能的版本。** 那時的程式不認得其他人：他們的 token 不再有期限與限制，作品紀錄也會混進你的 `journal/`，之後無法清理或重建。有 `member` 時不要回到那些版本，改為修正後重新部署。否則先按 Close trials 和 End all，等到下一次整點排程執行完，在 `apps/api` 用以下指令確認是 0 再回復：
@@ -322,7 +327,7 @@ keepstuff export --out ~/Backups/keepstuff
    | Enable Preview Builds | 關閉。其他分支不應使用正式資料 |
    | API token             | Create new token               |
 
-3. 到 **My Profile → API Tokens** 編輯剛建立的 token，加上 **Account → D1 → Edit**。自動產生的 token 沒有這項權限，無法更新資料庫。
+3. 到 **My Profile → API Tokens** 編輯剛建立的 token，加上 **Account → D1 → Edit** 與 **Account → Queues → Edit**。[自動產生的 token](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/) 沒有這兩項權限，無法更新資料庫，也無法設定縮圖的佇列。
 
 部署紀錄在 `keepstuff-manage` 的 **Deployments → View build history**。測試失敗時不會部署，線上維持原本的版本。
 

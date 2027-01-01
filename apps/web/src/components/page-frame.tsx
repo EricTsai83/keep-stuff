@@ -1,12 +1,9 @@
-import { type ItemSummary, type PreviewTarget, WORK_SANDBOX } from "@keepstuff/core";
+import { type PreviewTarget, WORK_SANDBOX } from "@keepstuff/core";
 import { cn } from "cn";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { isUnauthorized } from "../api.ts";
-import { latestOf, targetOf } from "../library.ts";
-import { refresh, renewPreview, useMaintenance, usePreview } from "../queries.ts";
-import { calmly, onTrouble } from "../thumbnails.ts";
-import { Frame, Picture, Sheet, type Turn, useTurn } from "./picture.tsx";
+import { calmly, onReplaced } from "../frames.ts";
+import { refresh, renewPreview, usePreview } from "../queries.ts";
 
 const learned = new WeakSet<HTMLIFrameElement>();
 /** What replaced the draft in a frame. Only once, as the page in there can say so all the time. */
@@ -14,45 +11,6 @@ function learnOnce(frame: HTMLIFrameElement) {
   if (learned.has(frame)) return;
   learned.add(frame);
   refresh();
-}
-
-type ThumbnailProps = { item: ItemSummary; hasTray?: boolean; className?: string };
-
-/** The latest of an item as a small picture. */
-export function Thumbnail({ item, hasTray, className }: ThumbnailProps) {
-  const { box, turn, on } = useTurn();
-  return (
-    <Picture {...{ box, hasTray, className }}>
-      {on && <PreviewPicture {...{ box, turn, item }} />}
-    </Picture>
-  );
-}
-
-/** Only the few pictures with a turn need a query and a watch for maintenance. */
-function PreviewPicture({ box, turn, item }: Turn & { item: ItemSummary }) {
-  const closed = useMaintenance();
-  const target = targetOf(item, latestOf(item));
-  const preview = usePreview(item.id, target, { on: !closed });
-  const { url: fresh, isError, error } = preview;
-  // A new address is only for the next time. The picture that is there stays as it is.
-  const name = `${target.type} ${target.number}`;
-  const [held, setHeld] = useState({ name: "", url: "" });
-  useEffect(() => {
-    if (fresh) setHeld((held) => (held.name === name ? held : { name, url: fresh }));
-  }, [fresh, name]);
-  const url = held.name === name && held.url;
-  const failed = !url && (isError || closed);
-  useEffect(() => {
-    if (!failed) return;
-    // Asking again only helps after signing in. The window then has the focus again, which is enough.
-    if (isUnauthorized(error)) turn.current?.loaded();
-    else turn.current?.failed();
-  }, [failed, error, turn]);
-  return !closed && url ? (
-    <Frame key={url} {...{ box, turn, url }} onReplaced={learnOnce} />
-  ) : (
-    <Sheet />
-  );
 }
 
 /** Whoever asked for a page may go on working, so it must not take its place much later. */
@@ -147,7 +105,7 @@ export function Page({
   // It may have been replaced since its address was made, and there is a newer one to offer instead.
   const attach = useCallback((element: HTMLIFrameElement) => {
     frame.current = element;
-    const stop = onTrouble(element, (isReplaced) => isReplaced && learnOnce(element));
+    const stop = onReplaced(element, () => learnOnce(element));
     return () => {
       stop();
       frame.current = null;

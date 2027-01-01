@@ -2,6 +2,7 @@ import type { PreviewClaims, SharedAddress, Visibility } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
 import { all, batch, first } from "./database.ts";
 import { OWNER, tagsOfItem } from "./state.ts";
+import { SHOWS_VERSION, thumbnailName } from "./thumbnails.ts";
 import { isRunning } from "./trials.ts";
 
 /**
@@ -154,14 +155,19 @@ export const findSharedManifest = Effect.fn("findSharedManifest")(function* (
 });
 
 export const listPublicItems = Effect.fn("listPublicItems")(function* (limit = 1000) {
-  const rows = yield* all<SharedItem & { tags: string }>(
-    `SELECT ${ITEM_COLUMNS}, ${tagsOfItem("v.tags")} AS tags
+  const rows = yield* all<SharedItem & { tags: string; thumbnail: string | null }>(
+    `SELECT ${ITEM_COLUMNS}, ${tagsOfItem("v.tags")} AS tags, t.r2_key AS thumbnail
      FROM items i JOIN versions v ON v.item_id = i.id AND v.version = i.latest_version
+     LEFT JOIN thumbnails t ON t.item_id = i.id AND ${SHOWS_VERSION}
      WHERE i.workspace_id = ${OWNER} AND i.visibility = 'public' AND i.deleted_at IS NULL
      ORDER BY v.published_at DESC LIMIT ?1`,
     limit,
   );
-  return rows.map((row) => ({ ...row, tags: JSON.parse(row.tags) as string[] }));
+  return rows.map((row) => ({
+    ...row,
+    tags: JSON.parse(row.tags) as string[],
+    thumbnail: row.thumbnail && thumbnailName(row.thumbnail),
+  }));
 });
 
 export type PublicItem = Effect.Success<ReturnType<typeof listPublicItems>>[number];

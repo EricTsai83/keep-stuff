@@ -141,10 +141,9 @@ test("only public items appear in the public list, and search finds them", async
   await expect(cards).toHaveCount(1);
   await expect(search).toBeFocused();
   await expect(page.getByRole("status")).toHaveText("1 page");
-  // The page itself is the picture, and does not get in the way of the link.
-  const picture = cards.locator("iframe");
-  await expect(picture.contentFrame().getByRole("heading")).toHaveText(`公開 ${word}`);
-  await expect(picture).toHaveAttribute("src", /\/still\/a\//);
+  // There is an icon in place of a picture, and it does not get in the way of the link.
+  await expect(cards.locator("svg")).toBeVisible();
+  await expect(cards.locator("iframe")).toHaveCount(0);
   await cards.click({ position: { x: 40, y: 40 } });
   await expect(page).toHaveURL(`${SITE_ORIGIN}/a/${id}`);
 

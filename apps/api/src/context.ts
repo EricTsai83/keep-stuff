@@ -4,10 +4,17 @@ import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 
 /** Not in wrangler.jsonc on purpose: only a local .dev.vars file may set it. */
-type LocalOnly = { DEV_USER_EMAIL?: string };
+type LocalOnly = {
+  DEV_USER_EMAIL?: string;
+  /** The browser tests need no pictures, and each one starts a browser of its own. */
+  DEV_NO_THUMBNAILS?: string;
+};
 /** Without it, nobody but the owner can come in. See trials.ts. */
 type ForGuests = "TRIAL_RATE";
-export type Bindings = Omit<Env, ForGuests> & Partial<Pick<Env, ForGuests>> & LocalOnly;
+/** Without these, the lists have no pictures. See thumbnails.ts. */
+type ForPictures = "THUMBNAILS" | "BROWSER";
+type Optional = ForGuests | ForPictures;
+export type Bindings = Omit<Env, Optional> & Partial<Pick<Env, Optional>> & LocalOnly;
 
 export const isOwner = (email: string, env: Bindings) =>
   email.toLowerCase() === env.OWNER_EMAIL.toLowerCase();

@@ -9,12 +9,14 @@ import {
 } from "@keepstuff/core";
 import {
   findPreviewFile,
+  findPublicThumbnail,
   findSharedFile,
   findSharedItem,
   findSharedManifest,
   isDraftReplaced,
   listPublicItems,
   listSharedVersions,
+  openThumbnail,
   type PublicFile,
   type Store,
   storeLayer,
@@ -22,7 +24,7 @@ import {
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import { type ServeOptions, serveFile } from "./files.ts";
+import { matchesEtag, type ServeOptions, serveFile } from "./files.ts";
 import {
   indexDocument,
   jsonResponse,
@@ -142,6 +144,8 @@ const handleContent = Effect.fnUntraced(function* (
         noindex: file.visibility !== "public" || !!calm,
       });
     }
+    case "thumbnail":
+      return yield* serveThumbnail(request, route.itemId, route.name);
     case "preview": {
       const time = yield* Clock.currentTimeMillis;
       const { token, path } = route;
@@ -162,6 +166,33 @@ const handleContent = Effect.fnUntraced(function* (
       return yield* claims.guest ? forGuest(claims.guest, env, show) : show;
     }
   }
+});
+
+/**
+ * A picture never changes, but whether everyone may see it does. So a browser keeps it, and asks each
+ * time.
+ */
+const serveThumbnail = Effect.fnUntraced(function* (
+  request: Request,
+  itemId: string,
+  name: string,
+) {
+  const key = yield* findPublicThumbnail(itemId, name);
+  if (!key) return null;
+  const etag = `"${name}"`;
+  const headers = new Headers({
+    "Content-Type": "image/webp",
+    "Cache-Control": "no-cache",
+    "X-Content-Type-Options": "nosniff",
+    ETag: etag,
+  });
+  if (matchesEtag(request.headers.get("If-None-Match"), etag)) {
+    return new Response(null, { status: 304, headers });
+  }
+  const picture = yield* openThumbnail(key);
+  if (!picture) return null;
+  headers.set("Content-Length", String(picture.size));
+  return new Response(picture.body, { headers });
 });
 
 /** The address of a preview works for everybody who has it, so how often is limited. */
@@ -205,7 +236,7 @@ const replaced = () =>
 const unavailable = () => later("This can’t be opened right now", "Please try again in a moment.");
 
 function later(title: string, text: string): Response {
-  const response = messagePage(503, { icon: "wrench", title, text, script: "later.js" });
+  const response = messagePage(503, { icon: "wrench", title, text });
   response.headers.set("Retry-After", "30");
   return response;
 }

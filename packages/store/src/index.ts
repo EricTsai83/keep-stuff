@@ -16,5 +16,6 @@ export * from "./store.ts";
 export * from "./system.ts";
 export * from "./tags.ts";
 export type { Guest } from "./terms.ts";
+export * from "./thumbnails.ts";
 export * from "./transient.ts";
 export * from "./trials.ts";

@@ -520,11 +520,9 @@ test("Reload keeps the page until there is an address for it", async ({ page, cl
   await expect(whole(page).contentFrame().getByRole("heading")).toHaveText("草稿 1");
 });
 
-/** Where the page of an item is, or its picture. The address begins with the ID. */
-const framed = (id: string, isPicture: boolean) => (url: URL) =>
-  url.origin === CONTENT_ORIGIN &&
-  url.pathname.startsWith("/still/") === isPicture &&
-  url.pathname.includes(`/p/${btoa(`["${id}`).slice(0, 20)}`);
+/** Where the page of an item is. The address begins with the ID. */
+const framed = (id: string) => (url: URL) =>
+  url.origin === CONTENT_ORIGIN && url.pathname.includes(`/p/${btoa(`["${id}`).slice(0, 20)}`);
 
 for (const place of ["", "/read"])
   test(`a draft that is replaced before it loads says so and offers the new one, ${place || "the panel"}`, async ({
@@ -548,7 +546,7 @@ for (const place of ["", "/read"])
 
     // Between the answer with its address and the page itself.
     let isSaved = false;
-    await page.route(framed(id, false), async (route) => {
+    await page.route(framed(id), async (route) => {
       if (!isSaved) await save(1);
       isSaved = true;
       await route.continue();
@@ -574,38 +572,6 @@ for (const place of ["", "/read"])
     await expect(frame.getByRole("heading")).toHaveText("草稿 1");
     await expect(update(page)).toHaveCount(0);
   });
-
-test("the picture of a draft that was replaced shows the new one", async ({
-  page,
-  cli,
-  word,
-  writePage,
-}) => {
-  const saved = await cli.run("save", await writePage(`${word} 舊的`));
-  expect(saved).toMatchObject({ ok: true });
-  let isSaved = false;
-  await page.route(framed(saved.id, true), async (route) => {
-    if (!isSaved) {
-      const names = ["--id", saved.id, "--expected-revision", "1"];
-      expect(await cli.run("save", await writePage(`${word} 新的`), ...names)).toMatchObject({
-        ok: true,
-      });
-      isSaved = true;
-    }
-    await route.continue();
-  });
-  await page.clock.install();
-  const listed = page
-    .waitForRequest("**/_keepstuff/replaced.js")
-    .then(() => page.waitForResponse("**/admin/api/items?*"));
-  await page.goto("/dashboard");
-  await find(page, word);
-  // The page in the picture says so, and the list is asked for again.
-  await listed;
-  await page.clock.fastForward("00:16");
-  const picture = rows(page).locator("iframe").contentFrame();
-  await expect(picture.getByRole("heading", { includeHidden: true })).toHaveText(`${word} 新的`);
-});
 
 test("Reload is not about a page that was opened since", async ({ page, cli, writePage }) => {
   const { id } = await cli.create(await writePage("一", '<input aria-label="Notes">'));
@@ -789,18 +755,14 @@ for (const place of ["", "/read"])
     await expect(whole(page).contentFrame().getByRole("heading")).toHaveText("斷線");
   });
 
-test("what somebody types in the preview stays theirs", async ({ page, cli, word, writePage }) => {
+test("what somebody types in the preview stays theirs", async ({ page, cli, writePage }) => {
   const notes = '<textarea aria-label="Notes"></textarea>';
-  const greedy =
-    '<input autofocus><dialog><button>x</button></dialog><script>setInterval(() => document.querySelector("input").focus(), 400);setTimeout(() => document.querySelector("dialog").showModal(), 1500)</script>';
   const { id } = await cli.create(await writePage("筆記一", notes));
-  await cli.create(await writePage(`搶焦點 ${word}`, greedy));
   await page.clock.install();
   await page.goto(`/artifact/${id}`);
   await expect(page.locator(`[data-item="${id}"]`)).toBeInViewport();
   const field = panel(page).frameLocator("iframe").getByLabel("Notes");
-  const picture = rows(page).filter({ hasText: word }).locator("iframe");
-  await expect(picture.contentFrame().getByRole("heading")).toBeAttached();
+  await expect(preview(page)).toBeVisible();
   await tabPastSharing(page);
   const text = "a sentence that takes a while to write";
   await page.keyboard.type(text, { delay: 60 });
@@ -2440,75 +2402,103 @@ test("a page that takes the focus later does not interrupt typing", async ({
   await expect(search).toBeFocused();
 });
 
-test("a thumbnail is the page itself, and never takes the focus", async ({
+/** Any picture will do. */
+const PICTURE = '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="576"/>';
+/** Says that these items have a picture. The tests take none. See server.ts. */
+async function withPictures(page: Page, ids: readonly string[]) {
+  const answers = { isBroken: false, asked: 0 };
+  await page.route("**/admin/api/items?*", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    for (const item of body.items ?? []) {
+      if (ids.includes(item.id))
+        item.thumbnailUrl = `${SITE_ORIGIN}/admin/api/items/${item.id}/thumbnails/one.webp`;
+    }
+    await route.fulfill({ response, json: body });
+  });
+  await page.route("**/thumbnails/one.webp", (route) => {
+    answers.asked++;
+    if (answers.isBroken) return route.abort();
+    return route.fulfill({
+      contentType: "image/svg+xml",
+      headers: { "Cache-Control": "private, max-age=31536000, immutable" },
+      body: PICTURE,
+    });
+  });
+  return answers;
+}
+
+test("the list shows pictures, or an icon while there is none", async ({
   page,
   cli,
   word,
   writePage,
 }) => {
-  const greedy =
-    '<input autofocus><script>for (const ms of [0, 300]) setTimeout(() => document.querySelector("input").focus(), ms)</script>';
-  for (const name of ["甲", "乙"]) await cli.create(await writePage(`${name} ${word}`, greedy));
+  const { id } = await cli.create(await writePage(`甲 ${word}`));
+  await cli.create(await writePage(`乙 ${word}`));
+  const answers = await withPictures(page, [id]);
   await page.goto("/dashboard");
-  const search = page.getByRole("searchbox", { name: "Search your library" });
-  // The second time it has the focus already, and only the caret moves.
-  await search.click();
-  await search.click();
-  await expect(preview(page)).toBeVisible();
-  await page.waitForTimeout(500);
-  await expect(search).toBeFocused();
-  await page.keyboard.type(word, { delay: 50 });
-  await expect(rows(page)).toHaveCount(2);
+  await find(page, word, 2);
+  const [pictured, plain] = ["甲", "乙"].map((name) => rows(page).filter({ hasText: name }));
+  if (!pictured || !plain) throw new Error("Neither can be missing");
+  const picture = pictured.locator("img");
+  const isLoaded = () =>
+    picture.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth === 900);
+  await expect.poll(isLoaded).toBe(true);
+  // It is decoration next to the title, and no page runs in the list.
+  await expect(pictured.getByRole("img")).toHaveCount(0);
+  await expect(rows(page).locator("iframe")).toHaveCount(0);
+  await expect(plain.locator("img")).toHaveCount(0);
+  await expect(plain.locator("svg").first()).toBeVisible();
 
+  const covers = () =>
+    picture.evaluate((image) => {
+      const sheet = image.parentElement as HTMLElement;
+      const [inner, box] = [image.getBoundingClientRect(), sheet.getBoundingClientRect()];
+      // It has a border on both sides, and may go on below.
+      return [box.width - inner.width, box.height - inner.height].every((rest) => rest <= 2.5);
+    });
+  expect(await covers()).toBe(true);
   await page.getByRole("button", { name: "Thumbnails" }).click();
-  const picture = (index: number) =>
-    rows(page).nth(index).locator("iframe").contentFrame().getByRole("heading");
-  await expect(picture(0)).toContainText("乙");
-  await expect(picture(1)).toContainText("甲");
-  await expect(preview(page)).toContainText("乙");
+  await expect.poll(async () => (await picture.boundingBox())?.width).toBeGreaterThan(100);
+  expect(await covers()).toBe(true);
+  await expect.poll(isLoaded).toBe(true);
+  expect(answers.asked).toBe(1);
 
-  await rows(page)
-    .nth(1)
-    .click({ position: { x: 60, y: 60 } });
-  await expect(preview(page)).toContainText("甲");
-  await page.waitForTimeout(500);
-  await expect(rows(page).nth(1)).toBeFocused();
   await page.reload();
   await find(page, word, 2);
-  await expect(rows(page).first().locator("iframe")).toBeAttached();
   await expect(page.getByRole("button", { name: "Thumbnails" })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
 });
 
-test("a thumbnail fills its sheet in both views, and does not load again in between", async ({
+test("pictures stay while somebody scrolls through a long list on a phone", async ({
   page,
   cli,
   word,
   writePage,
 }) => {
-  const once =
-    "<output></output><script>document.querySelector('output').append(Math.random())</script>";
-  await cli.create(await writePage(word, once));
+  const ids: string[] = [];
+  for (let i = 0; i < 14; i++) ids.push((await cli.create(await writePage(`${i} ${word}`))).id);
+  const answers = await withPictures(page, ids);
+  await page.setViewportSize({ width: 375, height: 600 });
   await page.goto("/dashboard");
-  await find(page, word, 1);
-  const frame = rows(page).locator("iframe");
-  const loaded = frame.contentFrame().locator("output");
-  await expect(loaded).toHaveText(/\d/);
-  const first = await loaded.innerText();
-  const uncovered = () =>
-    frame.evaluate((frame) => {
-      const sheet = frame.parentElement as HTMLElement;
-      const [page, box] = [frame.getBoundingClientRect(), sheet.getBoundingClientRect()];
-      // It has a border on both sides, and may go on below.
-      return [box.width - page.width, box.height - page.height].some((rest) => rest > 2.5);
-    });
-  await expect.poll(uncovered).toBe(false);
+  await find(page, word, ids.length);
   await page.getByRole("button", { name: "Thumbnails" }).click();
-  await expect.poll(async () => (await frame.boundingBox())?.width).toBeGreaterThan(100);
-  await expect.poll(uncovered).toBe(false);
-  await expect(loaded).toHaveText(first);
+  const isLoaded = (index: number) =>
+    rows(page)
+      .nth(index)
+      .locator("img")
+      .evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0);
+  for (let i = 0; i < ids.length; i++) {
+    await rows(page).nth(i).scrollIntoViewIfNeeded();
+    await expect.poll(() => isLoaded(i)).toBe(true);
+  }
+  const { asked } = answers;
+  await rows(page).first().scrollIntoViewIfNeeded();
+  for (let i = 0; i < ids.length; i++) expect(await isLoaded(i), `${i}`).toBe(true);
+  expect(answers.asked).toBe(asked);
 });
 
 test("on a phone the chosen tag stays in sight, and its list starts at the top", async ({
@@ -2638,7 +2628,7 @@ test("a server that does not answer is never taken for an empty library", async 
   await expect(page.getByText("KeepStuff can’t be reached")).toHaveCount(0);
 });
 
-test("an expired sign-in is called that, and thumbnails come back after an outage", async ({
+test("an expired sign-in is called that, and pictures come back after an outage", async ({
   page,
   cli,
   word,
@@ -2648,40 +2638,21 @@ test("an expired sign-in is called that, and thumbnails come back after an outag
   for (const title of [`前一件 ${word}`, `後一件 ${word}`])
     ids.push((await cli.create(await writePage(title))).id);
   const [first = "", second = ""] = ids;
-  const picture = page.locator(`[data-item="${first}"] iframe`);
+  const picture = page.locator(`[data-item="${first}"] img`);
   const previews = /\/previews$/;
-  await page.clock.install();
+  const answers = await withPictures(page, [first]);
+  answers.isBroken = true;
   await page.route(previews, (route) => route.abort());
   await page.goto(`/artifact/${second}`);
   // Only what can be seen is loaded, and the items of other tests may stand above these.
   await find(page, word, 2);
   await expect(panel(page).getByText("The preview couldn’t be loaded")).toBeVisible();
+  await expect.poll(() => answers.asked).toBeGreaterThan(0);
   await expect(picture).toHaveCount(0);
   await page.unroute(previews);
-  await expect(async () => {
-    await page.clock.fastForward("00:16");
-    await expect(picture).toBeAttached({ timeout: 500 });
-  }).toPass({ timeout: 10_000 });
-
-  // The address can also work while the page itself does not.
-  let isBroken = true;
-  await page.route(/\/p\//, (route) => {
-    if (!isBroken) return route.continue();
-    return route.fulfill({
-      status: 503,
-      contentType: "text/html",
-      body: `<script src="${CONTENT_ORIGIN}/_keepstuff/later.js"></script>`,
-    });
-  });
-  await page.reload();
-  await find(page, word, 2);
-  await page.waitForTimeout(1000);
-  await expect(picture).toHaveCount(0);
-  isBroken = false;
-  await expect(async () => {
-    await page.clock.fastForward("00:16");
-    await expect(picture).toBeAttached({ timeout: 500 });
-  }).toPass({ timeout: 10_000 });
+  answers.isBroken = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(picture).toBeVisible();
 
   await page.route(/\/admin\/api\//, (route) => route.fulfill({ status: 401, body: "Sign in" }));
   await page.locator(`[data-item="${first}"]`).click();
@@ -3028,24 +2999,14 @@ test.describe("on a phone", () => {
   }) => {
     const restless =
       '<a href="#link">x</a><output>0</output><script>let count = 0; setInterval(() => { document.querySelector("output").textContent = ++count; if (count % 2) document.querySelector("a").click(); else history.pushState(null, "", "#" + count) }, 300)</script>';
-    const { id: other } = await cli.create(await writePage("自己會動", restless));
-    const { id } = await cli.create(await writePage("看這一頁"));
+    const { id } = await cli.create(await writePage("自己會動", restless));
     await page.goto("/dashboard");
-    const picture = page.locator(`[data-item="${other}"] iframe`).contentFrame().locator("output");
-    const moves = async (output = picture) => Number(await output.innerText());
-    await expect(picture).not.toHaveText("0"); // It loads only while it can be seen.
+    // As long as nobody has pressed anything in there.
     await page.locator(`[data-item="${id}"]`).click();
     await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}`);
-    const before = await moves();
-    await expect.poll(() => moves()).toBeGreaterThan(before + 2);
-    await page.evaluate(() => history.back());
-    await expect(page).toHaveURL(`${SITE_ORIGIN}/dashboard`);
-
-    // Nor does it in the preview, as long as nobody has pressed anything in there.
-    await page.locator(`[data-item="${other}"]`).click();
-    await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${other}`);
-    const work = panel(page).frameLocator("iframe").locator("output");
-    await expect.poll(() => moves(work)).toBeGreaterThan(3);
+    const count = panel(page).frameLocator("iframe").locator("output");
+    const moves = async () => Number(await count.innerText());
+    await expect.poll(() => moves()).toBeGreaterThan(3);
     await page.evaluate(() => history.back());
     await expect(page).toHaveURL(`${SITE_ORIGIN}/dashboard`);
   });

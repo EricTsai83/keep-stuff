@@ -40,6 +40,12 @@ export function httpsLocation(requestUrl: string, origin: string): string | null
 
 export const previewPath = (token: string) => `/p/${token}/`;
 
+/** The picture of an item in the public list, on the content host. */
+export const thumbnailPath = (id: string, name: string) => `/t/${id}/${name}`;
+/** The same for whoever the item belongs to, on the site. */
+export const ownThumbnailPath = (id: string, name: string) =>
+  `/admin/api/items/${id}/thumbnails/${name}`;
+
 /** The list of versions behind a share link. */
 export function versionsUrl(shareUrl: string): string {
   const url = new URL(shareUrl);

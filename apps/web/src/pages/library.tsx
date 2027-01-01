@@ -19,7 +19,7 @@ import { stepBackToList } from "../back.ts";
 import { Failure } from "../components/failure.tsx";
 import { Hint } from "../components/hint.tsx";
 import { Message } from "../components/message.tsx";
-import { Thumbnail } from "../components/page-frame.tsx";
+import { Picture } from "../components/picture.tsx";
 import { focusInPlace, land, scrollerOf, usePlace } from "../components/place.ts";
 import { ListPlaceholder, PanelPlaceholder } from "../components/placeholder.tsx";
 import { Reason, State } from "../components/reason.tsx";
@@ -762,13 +762,16 @@ const Row = memo(function Row({ item, view, text, tag, date }: RowProps) {
   return (
     <>
       {view === "grid" ? (
-        <Thumbnail
-          item={item}
+        <Picture
+          url={item.thumbnailUrl}
           hasTray
           className="aspect-[8/5] w-full rounded-md flat:aspect-[3/1] transition-colors group-hover:group-not-aria-[current]:bg-accent two:group-aria-[current]:outline-2 two:group-aria-[current]:outline-foreground"
         />
       ) : (
-        <Thumbnail item={item} className="h-10 w-16 shrink-0 rounded-sm max-[14rem]:hidden" />
+        <Picture
+          url={item.thumbnailUrl}
+          className="h-10 w-16 shrink-0 rounded-sm max-[14rem]:hidden"
+        />
       )}
       <span
         className={cn(
