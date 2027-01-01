@@ -104,14 +104,14 @@ export const useHasSignedOut = () => useSyncExternalStore(subscribe, () => isOut
 /** Signs out, and tells every window of this browser. Throws if that did not work. */
 export async function signOutEverywhere() {
   write(PRESSED, String(Date.now()));
+  // This window finds out like the others if no answer comes, or if it works after all.
+  lookLater();
   try {
     await signOut();
   } catch (error) {
-    // It may have worked, and only the answer was lost. Or it still will, so this asks again.
-    if ((await isSignedIn()) !== false) {
-      lookLater();
-      throw error;
-    }
+    // Only the answer may have been lost.
+    if ((await isSignedIn()) !== false) throw error;
   }
-  settle();
+  // If it knows already, somebody may have signed in since.
+  if (!isOut) settle();
 }

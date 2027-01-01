@@ -213,3 +213,14 @@ test("a sign-out counts although it only worked after its answer was lost", asyn
   await expect(farewell(page)).toBeVisible({ timeout: 15_000 });
   await expect(farewell(other)).toBeVisible();
 });
+
+test("the only window does not wait for an answer that never comes", async ({ page }) => {
+  await withGoogle(page);
+  await page.goto(settings);
+  await page.route(/\/api\/auth\/sign-out$/, async () => {
+    await page.route(/\/admin\/api\//, (route) => route.fulfill({ status: 401, body: "{}" }));
+  });
+  await signOut(page);
+  await expect(farewell(page)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("heading", { name: "Access tokens" })).toHaveCount(0);
+});
