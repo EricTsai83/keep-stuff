@@ -30,7 +30,7 @@ pnpm install
 pnpm dev
 ```
 
-Your dashboard is at <http://localhost:8788/dashboard>. Create a token under Settings, then publish an HTML file of your own from a second terminal:
+Your library is at <http://localhost:8788/library>. Create a token under Settings, then publish an HTML file of your own from a second terminal:
 
 ```sh
 pnpm --filter keepstuff build

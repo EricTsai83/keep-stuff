@@ -1,6 +1,6 @@
 import { History, Lock, type LucideIcon, MessagesSquare } from "lucide-react";
 import type { ReactNode } from "react";
-import { DASHBOARD, HOME, PRIVACY } from "../addresses.ts";
+import { HOME, LIBRARY, PRIVACY } from "../addresses.ts";
 import { Logo, ThemeButton } from "../components/brand.tsx";
 import { ButtonAnchor } from "../components/button-link.tsx";
 import { CopyButton } from "../components/copy-button.tsx";
@@ -15,12 +15,12 @@ pnpm dev`;
 
 /** Room at the sides, the same for everything below the menu bar. */
 const SIDES = "px-5 two:px-8 xl:px-[4.6vw]";
-/** Like the list and the selected item in the dashboard. */
+/** Like the list and the selected item in the library. */
 const SPLIT = "lg:grid lg:grid-cols-[minmax(0,45fr)_minmax(0,55fr)]";
 const LARGE = "h-10 px-4 text-[0.9375rem]";
 const QUIET = "text-muted-foreground hover:bg-hover max-two:hidden";
 
-/** Looks like the dashboard, which it leads to: the same bar, lines, buttons and themes. */
+/** Looks like the library, which it leads to: the same bar, lines, buttons and themes. */
 export function Home({ canTry }: { canTry: boolean }) {
   return (
     <>
@@ -37,7 +37,7 @@ export function Home({ canTry }: { canTry: boolean }) {
           </ButtonAnchor>
         </nav>
         <ThemeButton />
-        <ButtonAnchor variant="outline" href={DASHBOARD}>
+        <ButtonAnchor variant="outline" href={LIBRARY}>
           Sign in
         </ButtonAnchor>
       </header>

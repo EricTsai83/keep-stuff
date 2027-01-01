@@ -209,14 +209,14 @@ test("README pictures", async ({ browser, cli, folder }) => {
         body: pictures.get(route.request().url().split("/").at(-3) ?? "") ?? "",
       }),
     );
-    await page.goto(`/artifact/${newest}`);
+    await page.goto(`/library/${newest}`);
     await page.getByRole("button", { name: "Thumbnails" }).click();
     // What is new in this installation is nothing for the README.
     await page.getByRole("button", { name: /^Inbox/ }).click();
     await page.getByRole("dialog").waitFor();
     await page.waitForTimeout(500);
     await page.mouse.move(1270, 790);
-    await page.goto(`/artifact/${newest}`);
+    await page.goto(`/library/${newest}`);
     await page.mouse.move(1270, 790);
     await page.waitForTimeout(2500);
     await page.screenshot({ path: `${IMAGES}/library-${colorScheme}.png` });

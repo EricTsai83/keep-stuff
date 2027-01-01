@@ -98,12 +98,12 @@ test("the management UI cannot be embedded", async ({ page, embed }) => {
   page.on("request", (request) => {
     if (request.url().startsWith(`${SITE_ORIGIN}/admin/api/`)) started++;
   });
-  await page.goto("/dashboard");
+  await page.goto("/library");
   await expect.poll(() => started).toBeGreaterThan(0);
   await page.goto("about:blank");
 
   started = 0;
-  await embed(`${SITE_ORIGIN}/dashboard`);
+  await embed(`${SITE_ORIGIN}/library`);
   await expect(page.getByRole("heading", { name: "部落格" })).toBeVisible();
   await page.waitForTimeout(1000);
   expect(started).toBe(0);
@@ -162,7 +162,7 @@ test("only public items appear in the public list, and search finds them", async
   await expect(cards.filter({ hasText: word })).toHaveCount(1);
 });
 
-test("the home page follows the theme, and leads the owner to the dashboard", async ({
+test("the home page follows the theme, and leads the owner to the library", async ({
   page,
   cli,
   word,
@@ -209,7 +209,7 @@ test("the home page follows the theme, and leads the owner to the dashboard", as
   expect(refused).toEqual([]);
 
   await page.getByRole("link", { name: "Sign in" }).click();
-  await expect(page).toHaveURL("/dashboard");
+  await expect(page).toHaveURL("/library");
   await expect(page.getByRole("link", { name: "Library" })).toBeVisible();
   // This browser is known to be the owner's as soon as the API has said who is signed in.
   const mark = () => page.evaluate(() => localStorage.getItem("keepstuff-owner"));
@@ -217,12 +217,12 @@ test("the home page follows the theme, and leads the owner to the dashboard", as
   await page.goto("/explore/");
   await expect(page.getByRole("link", { name: "About" })).toHaveCount(0);
   await page.getByRole("link", { name: "Library" }).click();
-  await expect(page).toHaveURL("/dashboard");
+  await expect(page).toHaveURL("/library");
 
   // The local sign-in needs no cookie. With one, as after a real sign-in, the home page is skipped.
   await page.context().addCookies([{ name: "session", value: "any", url: SITE_ORIGIN }]);
   await page.goto("/");
-  await expect(page).toHaveURL("/dashboard");
+  await expect(page).toHaveURL("/library");
   await expect(page.getByRole("link", { name: "Library" })).toBeVisible();
 });
 

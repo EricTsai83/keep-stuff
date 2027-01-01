@@ -25,7 +25,7 @@ export const sharePath = ({ id, shareKey, visibility }: SharedAddress) =>
  */
 export const versionPath = (name: string, version: number) => `/a/${name}/v/${version}/`;
 /** The owner's page for an item. It needs a sign-in, so it lives apart from the share links. */
-export const managePath = (id: string) => `/artifact/${id}`;
+export const managePath = (id: string) => `/library/${id}`;
 /**
  * Where to send a request that arrived over plain HTTP at an address that uses HTTPS, or null. A
  * custom domain answers both, and only the HTTPS one counts as the site or the content host.

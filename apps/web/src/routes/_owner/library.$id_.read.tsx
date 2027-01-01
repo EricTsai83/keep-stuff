@@ -3,7 +3,7 @@ import { itemIn, shownIn } from "../../library.ts";
 import { Reader } from "../../pages/reader.tsx";
 import { select } from "../../selection.ts";
 
-export const Route = createFileRoute("/_owner/artifact/$id_/read")({
+export const Route = createFileRoute("/_owner/library/$id_/read")({
   validateSearch: shownIn,
   params: { parse: itemIn },
   onEnter: ({ params }) => select(params.id),
