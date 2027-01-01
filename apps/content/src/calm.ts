@@ -7,6 +7,14 @@
 export type Calm = "calm" | "still";
 
 /**
+ * Only for the page in the frame itself, not for those in it. The styles are not in the page's markup,
+ * where it could come across them. Where colours are replaced, the website has scroll bars too.
+ */
+const BARE = `if(parent!==window&&parent===top){const bare=new CSSStyleSheet();
+bare.replaceSync("@media not (forced-colors:active){:root{scrollbar-width:none}}");
+document.adoptedStyleSheets=[...document.adoptedStyleSheets,bare]}`;
+
+/**
  * Browsers let a page in a frame take the focus from whoever is typing next to it. From outside that
  * can neither be prevented nor given back in every browser. So such a page gets this script, with
  * which it can move the focus as long as it has it or somebody presses something in it, and not take
@@ -17,6 +25,9 @@ export type Calm = "calm" | "still";
  *
  * It also tells the page around it about a press, which may leave the focus out there. Then nothing
  * else would show that somebody is working in it.
+ *
+ * It has no scroll bar there either, which would be one of many. What scrolls inside the page keeps
+ * its own.
  *
  * All frames share one history with the page around them. Where a page goes by itself must not become
  * a step in there, or "back" would only undo that. So as long as nobody uses it, it replaces the step
@@ -30,6 +41,7 @@ const script = (mode: Calm) =>
   `<script>{
 const still=()=>{const root=document.documentElement;if(root)root.inert=true};
 ${mode === "still" ? "still();new MutationObserver(still).observe(document,{childList:true});" : ""}
+${mode === "calm" ? BARE : ""}
 let pressed=-1e3;
 for(const type of["pointerdown","mousedown","pointerup","mouseup","touchend","click"])
 addEventListener(type,event=>{if(!event.isTrusted)return;pressed=performance.now();
@@ -68,7 +80,7 @@ event.preventDefault();location.replace(link.href)});
 document.currentScript.remove()}</script>`.replaceAll("\n", "");
 
 /** Another one when the script or its place changes. */
-export const CALM_TAG = "calm-8";
+export const CALM_TAG = "calm-9";
 
 const BETWEEN = String.raw`(?:[\t\n\f\r ]|<\?[^>]*>|<!--(?:-?>|[\s\S]*?--!?>))*`;
 const tag = (name: string) => String.raw`(?:<${name}(?:[\s/](?:"[^"]*"|'[^']*'|[^"'>])*)?>)?`;

@@ -3206,3 +3206,43 @@ test.describe("on a phone", () => {
     await expect(page).toHaveURL(`${SITE_ORIGIN}/dashboard`);
   });
 });
+
+test("what scrolls has no scroll bar, and the list fades where it goes on", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const long = '<p style="height: 3000px">x</p>';
+  for (let i = 0; i < 9; i++)
+    await cli.create(await writePage(`${word} ${i === 0 ? "first" : "other"}`, long));
+  await page.setViewportSize({ width: 1000, height: 560 });
+  await page.goto("/dashboard");
+  await find(page, word, 9);
+  const fadesOf = (box: Locator) =>
+    box.evaluate((element) => {
+      const style = getComputedStyle(element);
+      const [above, below] = ["--fade-top", "--fade-bottom"].map((name) =>
+        Number.parseFloat(style.getPropertyValue(name)),
+      );
+      return [!!above, !!below];
+    });
+  const list = page.getByRole("region", { name: "Pages" }).locator("[data-scroll]");
+  await expect(list).toHaveCSS("scrollbar-width", "none");
+  await expect.poll(() => fadesOf(list)).toEqual([false, true]);
+  await list.evaluate((box) => box.scrollTo(0, 60));
+  await expect.poll(() => fadesOf(list)).toEqual([true, true]);
+  await list.evaluate((box) => box.scrollTo(0, box.scrollHeight));
+  await expect.poll(() => fadesOf(list)).toEqual([true, false]);
+
+  // Next to the list nothing may lie on the page in the preview.
+  const pane = panel(page).locator("[data-scroll]");
+  const frame = panel(page).locator("iframe");
+  const root = panel(page).frameLocator("iframe").locator(":root");
+  for (const box of [pane, root]) await expect(box).toHaveCSS("scrollbar-width", "none");
+  for (const box of [pane, frame]) await expect(box).toHaveCSS("mask-image", "none");
+
+  // Nothing fades where everything can be seen.
+  await find(page, `${word} first`);
+  await expect.poll(() => fadesOf(list)).toEqual([false, false]);
+});
