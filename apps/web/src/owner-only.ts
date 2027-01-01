@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { ACCOUNT_PICTURES, type ErrorBody, managePolicy } from "@keepstuff/core";
 import { createMiddleware } from "@tanstack/react-start";
-import { DASHBOARD } from "./addresses.ts";
+import { LIBRARY } from "./addresses.ts";
 import { ask } from "./services.ts";
 
 /** What may say who somebody is. */
@@ -35,7 +35,7 @@ export const ownerOnly = createMiddleware().server(async ({ request, next, conte
 });
 
 /**
- * For the home page. Whoever is signed in, also with a trial, goes straight on to the dashboard. If
+ * For the home page. Whoever is signed in, also with a trial, goes straight on to the library. If
  * nobody can say who it is, the home page still works, and this returns null.
  */
 export async function pastHome(request: Request): Promise<Response | null> {
@@ -43,7 +43,7 @@ export async function pastHome(request: Request): Promise<Response | null> {
   if (!CREDENTIALS.some((name) => request.headers.has(name))) return null;
   const answer = await askWho(request);
   await answer.body?.cancel();
-  return answer.ok ? leadTo(DASHBOARD) : null;
+  return answer.ok ? leadTo(LIBRARY) : null;
 }
 
 /** For the page where the owner signs in. Another site must not show it as its own. */

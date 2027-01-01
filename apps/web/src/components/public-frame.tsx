@@ -1,7 +1,7 @@
 import { cn } from "cn";
 import type { ReactNode } from "react";
 import { useSyncExternalStore } from "react";
-import { DASHBOARD, HOME } from "../addresses.ts";
+import { HOME, LIBRARY } from "../addresses.ts";
 import { Logo, ThemeButton } from "./brand.tsx";
 import { ButtonAnchor } from "./button-link.tsx";
 
@@ -60,7 +60,7 @@ export function PublicFrame({ children, links, className }: FrameProps) {
         <a href={HOME} className="mr-auto">
           <Logo />
         </a>
-        <OwnerLink to={DASHBOARD} otherwise={links}>
+        <OwnerLink to={LIBRARY} otherwise={links}>
           Library
         </OwnerLink>
         <ThemeButton />

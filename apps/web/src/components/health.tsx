@@ -173,7 +173,7 @@ function SettingsLink() {
 export function ItemLink({ id }: { id: string }) {
   const title = useItems().data?.find((item) => item.id === id)?.title;
   return (
-    <Link to="/artifact/$id" params={{ id }} className={LINK}>
+    <Link to="/library/$id" params={{ id }} className={LINK}>
       {title ?? id}
     </Link>
   );

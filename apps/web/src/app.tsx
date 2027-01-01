@@ -71,7 +71,7 @@ function SignedIn() {
     },
   });
   const isLibrary = !!useMatch({ from: "/_owner/_library", shouldThrow: false });
-  const detail = !!useMatch({ from: "/_owner/_library/artifact/$id", shouldThrow: false });
+  const detail = !!useMatch({ from: "/_owner/_library/library/$id", shouldThrow: false });
   const before = useRef(shown);
   useEffect(() => {
     if (before.current === shown) return;

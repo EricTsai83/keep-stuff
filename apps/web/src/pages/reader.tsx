@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { FileX, Wrench } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { DASHBOARD } from "../addresses.ts";
+import { LIBRARY } from "../addresses.ts";
 import { isGone } from "../api.ts";
 import { Logo, ThemeButton } from "../components/brand.tsx";
 import { ButtonAnchor, ButtonLink, PageLink } from "../components/button-link.tsx";
@@ -97,7 +97,7 @@ function Alone({ children }: { children: ReactNode }) {
     >
       <header className="flex h-16 shrink-0 items-center gap-2 px-5 two:px-8">
         <Logo />
-        <ButtonLink variant="ghost" to={DASHBOARD} className="ml-auto text-muted-foreground">
+        <ButtonLink variant="ghost" to={LIBRARY} className="ml-auto text-muted-foreground">
           Library
         </ButtonLink>
         <ThemeButton />
@@ -159,7 +159,7 @@ function Opened({ item, versions, version }: OpenedProps) {
         text: "Your sign-in has expired.",
         button: (
           // In another tab, so that this one keeps what is in it.
-          <ButtonAnchor variant="outline" size="sm" href={DASHBOARD} target="_blank" rel="noopener">
+          <ButtonAnchor variant="outline" size="sm" href={LIBRARY} target="_blank" rel="noopener">
             Sign in again
           </ButtonAnchor>
         ),
@@ -173,7 +173,7 @@ function Opened({ item, versions, version }: OpenedProps) {
               onClick={() => {
                 // The draft was asked for by its address, and there is none any more.
                 if (version === "draft" && next !== "draft")
-                  navigate({ to: "/artifact/$id/read", params: { id: item.id }, replace: true });
+                  navigate({ to: "/library/$id/read", params: { id: item.id }, replace: true });
                 else setHeld(facts(item, versions, next));
               }}
             >
@@ -235,7 +235,7 @@ function Opened({ item, versions, version }: OpenedProps) {
         )}
         <ButtonLink
           variant="ghost"
-          to="/artifact/$id"
+          to="/library/$id"
           params={{ id: item.id }}
           search={searchFor(version)}
           className="text-muted-foreground"

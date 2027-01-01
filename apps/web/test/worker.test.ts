@@ -40,12 +40,11 @@ const policyOf = async (path: string) => {
 
 it("shows the owner's pages only to whom the API Worker lets in", async () => {
   for (const path of [
-    "/dashboard",
+    "/library",
     "/settings",
     "/settings/admin",
-    "/artifact/lesson",
-    "/artifact/lesson/read",
-    "/items/x",
+    "/library/lesson",
+    "/library/lesson/read",
   ]) {
     const refused = await get(path, "stranger");
     expect(refused.status, path).toBe(401);
@@ -58,11 +57,11 @@ it("shows the owner's pages only to whom the API Worker lets in", async () => {
     expect((await get(path)).status, path).toBe(401);
   }
 
-  const page = await get("/artifact/lesson", "owner");
+  const page = await get("/library/lesson", "owner");
   expect(page.status).toBe(200);
   expect(page.headers.get("Content-Type")).toContain("text/html");
   expect(page.headers.get("Cache-Control")).toBe("private, no-cache");
-  const { policy } = await policyOf("/artifact/lesson");
+  const { policy } = await policyOf("/library/lesson");
   expect(policy).toContain("frame-ancestors 'none'");
   expect(policy).toContain("frame-src https://pages.example");
   expect(policy).toContain("img-src 'self' data: https://lh3.googleusercontent.com;");
@@ -74,12 +73,12 @@ it("leads to the page for signing in, and from there back, where there is one", 
       redirect: "manual",
       headers: { Cookie: cookie },
     });
-  const refused = await visit("/artifact/lesson?version=2", "session=over");
+  const refused = await visit("/library/lesson?version=2", "session=over");
   expect(refused.status).toBe(302);
-  expect(refused.headers.get("Location")).toBe("/sign-in?to=%2Fartifact%2Flesson%3Fversion%3D2");
+  expect(refused.headers.get("Location")).toBe("/sign-in?to=%2Flibrary%2Flesson%3Fversion%3D2");
   expect(refused.headers.get("Cache-Control")).toBe("no-store");
-  expect((await visit("/dashboard", "session=over")).headers.get("Location")).toBe(
-    "/sign-in?to=%2Fdashboard",
+  expect((await visit("/library", "session=over")).headers.get("Location")).toBe(
+    "/sign-in?to=%2Flibrary",
   );
   const outage = await visit("/settings", "session=unknown");
   expect(outage.status).toBe(503);
@@ -91,14 +90,14 @@ it("leads to the page for signing in, and from there back, where there is one", 
   // The home page is for everybody else, and also there if nobody can say who it is.
   const home = await visit("/", "session=owner");
   expect(home.status).toBe(302);
-  expect(home.headers.get("Location")).toBe("/dashboard");
+  expect(home.headers.get("Location")).toBe("/library");
   expect(home.headers.get("Cache-Control")).toBe("no-store");
   for (const cookie of ["session=over", "session=unknown"]) {
     const shown = await visit("/", cookie);
     expect(shown.status, cookie).toBe(200);
     expect(await shown.text()).toContain("Host your own.");
   }
-  expect((await get("/", "owner")).headers.get("Location")).toBe("/dashboard");
+  expect((await get("/", "owner")).headers.get("Location")).toBe("/library");
 
   const page = await visit("/sign-in?to=%2Fsettings", "");
   expect(page.status).toBe(200);
@@ -161,10 +160,10 @@ it("tells everybody what is stored about them, also while nothing else works", a
 });
 
 it("opens the latest version if the address asks for none that there can be", async () => {
-  expect((await get("/artifact/lesson?version=16", "owner")).status).toBe(200);
+  expect((await get("/library/lesson?version=16", "owner")).status).toBe(200);
   for (const version of ["0x10", "1e1", "0", "-1", "1.5", "latest"]) {
-    const { headers } = await get(`/artifact/lesson?version=${version}`, "owner");
-    expect(headers.get("Location"), version).toBe("/artifact/lesson");
+    const { headers } = await get(`/library/lesson?version=${version}`, "owner");
+    expect(headers.get("Location"), version).toBe("/library/lesson");
   }
 });
 
@@ -203,7 +202,7 @@ it("sends its files as safely as its pages", async () => {
 });
 
 it("runs only the scripts that it has written into the page itself", async () => {
-  const [one, other] = await Promise.all([policyOf("/dashboard"), policyOf("/dashboard")]);
+  const [one, other] = await Promise.all([policyOf("/library"), policyOf("/library")]);
   const nonceOf = (policy: string) => /'nonce-([^']+)'/.exec(policy)?.[1];
   expect(nonceOf(one.policy)).toBeTruthy();
   expect(nonceOf(one.policy)).not.toBe(nonceOf(other.policy));
@@ -244,7 +243,7 @@ it("makes a page for everyone again only if something about it is new", async ()
   expect(await etagOf("/", trying)).not.toBe(await etagOf("/", full));
   // Who is signed in goes on, whatever their browser has kept.
   const home = { "If-None-Match": await etagOf("/"), Cookie: "session=owner" };
-  expect((await ask("/", home)).headers.get("Location")).toBe("/dashboard");
+  expect((await ask("/", home)).headers.get("Location")).toBe("/library");
 
   // What is gone or closed is not there, also for whoever had it.
   const known = { "If-None-Match": await etagOf("/a/lesson") };

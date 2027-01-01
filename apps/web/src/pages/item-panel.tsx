@@ -181,7 +181,7 @@ export function ItemPanel({
   const gone = !known && (shown === "draft" || isComplete);
   const setPicked = (next: Shown | null) =>
     navigate({
-      to: "/artifact/$id",
+      to: "/library/$id",
       params: { id: item.id },
       search: searchFor(next === latest ? null : next),
       replace: true,

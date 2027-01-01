@@ -2,7 +2,7 @@ import { useMatch } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ChevronDown, Clock, TriangleAlert } from "lucide-react";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { DASHBOARD } from "../addresses.ts";
+import { LIBRARY } from "../addresses.ts";
 import { Account } from "./account.tsx";
 import { Logo, ThemeButton } from "./brand.tsx";
 import { ButtonAnchor, ButtonLink } from "./button-link.tsx";
@@ -29,7 +29,7 @@ export function Header() {
         {/* The router would take every address for a part of this one. */}
         <ButtonLink
           {...look}
-          to={DASHBOARD}
+          to={LIBRARY}
           activeOptions={{ exact: true }}
           aria-current={inLibrary ? "page" : undefined}
         >
