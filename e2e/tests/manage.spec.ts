@@ -2413,6 +2413,25 @@ for (const kind of ["page", "draft"])
     expect(await address()).toBe(shown);
   });
 
+test("the order of the library is chosen behind an icon", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const titles = [`A ${word}`, `B ${word}`, `C ${word}`];
+  for (const title of titles) await cli.create(await writePage(title));
+  await page.goto("/dashboard");
+  await find(page, word, 3);
+  await expect(rows(page)).toContainText(titles.toReversed());
+  // Only the menu and the name of its button say which one it is.
+  await page.getByRole("button", { name: "Sort by: Last updated" }).click();
+  await expect(page.getByRole("menuitemradio", { name: "Last updated" })).toBeChecked();
+  await page.getByRole("menuitemradio", { name: "Title" }).click();
+  await expect(rows(page)).toContainText(titles);
+  await expect(page.getByRole("button", { name: "Sort by: Title" })).toBeVisible();
+});
+
 test("tags lead through the library, from the list and from an item", async ({
   page,
   cli,
