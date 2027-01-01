@@ -19,6 +19,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -28,6 +29,7 @@ import { LIBRARY } from "../addresses.ts";
 import { isGone } from "../api.ts";
 import { stepBackToList } from "../back.ts";
 import { Failure } from "../components/failure.tsx";
+import { useFocused } from "../components/focused.ts";
 import { Hint } from "../components/hint.tsx";
 import { Message } from "../components/message.tsx";
 import { Picture } from "../components/picture.tsx";
@@ -377,6 +379,14 @@ export function Library() {
     }
   };
   const main = useRef<HTMLElement>(null);
+  const [focused, watching] = useFocused(main);
+  // Once its page is there, or another one, the button that shows the list is a new one.
+  useLayoutEffect(() => {
+    const before = focused();
+    if (before?.isConnected !== false || before.dataset.fold !== "show") return;
+    const now = main.current?.querySelector<HTMLElement>("[data-fold=show]");
+    if (now) focusInPlace(now);
+  });
   const narrowed = text !== "" || filter !== ALL || tag !== null;
   const focusSelected = useCallback(
     () =>
@@ -591,6 +601,7 @@ export function Library() {
     <Shell hideHeader={detail} self={shell}>
       <main
         ref={main}
+        {...watching}
         // While the line between the two is dragged, these are changed without React.
         data-folded={isFolded ? "" : undefined}
         style={{ "--split": widths[view] && `${widths[view]}rem` } as CSSProperties}

@@ -92,6 +92,7 @@ export function Splitter({ box, start, keeps, onChange, isFolded, onFold, label 
     const stop = () => {
       line.removeEventListener("pointermove", move);
       line.removeEventListener("lostpointercapture", stop);
+      removeEventListener("keydown", stop, true);
       delete all.dataset.splitting;
       if (!isMoved) return;
       const folds = all.hasAttribute("data-folded");
@@ -105,6 +106,8 @@ export function Splitter({ box, start, keeps, onChange, isFolded, onFold, label 
     line.addEventListener("pointermove", move);
     // Also when it is let go or taken away.
     line.addEventListener("lostpointercapture", stop);
+    // A key may lead into the start, which then has to stay as the key leaves it.
+    addEventListener("keydown", stop, true);
   };
 
   const press = (event: KeyboardEvent) => {

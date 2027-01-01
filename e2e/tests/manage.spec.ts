@@ -1152,6 +1152,14 @@ test("the list can be hidden, and the page in the preview goes on", async ({
   await page.keyboard.press("/");
   await page.mouse.up();
   await expect(list).toBeVisible();
+  // Also if it was only hidden with the same movement, which a key ends.
+  await drag(60);
+  await expect(list).toBeHidden();
+  await page.keyboard.press("/");
+  await expect(page.getByRole("searchbox")).toBeFocused();
+  await page.mouse.move(50, 300);
+  await page.mouse.up();
+  await expect(list).toBeVisible();
   await hide.click();
 
   // On a phone there is only one of the two anyway, and without a page only the list.
@@ -1204,9 +1212,14 @@ test("the list that came back as no page was left stays, and can be shown while 
   await hide.click();
   await show.click();
   await expect(hide).toBeFocused();
+  await hide.click();
+  await expect(show).toBeFocused();
+  // The page brings a button of its own, which goes on where the other one was.
   goOn();
+  await expect(preview(page)).toBeVisible();
+  await expect(show).toBeFocused();
+  await show.press("Enter");
   await expect(rows(page).first()).toBeVisible();
-  await expect(list).toBeVisible();
 });
 
 test("the name of the open page is said once, where the list does not show it", async ({
