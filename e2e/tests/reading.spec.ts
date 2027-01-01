@@ -309,11 +309,8 @@ test("the page about privacy is there for everybody, on any screen and in both t
 
   await page.getByRole("link", { name: "host your own" }).click();
   await expect(page.getByRole("heading", { name: "Host your own." })).toBeInViewport();
-  // WebKit may load this page again if it is left while its scripts are still loading.
-  await expect(async () => {
-    await page.getByRole("contentinfo").getByRole("link", { name: "Privacy" }).click();
-    await expect(page).toHaveURL("/privacy", { timeout: 2000 });
-  }).toPass();
+  await page.getByRole("contentinfo").getByRole("link", { name: "Privacy" }).click();
+  await expect(page).toHaveURL("/privacy");
 });
 
 test("the public list can be looked through by tag, and the address keeps it", async ({
@@ -408,18 +405,22 @@ test("the public list can be looked through by tag, and the address keeps it", a
 
   await page.goto("/explore/?tag=");
   await expect(cards.filter({ hasText: word })).toHaveCount(2);
-  // Not before React has started. When WebKit breaks off a script because the page is left, the router
-  // takes it for missing, and loads this page again instead of the next one.
-  await expect(async () => {
-    if ((await chip(one).getAttribute("aria-pressed")) !== "true") await chip(one).click();
-    await expect(chip(one)).toHaveAttribute("aria-pressed", "true", { timeout: 500 });
-  }).toPass();
   await page.goto(`/explore/?tag=${encodeURIComponent(`無 ${word}`)}`);
   await expect(page.getByRole("heading", { level: 2 })).toHaveText(`Nothing tagged “無 ${word}”`);
   await page.getByRole("link", { name: "Show all pages" }).click();
   await expect(tags.locator("[aria-pressed='true']")).toHaveCount(0);
   await expect(cards.filter({ hasText: word })).toHaveCount(2);
   await expect(page).toHaveURL(/\/explore\/?$/);
+});
+
+test("a link works while the page is still loading its scripts", async ({ page }) => {
+  // Breaks off when the page is left, which WebKit reports as a script that is missing.
+  await page.route(/\/explore-[^/]+\.js$/, () => {});
+  await page.goto("/explore/", { waitUntil: "commit" });
+  // The browser asks for that script early on. This is when the router waits for it as well.
+  await page.waitForFunction(() => Reflect.get(window, "$_TSR")?.initialized);
+  await page.getByRole("link", { name: "About" }).click();
+  await expect(page).toHaveURL("/");
 });
 
 test("the public list finds what was typed before the page had started", async ({
