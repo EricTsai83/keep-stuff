@@ -1,8 +1,9 @@
 import type { ItemSummary } from "@keepstuff/core";
-import { useMatch, useNavigate } from "@tanstack/react-router";
+import { useMatch, useNavigate, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ChevronDown, ChevronLeft, FileX, LayoutGrid, List, SearchX } from "lucide-react";
 import {
+  type CSSProperties,
   type KeyboardEvent,
   memo,
   type ReactNode,
@@ -27,6 +28,7 @@ import { RenameTag } from "../components/rename-tag.tsx";
 import { NARROW, useNarrow } from "../components/screen.ts";
 import { Marked, SearchField } from "../components/search.tsx";
 import { Shell } from "../components/shell.tsx";
+import { Splitter } from "../components/splitter.tsx";
 import { TagMenu } from "../components/tag-menu.tsx";
 import { TagRow, TagRowPlaceholder } from "../components/tags.tsx";
 import { Button } from "../components/ui/button.tsx";
@@ -93,6 +95,32 @@ const savedView = (): View => {
   }
 };
 
+const LARGE_KEY = "keepstuff-large-preview";
+const savedLarge = () => {
+  try {
+    return localStorage.getItem(LARGE_KEY) === "on";
+  } catch {
+    return false; // Storage is blocked.
+  }
+};
+/** Still the same after a visit to another page. */
+let lastLarge = savedLarge();
+
+/** In rem: of the list, or of the panel next to the thumbnails. None is as wide as the styles say. */
+type Widths = Partial<Record<View, number>>;
+const WIDTHS_KEY = "keepstuff-widths";
+const savedWidths = (): Widths => {
+  try {
+    const { list, grid } = JSON.parse(localStorage.getItem(WIDTHS_KEY) ?? "{}");
+    const known = (width: unknown) => (Number.isFinite(width) ? (width as number) : undefined);
+    return { list: known(list), grid: known(grid) };
+  } catch {
+    return {}; // Storage is blocked, or has something else in it.
+  }
+};
+/** Still the same after a visit to another page. */
+let lastWidths = savedWidths();
+
 const TAGS_KEY = "keepstuff-tags";
 /** Whether to leave room for them while the items load, so that the list stays in place. */
 const hadTags = () => {
@@ -148,6 +176,7 @@ let fromRow = false;
 export function Library() {
   useLibraryAhead();
   const navigate = useNavigate();
+  const router = useRouter();
   const address = useMatch({ from: "/_owner/_library/artifact/$id", shouldThrow: false });
   /** The address names the item. On a narrow screen it then covers the list. */
   const detail = !!address;
@@ -277,6 +306,29 @@ export function Library() {
       // Storage is blocked. The choice then lasts until the page is closed.
     }
   };
+  const [wantsLarge, setWantsLarge] = useState(lastLarge);
+  /** On a narrow screen the item has all the room anyway. */
+  const isLarge = wantsLarge && !narrow;
+  const setLarge = (next: boolean) => {
+    lastLarge = next;
+    setWantsLarge(next);
+    try {
+      localStorage.setItem(LARGE_KEY, next ? "on" : "off");
+    } catch {
+      // Storage is blocked. The choice then lasts until the page is closed.
+    }
+  };
+  const [widths, setWidths] = useState(lastWidths);
+  const setWidth = (next: number | null) => {
+    lastWidths = { ...widths, [view]: next ?? undefined };
+    setWidths(lastWidths);
+    try {
+      localStorage.setItem(WIDTHS_KEY, JSON.stringify(lastWidths));
+    } catch {
+      // Storage is blocked. The choice then lasts until the page is closed.
+    }
+  };
+  const main = useRef<HTMLElement>(null);
   const narrowed = text !== "" || filter !== ALL || tag !== null;
   const focusSelected = useCallback(
     () =>
@@ -358,16 +410,19 @@ export function Library() {
   /** The page itself, the same as with the button next to it. */
   const read = (item: ItemSummary) => {
     if (closed) return;
-    fromRow = true;
     const asked = item.id === openId ? version : null;
+    const own = {
+      to: "/artifact/$id/read",
+      params: { id: item.id },
+      search: searchFor(asked),
+    } as const;
     // Shared pages open at the address that readers use, ready to be passed on.
-    if (item.shareUrl && asked === null) location.assign(item.shareUrl);
-    else
-      navigate({
-        to: "/artifact/$id/read",
-        params: { id: item.id },
-        search: searchFor(asked),
-      });
+    const shared = asked === null && item.shareUrl;
+    if (!NARROW.matches)
+      return void window.open(shared || router.buildLocation(own).href, "_blank", "noopener");
+    fromRow = true;
+    if (shared) location.assign(shared);
+    else navigate(own);
   };
 
   const move = (event: KeyboardEvent) => {
@@ -468,12 +523,15 @@ export function Library() {
   return (
     <Shell hideHeader={detail} self={shell}>
       <main
+        ref={main}
+        // While the line between the two is dragged, this is changed without React.
+        style={{ "--split": widths[view] && `${widths[view]}rem` } as CSSProperties}
         className={cn(
-          "grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)]",
+          "relative data-splitting:select-none data-splitting:[&_iframe]:pointer-events-none grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)]",
           !detail && "small:flex-none small:grid-rows-[auto]",
           view === "list"
-            ? "two:grid-cols-[clamp(18rem,34%,27rem)_minmax(0,1fr)]"
-            : "two:grid-cols-[minmax(0,1fr)_clamp(20rem,30%,25rem)]",
+            ? "two:grid-cols-[clamp(16rem,var(--split,clamp(18rem,34%,27rem)),100%_-_24rem)_minmax(0,1fr)]"
+            : "two:grid-cols-[minmax(0,1fr)_clamp(20rem,var(--split,clamp(20rem,30%,25rem)),100%_-_18rem)]",
         )}
       >
         <h1 className="sr-only">Library</h1>
@@ -594,8 +652,9 @@ export function Library() {
             className="min-h-0 flex-1 overflow-auto px-2 pt-1 pb-3 tight:flex-none tight:overflow-visible"
           >
             {selected && !listed && items.data && (
-              <p className="px-2 pb-2 text-[0.8125rem] text-muted-foreground max-two:hidden">
-                The open page isn’t in this list.
+              // The only place that says which one is open.
+              <p className="px-2 pb-2 text-[0.8125rem] break-words text-muted-foreground max-two:hidden">
+                “{selected.title}” is open, but isn’t in this list.
               </p>
             )}
             {gone && (
@@ -683,6 +742,17 @@ export function Library() {
           </div>
         </section>
 
+        {/* Takes no room of its own, and begins where the second column does. */}
+        <div className="absolute inset-y-0 left-0 col-start-2 max-two:hidden">
+          <Splitter
+            box={main}
+            start={side}
+            keeps={view === "list" ? "start" : "end"}
+            onChange={setWidth}
+            label="Width of the list"
+          />
+        </div>
+
         <section
           aria-label="Selected page"
           data-part="panel"
@@ -710,6 +780,8 @@ export function Library() {
               allTags={uses}
               retagged={retagged.get(selected.id)}
               onTag={pickTag}
+              isLarge={isLarge}
+              setLarge={setLarge}
               remove={() => {
                 const at = found.findIndex((item) => item.id === selected.id);
                 const next = found[at + 1] ?? found[at - 1];
@@ -731,7 +803,7 @@ export function Library() {
               }
             />
           ) : loading || detailed.isFetching ? (
-            <PanelPlaceholder />
+            <PanelPlaceholder isLarge={isLarge} />
           ) : (
             <div className="grid h-full place-content-center justify-items-center gap-4 p-6 text-center text-muted-foreground">
               {isGone(detailed.error) ? (

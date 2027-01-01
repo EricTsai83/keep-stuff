@@ -62,25 +62,37 @@ export function ListPlaceholder({ view }: { view: "list" | "grid" }) {
 }
 
 /** The same for an item. */
-export function PanelPlaceholder() {
+export function PanelPlaceholder({ isLarge }: { isLarge: boolean }) {
   return (
-    <div className="@container h-full overflow-hidden">
-      <div className="border-b px-4 two:px-6">
-        <div className="mx-auto flex min-h-14 max-w-[46rem] flex-wrap items-center gap-x-4 gap-y-2 py-3 @6xl:max-w-[60rem]">
-          <span className="flex h-7 basis-full items-center max-two:h-10 @min-[48rem]:flex-1">
+    <div className={cn("@container h-full overflow-hidden", isLarge && "flex flex-col")}>
+      <div className="shrink-0 border-b px-4">
+        <div className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 py-3">
+          <span className="flex h-10 basis-full items-center two:hidden">
             <Skeleton className="h-4 w-48 max-w-full" />
           </span>
-          <Skeleton className="h-8 w-44 max-w-full two:w-72 max-two:h-10 pointer-coarse:h-10" />
-          <span className="-mt-1 -mb-1.5 flex h-8 basis-full items-center max-two:h-10 pointer-coarse:h-10">
+          <span className="basis-full max-two:hidden @min-[36rem]:basis-auto">
+            <Skeleton className="h-8 w-24 pointer-coarse:h-10" />
+          </span>
+          <Skeleton className="h-8 w-44 max-w-full max-two:h-10 pointer-coarse:h-10 two:@min-[36rem]:ml-auto @min-[56rem]:order-2" />
+          <span className="-mt-1 -mb-1.5 flex h-8 basis-full items-center max-two:h-10 pointer-coarse:h-10 @min-[56rem]:order-1 @min-[56rem]:my-0 @min-[56rem]:basis-auto">
             <Skeleton className="h-3 w-40" />
           </span>
         </div>
       </div>
-      <div className="mx-auto flex max-w-[49rem] @6xl:max-w-[63rem] flex-col gap-5 p-4 two:px-6 two:pb-6">
-        <div className="overflow-hidden rounded-lg border">
-          <Skeleton className="aspect-[8/5] w-full rounded-none" />
+      <div
+        className={cn(
+          "flex flex-col",
+          isLarge
+            ? "min-h-0 flex-1"
+            : "mx-auto max-w-[49rem] @6xl:max-w-[63rem] gap-5 p-4 two:px-6 two:pb-6",
+        )}
+      >
+        <div
+          className={isLarge ? "flex min-h-0 flex-1 flex-col" : "overflow-hidden rounded-lg border"}
+        >
+          <Skeleton className={cn("w-full rounded-none", isLarge ? "flex-1" : "aspect-[8/5]")} />
         </div>
-        <Skeleton className="h-4 w-3/5" />
+        {!isLarge && <Skeleton className="h-4 w-3/5" />}
       </div>
     </div>
   );
