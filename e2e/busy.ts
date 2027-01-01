@@ -34,7 +34,7 @@ export default class Busy implements Reporter {
 `);
     if (this.#dark) {
       console.log(`  The screen was off, although every run turns it on, and then clicks in WebKit miss.
-  Open the lid or turn the screen on, and run those again.
+  Open the lid or connect a screen, and run those again.
 `);
     }
   }
