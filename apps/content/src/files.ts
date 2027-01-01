@@ -1,4 +1,4 @@
-import { workHeaders } from "@keepstuff/core";
+import { matchesEtag, workHeaders } from "@keepstuff/core";
 import type { PublicFile } from "@keepstuff/store";
 import * as Effect from "effect/Effect";
 import { CALM_TAG, type Calm, calm as calmed } from "./calm.ts";
@@ -63,13 +63,6 @@ function isShownAsPage({ headers }: Request): boolean {
   const use = headers.get("Sec-Fetch-Dest");
   if (use === null) return headers.get("Accept")?.includes("text/html") ?? false;
   return ["document", "iframe", "frame", "embed", "object"].includes(use);
-}
-
-export function matchesEtag(ifNoneMatch: string | null, etag: string): boolean {
-  if (!ifNoneMatch) return false;
-  if (ifNoneMatch.trim() === "*") return true;
-  // Compression at the edge turns a strong ETag into a weak one, so compare without the prefix.
-  return ifNoneMatch.split(",").some((value) => value.trim().replace(/^W\//, "") === etag);
 }
 
 export type Range = { offset: number; length: number };

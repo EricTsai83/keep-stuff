@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createTestHarness } from "wrangler";
 
@@ -206,6 +207,78 @@ it("runs only the scripts that it has written into the page itself", async () =>
   const inline = one.text.match(/<script(?![^>]*\ssrc=)[^>]*>/g) ?? [];
   expect(inline.length).toBeGreaterThan(0);
   for (const tag of inline) expect(tag).toContain(`nonce="${nonceOf(one.policy)}"`);
+});
+
+it("makes a page for everyone again only if something about it is new", async () => {
+  const ask = (path: string, headers: Record<string, string>, from = server) =>
+    from.getWorker().fetch(new URL(path, SITE).href, { redirect: "manual", headers });
+  const etagOf = async (path: string, from = server) => {
+    const response = await ask(path, {}, from);
+    expect(response.status, path).toBe(200);
+    await response.text();
+    return response.headers.get("ETag") ?? "";
+  };
+  for (const path of ["/", "/sign-in", "/explore", "/explore/?q=css", "/a/lesson", "/privacy"]) {
+    const [one, other] = [await ask(path, {}), await ask(path, { Cookie: "session=over" })];
+    // Cloudflare may keep it, but has to ask each time whether it is still right.
+    expect(one.headers.get("Cache-Control"), path).toBe("no-cache");
+    const etag = one.headers.get("ETag") ?? "";
+    expect(etag).toMatch(/^W\/"[\da-f]{64}"$/);
+    expect(other.headers.get("ETag")).toBe(etag);
+    const [text, others] = [await one.text(), await other.text()];
+    // All that differs is when each was made.
+    expect(others.replace(/\b\d{13}\b/g, "")).toBe(text.replace(/\b\d{13}\b/g, ""));
+    for (const known of [etag, etag.slice(2)]) {
+      const again = await ask(path, { "If-None-Match": known });
+      expect(again.status, path).toBe(304);
+      expect(again.headers.get("ETag")).toBe(etag);
+      // That of the page stays, as it names the scripts in it.
+      expect(again.headers.has("Content-Security-Policy")).toBe(false);
+    }
+    expect((await ask(path, { "If-None-Match": '"old"' })).status, path).toBe(200);
+  }
+  expect(await etagOf("/", trying)).not.toBe(await etagOf("/", full));
+  // Who is signed in goes on, whatever their browser has kept.
+  const home = { "If-None-Match": await etagOf("/"), Cookie: "session=owner" };
+  expect((await ask("/", home)).headers.get("Location")).toBe("/dashboard");
+
+  // What is gone or closed is not there, also for whoever had it.
+  const known = { "If-None-Match": await etagOf("/a/lesson") };
+  for (const [path, from, status] of [
+    ["/a/missing", server, 404],
+    ["/a/lesson", closed, 503],
+    ["/explore", closed, 503],
+  ] as const) {
+    for (const headers of [known, { "If-None-Match": "*" }]) {
+      const response = await ask(path, headers, from);
+      expect(response.status, path).toBe(status);
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      expect(response.headers.has("ETag")).toBe(false);
+      await response.text();
+    }
+  }
+  // Only the browser of whoever has the link keeps it.
+  const linked = await ask("/a/linked?sk=key", {});
+  expect(linked.headers.get("Cache-Control")).toBe("private, no-cache");
+  await linked.text();
+});
+
+it("names the scripts of a page for everyone by their content", async () => {
+  for (const path of ["/", "/sign-in", "/explore", "/a/lesson", "/a/linked?sk=key", "/privacy"]) {
+    const response = await get(path);
+    const policy = response.headers.get("Content-Security-Policy") ?? "";
+    const page = await response.text();
+    expect(policy, path).not.toMatch(/nonce-|unsafe-inline/);
+    expect(page).not.toContain("nonce");
+    const inline = [...page.matchAll(/<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g)];
+    expect(inline.length).toBeGreaterThan(0);
+    const named = inline.map(([, script = ""]) => {
+      const hash = createHash("sha256").update(script).digest("base64");
+      return `'sha256-${hash}'`;
+    });
+    const allowed = /script-src 'self' ([^;]+);/.exec(policy)?.[1]?.split(" ");
+    expect(new Set(allowed), path).toEqual(new Set(named));
+  }
 });
 
 it("lists what is public before any script runs, and never as markup", async () => {
