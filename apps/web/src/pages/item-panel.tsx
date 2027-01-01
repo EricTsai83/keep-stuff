@@ -33,7 +33,6 @@ import { copy } from "../components/copy.tsx";
 import { CopyButton } from "../components/copy-button.tsx";
 import { RetryButton } from "../components/failure.tsx";
 import { useFocused } from "../components/focused.ts";
-import { Hint } from "../components/hint.tsx";
 import { Swap } from "../components/news.tsx";
 import { Page, RENEW_LIMIT_MS } from "../components/page-frame.tsx";
 import { usePlace } from "../components/place.ts";
@@ -678,32 +677,28 @@ export function ItemPanel({
           </div>
           <div className="flex max-w-full flex-wrap items-center gap-1 max-two:shrink-0 two:ml-auto">
             {/* Not where the preview is as narrow as that already, as on a phone. */}
-            <Hint label="Phone view">
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Phone view"
-                aria-pressed={isNarrow}
-                disabled={frozen || lost}
-                className={cn(QUIET, "hidden @md:inline-flex")}
-                onClick={resize}
-              >
-                <Smartphone />
-              </Button>
-            </Hint>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Phone view"
+              aria-pressed={isNarrow}
+              disabled={frozen || lost}
+              className={cn(QUIET, "hidden @md:inline-flex")}
+              onClick={resize}
+            >
+              <Smartphone />
+            </Button>
             {/* On a phone the page itself is the only thing that is larger. */}
-            <Hint label="Large preview">
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Large preview"
-                aria-pressed={isLarge}
-                className={cn(QUIET, "max-two:hidden")}
-                onClick={enlarge}
-              >
-                {isLarge ? <Minimize2 /> : <Maximize2 />}
-              </Button>
-            </Hint>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Large preview"
+              aria-pressed={isLarge}
+              className={cn(QUIET, "max-two:hidden")}
+              onClick={enlarge}
+            >
+              {isLarge ? <Minimize2 /> : <Maximize2 />}
+            </Button>
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
