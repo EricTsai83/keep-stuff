@@ -8,7 +8,7 @@ import {
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { CountRow, TextOrNull, VisibilityColumn } from "./columns.ts";
+import { CountRow, StoredTexts, TextOrNull, VisibilityColumn } from "./columns.ts";
 import { exists, first, quoted, type Sql, sql } from "./database.ts";
 import { CurrentTerms } from "./terms.ts";
 
@@ -53,14 +53,13 @@ export const tagsOfItem = (latest: Sql) =>
 export const LATEST_TAGS = sql`(SELECT v.tags FROM versions v
   WHERE v.item_id = i.id AND v.version = i.latest_version)`;
 
-const StoredTags = Schema.Struct({ tags: TextOrNull });
+const StoredTags = Schema.Struct({ tags: Schema.NullOr(StoredTexts) });
 
 /** Null while nothing is published. */
 export const findTags = (itemId: string) =>
   Effect.map(
     first(
       StoredTags,
-
       sql`SELECT ${tagsOfItem(LATEST_TAGS)} AS tags FROM items i WHERE i.id = ${itemId}`,
     ),
     (row) => row?.tags ?? null,

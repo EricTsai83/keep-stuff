@@ -10,7 +10,7 @@ import {
 } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { JsonTexts, TextOrNull } from "./columns.ts";
+import { JsonTexts, StoredTexts, TextOrNull } from "./columns.ts";
 import { all, batch, first, sql } from "./database.ts";
 import { getDraftContent, insertItem } from "./drafts.ts";
 import { assertFilesReady, fileRows, usable } from "./files.ts";
@@ -194,7 +194,7 @@ const tryPublish = Effect.fn("publishContent")(function* (
 });
 
 /** Those with the same tags, which stay as they are stored for `withTags`. */
-const AlikeRow = Schema.Struct({ tags: Schema.String, fingerprints: JsonTexts });
+const AlikeRow = Schema.Struct({ tags: StoredTexts, fingerprints: JsonTexts });
 
 /**
  * Tells whether there is an earlier version that differs in nothing but its tags. If that is so of
@@ -223,7 +223,7 @@ const repeatsEarlier = Effect.fnUntraced(function* (
 
 const PublishedRow = Schema.Struct({
   fingerprint: Schema.String,
-  tags: Schema.String,
+  tags: StoredTexts,
   published_at: Schema.String,
   journaled_at: TextOrNull,
 });

@@ -189,33 +189,47 @@ export function failingStore(
   };
 }
 
-/** A store where something else happens around the queries that match, one event for each. */
+/**
+ * A store where something else happens around the queries that match, one event for each. A batch is
+ * one query, and matches if any statement in it does.
+ */
 export function interruptedQuery(
   when: "before" | "after",
   sql: string | RegExp,
   ...events: (() => Promise<unknown>)[]
 ): Store {
   const isMeant = (text: string) => (typeof sql === "string" ? text.includes(sql) : sql.test(text));
-  const pausing = (statement: D1PreparedStatement): D1PreparedStatement =>
-    new Proxy(statement, {
+  const paused = new WeakSet<D1PreparedStatement>();
+  const around = async <Result>(query: () => Promise<Result>) => {
+    const event = events.shift();
+    if (when === "before") await event?.();
+    const result = await query();
+    if (when === "after") await event?.();
+    return result;
+  };
+  const pausing = (statement: D1PreparedStatement): D1PreparedStatement => {
+    const proxy = new Proxy(statement, {
       get(target, property) {
         const value = Reflect.get(target, property);
         if (typeof value !== "function") return value;
         if (property === "bind") return (...input: unknown[]) => pausing(target.bind(...input));
-        return async (...input: unknown[]) => {
-          const event = events.shift();
-          if (when === "before") await event?.();
-          const result = await value.apply(target, input);
-          if (when === "after") await event?.();
-          return result;
-        };
+        return (...input: unknown[]) => around(() => value.apply(target, input));
       },
     });
+    paused.add(proxy);
+    return proxy;
+  };
   return {
     db: new Proxy(store.db, {
       get(target, property) {
         const value = Reflect.get(target, property);
         if (typeof value !== "function") return value;
+        if (property === "batch") {
+          return (statements: D1PreparedStatement[]) => {
+            const query = () => target.batch(statements);
+            return statements.some((one) => paused.has(one)) ? around(query) : query();
+          };
+        }
         if (property !== "prepare") return value.bind(target);
         return (text: string) =>
           isMeant(text) ? pausing(target.prepare(text)) : target.prepare(text);

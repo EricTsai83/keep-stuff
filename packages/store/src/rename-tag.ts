@@ -11,7 +11,7 @@ import {
 } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { IdRow, TextOrNull } from "./columns.ts";
+import { IdRow, StoredTexts, TextOrNull } from "./columns.ts";
 import { all, batch, first, listOf, sql } from "./database.ts";
 import { FileRow } from "./files.ts";
 import { type LibraryItem, listItems } from "./items.ts";
@@ -323,7 +323,7 @@ const DraftRow = Schema.Struct({
   title: Schema.String,
   summary: Schema.String,
   /** As it is stored, because it may be written again like that. So is the last one. */
-  tags: Schema.String,
+  tags: StoredTexts,
   fingerprint: Schema.String,
   changes_tags: Schema.Literals([0, 1]),
 });
