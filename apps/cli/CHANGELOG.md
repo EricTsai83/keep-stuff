@@ -1,5 +1,12 @@
 # keepstuff
 
+## 0.4.1
+
+### Patch Changes
+
+- 616073c: The skill knows which page is meant by a link from the website, which now looks like `/library/<id>`.
+- a12be58: If KeepStuff is the default of your agents, asking for an “artifact” now makes a page in KeepStuff too. Say “Claude artifact” for one of Claude’s own. Run `keepstuff skill default` once to update the text in your `CLAUDE.md` or `AGENTS.md`.
+
 ## 0.4.0
 
 ### Minor Changes
