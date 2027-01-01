@@ -20,6 +20,7 @@ import * as Layer from "effect/Layer";
 import { Caller, CurrentActor, CurrentGuest, WorkerEnv } from "../context.ts";
 import { guard } from "../guard.ts";
 import { Presenter } from "../present.ts";
+import { askForThumbnail } from "../thumbnails.ts";
 import { answer, changeSharing, done, download, readHandlers } from "./library.ts";
 
 /** The API for the CLI and agents. */
@@ -51,6 +52,10 @@ const library = HttpApiBuilder.group(AgentApi, "library", (handlers) =>
             const isImport = (yield* Caller).inMaintenance;
             if (isImport) yield* withdrawForImport(actor, id);
             const saved = yield* saveDraft(actor, id, isImport ? payload : input);
+            // Once something is published, that is what the list shows.
+            if (!isImport && input.baseVersion === 0) {
+              yield* askForThumbnail({ itemId: id, type: "draft", number: saved.revision });
+            }
             const manageUrl = new Presenter(yield* WorkerEnv).manageUrl(id);
             return { ...done, id, ...saved, manageUrl };
           }),
@@ -60,6 +65,7 @@ const library = HttpApiBuilder.group(AgentApi, "library", (handlers) =>
           Effect.gen(function* () {
             const actor = yield* CurrentActor;
             const result = yield* publishVersion(actor, id, payload);
+            yield* askForThumbnail({ itemId: id, type: "version", number: result.version });
             const { item } = yield* getItem(actor, id);
             return new Presenter(yield* WorkerEnv).published(item, result);
           }),

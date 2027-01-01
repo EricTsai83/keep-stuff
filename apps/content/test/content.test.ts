@@ -8,6 +8,7 @@ import {
   putBlob,
   type Store,
   saveDraft,
+  saveThumbnail,
   setSharing,
   storeLayer,
 } from "@keepstuff/store";
@@ -264,6 +265,35 @@ describe("lists", () => {
     expect(JSON.parse(text).items.map((item: { id: string }) => item.id)).toContain("lesson");
     expect(text).not.toContain(key);
     expect(text).not.toContain("hidden-");
+  });
+
+  it("has a picture for everyone only while the page is public", async () => {
+    const list = async () => {
+      const { items } = await (await getSite("/explore/index.json")).json<{
+        items: { id: string; thumbnailUrl?: string }[];
+      }>();
+      return items.find(({ id }) => id === "pictured");
+    };
+    await publish("pictured", 0, { "index.html": "x" });
+    await share("pictured", "public");
+    expect(await list()).not.toHaveProperty("thumbnailUrl");
+    const job = { itemId: "pictured", type: "version", number: 1 } as const;
+    await inStore(saveThumbnail(job, new TextEncoder().encode("picture").buffer as ArrayBuffer));
+    const url = (await list())?.thumbnailUrl ?? "";
+    expect(url).toMatch(/^https:\/\/pages\.example\/t\/pictured\/[\w-]+\.webp$/);
+
+    const path = url.slice(ORIGIN.length);
+    const response = await get(path);
+    expect(await response.text()).toBe("picture");
+    expect(response.headers.get("Content-Type")).toBe("image/webp");
+    expect(response.headers.get("Cache-Control")).toBe("no-cache");
+    const headers = { "If-None-Match": response.headers.get("ETag") ?? "" };
+    expect((await get(path, { headers })).status).toBe(304);
+    expect((await getSite(path)).status).toBe(404);
+    expect((await get("/t/pictured/other.webp")).status).toBe(404);
+
+    await share("pictured", "link");
+    expect((await get(path, { headers })).status).toBe(404);
   });
 
   it("describes a version without its source files", async () => {

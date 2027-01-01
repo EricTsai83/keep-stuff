@@ -64,8 +64,18 @@ export const setTags = promised(store.setTags);
 export const sweepBlobs = promised((at?: number) => store.sweepBlobs(at));
 export const undoRename = promised(store.undoRename);
 
+export const findDueThumbnail = promised(store.findDueThumbnail);
+export const findThumbnail = promised(store.findThumbnail);
+export const giveUpThumbnail = promised(store.giveUpThumbnail);
+export const listDueThumbnails = promised(store.listDueThumbnails);
+export const openThumbnail = promised(store.openThumbnail);
+export const saveThumbnail = promised(store.saveThumbnail);
+export const spendGuestThumbnail = promised(store.spendGuestThumbnail);
+export const sweepThumbnails = promised(store.sweepThumbnails);
+
 export const findPreviewFile = promisedRead(store.findPreviewFile);
 export const isDraftReplaced = promisedRead(store.isDraftReplaced);
+export const findPublicThumbnail = promisedRead(store.findPublicThumbnail);
 export const findSharedFile = promisedRead(store.findSharedFile);
 export const findSharedItem = promisedRead(store.findSharedItem);
 export const findSharedManifest = promisedRead(store.findSharedManifest);

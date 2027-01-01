@@ -3,6 +3,7 @@ import {
   type ItemSummary,
   managePath,
   type Origins,
+  ownThumbnailPath,
   type PublishResult,
   publicUrls,
   type SharedAddress,
@@ -30,9 +31,16 @@ export class Presenter {
     return this.#origins.site + managePath(itemId);
   }
 
-  item({ shareKey, ...item }: LibraryItem): ItemSummary {
+  item({ shareKey, thumbnail, ...item }: LibraryItem): ItemSummary {
     const { shareUrl } = this.#urls({ ...item, shareKey }, item.latestVersion);
     return { ...item, shareUrl, manageUrl: this.manageUrl(item.id) };
+  }
+
+  /** With its picture, which only opens for somebody who is signed in. */
+  pictured(item: LibraryItem): ItemSummary {
+    const { id, thumbnail } = item;
+    const path = thumbnail && ownThumbnailPath(id, thumbnail);
+    return { ...this.item(item), ...(path && { thumbnailUrl: this.#origins.site + path }) };
   }
 
   itemDetail({ item, versions, tagsRecord }: LibraryDetail): ItemDetail {

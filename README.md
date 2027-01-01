@@ -9,7 +9,7 @@ KeepStuff turns AI-made HTML tutorials, diagrams and prototypes into standalone 
   <img src="docs/images/library-light.png" alt="The KeepStuff library: tags above a grid of saved pages, with a preview, the sharing setting and the versions of the selected one">
 </picture>
 
-*The library, with sample pages. Each thumbnail is the page itself. The panel on the right previews the selected page and shows who can view it and its versions.*
+*The library, with sample pages. Each thumbnail is a picture of the page. The panel on the right previews the selected page and shows who can view it and its versions.*
 
 - Publish an HTML file or a folder of web assets with one command.
 - Share one link that always shows the latest version. Readers with the page open are told when a new one appears.

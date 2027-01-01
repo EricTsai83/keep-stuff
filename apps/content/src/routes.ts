@@ -16,11 +16,14 @@ export type ContentRoute =
   | Redirect
   | { type: "manifest"; name: string; version: number }
   | { type: "file"; name: string; version: number; path: string }
-  | { type: "preview"; token: string; path: string };
+  | { type: "preview"; token: string; path: string }
+  | { type: "thumbnail"; itemId: string; name: string };
 
 const ITEM = /^\/a\/(?<name>[a-z0-9-]{1,100})(?<rest>\/.*)?$/s;
 const VERSION = /^\/v\/(?<version>[1-9]\d{0,8})(?<rest>\/.*)?$/s;
 const PREVIEW = /^\/p\/(?<token>[\w.-]{1,500})(?<rest>\/.*)?$/s;
+
+const THUMBNAIL = /^\/t\/(?<itemId>[a-z0-9-]{1,100})\/(?<name>[\w-]{1,100}\.webp)$/;
 
 const CALM = /^(\/(calm|still))(\/.*)$/s;
 
@@ -56,6 +59,11 @@ export function parseContentRoute(url: URL): ContentRoute | null {
     if (!preview.rest) return addSlash(url);
     const path = filePath(preview.rest);
     return path === null ? null : { type: "preview", token: preview.token, path };
+  }
+
+  const thumbnail = THUMBNAIL.exec(pathname)?.groups;
+  if (thumbnail?.itemId && thumbnail.name) {
+    return { type: "thumbnail", itemId: thumbnail.itemId, name: thumbnail.name };
   }
 
   const item = ITEM.exec(pathname)?.groups;

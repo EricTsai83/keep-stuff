@@ -17,6 +17,20 @@
     }
   ],
   "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "keepstuff" }],
+  // The pictures in the lists. See src/thumbnails.ts.
+  "queues": {
+    "producers": [{ "binding": "THUMBNAILS", "queue": "keepstuff-thumbnails" }],
+    "consumers": [
+      {
+        "queue": "keepstuff-thumbnails",
+        // Each picture takes seconds, and one that fails must not hold up others.
+        "max_batch_size": 1,
+        "max_concurrency": 3,
+        "max_retries": 3
+      }
+    ]
+  },
+  "browser": { "binding": "BROWSER" },
   // Requests a minute, of each guest and of each address that signs in.
   "ratelimits": [
     { "name": "TRIAL_RATE", "namespace_id": "2401", "simple": { "limit": 120, "period": 60 } }
@@ -64,6 +78,19 @@
         }
       ],
       "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "keepstuff" }],
+      "queues": {
+        "producers": [{ "binding": "THUMBNAILS", "queue": "keepstuff-thumbnails" }],
+        "consumers": [
+          {
+            "queue": "keepstuff-thumbnails",
+            // Each picture takes seconds, and one that fails must not hold up others.
+            "max_batch_size": 1,
+            "max_concurrency": 3,
+            "max_retries": 3
+          }
+        ]
+      },
+      "browser": { "binding": "BROWSER" },
       // The number only has to be another one than those of the other Workers in the account.
       "ratelimits": [
         { "name": "TRIAL_RATE", "namespace_id": "2401", "simple": { "limit": 120, "period": 60 } }

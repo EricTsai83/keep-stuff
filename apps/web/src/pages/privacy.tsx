@@ -52,7 +52,8 @@ export function Privacy() {
             who made them if others than the owner can share theirs one day.
           </p>
           <p>
-            What you make: your pages, and the tokens you create for your agent. Also when you
+            What you make: your pages, a picture of each one for your library, and the tokens you
+            create for your agent. Also when you
             signed in and how much you used, because a trial has limits.
           </p>
         </Part>
