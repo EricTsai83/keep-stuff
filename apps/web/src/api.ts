@@ -142,7 +142,13 @@ export async function startSignIn(to: string): Promise<string> {
   const { url } = (await response.json()) as { url: string };
   return url;
 }
-export const signOut = () => visitSignIn("sign-out", {});
+export async function signOut() {
+  await visitSignIn("sign-out", {});
+  // Who it was is not true any more, also if that is on its way.
+  turns += 1;
+}
+/** For a page that is still there after that. */
+export const stayedSignedOut = () => setSignedOut(true);
 
 async function visitSignIn(path: string, body: object): Promise<Response> {
   const response = await fetch(`/api/auth/${path}`, {

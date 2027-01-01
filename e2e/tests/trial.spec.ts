@@ -434,6 +434,40 @@ test("an answer to who it is that nobody waits for any more does not count", asy
   await expect(tabs).toHaveCount(0);
 });
 
+test("who signs out but stays, as a rebuild is running, sees nothing of the owner any more", async ({
+  page,
+  browserName,
+}) => {
+  const answers: [RegExp, object][] = [
+    [SESSION, { signIn: "google", name: "Owner", email: "owner@example.com" }],
+    [/\/admin\/api\/system$/, { maintenance: true }],
+  ];
+  for (const [address, more] of answers) {
+    await page.route(address, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), ...more } });
+    });
+  }
+  // It goes on until the page is closed.
+  await page.route(/\/rebuild$/, () => {});
+  await page.route(/\/api\/auth\/sign-out$/, (route) => route.fulfill({ json: {} }));
+  const person = page.getByText(emailOf(`${browserName}-marked`));
+  await page.goto(`${settings}/admin`);
+  await expect(person).toBeVisible();
+  await page.getByRole("button", { name: "Start rebuild" }).click();
+  await page.getByRole("button", { name: "Account" }).click();
+  const question = page.waitForEvent("dialog");
+  const press = page.getByRole("button", { name: "Sign out" }).click();
+  const dialog = await question;
+  expect(dialog.type()).toBe("beforeunload");
+  await dialog.dismiss();
+  await press;
+  await expect(page).toHaveURL(`${settings}/admin`);
+  await expect(person).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Settings" })).toHaveCount(0);
+  await expect(page.getByText("Your sign-in has expired").first()).toBeVisible();
+});
+
 test("the tabs push nothing down when they come", async ({ page }) => {
   await page.goto(settings);
   const tabs = page.getByRole("navigation", { name: "Settings" });
