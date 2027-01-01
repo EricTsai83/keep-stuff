@@ -7,6 +7,7 @@ import { startSignIn } from "../api.ts";
 import { GoogleButton } from "../components/google-button.tsx";
 import { PublicFrame } from "../components/public-frame.tsx";
 import { Wall } from "../components/wall.tsx";
+import { settleSignOut } from "../signed-out.ts";
 
 type Props = {
   /** The page to go on to. */
@@ -49,7 +50,9 @@ export function SignIn({ to, error, trial }: Props) {
     setBusy(true);
     setProblem(undefined);
     try {
-      location.assign(await startSignIn(to));
+      const google = await startSignIn(to);
+      settleSignOut();
+      location.assign(google);
     } catch (error) {
       setBusy(false);
       setProblem((error as Error).message);

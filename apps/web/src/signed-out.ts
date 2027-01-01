@@ -101,6 +101,14 @@ const subscribe = (listener: () => void) => {
  */
 export const useHasSignedOut = () => useSyncExternalStore(subscribe, () => isOut);
 
+/**
+ * For when somebody signs in. So nobody was there, and a sign-out that is still open has worked. Later
+ * on nobody could tell, as those who ask would hear that somebody is signed in.
+ */
+export function settleSignOut() {
+  if (read(PRESSED) !== null) settle();
+}
+
 /** Signs out, and tells every window of this browser. Throws if that did not work. */
 export async function signOutEverywhere() {
   write(PRESSED, String(Date.now()));

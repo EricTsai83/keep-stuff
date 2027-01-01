@@ -224,3 +224,31 @@ test("the only window does not wait for an answer that never comes", async ({ pa
   await expect(farewell(page)).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("heading", { name: "Access tokens" })).toHaveCount(0);
 });
+
+test("whoever signs in settles a sign-out that nobody knows the end of", async ({
+  page,
+  context,
+}) => {
+  const tokens = page.getByRole("heading", { name: "Access tokens" });
+  await page.goto(settings);
+  await expect(tokens).toBeVisible();
+  const other = await context.newPage();
+  await other.route(/\/api\/auth\/google$/, (route) =>
+    route.fulfill({ json: { url: `${SITE_ORIGIN}/privacy` } }),
+  );
+  const signIn = async () => {
+    await other.goto("/sign-in");
+    await other.getByRole("button", { name: "Continue with Google" }).click();
+    await expect(other).toHaveURL("/privacy");
+  };
+  // Without one, nothing has to be settled.
+  await signIn();
+  expect(await stored(other, "keepstuff-signed-out")).toBeNull();
+  await expect(tokens).toBeVisible();
+
+  await other.evaluate(() => localStorage.setItem("keepstuff-signing-out", String(Date.now())));
+  await signIn();
+  await expect(farewell(page)).toBeVisible();
+  expect(await stored(other, "keepstuff-signed-out")).not.toBeNull();
+  expect(await stored(other, "keepstuff-signing-out")).toBeNull();
+});
