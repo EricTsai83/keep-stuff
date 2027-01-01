@@ -30,6 +30,8 @@ const ATTEMPTS = 4;
 const RETRY_SECONDS = 60;
 /** What the hourly job asks for at once. Cloudflare takes no more in one go. */
 const MISSING_AT_ONCE = 100;
+/** Between those. The free plan takes one picture every 10 seconds, and turns away the others. */
+const APART_SECONDS = 15;
 
 /** A small window, so that a page can be read when it is made small, but not one of a phone. */
 const WINDOW = { width: 900, height: 576, deviceScaleFactor: 1.5 };
@@ -63,7 +65,8 @@ export const catchUpThumbnails = Effect.fn("catchUpThumbnails")(function* ({
   if (!THUMBNAILS) return { removed, requested: 0 };
   const missing = yield* listDueThumbnails(MISSING_AT_ONCE);
   if (missing.length > 0) {
-    yield* Effect.tryPromise(() => THUMBNAILS.sendBatch(missing.map((body) => ({ body }))));
+    const messages = missing.map((body, index) => ({ body, delaySeconds: index * APART_SECONDS }));
+    yield* Effect.tryPromise(() => THUMBNAILS.sendBatch(messages));
   }
   return { removed, requested: missing.length };
 });
