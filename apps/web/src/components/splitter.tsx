@@ -9,6 +9,10 @@ type Props = {
   keeps: "start" | "end";
   /** Gets the width of that side in rem, so that it grows with the text. Null is as in the beginning. */
   onChange: (width: number | null) => void;
+  /** The start takes no room. The styles do that for a box with `data-folded`. */
+  isFolded: boolean;
+  /** Left out where there would be nothing to see instead. */
+  onFold?: ((isFolded: boolean) => void) | undefined;
   label: string;
 };
 
@@ -16,11 +20,13 @@ type Props = {
 const STEP = 1;
 /** Further than any side can go. The styles then stop it where it has to. */
 const FAR = 999;
+/** Dragged to where less than this is left of the start, in rem, it folds. */
+const FOLD = 8;
 
 const remOf = () => Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
 
 /** The line between two sides, which can be moved. */
-export function Splitter({ box, start, keeps, onChange, label }: Props) {
+export function Splitter({ box, start, keeps, onChange, isFolded, onFold, label }: Props) {
   /** How much the start has, in percent. */
   const [share, setShare] = useState(50);
   useEffect(() => {
@@ -55,7 +61,9 @@ export function Splitter({ box, start, keeps, onChange, label }: Props) {
     const line = event.currentTarget;
     const { pointerId, clientX: from } = event;
     const before = width();
+    const split = all.style.getPropertyValue("--split");
     const rem = remOf();
+    const edge = all.getBoundingClientRect().left;
     let isMoved = false;
     line.setPointerCapture(pointerId);
     const move = ({ clientX }: globalThis.PointerEvent) => {
@@ -63,13 +71,22 @@ export function Splitter({ box, start, keeps, onChange, label }: Props) {
       isMoved = true;
       // A page in a frame would otherwise take the pointer.
       all.dataset.splitting = "";
+      // The line stays, or nothing would follow the pointer back.
+      if (onFold) all.toggleAttribute("data-folded", (clientX - edge) / rem < FOLD);
       show(before + ((clientX - from) * (keeps === "start" ? 1 : -1)) / rem);
     };
     const stop = () => {
       line.removeEventListener("pointermove", move);
       line.removeEventListener("lostpointercapture", stop);
       delete all.dataset.splitting;
-      if (isMoved) keep();
+      if (!isMoved) return;
+      const folds = all.hasAttribute("data-folded");
+      // Back to the width it had, for when it is unfolded.
+      if (folds) all.style.setProperty("--split", split);
+      else keep();
+      // From here on it is as it is rendered.
+      all.toggleAttribute("data-folded", isFolded);
+      if (folds !== isFolded) onFold?.(folds);
     };
     line.addEventListener("pointermove", move);
     // Also when it is let go or taken away.
@@ -78,6 +95,11 @@ export function Splitter({ box, start, keeps, onChange, label }: Props) {
 
   const press = (event: KeyboardEvent) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (isFolded) {
+      if (!["ArrowRight", "End", "Enter"].includes(event.key)) return;
+      event.preventDefault();
+      return onFold?.(false);
+    }
     const right = keeps === "start" ? 1 : -1;
     const next = {
       ArrowLeft: width() - STEP * right,
@@ -106,9 +128,11 @@ export function Splitter({ box, start, keeps, onChange, label }: Props) {
       aria-label={label}
       aria-valuenow={share}
       tabIndex={0}
-      title="Drag to resize, double-click to reset"
+      title={
+        isFolded ? "Drag or double-click to show" : "Drag to resize or hide, double-click to reset"
+      }
       onPointerDown={drag}
-      onDoubleClick={reset}
+      onDoubleClick={() => (isFolded ? onFold?.(false) : reset())}
       onKeyDown={press}
       // Wider than the line that is seen, and mostly on its right, where no scrollbar is.
       className="absolute inset-y-0 -left-0.5 z-20 w-2 cursor-col-resize touch-none outline-none pointer-coarse:-left-2 pointer-coarse:w-5 before:absolute before:inset-y-0 before:left-0.5 before:w-0.5 before:transition-colors hover:before:bg-brand hover:before:delay-100 focus-visible:before:bg-ring pointer-coarse:before:left-2 in-data-splitting:before:bg-brand"

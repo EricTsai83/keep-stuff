@@ -8,6 +8,8 @@ import {
   FileX,
   LayoutGrid,
   List,
+  PanelLeftClose,
+  PanelLeftOpen,
   SearchX,
 } from "lucide-react";
 import {
@@ -26,6 +28,7 @@ import { DASHBOARD } from "../addresses.ts";
 import { isGone } from "../api.ts";
 import { stepBackToList } from "../back.ts";
 import { Failure } from "../components/failure.tsx";
+import { Hint } from "../components/hint.tsx";
 import { Message } from "../components/message.tsx";
 import { Picture } from "../components/picture.tsx";
 import { focusInPlace, land, scrollerOf, usePlace } from "../components/place.ts";
@@ -112,6 +115,17 @@ const savedLarge = () => {
 };
 /** Still the same after a visit to another page. */
 let lastLarge = savedLarge();
+
+const LIST_KEY = "keepstuff-list";
+const savedFolded = () => {
+  try {
+    return localStorage.getItem(LIST_KEY) === "hidden";
+  } catch {
+    return false; // Storage is blocked.
+  }
+};
+/** Still the same after a visit to another page. */
+let lastFolded = savedFolded();
 
 /** In rem: of the list, or of the panel next to the thumbnails. None is as wide as the styles say. */
 type Widths = Partial<Record<View, number>>;
@@ -327,6 +341,24 @@ export function Library() {
       // Storage is blocked. The choice then lasts until the page is closed.
     }
   };
+  const [wantsFolded, setWantsFolded] = useState(lastFolded);
+  /** Without a page to read, or the button above it, the list is all there is. */
+  const isFolded = wantsFolded && !narrow && (!!selected || items.isPending || detailed.isFetching);
+  const setFolded = (next: boolean) => {
+    lastFolded = next;
+    flushSync(() => setWantsFolded(next));
+    try {
+      localStorage.setItem(LIST_KEY, next ? "hidden" : "shown");
+    } catch {
+      // Storage is blocked. The choice then lasts until the page is closed.
+    }
+  };
+  /** The button goes with what it is about, and the other one takes its place. */
+  const foldWith = (next: boolean) => {
+    setFolded(next);
+    const other = main.current?.querySelector<HTMLElement>(`[data-fold=${next ? "show" : "hide"}]`);
+    if (other) focusInPlace(other);
+  };
   const [widths, setWidths] = useState(lastWidths);
   const setWidth = (next: number | null) => {
     lastWidths = { ...widths, [view]: next ?? undefined };
@@ -343,9 +375,9 @@ export function Library() {
     () =>
       setTimeout(() =>
         (
-          list.current?.querySelector<HTMLElement>("[aria-current]") ??
-          search.current ??
-          document.querySelector<HTMLElement>("[data-heading]")
+          (side.current?.offsetWidth
+            ? (list.current?.querySelector<HTMLElement>("[aria-current]") ?? search.current)
+            : null) ?? document.querySelector<HTMLElement>("[data-heading]")
         )?.focus(),
       ),
     [],
@@ -368,7 +400,7 @@ export function Library() {
           document.querySelector<HTMLElement>(
             left === "read" && !row
               ? "[data-open]"
-              : detail && NARROW.matches
+              : isFolded || (detail && NARROW.matches)
                 ? "[data-heading]"
                 : "[data-item][aria-current]",
           ),
@@ -405,7 +437,7 @@ export function Library() {
   useEffect(() => setGone(""), [filter, tag, text, id]);
 
   // Whatever rearranges the list, the open item stays in view.
-  const arranged = [id, view, order, filter, tag, text === "", items.isSuccess].join();
+  const arranged = [id, view, order, filter, tag, text === "", items.isSuccess, isFolded].join();
   const seen = useRef(left ? arranged : "");
   useEffect(() => {
     if (seen.current === arranged) return;
@@ -504,6 +536,11 @@ export function Library() {
 
   /** In the open item. */
   const pickTag = (next: string) => {
+    if (isFolded) {
+      // It was not to be seen which tag the list is about, so none is let go.
+      change(next === tag ? {} : pick(look, next, id ?? ""));
+      return setFolded(false);
+    }
     if (!narrow) return change(next === tag ? goBack(look, id ?? "") : pick(look, next, id ?? ""));
     // A step forward from there, which "back" leads to again.
     change(pick(look, next, stepOf()));
@@ -529,11 +566,26 @@ export function Library() {
   const loading = items.isPending;
   /** Nothing is known about the others, so the list is not empty. */
   const failed = !items.data && items.error;
+  const unfold = isFolded && (
+    <Hint label="Show the list">
+      <Button
+        data-fold="show"
+        variant="ghost"
+        size="icon"
+        aria-label="Show the list"
+        className="-ml-2 text-muted-foreground"
+        onClick={() => foldWith(false)}
+      >
+        <PanelLeftOpen />
+      </Button>
+    </Hint>
+  );
   return (
     <Shell hideHeader={detail} self={shell}>
       <main
         ref={main}
-        // While the line between the two is dragged, this is changed without React.
+        // While the line between the two is dragged, these are changed without React.
+        data-folded={isFolded ? "" : undefined}
         style={{ "--split": widths[view] && `${widths[view]}rem` } as CSSProperties}
         className={cn(
           "relative data-splitting:select-none data-splitting:[&_iframe]:pointer-events-none grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)]",
@@ -541,6 +593,7 @@ export function Library() {
           view === "list"
             ? "two:grid-cols-[clamp(16rem,var(--split,clamp(18rem,34%,27rem)),100%_-_24rem)_minmax(0,1fr)]"
             : "two:grid-cols-[minmax(0,1fr)_clamp(20rem,var(--split,clamp(20rem,30%,25rem)),100%_-_18rem)]",
+          "two:data-folded:grid-cols-[0_minmax(0,1fr)]",
         )}
       >
         <h1 className="sr-only">Library</h1>
@@ -552,7 +605,7 @@ export function Library() {
           data-part="side"
           className={cn(
             // With text twice as large, the tools would leave no room for the list if they stayed.
-            "@container flex min-h-0 flex-col bg-side tight:overflow-auto small:overflow-visible",
+            "@container flex min-h-0 flex-col bg-side tight:overflow-auto small:overflow-visible two:in-data-folded:hidden",
             detail && "max-two:hidden",
           )}
         >
@@ -560,6 +613,7 @@ export function Library() {
             <SearchField
               input={search}
               label="Search your library"
+              onReach={() => isFolded && setFolded(false)}
               value={query}
               onChange={(next) => change(seek(look, { query: next }))}
               onLeave={() => {
@@ -622,6 +676,19 @@ export function Library() {
                   </DropdownMenuRadioItem>
                 ))}
               </Choice>
+              <Hint label="Hide the list">
+                <Button
+                  data-fold="hide"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Hide the list"
+                  className="mr-1 text-muted-foreground max-two:hidden"
+                  disabled={!selected}
+                  onClick={() => foldWith(true)}
+                >
+                  <PanelLeftClose />
+                </Button>
+              </Hint>
             </div>
           </div>
           {loading
@@ -753,6 +820,8 @@ export function Library() {
             start={side}
             keeps={view === "list" ? "start" : "end"}
             onChange={setWidth}
+            isFolded={isFolded}
+            onFold={selected && setFolded}
             label="Width of the list"
           />
         </div>
@@ -763,7 +832,10 @@ export function Library() {
           // From the first touch on, this page is meant, whatever the list shows next.
           onFocusCapture={pin}
           onClickCapture={pin}
-          className={cn("min-h-0 min-w-0 two:border-l", !detail && "max-two:hidden")}
+          className={cn(
+            "min-h-0 min-w-0 two:col-start-2 two:border-l two:in-data-folded:border-l-0",
+            !detail && "max-two:hidden",
+          )}
         >
           {selected ? (
             <ItemPanel
@@ -778,7 +850,7 @@ export function Library() {
               onTitle={setHeading}
               onUse={() => pinned.current()}
               // On a phone it leads back to the list, whichever tag that is about.
-              tag={narrow ? undefined : tag}
+              tag={narrow || isFolded ? undefined : tag}
               // Of all items, so not next to the numbers of what is looked for.
               uses={text || filter !== ALL ? null : uses}
               allTags={uses}
@@ -786,6 +858,7 @@ export function Library() {
               onTag={pickTag}
               isLarge={isLarge}
               setLarge={setLarge}
+              unfold={unfold}
               remove={() => {
                 const at = found.findIndex((item) => item.id === selected.id);
                 const next = found[at + 1] ?? found[at - 1];
@@ -807,7 +880,7 @@ export function Library() {
               }
             />
           ) : loading || detailed.isFetching ? (
-            <PanelPlaceholder isLarge={isLarge} />
+            <PanelPlaceholder {...{ isLarge, unfold }} />
           ) : (
             <div className="grid h-full place-content-center justify-items-center gap-4 p-6 text-center text-muted-foreground">
               {isGone(detailed.error) ? (
@@ -927,7 +1000,7 @@ function Choice({ label, value, icon, on, onChange, align, children }: ChoicePro
             aria-label={`${label}: ${value}`}
             className={cn(
               // In line with the buttons above it.
-              icon ? "mr-1 ml-auto" : "text-[0.8125rem]",
+              icon ? "ml-auto max-two:mr-1" : "text-[0.8125rem]",
               on ? "font-medium" : "font-normal text-muted-foreground",
             )}
           />

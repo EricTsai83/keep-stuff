@@ -113,6 +113,8 @@ type Props = {
   /** The preview has all the room there is, and nothing is shown below it. */
   isLarge: boolean;
   setLarge: (isLarge: boolean) => void;
+  /** Brings the list back. Only there while it is hidden. */
+  unfold?: ReactNode;
 };
 
 /** Goes for the next page as well, so that one after the other can be looked at. */
@@ -164,6 +166,7 @@ export function ItemPanel({
   onTag,
   isLarge,
   setLarge,
+  unfold,
 }: Props) {
   const navigate = useNavigate();
   const draft = draftAt(item);
@@ -509,6 +512,7 @@ export function ItemPanel({
       <header className="sticky [@media(height<32rem)_or_(width<18rem)]:static top-0 z-10 shrink-0 border-b bg-background px-4">
         <div className="relative flex min-h-14 flex-wrap items-center gap-x-2 gap-y-2 py-3 two:gap-x-3 [reading-flow:flex-visual]">
           {back}
+          {unfold}
           {/*
            * On a phone the two share the row below the buttons, where there is no room for more. In a
            * narrow panel it has a row of its own, so that longer labels never wrap the buttons anew.
@@ -519,7 +523,13 @@ export function ItemPanel({
               data-heading
               title={seen.title}
               // Next to the list, which has the name already, as nearly every page does itself.
-              className="min-w-0 flex-1 basis-36 outline-none title break-words line-clamp-3 two:sr-only"
+              className={cn(
+                "min-w-0 flex-1 basis-36 outline-none title break-words line-clamp-3",
+                // Without the list it is said here, in what the rest of the row leaves for sure.
+                unfold
+                  ? "two:@max-[64rem]:sr-only @min-[64rem]:max-w-[calc(100cqw-50rem)] @min-[64rem]:flex-none @min-[64rem]:line-clamp-1"
+                  : "two:sr-only",
+              )}
             >
               {seen.title}
             </h2>

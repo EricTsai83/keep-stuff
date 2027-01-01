@@ -32,16 +32,27 @@ type SearchProps = {
   onChange: (value: string) => void;
   /** Enter or arrow down: on to the results. */
   onLeave?: () => void;
+  /** Before a key leads here, as the field may be hidden. */
+  onReach?: () => void;
   className?: string;
 };
 
-export function SearchField({ input, label, value, onChange, onLeave, className }: SearchProps) {
+export function SearchField({
+  input,
+  label,
+  value,
+  onChange,
+  onLeave,
+  onReach,
+  className,
+}: SearchProps) {
   // The server sent the field already, and React does not report what was typed before it started.
   const catchUp = useEffectEvent(() => {
     const typed = input.current?.value ?? value;
     if (typed !== value) onChange(typed);
   });
   useEffect(() => catchUp(), []);
+  const reach = useEffectEvent(() => onReach?.());
   useEffect(() => {
     const focus = (event: KeyboardEvent) => {
       if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -54,6 +65,7 @@ export function SearchField({ input, label, value, onChange, onLeave, className 
       )
         return;
       event.preventDefault();
+      reach();
       input.current?.focus();
       input.current?.select();
     };
