@@ -2,7 +2,8 @@ import { defineConfig, devices } from "@playwright/test";
 import { SITE_ORIGIN } from "./addresses.ts";
 
 export default defineConfig({
-  testDir: "tests",
+  // The README pictures are only taken when somebody asks for them.
+  testDir: process.env.README_PICTURES ? "pictures" : "tests",
   globalSetup: "./screen.ts",
   fullyParallel: true,
   workers: 3,

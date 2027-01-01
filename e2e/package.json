@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "pnpm --filter keepstuff build && playwright test",
+    "pictures": "pnpm --filter keepstuff build && README_PICTURES=1 playwright test --project=chromium",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
