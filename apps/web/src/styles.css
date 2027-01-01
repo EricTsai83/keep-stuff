@@ -70,6 +70,14 @@
   }
 }
 @custom-variant flat (@media (height < 14rem));
+/* All that is above the preview fits in a single row. Buttons for fingers would need more room. */
+@custom-variant row {
+  @media (pointer: fine) {
+    @container (width >= 46.5rem) {
+      @slot;
+    }
+  }
+}
 
 /* How far what scrolls goes on beyond its two edges, up to what fades there. See fades.ts. What lies
  * above it has them from it. */
