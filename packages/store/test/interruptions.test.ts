@@ -475,7 +475,7 @@ it("does not mix a version with the files of another one that takes its number",
     await wipeDatabase();
     await publish("a", 0, "another one", offline);
   };
-  await runHourlyMaintenance(interruptedQuery("before", "f.version = ?2 ORDER BY", reuse));
+  await runHourlyMaintenance(interruptedQuery("before", "f.version = ? ORDER BY", reuse));
   await wipeDatabase();
   expect((await rebuild()).conflicts).toEqual([]);
   expect((await getVersion(store, actor, "a", 1)).files).toHaveLength(1);

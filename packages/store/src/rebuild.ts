@@ -19,7 +19,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { compareBlobs, DAMAGED_ITEMS } from "./blobs.ts";
 import { inBucket } from "./bucket.ts";
-import { all, batch, first, run, type Statement } from "./database.ts";
+import { Sha256Row, TextOrNull } from "./columns.ts";
+import { all, batch, decodeFirst, exists, listOf, run, type Sql, sql } from "./database.ts";
 import { assertFilesReady, isOwners, mediaTypeOf } from "./files.ts";
 import {
   applyRevocations,
@@ -61,8 +62,8 @@ import { eraseAllTrials } from "./trials.ts";
  */
 type Origin = "backup" | { readonly rebuild: string };
 
-const replay = <Row extends object = object>(origin: Origin, statements: readonly Statement[]) =>
-  origin === "backup" ? batch<Row>(statements) : rebuildBatch<Row>(origin.rebuild, statements);
+const replay = (origin: Origin, statements: readonly Sql[]) =>
+  origin === "backup" ? batch(statements) : rebuildBatch(origin.rebuild, statements);
 
 /** Records of full versions are large, so a step reads only a few into memory at once. */
 const RECORDS_PER_STEP = 20;
@@ -220,10 +221,10 @@ const checkFiles = Effect.fn("checkFiles")(function* (rebuild: string, after: st
   const { lost, next, checked } = yield* compareBlobs(after, yield* now, (statements) =>
     rebuildBatch(rebuild, statements),
   );
-  const rows = yield* all<{ sha256: string }>(
-    `SELECT DISTINCT sha256 FROM (${DAMAGED_ITEMS})
-     WHERE sha256 IN (SELECT value FROM json_each(?1))`,
-    JSON.stringify(lost.map((row) => row.sha256)),
+  const rows = yield* all(
+    Sha256Row,
+    sql`SELECT DISTINCT sha256 FROM (${DAMAGED_ITEMS})
+     WHERE sha256 IN ${listOf(lost.map((row) => row.sha256))}`,
   );
   return {
     ...NOTHING_FOUND,
@@ -299,9 +300,8 @@ export const withdrawForImport = Effect.fn("withdrawForImport")(function* (
 
   const { journalPending } = yield* setSharing(actor, itemId, { visibility: "private" });
   // The item may have been shared again while that was being recorded.
-  const isPrivate = yield* first(
-    "SELECT 1 FROM items WHERE id = ?1 AND visibility = 'private'",
-    itemId,
+  const isPrivate = yield* exists(
+    sql`SELECT 1 FROM items WHERE id = ${itemId} AND visibility = 'private'`,
   );
   if (isPrivate && !journalPending) return;
   return yield* new Unavailable({ message: "The withdrawal could not be recorded. Try again" });
@@ -334,13 +334,14 @@ const importTags = Effect.fn("importTags")(function* (actor: Actor, record: Tags
   if (stored && stored.version > record.version) return;
   yield* replayTags(stored && isLaterChange(stored, record) ? stored : record, "backup");
   // R2 may have lost what D1 counts on.
-  if (!stored) yield* run("UPDATE items SET tags_journaled_at = NULL WHERE id = ?1", record.itemId);
+  if (!stored)
+    yield* run(sql`UPDATE items SET tags_journaled_at = NULL WHERE id = ${record.itemId}`);
   // D1 may have kept others, whose version has a conflict. The rest of the backup still counts.
   yield* tryJournal("tags", record.itemId, journalTags(record.itemId));
 });
 
 const markConflict = (itemId: string) =>
-  run("UPDATE items SET has_conflict = 1 WHERE id = ?1 AND deleted_at IS NULL", itemId);
+  run(sql`UPDATE items SET has_conflict = 1 WHERE id = ${itemId} AND deleted_at IS NULL`);
 
 const decodeContent = Schema.decodeUnknownOption(VersionContent);
 
@@ -374,35 +375,42 @@ const replayDeletion = Effect.fn("replayDeletion")(function* (
   origin: Origin,
 ) {
   const time = yield* now;
+  const at = origin === "backup" ? time : record.deletedAt;
   yield* replay(origin, [
-    [
-      `INSERT INTO items (id, workspace_id, latest_version, created_by, created_at, updated_at,
+    sql`INSERT INTO items (id, workspace_id, latest_version, created_by, created_at, updated_at,
                           deleted_at, deleted_by, tombstoned_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?5, ?4, ?6)
+       VALUES (${record.itemId}, ${actor.workspaceId}, ${record.latestVersion}, ${record.deletedBy},
+               ${at}, ${at}, ${at}, ${record.deletedBy}, ${origin === "backup" ? null : time})
        ON CONFLICT (id) DO UPDATE SET
          latest_version = MAX(latest_version, excluded.latest_version),
          deleted_at = COALESCE(deleted_at, excluded.deleted_at),
          deleted_by = COALESCE(deleted_by, excluded.deleted_by),
          tombstoned_at = COALESCE(excluded.tombstoned_at, tombstoned_at)
          WHERE workspace_id = excluded.workspace_id`,
-      record.itemId,
-      actor.workspaceId,
-      record.latestVersion,
-      record.deletedBy,
-      origin === "backup" ? time : record.deletedAt,
-      origin === "backup" ? null : time,
-    ],
   ]);
 });
 
+/** What tells a version from all others, also from one that has its number. */
+type Identity = Pick<VersionRecord, "itemId" | "version" | "fingerprint">;
+
 /** True once D1 holds this very version. The fingerprint covers the list of files. */
-const HAS_VERSION = `EXISTS (SELECT 1 FROM versions
-  WHERE item_id = ?1 AND version = ?2 AND fingerprint = ?3 AND workspace_id = ${OWNER})`;
+const hasVersion = ({ itemId, version, fingerprint }: Identity) => sql`EXISTS (
+  SELECT 1 FROM versions
+  WHERE item_id = ${itemId} AND version = ${version} AND fingerprint = ${fingerprint}
+    AND workspace_id = ${OWNER})`;
 
 /** All that tells of an old version that came back, if the record is from before that was noted. */
-const REPEATS_EARLIER = `EXISTS (
+const repeatsEarlier = ({ itemId, version, fingerprint }: Identity) => sql`EXISTS (
   SELECT 1 FROM versions earlier
-  WHERE earlier.item_id = ?1 AND earlier.version < ?2 AND earlier.fingerprint = ?7)`;
+  WHERE earlier.item_id = ${itemId} AND earlier.version < ${version}
+    AND earlier.fingerprint = ${fingerprint})`;
+
+/** What D1 has under the number of a version. All of it is null if there is nothing. */
+const StoredVersion = Schema.Struct({
+  deleted_at: TextOrNull,
+  fingerprint: TextOrNull,
+  journaled_at: TextOrNull,
+});
 
 /**
  * Adds a version unless its number is taken. The transaction itself decides that, so the files of
@@ -420,91 +428,52 @@ const replayVersion = Effect.fn("replayVersion")(function* (
   const { itemId, version } = record;
   const files = JSON.stringify(record.files);
   const restoredAt = yield* now;
-  const identity = [itemId, version, record.fingerprint];
-  const results = yield* replay<{
-    deleted_at: string | null;
-    fingerprint: string | null;
-    journaled_at: string | null;
-  }>(origin, [
-    [
-      `INSERT INTO items (id, workspace_id, created_by, created_at, updated_at)
-       VALUES (?1, ?2, ?3, ?4, ?4) ON CONFLICT (id) DO NOTHING`,
-      itemId,
-      actor.workspaceId,
-      record.publishedBy,
-      record.publishedAt,
-    ],
-    [
-      `INSERT INTO versions (item_id, version, workspace_id, title, summary, tags, fingerprint,
+  const isJournaled = origin === "backup" ? 0 : 1;
+  const isRestored = record.isRestored === undefined ? null : Number(record.isRestored);
+  const results = yield* replay(origin, [
+    sql`INSERT INTO items (id, workspace_id, created_by, created_at, updated_at)
+       VALUES (${itemId}, ${actor.workspaceId}, ${record.publishedBy},
+               ${record.publishedAt}, ${record.publishedAt})
+       ON CONFLICT (id) DO NOTHING`,
+    sql`INSERT INTO versions (item_id, version, workspace_id, title, summary, tags, fingerprint,
                              published_by, published_at, journaled_at, is_restored)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, COALESCE(?12, ${REPEATS_EARLIER})
-       FROM items WHERE id = ?1 AND workspace_id = ?3 AND has_conflict = 0
-         AND (deleted_at IS NULL OR (?11 AND purged_at IS NULL))
+       SELECT ${itemId}, ${version}, ${actor.workspaceId}, ${record.title}, ${record.summary},
+              ${JSON.stringify(record.tags)}, ${record.fingerprint}, ${record.publishedBy},
+              ${record.publishedAt}, ${isJournaled ? restoredAt : null},
+              COALESCE(${isRestored}, ${repeatsEarlier(record)})
+       FROM items WHERE id = ${itemId} AND workspace_id = ${actor.workspaceId} AND has_conflict = 0
+         AND (deleted_at IS NULL OR (${isJournaled} AND purged_at IS NULL))
        ON CONFLICT (item_id, version) DO NOTHING`,
-      itemId,
-      version,
-      actor.workspaceId,
-      record.title,
-      record.summary,
-      JSON.stringify(record.tags),
-      record.fingerprint,
-      record.publishedBy,
-      record.publishedAt,
-      origin === "backup" ? null : restoredAt,
-      origin === "backup" ? 0 : 1,
-      record.isRestored === undefined ? null : Number(record.isRestored),
-    ],
-    [
-      `UPDATE items SET has_conflict = 1
-       WHERE id = ?1 AND workspace_id = ${OWNER} AND deleted_at IS NULL AND NOT ${HAS_VERSION}`,
-      ...identity,
-    ],
+    sql`UPDATE items SET has_conflict = 1
+       WHERE id = ${itemId} AND workspace_id = ${OWNER} AND deleted_at IS NULL
+         AND NOT ${hasVersion(record)}`,
     // The journal has another version than D1 counts on. Until the owner has settled that, D1
     // is behind, and nothing is cleaned up.
-    [
-      `UPDATE versions SET journaled_at = NULL
-       WHERE item_id = ?1 AND version = ?2 AND fingerprint <> ?3 AND ?4
-         AND workspace_id = ${OWNER}`,
-      ...identity,
-      origin === "backup" ? 0 : 1,
-    ],
+    sql`UPDATE versions SET journaled_at = NULL
+       WHERE item_id = ${itemId} AND version = ${version} AND fingerprint <> ${record.fingerprint}
+         AND ${isJournaled} AND workspace_id = ${OWNER}`,
     // A known file stays where D1 says, unless only guests had it. If it is not there, the last phase
     // looks for other copies.
-    [
-      `INSERT INTO blobs (sha256, r2_key, size, created_at)
-       SELECT value ->> 'sha256', value ->> 'r2Key', value ->> 'size', ?5 FROM json_each(?4)
-       WHERE value ->> 'r2Key' IS NOT NULL AND ${HAS_VERSION} GROUP BY value ->> 'sha256'
+    sql`INSERT INTO blobs (sha256, r2_key, size, created_at)
+       SELECT value ->> 'sha256', value ->> 'r2Key', value ->> 'size', ${restoredAt}
+       FROM json_each(${files})
+       WHERE value ->> 'r2Key' IS NOT NULL AND ${hasVersion(record)} GROUP BY value ->> 'sha256'
        ON CONFLICT (sha256) DO UPDATE
          SET r2_key = excluded.r2_key, created_at = excluded.created_at, missing_since = NULL
          WHERE NOT ${isOwners("blobs.r2_key")}`,
-      ...identity,
-      files,
-      restoredAt,
-    ],
-    [
-      `INSERT INTO version_files (item_id, version, kind, path, sha256, media_type)
-       SELECT ?1, ?2, value ->> 'kind', value ->> 'path', value ->> 'sha256',
+    sql`INSERT INTO version_files (item_id, version, kind, path, sha256, media_type)
+       SELECT ${itemId}, ${version}, value ->> 'kind', value ->> 'path', value ->> 'sha256',
               value ->> 'mediaType'
-       FROM json_each(?4) WHERE ${HAS_VERSION}
+       FROM json_each(${files}) WHERE ${hasVersion(record)}
        ON CONFLICT (item_id, version, kind, path) DO NOTHING`,
-      ...identity,
-      files,
-    ],
-    [
-      `UPDATE items SET latest_version = MAX(latest_version, ?2),
-                        updated_at = MAX(updated_at, ?4) WHERE id = ?1 AND ${HAS_VERSION}`,
-      ...identity,
-      record.publishedAt,
-    ],
-    [
-      `SELECT i.deleted_at, v.fingerprint, v.journaled_at FROM items i
-       LEFT JOIN versions v ON v.item_id = i.id AND v.version = ?2
-       WHERE i.id = ?1 AND i.workspace_id = ${OWNER}`,
-      itemId,
-      version,
-    ],
+    sql`UPDATE items SET latest_version = MAX(latest_version, ${version}),
+                        updated_at = MAX(updated_at, ${record.publishedAt})
+       WHERE id = ${itemId} AND ${hasVersion(record)}`,
+    sql`SELECT i.deleted_at, v.fingerprint, v.journaled_at FROM items i
+       LEFT JOIN versions v ON v.item_id = i.id AND v.version = ${version}
+       WHERE i.id = ${itemId} AND i.workspace_id = ${OWNER}`,
   ]);
-  const stored = results.at(-1)?.[0];
+  const stored = yield* decodeFirst(StoredVersion, results.at(-1));
   if (stored?.deleted_at) return { hasConflict: false, isJournaled: true };
   return {
     hasConflict: stored?.fingerprint !== record.fingerprint,
@@ -515,24 +484,16 @@ const replayVersion = Effect.fn("replayVersion")(function* (
 /** Applies the last change of the tags, unless D1 has a later one or another latest version. */
 const replayTags = (record: TagsRecord, origin: Origin) =>
   replay(origin, [
-    [
-      `UPDATE items SET tags = ?2, tags_version = ?3, tags_changed_at = ?5, tags_journaled_at = ?6
-       WHERE id = ?1 AND deleted_at IS NULL AND latest_version = ?3
-         AND (tags_version IS NOT ?3 OR tags_changed_at < ?5)
-         AND EXISTS (SELECT 1 FROM versions
-                     WHERE item_id = ?1 AND version = ?3 AND fingerprint = ?4
-                       AND workspace_id = ${OWNER})`,
-      record.itemId,
-      JSON.stringify(record.tags),
-      record.version,
-      record.fingerprint,
-      record.changedAt,
-      origin === "backup" ? null : record.changedAt,
-    ],
+    sql`UPDATE items SET tags = ${JSON.stringify(record.tags)}, tags_version = ${record.version},
+                        tags_changed_at = ${record.changedAt},
+                        tags_journaled_at = ${origin === "backup" ? null : record.changedAt}
+       WHERE id = ${record.itemId} AND deleted_at IS NULL AND latest_version = ${record.version}
+         AND (tags_version IS NOT ${record.version} OR tags_changed_at < ${record.changedAt})
+         AND ${hasVersion(record)}`,
   ]);
 
 /** The item was made private, and the journal does not know that yet. */
-const IS_WITHDRAWING = "(visibility = 'private' AND sharing_revision > sharing_journaled)";
+const IS_WITHDRAWING = sql`(visibility = 'private' AND sharing_revision > sharing_journaled)`;
 
 /**
  * Applies a sharing record if D1 does not have a later one. After a conflict, the record was made
@@ -548,30 +509,27 @@ const IS_WITHDRAWING = "(visibility = 'private' AND sharing_revision > sharing_j
  * pending until the journal has it.
  */
 function replaySharing(actor: Actor, record: SharingRecord, rebuild: string) {
-  const isNew = `(has_conflict = 1 OR ${IS_WITHDRAWING} OR sharing_revision = ?5)`;
-  const narrows = "(?3 = 'link' AND visibility = 'public')";
-  const closes = `(?3 = 'private' OR public_id IS NOT ?4 OR (has_conflict = 1 AND ${narrows}))`;
-  const orNew = (value: string, current: string, closed: string) =>
-    `CASE WHEN NOT ${isNew} OR (NOT ${closes} AND ${narrows}) THEN ${value}
+  const { itemId, visibility, revision } = record;
+  // Older records of a withdrawal still hold the key, which must not come back with it.
+  const key = visibility === "private" ? null : record.publicId;
+  const isNew = sql`(has_conflict = 1 OR ${IS_WITHDRAWING} OR sharing_revision = ${revision})`;
+  const narrows = sql`(${visibility} = 'link' AND visibility = 'public')`;
+  const closes = sql`(${visibility} = 'private' OR public_id IS NOT ${key}
+    OR (has_conflict = 1 AND ${narrows}))`;
+  const orNew = (value: string | null, current: Sql, closed: Sql) =>
+    sql`CASE WHEN NOT ${isNew} OR (NOT ${closes} AND ${narrows}) THEN ${value}
           WHEN ${closes} THEN ${closed} ELSE ${current} END`;
   return rebuildBatch(rebuild, [
-    [
-      `UPDATE items SET
-         visibility = ${orNew("?3", "visibility", "'private'")},
-         public_id = ${orNew("?4", "public_id", "NULL")},
-         sharing_revision = ?5 + ${isNew},
-         sharing_journaled = ?5
-       WHERE id = ?1 AND workspace_id = ?2 AND deleted_at IS NULL
-         AND (sharing_revision < ?5
-              OR (sharing_revision = ?5 AND sharing_journaled = ?5
-                  AND (visibility <> ?3 OR (?3 <> 'private' AND public_id IS NOT ?4))))
-         AND (?3 = 'private' OR latest_version > 0)`,
-      record.itemId,
-      actor.workspaceId,
-      record.visibility,
-      // Older records of a withdrawal still hold the key, which must not come back with it.
-      record.visibility === "private" ? null : record.publicId,
-      record.revision,
-    ],
+    sql`UPDATE items SET
+         visibility = ${orNew(visibility, sql`visibility`, sql`'private'`)},
+         public_id = ${orNew(key, sql`public_id`, sql`NULL`)},
+         sharing_revision = ${revision} + ${isNew},
+         sharing_journaled = ${revision}
+       WHERE id = ${itemId} AND workspace_id = ${actor.workspaceId} AND deleted_at IS NULL
+         AND (sharing_revision < ${revision}
+              OR (sharing_revision = ${revision} AND sharing_journaled = ${revision}
+                  AND (visibility <> ${visibility}
+                       OR (${visibility} <> 'private' AND public_id IS NOT ${key}))))
+         AND (${visibility} = 'private' OR latest_version > 0)`,
   ]);
 }

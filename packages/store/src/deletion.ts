@@ -3,8 +3,16 @@ import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
-import { all, batch, type Statement } from "./database.ts";
-import { journalDeletion, recordOf, removeItemJournal, tryJournal } from "./journal.ts";
+import * as Schema from "effect/Schema";
+import { IdRow, TextOrNull } from "./columns.ts";
+import { all, batch, join, raw, type Sql, sql } from "./database.ts";
+import {
+  DeletionRow,
+  journalDeletion,
+  recordOf,
+  removeItemJournal,
+  tryJournal,
+} from "./journal.ts";
 import { type Actor, getItemState, now, OWNER } from "./state.ts";
 import { cleanupBatch, confirmCleanup, startCleanup } from "./system-state.ts";
 import { CurrentTerms } from "./terms.ts";
@@ -22,18 +30,10 @@ export const deleteItem = Effect.fn("deleteItem")(function* (
   const deletedAt = yield* now;
   const { guest } = yield* CurrentTerms;
   const [deleted] = yield* batch([
-    [
-      `UPDATE items SET deleted_at = ?3, deleted_by = ?4
-       WHERE id = ?1 AND workspace_id = ?2 AND deleted_at IS NULL
-         AND latest_version = ?5 AND draft_revision = ?6
+    sql`UPDATE items SET deleted_at = ${deletedAt}, deleted_by = ${actor.name}
+       WHERE id = ${itemId} AND workspace_id = ${actor.workspaceId} AND deleted_at IS NULL
+         AND latest_version = ${expectedVersion} AND draft_revision = ${expectedDraftRevision}
        RETURNING id`,
-      itemId,
-      actor.workspaceId,
-      deletedAt,
-      actor.name,
-      expectedVersion,
-      expectedDraftRevision,
-    ],
     // The item itself stays, so that its ID is not used again.
     ...(guest === null ? [] : eraseDeleted(actor, itemId)),
   ]);
@@ -48,17 +48,14 @@ export const deleteItem = Effect.fn("deleteItem")(function* (
   return { deletedAt, journalPending: !journaled };
 });
 
+const DeletedRow = Schema.Struct({ ...DeletionRow.fields, purged_at: TextOrNull });
+
 export const listDeletions = Effect.fn("listDeletions")(function* (actor: Actor) {
-  const rows = yield* all<{
-    id: string;
-    latest_version: number;
-    deleted_at: string;
-    deleted_by: string;
-    purged_at: string | null;
-  }>(
-    `SELECT id, latest_version, deleted_at, deleted_by, purged_at FROM items
-     WHERE workspace_id = ?1 AND deleted_at IS NOT NULL ORDER BY deleted_at`,
-    actor.workspaceId,
+  const rows = yield* all(
+    DeletedRow,
+
+    sql`SELECT id, latest_version, deleted_at, deleted_by, purged_at FROM items
+     WHERE workspace_id = ${actor.workspaceId} AND deleted_at IS NOT NULL ORDER BY deleted_at`,
   );
   return rows.map(
     (row): DeletionEntry => ({ record: recordOf.deletion(row), purgedAt: row.purged_at }),
@@ -77,13 +74,13 @@ export const purgeDeletedItems = Effect.fn("purgeDeletedItems")(function* (
   if (!partOf) yield* startCleanup(cleanup);
   const time = at ?? (yield* Clock.currentTimeMillis);
   const cutoff = new Date(time - RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
-  const expired = yield* all<{ id: string }>(
-    `SELECT id FROM items
-     WHERE workspace_id = ${OWNER} AND deleted_at < ?1 AND purged_at IS NULL
+  const expired = yield* all(
+    IdRow,
+
+    sql`SELECT id FROM items
+     WHERE workspace_id = ${OWNER} AND deleted_at < ${cutoff} AND purged_at IS NULL
        AND tombstoned_at IS NOT NULL
-     ORDER BY deleted_at LIMIT ?2`,
-    cutoff,
-    PURGE_BATCH,
+     ORDER BY deleted_at LIMIT ${PURGE_BATCH}`,
   );
 
   let failed = 0;
@@ -109,35 +106,36 @@ const CONTENT = ["draft_files", "drafts", "version_files", "versions"];
  * not theirs. The files that only this item used go with the next clean-up.
  */
 const eraseDeleted = (actor: Actor, itemId: string) => {
-  const isDeleted = `EXISTS (SELECT 1 FROM items
-    WHERE id = ?1 AND workspace_id = ?2 AND deleted_at IS NOT NULL)`;
-  const uses = (item: string) =>
-    ["version_files", "draft_files"]
-      .map(
-        (table) => `SELECT f.sha256 FROM ${table} f JOIN items i ON i.id = f.item_id
-          WHERE i.workspace_id = ?2 AND i.id ${item}`,
-      )
-      .join(" UNION ");
+  const { workspaceId } = actor;
+  const isDeleted = sql`EXISTS (SELECT 1 FROM items
+    WHERE id = ${itemId} AND workspace_id = ${workspaceId} AND deleted_at IS NOT NULL)`;
+  const uses = (item: Sql) =>
+    join(
+      ["version_files", "draft_files"].map(
+        (table) => sql`SELECT f.sha256 FROM ${raw(table)} f JOIN items i ON i.id = f.item_id
+          WHERE i.workspace_id = ${workspaceId} AND i.id ${item}`,
+      ),
+      " UNION ",
+    );
   return [
-    `DELETE FROM guest_files WHERE workspace_id = ?2 AND ${isDeleted}
-       AND sha256 IN (${uses("= ?1")}) AND sha256 NOT IN (${uses("<> ?1")})`,
-    ...CONTENT.map((table) => `DELETE FROM ${table} WHERE item_id = ?1 AND ${isDeleted}`),
-  ].map((sql): Statement => [sql, itemId, actor.workspaceId]);
+    sql`DELETE FROM guest_files WHERE workspace_id = ${workspaceId} AND ${isDeleted}
+       AND sha256 IN (${uses(sql`= ${itemId}`)}) AND sha256 NOT IN (${uses(sql`<> ${itemId}`)})`,
+    ...CONTENT.map(
+      (table) => sql`DELETE FROM ${raw(table)} WHERE item_id = ${itemId} AND ${isDeleted}`,
+    ),
+  ];
 };
 
 const eraseContent = (itemId: string) =>
-  CONTENT.map((table): Statement => [`DELETE FROM ${table} WHERE item_id = ?1`, itemId]);
+  CONTENT.map((table) => sql`DELETE FROM ${raw(table)} WHERE item_id = ${itemId}`);
 
 const purgeItem = Effect.fn("purgeItem")(function* (itemId: string, cleanup: string) {
   // R2 first: if this stops halfway, the row still says there is something left to purge.
   yield* removeItemJournal(itemId, cleanup);
   yield* cleanupBatch(cleanup, [
     ...eraseContent(itemId),
-    [
-      `UPDATE items SET purged_at = ?2, tags = NULL, tags_version = NULL, tags_changed_at = NULL,
-                        tags_journaled_at = NULL WHERE id = ?1`,
-      itemId,
-      yield* now,
-    ],
+    sql`UPDATE items SET purged_at = ${yield* now}, tags = NULL, tags_version = NULL,
+                        tags_changed_at = NULL,
+                        tags_journaled_at = NULL WHERE id = ${itemId}`,
   ]);
 });

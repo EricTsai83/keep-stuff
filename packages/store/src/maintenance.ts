@@ -3,9 +3,10 @@ import * as Clock from "effect/Clock";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Schema from "effect/Schema";
 import { sweepBlobs } from "./blobs.ts";
 import { inBucket } from "./bucket.ts";
-import { all, batch, first, run, type Statement } from "./database.ts";
+import { all, batch, exists, quoted, run, sql } from "./database.ts";
 import { purgeDeletedItems } from "./deletion.ts";
 import { BLOBS, isOwners } from "./files.ts";
 import {
@@ -58,16 +59,16 @@ export const runHourlyMaintenance = Effect.fn("runHourlyMaintenance")(function* 
     // While the journal agrees with D1, no item has a conflict. A rebuild that was started since
     // the comparison may have found one.
     yield* run(
-      `${FORGET_CONFLICTS} AND NOT EXISTS (
-         SELECT 1 FROM system_state WHERE key = '${REBUILD_RUN}' AND value <> ?1)`,
-      rebuild ?? "",
+      sql`${FORGET_CONFLICTS} AND NOT EXISTS (
+         SELECT 1 FROM system_state WHERE key = ${quoted(REBUILD_RUN)}
+           AND value <> ${rebuild ?? ""})`,
     );
     const { cleanupProblem } = yield* getMaintenanceState();
     if (cleanupProblem === "DATABASE_BEHIND") yield* clearCleanupProblem;
   }
   // Better Auth only forgets a session when somebody still comes with it. Nothing depends on this,
   // so it is last.
-  yield* run(`DELETE FROM "session" WHERE "expiresAt" < ?1`, yield* now);
+  yield* run(sql`DELETE FROM "session" WHERE "expiresAt" < ${yield* now}`);
   return { failed, state };
 });
 
@@ -80,21 +81,16 @@ const cleanUp = Effect.fn("cleanUp")(function* (time: number, cleanup: string, s
   // Restoring D1 takes this back as well. A cleanup that is under way then notices, instead of
   // erasing the files of versions that D1 has just forgotten. So it comes before the comparison.
   const start = run(
-    `INSERT INTO system_state (key, value) VALUES (?1, ?2), (?3, ?4)
-     ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE key <> ?3`,
-    CLEANUP_RUN,
-    cleanup,
-    CLEANUP_STARTED,
-    started,
+    sql`INSERT INTO system_state (key, value)
+     VALUES (${CLEANUP_RUN}, ${cleanup}), (${CLEANUP_STARTED}, ${started})
+     ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE key <> ${CLEANUP_STARTED}`,
   );
   yield* Effect.tapError(start, () =>
     // An earlier warning says more. This cleanup has not found out anything.
     run(
-      `INSERT INTO system_state (key, value) VALUES (?1, 'FAILED'), (?2, ?3)
+      sql`INSERT INTO system_state (key, value)
+       VALUES (${CLEANUP_PROBLEM}, 'FAILED'), (${CLEANUP_STARTED}, ${started})
        ON CONFLICT (key) DO NOTHING`,
-      CLEANUP_PROBLEM,
-      CLEANUP_STARTED,
-      started,
     ),
   );
   const { failed: unwritten } = yield* retryPendingJournal();
@@ -112,29 +108,21 @@ const cleanUp = Effect.fn("cleanUp")(function* (time: number, cleanup: string, s
 });
 
 /** One that did not get to clean up only takes back its own start, and settles no earlier one. */
-const forgetStart = (cleanup: string, started: string): Statement => [
-  `DELETE FROM system_state WHERE key = ?1 AND value = ?2 AND ${isLatestCleanup("?3")}`,
-  CLEANUP_STARTED,
-  started,
-  cleanup,
-];
+const forgetStart = (cleanup: string, started: string) =>
+  sql`DELETE FROM system_state
+    WHERE key = ${CLEANUP_STARTED} AND value = ${started} AND ${isLatestCleanup(cleanup)}`;
 
 /** Tells the management UI how a cleanup went, unless there has been another one since. */
 const reportCleanup = (problem: CleanupProblem | null, cleanup: string, started: string) => {
-  const isLatest = isLatestCleanup("?2");
-  const forget = `DELETE FROM system_state WHERE key = ?1 AND ${isLatest}`;
+  const isLatest = isLatestCleanup(cleanup);
+  const forget = (key: string) => sql`DELETE FROM system_state WHERE key = ${key} AND ${isLatest}`;
   return batch([
-    [forget, CLEANUP_PROBLEM, cleanup],
-    ...(problem === null ? [[forget, CLEANUP_STARTED, cleanup] as const] : []),
+    forget(CLEANUP_PROBLEM),
+    ...(problem === null ? [forget(CLEANUP_STARTED)] : []),
     ...(problem === "DATABASE_BEHIND" ? [forgetStart(cleanup, started)] : []),
-    [
-      `INSERT INTO system_state (key, value)
-       SELECT ?1, ?3 WHERE ?3 IS NOT NULL AND ${isLatest}
+    sql`INSERT INTO system_state (key, value)
+       SELECT ${CLEANUP_PROBLEM}, ${problem} WHERE ${problem} IS NOT NULL AND ${isLatest}
        ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-      CLEANUP_PROBLEM,
-      cleanup,
-      problem,
-    ],
   ]);
 };
 
@@ -144,10 +132,9 @@ const reportCleanup = (problem: CleanupProblem | null, cleanup: string, started:
  */
 const reportFailure = (cleanup: string) =>
   run(
-    `INSERT INTO system_state (key, value) SELECT ?1, 'FAILED' WHERE ${isLatestCleanup("?2")}
+    sql`INSERT INTO system_state (key, value)
+     SELECT ${CLEANUP_PROBLEM}, 'FAILED' WHERE ${isLatestCleanup(cleanup)}
      ON CONFLICT (key) DO NOTHING`,
-    CLEANUP_PROBLEM,
-    cleanup,
   );
 
 /** Also leaves word of how it went. One that has to wait has found out nothing new. */
@@ -158,7 +145,7 @@ export const runDailyMaintenance = Effect.fn("runDailyMaintenance")(function* (a
   return yield* Effect.onExit(cleanUp(time, cleanup, started), (exit) => {
     if (Exit.isFailure(exit)) return reportFailure(cleanup);
     return exit.value.isWaiting
-      ? run(...forgetStart(cleanup, started))
+      ? run(forgetStart(cleanup, started))
       : reportCleanup(exit.value.problem, cleanup, started);
   });
 });
@@ -188,15 +175,15 @@ const compareWithJournal = Effect.fn("compareWithJournal")(function* (unwritten:
   return { state: "behind" as const, kept };
 });
 
-const FORGET_CONFLICTS = "UPDATE items SET has_conflict = 0 WHERE has_conflict = 1";
+const FORGET_CONFLICTS = sql`UPDATE items SET has_conflict = 0 WHERE has_conflict = 1`;
 
 /**
  * Drafts leave no journal records. Without any item, files can only belong to lost ones. What guests
  * have says nothing about that.
  */
 const isDatabaseBlank = Effect.gen(function* () {
-  const known = yield* first(
-    `SELECT 1 FROM items WHERE workspace_id = ${OWNER}
+  const known = yield* exists(
+    sql`SELECT 1 FROM items WHERE workspace_id = ${OWNER}
      UNION ALL SELECT 1 FROM blobs WHERE ${isOwners("r2_key")} LIMIT 1`,
   );
   if (known) return false;
@@ -204,13 +191,14 @@ const isDatabaseBlank = Effect.gen(function* () {
   return objects.length > 0;
 });
 
+const StateRow = Schema.Struct({ key: Schema.String, value: Schema.String });
+
 /** What the scheduled work last reported, for the management UI. */
 export const getMaintenanceState = Effect.fn("getMaintenanceState")(function* () {
-  const rows = yield* all<{ key: string; value: string }>(
-    "SELECT key, value FROM system_state WHERE key IN (?1, ?2, ?3)",
-    LAST_RUN,
-    CLEANUP_PROBLEM,
-    CLEANUP_STARTED,
+  const rows = yield* all(
+    StateRow,
+    sql`SELECT key, value FROM system_state
+     WHERE key IN (${LAST_RUN}, ${CLEANUP_PROBLEM}, ${CLEANUP_STARTED})`,
   );
   const state = new Map(rows.map((row) => [row.key, row.value]));
   const started = state.get(CLEANUP_STARTED);
@@ -236,13 +224,8 @@ export const startRebuild = Effect.gen(function* () {
   const rebuild = crypto.randomUUID();
   yield* batch([
     setState(REBUILD_RUN, rebuild),
-    [
-      "DELETE FROM system_state WHERE key IN (?1, ?2, ?3)",
-      CLEANUP_RUN,
-      GUEST_CLEANUP_RUN,
-      REBUILT_AT,
-    ],
-    [FORGET_CONFLICTS],
+    sql`DELETE FROM system_state WHERE key IN (${CLEANUP_RUN}, ${GUEST_CLEANUP_RUN}, ${REBUILT_AT})`,
+    FORGET_CONFLICTS,
   ]);
   return rebuild;
 });
@@ -254,15 +237,11 @@ export const startRebuild = Effect.gen(function* () {
  */
 export const finishRebuild = Effect.fn("finishRebuild")(function* (rebuild: string) {
   yield* rebuildBatch(rebuild, [
-    ["DELETE FROM system_state WHERE key IN (?1, ?2)", CLEANUP_PROBLEM, CLEANUP_STARTED],
+    sql`DELETE FROM system_state WHERE key IN (${CLEANUP_PROBLEM}, ${CLEANUP_STARTED})`,
     // Without ELSE, the value is NULL, which fails NOT NULL and rolls back.
-    [
-      `INSERT INTO system_state (key, value)
-       VALUES (?1, CASE WHEN ${PENDING_WITHDRAWALS} = 0 THEN ?2 END)
+    sql`INSERT INTO system_state (key, value)
+       VALUES (${REBUILT_AT}, CASE WHEN ${PENDING_WITHDRAWALS} = 0 THEN ${yield* now} END)
        ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-      REBUILT_AT,
-      yield* now,
-    ],
     // Gives up its ID. The hourly job can still tell that there was a rebuild meanwhile.
     setState(REBUILD_RUN, crypto.randomUUID()),
   ]).pipe(

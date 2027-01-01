@@ -1,6 +1,6 @@
 import { type SetTagsInput, VersionConflict } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
-import { run } from "./database.ts";
+import { run, sql } from "./database.ts";
 import { getDraft, saveDraft } from "./drafts.ts";
 import { getItem } from "./items.ts";
 import { journalTags, tryJournal } from "./journal.ts";
@@ -34,15 +34,10 @@ export const setTags = Effect.fn("setTags")(function* (
     }
   } else {
     yield* run(
-      `UPDATE items AS i SET tags = ?3, tags_version = latest_version,
-                             tags_changed_at = ${laterChange("?5")}
-       WHERE i.id = ?1 AND i.workspace_id = ?2 AND i.deleted_at IS NULL
-         AND ${tagsOfItem(LATEST_TAGS)} = ?4 AND ?3 <> ?4`,
-      itemId,
-      actor.workspaceId,
-      wanted,
-      expected,
-      yield* now,
+      sql`UPDATE items AS i SET tags = ${wanted}, tags_version = latest_version,
+                             tags_changed_at = ${laterChange(yield* now)}
+       WHERE i.id = ${itemId} AND i.workspace_id = ${actor.workspaceId} AND i.deleted_at IS NULL
+         AND ${tagsOfItem(LATEST_TAGS)} = ${expected} AND ${wanted} <> ${expected}`,
     );
   }
   const { item } = yield* getItem(actor, itemId);

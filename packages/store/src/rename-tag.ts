@@ -8,10 +8,12 @@ import {
   restoreTag,
   type UndoRenameInput,
   VersionConflict,
-  type VersionContent,
 } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
-import { all, batch, first, type Statement } from "./database.ts";
+import * as Schema from "effect/Schema";
+import { IdRow, TextOrNull } from "./columns.ts";
+import { all, batch, first, listOf, sql } from "./database.ts";
+import { FileRow } from "./files.ts";
 import { type LibraryItem, listItems } from "./items.ts";
 import { journalTags, tryJournal } from "./journal.ts";
 import { type Actor, now } from "./state.ts";
@@ -125,10 +127,10 @@ export const undoRename = Effect.fn("undoRename")(function* (actor: Actor, input
       const isRepeated = !!(yield* readState(RENAME_RUN))?.startsWith(name);
       const renamed = items.filter(({ id }) => pages.has(id));
       const drafts = yield* readDrafts(renamed);
-      const untouched = yield* all<{ id: string }>(
-        "SELECT id FROM items WHERE workspace_id = ?1 AND tags_changed_at = ?2",
-        actor.workspaceId,
-        input.renamedAt,
+      const untouched = yield* all(
+        IdRow,
+        sql`SELECT id FROM items WHERE workspace_id = ${actor.workspaceId}
+          AND tags_changed_at = ${input.renamedAt}`,
       );
       const haveTheirTags = new Set(untouched.map(({ id }) => id));
       const changes: Change[] = [];
@@ -224,16 +226,21 @@ const retag = Effect.fnUntraced(function* <Answer extends object, E, R>(
  * SQL that says the same for as long as no page of a workspace was published, saved, shared, deleted
  * or got other tags. They all count up, except that the last one forgets pages deleted long ago.
  */
-const MARK = `SELECT json_array(COUNT(*), COUNT(deleted_at), SUM(latest_version),
+const markOf = ({
+  workspaceId,
+}: Actor) => sql`SELECT json_array(COUNT(*), COUNT(deleted_at), SUM(latest_version),
     SUM(draft_revision), SUM(sharing_revision),
     SUM(CAST(ROUND(unixepoch(tags_changed_at, 'subsec') * 1000) AS INTEGER)))
-  FROM items WHERE workspace_id = `;
+  FROM items WHERE workspace_id = ${workspaceId}`;
+
+const MarkRow = Schema.Struct({ mark: Schema.String, latest: TextOrNull });
 
 const readLibrary = Effect.fnUntraced(function* (actor: Actor) {
   // Before the pages. What changes while they are read then stops the write.
-  const state = yield* first<{ mark: string; latest: string | null }>(
-    `SELECT (${MARK} ?1) AS mark, MAX(tags_changed_at) AS latest FROM items WHERE workspace_id = ?1`,
-    actor.workspaceId,
+  const state = yield* first(
+    MarkRow,
+    sql`SELECT (${markOf(actor)}) AS mark, MAX(tags_changed_at) AS latest
+      FROM items WHERE workspace_id = ${actor.workspaceId}`,
   );
   const items: LibraryItem[] = [];
   let cursor: string | null = null;
@@ -282,41 +289,26 @@ const write = (actor: Actor, { mark, time }: Library, rows: readonly Row[], run:
   batch([
     // NULL if anything has changed since it was read. That fails NOT NULL, and rolls back every
     // statement. Otherwise it is written together with them, and tells that they were.
-    [
-      `INSERT INTO system_state (key, value) VALUES (?1, CASE WHEN (${MARK} ?3) = ?4 THEN ?2 END)
+    sql`INSERT INTO system_state (key, value)
+       VALUES (${RENAME_RUN}, CASE WHEN (${markOf(actor)}) = ${mark} THEN ${run} END)
        ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-      RENAME_RUN,
-      run,
-      actor.workspaceId,
-      mark,
-    ],
-    ...partsOf(rows, WRITTEN_AT_ONCE).flatMap((part): Statement[] => {
+    ...partsOf(rows, WRITTEN_AT_ONCE).flatMap((part) => {
       const parameter = JSON.stringify(part);
       return [
-        [
-          `UPDATE items AS i SET tags = page.value ->> 'tags', tags_version = i.latest_version,
-                                 tags_changed_at = ?2
-           FROM json_each(?1) page
+        sql`UPDATE items AS i SET tags = page.value ->> 'tags', tags_version = i.latest_version,
+                                 tags_changed_at = ${time}
+           FROM json_each(${parameter}) page
            WHERE i.id = page.value ->> 'id' AND page.value ->> 'tags' IS NOT NULL`,
-          parameter,
-          time,
-        ],
         // When it was saved stays the same, because that decides whether it was published since.
-        [
-          `UPDATE drafts AS d SET tags = page.value ->> '$.draft.tags',
+        sql`UPDATE drafts AS d SET tags = page.value ->> '$.draft.tags',
                                   fingerprint = page.value ->> '$.draft.fingerprint',
                                   changes_tags = page.value ->> '$.draft.changes',
                                   revision = page.value ->> '$.draft.revision'
-           FROM json_each(?1) page
+           FROM json_each(${parameter}) page
            WHERE d.item_id = page.value ->> 'id' AND page.value ->> 'draft' IS NOT NULL`,
-          parameter,
-        ],
-        [
-          `UPDATE items AS i SET draft_revision = page.value ->> '$.draft.revision'
-           FROM json_each(?1) page
+        sql`UPDATE items AS i SET draft_revision = page.value ->> '$.draft.revision'
+           FROM json_each(${parameter}) page
            WHERE i.id = page.value ->> 'id' AND page.value ->> 'draft' IS NOT NULL`,
-          parameter,
-        ],
       ];
     }),
   ]);
@@ -326,12 +318,16 @@ const partsOf = <One>(list: readonly One[], size: number) =>
     list.slice(part * size, (part + 1) * size),
   );
 
-type DraftRow = Pick<VersionContent, "title" | "summary"> & {
-  id: string;
-  tags: string;
-  fingerprint: string;
-  changes_tags: 0 | 1;
-};
+const DraftRow = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  summary: Schema.String,
+  /** As it is stored, because it may be written again like that. So is the last one. */
+  tags: Schema.String,
+  fingerprint: Schema.String,
+  changes_tags: Schema.Literals([0, 1]),
+});
+type DraftRow = typeof DraftRow.Type;
 
 /** The drafts as they are stored, also those that are done with. */
 const readDrafts = Effect.fnUntraced(function* (items: readonly LibraryItem[]) {
@@ -340,17 +336,22 @@ const readDrafts = Effect.fnUntraced(function* (items: readonly LibraryItem[]) {
     items.filter(({ draftRevision }) => draftRevision > 0),
     AT_ONCE,
   )) {
-    const rows = yield* all<DraftRow>(
-      `SELECT item_id AS id, title, summary, tags, fingerprint, changes_tags FROM drafts
-       WHERE item_id IN (SELECT value FROM json_each(?1))`,
-      JSON.stringify(part.map(({ id }) => id)),
+    const rows = yield* all(
+      DraftRow,
+      sql`SELECT item_id AS id, title, summary, tags, fingerprint, changes_tags FROM drafts
+       WHERE item_id IN ${listOf(part.map(({ id }) => id))}`,
     );
     for (const row of rows) drafts.set(row.id, row);
   }
   return drafts;
 });
 
-type File = VersionContent["files"][number];
+const DraftFile = Schema.Struct({
+  id: Schema.String,
+  kind: FileRow.fields.kind,
+  path: Schema.String,
+  sha256: Schema.String,
+});
 
 const rowsOf = Effect.fnUntraced(function* (changes: readonly Change[]) {
   const rows: Row[] = [];
@@ -360,10 +361,10 @@ const rowsOf = Effect.fnUntraced(function* (changes: readonly Change[]) {
     const found =
       retagged.length === 0
         ? []
-        : yield* all<File & { id: string }>(
-            `SELECT item_id AS id, kind, path, sha256 FROM draft_files
-             WHERE item_id IN (SELECT value FROM json_each(?1))`,
-            JSON.stringify(retagged),
+        : yield* all(
+            DraftFile,
+            sql`SELECT item_id AS id, kind, path, sha256 FROM draft_files
+             WHERE item_id IN ${listOf(retagged)}`,
           );
     const filesOf = Map.groupBy(found, ({ id }) => id);
     for (const { item, tags, draft } of part) {

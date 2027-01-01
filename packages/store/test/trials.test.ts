@@ -521,7 +521,7 @@ describe("a member", () => {
     const ann = await start("ann");
     await ann.publish("one", "first");
     await ann.expire();
-    const between = interruptedQuery("after", "role = 'trial' AND ends_at <= ?1", () =>
+    const between = interruptedQuery("after", "role = 'trial' AND ends_at <= ?", () =>
       ann.become("member"),
     );
     await cleanUp(true, between);
@@ -593,7 +593,7 @@ describe("the end of a guest", () => {
     await bob.publish("two", "Bob's");
     await bob.expire();
     const restore = () => sql("DELETE FROM system_state WHERE key = 'guest_cleanup_run'");
-    const rows = interruptedQuery("after", "role = 'trial' AND ends_at <= ?1", restore);
+    const rows = interruptedQuery("after", "role = 'trial' AND ends_at <= ?", restore);
     await expect(sweepLater(rows)).rejects.toThrow("restored or rebuilt");
     expect(await count("guests")).toBe(2);
 
