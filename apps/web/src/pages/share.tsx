@@ -149,7 +149,12 @@ export function Share({ page }: { page: SharedPage }) {
         at={publishedAt}
         news={news || null}
       >
-        <CopyButton text={shareUrl} label="Copy link" short className="noscript:hidden" />
+        <CopyButton
+          text={shareUrl}
+          label="Copy link"
+          labelClass="max-two:sr-only"
+          className="noscript:hidden"
+        />
         {elsewhere}
       </PageBar>
       <main className="contents">

@@ -6,6 +6,8 @@ const rows = (page: Page) => page.locator("[data-item]");
 const panel = (page: Page) => page.getByRole("region", { name: "Selected page" });
 /** What is said about the version in the preview, under the title. */
 const bar = (page: Page) => panel(page).locator("[data-part=version]");
+/** From here, the Tab key leads into the preview. */
+const lastAbove = (page: Page) => panel(page).locator("[data-open]");
 const versionMenu = (page: Page) => panel(page).getByRole("button", { name: /choose a version$/ });
 const versions = (page: Page) => page.getByRole("menuitemradio", { name: /^v\d/ });
 const pickVersion = async (page: Page, name: string) => {
@@ -509,7 +511,7 @@ test("many versions scroll in their menu, and each has its own link", async ({
   expect((await page.getByRole("menu").boundingBox())?.height).toBeLessThan(360);
   await versions(page).last().click();
   await expect(preview(page)).toHaveText("第 1 版");
-  await expect(panel(page).getByRole("button", { name: "Copy v1 link" })).toBeVisible();
+  await expect(panel(page).getByRole("button", { name: "Copy link to v1" })).toBeVisible();
   await panel(page).getByRole("button", { name: "More actions" }).click();
   await expect(page.getByRole("menuitem", { name: "Copy link to v12" })).toBeVisible();
 });
@@ -799,7 +801,7 @@ test("what somebody types in the preview stays theirs", async ({ page, cli, writ
   await expect(page.locator(`[data-item="${id}"]`)).toBeInViewport();
   const field = panel(page).frameLocator("iframe").getByLabel("Notes");
   await expect(preview(page)).toBeVisible();
-  await panel(page).getByRole("button", { name: "More actions" }).focus();
+  await lastAbove(page).focus();
   await page.keyboard.press("Tab");
   const text = "a sentence that takes a while to write";
   await page.keyboard.type(text, { delay: 60 });
@@ -843,11 +845,7 @@ test("the preview can be as narrow as on a phone, and the page in it goes on", a
   await expect(phone).toBeFocused();
   await expect.poll(width).toBe(390);
   await expect(notes).toHaveValue("half done");
-  await expect(
-    panel(page)
-      .getByText(/^Published/)
-      .first(),
-  ).toBeInViewport({ ratio: 1 });
+  await expect(bar(page)).toBeInViewport({ ratio: 1 });
 
   // The next page is shown like that too.
   await rows(page).filter({ hasText: "二" }).click();
@@ -882,6 +880,32 @@ test("the preview can be as narrow as on a phone, and the page in it goes on", a
   expect(room).toBeLessThan(390);
   await expect(page).toHaveURL(new RegExp(id));
 });
+
+for (const [kind, hasTouch, sizes] of [
+  ["one row", false, { 1135: 60, 1280: 60, 820: 90 }],
+  ["two rows with fingers", true, { 768: 110, 1135: 110 }],
+] as const)
+  test(`what is above the preview takes ${kind}, whichever version is shown`, async ({
+    browser,
+    cli,
+    writePage,
+  }) => {
+    const { id } = await cli.create(await writePage("一"));
+    await cli.publish(id, await writePage("二"), 1);
+    await cli.share(id, "link", 2);
+    const context = await browser.newContext({ hasTouch });
+    const page = await context.newPage();
+    for (const [width, most] of Object.entries(sizes))
+      for (const search of ["", "?version=1", "?version=2"]) {
+        await page.setViewportSize({ width: Number(width), height: 800 });
+        await page.goto(`/artifact/${id}${search}`);
+        await expect(preview(page)).toHaveText(search.endsWith("1") ? "一" : "二");
+        await expect(panel(page).getByRole("button", { name: /^Copy/ })).toBeVisible();
+        const head = await panel(page).locator("header").boundingBox();
+        expect(head?.height, `${search} at ${width}`).toBeLessThan(most);
+      }
+    await context.close();
+  });
 
 test("the preview can have all the room next to the list, and the page in it goes on", async ({
   page,
@@ -1053,7 +1077,7 @@ test("Tab leads out of a page that wants the focus back", async ({ page, cli, wr
   await page.goto(`/artifact/${id}`);
   const needed = panel(page).frameLocator("iframe").getByLabel("Needed");
   await expect(needed).toBeVisible();
-  await panel(page).getByRole("button", { name: "More actions" }).focus();
+  await lastAbove(page).focus();
   await page.keyboard.press("Tab");
   await page.keyboard.type("a");
   await expect(needed).toHaveValue("a");
@@ -1110,7 +1134,7 @@ test("a question that comes too late does not take away what somebody typed", as
   await page.goto(`/artifact/${id}`);
   const field = panel(page).frameLocator("iframe").getByLabel("Notes");
   await expect(field).toBeVisible();
-  await panel(page).getByRole("button", { name: "More actions" }).focus();
+  await lastAbove(page).focus();
   await page.keyboard.press("Tab");
   await page.keyboard.type("notes");
   await shareWith(page, "Link only");
@@ -1143,7 +1167,7 @@ test("looking at the latest keeps what somebody typed, as long as the page is th
   await page.goto(`/artifact/${id}?version=1`);
   const field = panel(page).frameLocator("iframe").getByLabel("Notes");
   await expect(field).toBeVisible();
-  await panel(page).getByRole("button", { name: "Use main link" }).focus();
+  await lastAbove(page).focus();
   await page.keyboard.press("Tab");
   await page.keyboard.type("notes");
   await page.getByRole("button", { name: "Use main link" }).click();
@@ -1551,7 +1575,7 @@ test("nobody types into a preview that is not to be seen yet", async ({ page, cl
   await page.goto(`/artifact/${id}`, { waitUntil: "commit" });
   const name = panel(page).frameLocator("iframe").getByLabel("Name");
   await expect(name).toBeAttached();
-  await panel(page).getByRole("button", { name: "More actions" }).focus();
+  await lastAbove(page).focus();
   await page.keyboard.press("Tab");
   await expect(panel(page).getByRole("button", { name: "Add tags" })).toBeFocused();
   load();

@@ -119,21 +119,24 @@ type Props = {
 /** Goes for the next page as well, so that one after the other can be looked at. */
 let lastNarrow = false;
 /**
- * The room for a page as on a phone, in the space that a wide page has. Not in a narrow panel, whose
- * header has no room for the button.
+ * The room for a page as on a phone, in the space that a wide page has. Not in a panel where that is
+ * hardly any wider.
  */
 const PHONE = {
-  room: "@min-[40rem]:flex @min-[40rem]:justify-center @min-[40rem]:bg-muted",
-  page: "@min-[40rem]:box-content @min-[40rem]:aspect-auto @min-[40rem]:w-[390px] @min-[40rem]:border-x",
-  height: "@min-[40rem]:h-[clamp(20rem,100dvh-14rem,44rem)]",
+  room: "@md:flex @md:justify-center @md:bg-muted",
+  page: "@md:box-content @md:aspect-auto @md:w-[390px] @md:border-x",
+  height: "@md:h-[clamp(20rem,100dvh-14rem,44rem)]",
 };
 
 /** Where there is no page to show. */
 const INSTEAD =
   "grid place-content-center justify-items-center gap-2 bg-side p-4 text-center text-muted-foreground";
 
-/** What the line about the version only says with enough room, which it shares from 56rem on. */
-const LONG = "hidden @md:inline @min-[56rem]:hidden @min-[68rem]:inline";
+/** What the line about the version only says where it has a row of its own, with enough room. */
+const LONG = "hidden @md:inline row:hidden";
+
+/** Only its icon and what it says. The button to open the page is the one with a ground. */
+const QUIET = "text-muted-foreground aria-pressed:bg-accent aria-pressed:text-brand";
 
 const isSame = (one: PreviewTarget, other: PreviewTarget) =>
   one.type === other.type && one.number === other.number;
@@ -304,6 +307,8 @@ export function ItemPanel({
   const inBar = (label: string, act: () => void, busy = false) => (
     <Button
       size="sm"
+      variant="outline"
+      className="dark:bg-background"
       aria-disabled={busy || undefined}
       onClick={() => {
         act();
@@ -489,8 +494,8 @@ export function ItemPanel({
    * "back" is the easier way to return.
    */
   const opensTab = !useNarrow();
-  // Also as long as it cannot be pressed, so that the header keeps its height.
-  const open = `Open${picked === null ? "" : ` ${nameOf(shown).toLowerCase()}`}`;
+  /** The line about the version says which one it is, so the buttons never change. */
+  const openName = picked === null ? undefined : `Open ${nameOf(shown).toLowerCase()}`;
 
   return (
     <article
@@ -504,13 +509,13 @@ export function ItemPanel({
       )}
     >
       <header className="sticky [@media(height<32rem)_or_(width<18rem)]:static top-0 z-10 shrink-0 border-b bg-background px-4">
-        <div className="relative flex min-h-14 flex-wrap items-center gap-x-2 gap-y-2 py-3 two:gap-x-4">
+        <div className="relative flex min-h-14 flex-wrap items-center gap-x-2 gap-y-2 py-3 two:gap-x-3 [reading-flow:flex-visual]">
           {back}
           {/*
            * On a phone the two share the row below the buttons, where there is no room for more. In a
            * narrow panel it has a row of its own, so that longer labels never wrap the buttons anew.
            */}
-          <div className="max-two:order-1 flex basis-full flex-wrap items-center gap-2 two:@min-[36rem]:basis-auto">
+          <div className="max-two:order-1 flex basis-full flex-wrap items-center gap-2 two:@min-[23.75rem]:basis-auto">
             <h2
               tabIndex={-1}
               data-heading
@@ -521,7 +526,10 @@ export function ItemPanel({
               {seen.title}
             </h2>
             <Select value={visibility} onValueChange={(next) => next && share(next as Visibility)}>
-              <SelectTrigger aria-label="Who can view" className="shrink-0">
+              <SelectTrigger
+                aria-label="Who can view"
+                className="shrink-0 border-transparent hover:bg-foreground/8 aria-expanded:bg-foreground/8 max-two:-mr-2 two:-ml-2.5 dark:bg-transparent dark:hover:bg-foreground/8"
+              >
                 <SelectValue>
                   {(value: Visibility) => {
                     const { icon: Icon, name } = VISIBILITY[value];
@@ -564,44 +572,121 @@ export function ItemPanel({
               </SelectContent>
             </Select>
           </div>
-          <div className="flex max-w-full flex-wrap gap-2 max-two:shrink-0 two:@min-[36rem]:ml-auto @min-[56rem]:order-2">
-            {frozen || gone ? (
-              <Button disabled>
-                {open}
-                {opensTab && <ArrowUpRight />}
-              </Button>
-            ) : (
-              <PageLink
+          <div
+            ref={bar}
+            tabIndex={-1}
+            data-part="version"
+            className={cn(
+              // As high as with buttons, so nothing below moves when they come and go.
+              "relative -mx-2 -mt-1 -mb-1.5 flex min-h-8 min-w-0 grow basis-full items-center rounded-md text-[0.8125rem] outline-none focus-visible:ring-2 focus-visible:ring-ring order-2 max-two:min-h-11 pointer-coarse:min-h-11",
+              // With enough room for the longest labels it is between the others, in the same row.
+              "row:order-none row:m-0 row:basis-0",
+              shown === latest && !news ? "text-muted-foreground" : "bg-accent",
+            )}
+          >
+            {/* With hardly any room, the news takes the whole bar. */}
+            <span className={cn("flex shrink-0", news && "max-[18rem]:invisible")}>
+              <VersionMenu
                 item={item}
-                version={picked}
-                data-open
-                {...(opensTab && {
-                  target: "_blank",
-                  rel: "noopener",
-                  title: "Opens in a new tab",
-                })}
-              >
-                {open}
-                {opensTab && <ArrowUpRight />}
-              </PageLink>
-            )}
-            {link && !gone && (
-              <CopyButton
-                key={link}
-                text={link}
-                label={fixed ? `Copy v${shown} link` : "Copy link"}
-                className={fixed ? "max-two:[&_svg]:hidden" : ""}
+                versions={versions}
+                seen={seen.shown}
+                marked={marked}
+                failed={!!failure}
+                pick={pickInMenu}
               />
-            )}
-            {/* Not in a narrow panel. On a phone the preview is as narrow as that already. */}
+            </span>
+            <Swap news={news} className="flex-1 pr-0.5 pl-1.5">
+              <div className="flex flex-wrap items-center gap-x-2 row:flex-nowrap">
+                <span role="status" className="row:truncate">
+                  <span className="sr-only">{nameOf(seen.shown)} </span>
+                  {lost && "Not available"}
+                  {seen.at && !lost && (
+                    <time
+                      dateTime={seen.at}
+                      title={exact(seen.at)}
+                      className={cn("fact", seen.shown === "draft" && LONG)}
+                    >
+                      <span className={LONG}>
+                        {seen.shown === "draft" ? "Saved" : "Published"} {inline(seen.at)}
+                      </span>
+                      {/* The menu has the exact time, so a narrow bar can stay on one line. */}
+                      <span
+                        className={cn(
+                          "hidden @md:hidden",
+                          shown === latest ? "@min-[22.5rem]:inline" : "@min-[26rem]:inline",
+                          // Next to buttons only what fits for sure.
+                          fixed ? "row:hidden" : "row:inline",
+                        )}
+                      >
+                        {moment(seen.at)}
+                      </span>
+                      <span
+                        className={cn(
+                          shown === latest ? "@min-[22.5rem]:hidden" : "@min-[26rem]:hidden",
+                          fixed && "row:inline",
+                        )}
+                      >
+                        {day(seen.at)}
+                      </span>
+                    </time>
+                  )}
+                  {seen.shown === "draft" && !lost && (
+                    <>
+                      <span className={cn("fact", LONG)}>{" · "}</span>Only you
+                      <span className="hidden @min-[32rem]:inline"> can see this</span>
+                    </>
+                  )}
+                </span>
+                <span
+                  className={cn(
+                    "ml-auto flex max-[14rem]:flex-wrap max-[14rem]:justify-end row:shrink-0 *:px-2",
+                    // About what is said right before it.
+                    shown === latest && "text-foreground row:ml-0",
+                  )}
+                >
+                  {shown !== latest ? (
+                    <>
+                      {shown !== "draft" && !lost && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={frozen || !versions}
+                          onClick={() => restore(shown)}
+                        >
+                          Restore…
+                        </Button>
+                      )}
+                      <Button variant="ghost" size="sm" onClick={() => pickInBar(null)}>
+                        Back to {nameOf(latest)}
+                      </Button>
+                    </>
+                  ) : fixed && shared ? (
+                    // Asked for by its number, so the buttons above lead to this version for good.
+                    <Button variant="ghost" size="sm" onClick={() => pickInBar(null)}>
+                      Use main link
+                    </Button>
+                  ) : (
+                    latestVersion > 0 &&
+                    draft && (
+                      <Button variant="ghost" size="sm" onClick={() => pickInBar("draft")}>
+                        View draft
+                      </Button>
+                    )
+                  )}
+                </span>
+              </div>
+            </Swap>
+          </div>
+          <div className="flex max-w-full flex-wrap items-center gap-1 max-two:shrink-0 two:ml-auto">
+            {/* Not where the preview is as narrow as that already, as on a phone. */}
             <Hint label="Phone view">
               <Button
-                variant="outline"
+                variant="ghost"
                 size="icon"
                 aria-label="Phone view"
                 aria-pressed={isNarrow}
                 disabled={frozen || lost}
-                className="hidden aria-pressed:bg-accent aria-pressed:text-brand dark:aria-pressed:bg-accent @min-[40rem]:inline-flex"
+                className={cn(QUIET, "hidden @md:inline-flex")}
                 onClick={resize}
               >
                 <Smartphone />
@@ -610,11 +695,11 @@ export function ItemPanel({
             {/* On a phone the page itself is the only thing that is larger. */}
             <Hint label="Large preview">
               <Button
-                variant="outline"
+                variant="ghost"
                 size="icon"
                 aria-label="Large preview"
                 aria-pressed={isLarge}
-                className="max-two:hidden aria-pressed:bg-accent aria-pressed:text-brand dark:aria-pressed:bg-accent"
+                className={cn(QUIET, "max-two:hidden")}
                 onClick={enlarge}
               >
                 {isLarge ? <Minimize2 /> : <Maximize2 />}
@@ -623,7 +708,14 @@ export function ItemPanel({
             <DropdownMenu>
               <Hint label="More actions">
                 <DropdownMenuTrigger
-                  render={<Button variant="outline" size="icon" aria-label="More actions" />}
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label="More actions"
+                      className={QUIET}
+                    />
+                  }
                 >
                   <Ellipsis />
                 </DropdownMenuTrigger>
@@ -658,104 +750,39 @@ export function ItemPanel({
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-          </div>
-          <div
-            ref={bar}
-            tabIndex={-1}
-            data-part="version"
-            className={cn(
-              // As high as with buttons, so nothing below moves when they come and go.
-              "relative -mx-2 -mt-1 -mb-1.5 flex min-h-8 min-w-0 grow basis-full items-center rounded-md text-[0.8125rem] outline-none focus-visible:ring-2 focus-visible:ring-ring max-two:order-2 max-two:min-h-10 pointer-coarse:min-h-10",
-              // With enough room for the longest labels it is between the others, in the same row.
-              "@min-[56rem]:order-1 @min-[56rem]:m-0 @min-[56rem]:basis-0",
-              shown === latest && !news ? "text-muted-foreground" : "bg-accent",
-            )}
-          >
-            {/* With hardly any room, the news takes the whole bar. */}
-            <span className={cn("flex shrink-0", news && "max-[18rem]:invisible")}>
-              <VersionMenu
-                item={item}
-                versions={versions}
-                seen={seen.shown}
-                marked={marked}
-                failed={!!failure}
-                pick={pickInMenu}
+            {link && !gone && (
+              <CopyButton
+                key={link}
+                text={link}
+                label="Copy link"
+                name={fixed ? `Copy link to v${shown}` : "Copy link"}
+                quiet
+                labelClass="two:@max-[31rem]:sr-only"
+                className="two:@max-[31rem]:px-[7px]"
               />
-            </span>
-            <Swap news={news} className="flex-1 pr-0.5 pl-1.5">
-              <div className="flex flex-wrap items-center gap-x-2">
-                <span role="status">
-                  <span className="sr-only">{nameOf(seen.shown)} </span>
-                  {lost && "Not available"}
-                  {seen.shown === "draft" && !lost && <span className="@md:hidden">Only you</span>}
-                  {seen.at && !lost && (
-                    <time
-                      dateTime={seen.at}
-                      title={exact(seen.at)}
-                      className={cn("fact", seen.shown === "draft" && LONG)}
-                    >
-                      <span className={LONG}>
-                        {seen.shown === "draft" ? "Saved" : "Published"} {inline(seen.at)}
-                      </span>
-                      {/* The menu has the exact time, so a narrow bar can stay on one line. */}
-                      <span
-                        className={cn(
-                          "hidden @md:hidden",
-                          shown === latest ? "@min-[22.5rem]:inline" : "@min-[26rem]:inline",
-                          "@min-[56rem]:inline @min-[68rem]:hidden",
-                        )}
-                      >
-                        {moment(seen.at)}
-                      </span>
-                      <span
-                        className={
-                          shown === latest ? "@min-[22.5rem]:hidden" : "@min-[26rem]:hidden"
-                        }
-                      >
-                        {day(seen.at)}
-                      </span>
-                    </time>
-                  )}
-                  {seen.shown === "draft" && !lost && (
-                    <span className="hidden @md:inline">
-                      <span className={cn("fact", LONG)}>{" · "}</span>Only you
-                      <span className="hidden @min-[32rem]:inline"> can see this</span>
-                    </span>
-                  )}
-                </span>
-                <span className="ml-auto flex @md:gap-1 max-[14rem]:flex-wrap max-[14rem]:justify-end">
-                  {shown !== latest ? (
-                    <>
-                      {shown !== "draft" && !lost && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          disabled={frozen || !versions}
-                          onClick={() => restore(shown)}
-                        >
-                          Restore…
-                        </Button>
-                      )}
-                      <Button variant="ghost" size="sm" onClick={() => pickInBar(null)}>
-                        Back to {nameOf(latest)}
-                      </Button>
-                    </>
-                  ) : fixed && shared ? (
-                    // Asked for by its number, so the buttons above lead to this version for good.
-                    <Button variant="ghost" size="sm" onClick={() => pickInBar(null)}>
-                      Use main link
-                    </Button>
-                  ) : (
-                    latestVersion > 0 &&
-                    draft && (
-                      <Button variant="ghost" size="sm" onClick={() => pickInBar("draft")}>
-                        View draft
-                      </Button>
-                    )
-                  )}
-                </span>
-              </div>
-            </Swap>
+            )}
+            {frozen || gone ? (
+              <Button disabled aria-label={openName} className="ml-1">
+                Open
+                {opensTab && <ArrowUpRight />}
+              </Button>
+            ) : (
+              <PageLink
+                item={item}
+                version={picked}
+                data-open
+                aria-label={openName}
+                className="ml-1"
+                {...(opensTab && {
+                  target: "_blank",
+                  rel: "noopener",
+                  title: "Opens in a new tab",
+                })}
+              >
+                Open
+                {opensTab && <ArrowUpRight />}
+              </PageLink>
+            )}
           </div>
         </div>
       </header>
