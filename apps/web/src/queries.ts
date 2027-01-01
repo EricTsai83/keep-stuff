@@ -57,6 +57,8 @@ const SESSION = queryOptions({
   },
   staleTime: Number.POSITIVE_INFINITY,
   refetchOnWindowFocus: "always",
+  // What the owner alone has is left out until there is an answer, so it has to come some time.
+  refetchInterval: ({ state }) => (state.data === undefined && state.error ? 30_000 : false),
 });
 export const useSession = () => useQuery(SESSION);
 /** Set for everybody but the owner. Everything the owner alone can do is left out then. */

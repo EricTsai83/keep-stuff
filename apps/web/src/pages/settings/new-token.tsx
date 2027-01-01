@@ -52,7 +52,7 @@ type NewTokenProps = {
 /** Asks for a name and what the token may do, and then shows the token once. */
 export function NewToken({ open, close, names }: NewTokenProps) {
   const [name, setName] = useState("");
-  const [scopes, setScopes] = useState(DEFAULTS);
+  const [chosen, setScopes] = useState(DEFAULTS);
   const [problem, setProblem] = useState({ name: "", scopes: "", send: "" });
   const [busy, setBusy] = useState(false);
   const [secret, setSecret] = useState("");
@@ -62,6 +62,8 @@ export function NewToken({ open, close, names }: NewTokenProps) {
   const lost = !!secret && !copied;
   const isGuest = !!useGuest();
   const offered = isGuest ? DEFAULTS : SCOPE_ORDER;
+  // That they are a guest can turn out after they have chosen something.
+  const scopes = chosen.filter((scope) => offered.includes(scope));
 
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();

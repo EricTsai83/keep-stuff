@@ -293,6 +293,7 @@
 /* One solid line for the keyboard, clear of what it surrounds. */
 [data-slot="button"],
 [data-slot="dropdown-menu-trigger"],
+[data-slot="popover-trigger"],
 [data-slot="alert-dialog-cancel"],
 [data-slot="alert-dialog-action"],
 [data-slot="dialog-close"],
@@ -323,6 +324,7 @@
 @media (pointer: coarse), (width < 43.75rem) {
   [data-slot="button"],
   [data-slot="dropdown-menu-trigger"],
+  [data-slot="popover-trigger"],
   [data-slot="tooltip-trigger"],
   [data-slot="dialog-close"],
   [data-sonner-toast] [data-button],

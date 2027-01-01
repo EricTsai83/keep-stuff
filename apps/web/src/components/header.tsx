@@ -3,13 +3,14 @@ import { cn } from "cn";
 import { ChevronDown, Clock, TriangleAlert } from "lucide-react";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { DASHBOARD } from "../addresses.ts";
+import { Account } from "./account.tsx";
 import { Logo, ThemeButton } from "./brand.tsx";
 import { ButtonAnchor, ButtonLink } from "./button-link.tsx";
 import { useProblems } from "./health.tsx";
+import { Inbox } from "./inbox.tsx";
 
 export function Header() {
   const inLibrary = !!useMatch({ from: "/_owner/_library", shouldThrow: false });
-  const attention = useProblems().some(({ everywhere }) => !everywhere);
   const look = {
     variant: "ghost",
     size: "sm",
@@ -21,7 +22,7 @@ export function Header() {
       data-part="header"
       className="flex min-h-14 shrink-0 items-center gap-2 border-b px-3 py-1.5 two:gap-5 two:px-5"
     >
-      <span className="contents max-[14rem]:hidden">
+      <span className="contents max-[24.375rem]:hidden">
         <Logo short />
       </span>
       <nav aria-label="Main" className="flex min-w-0 flex-1 flex-wrap gap-0.5">
@@ -39,14 +40,13 @@ export function Header() {
         </ButtonAnchor>
         <ButtonLink {...look} to="/settings">
           Settings
-          {attention && (
-            <span className="size-1.5 rounded-full bg-warning">
-              <span className="sr-only">needs attention</span>
-            </span>
-          )}
         </ButtonLink>
       </nav>
-      <ThemeButton />
+      <div className="flex shrink-0 items-center gap-0.5 two:gap-1">
+        <Inbox />
+        <ThemeButton />
+        <Account />
+      </div>
     </header>
   );
 }
@@ -74,7 +74,7 @@ export function SystemNotice({
   at: "top" | "bottom";
   /** Scrolls with the page in a small window. */ along?: boolean;
 }) {
-  const shown = useProblems().filter(({ everywhere }) => everywhere === at);
+  const shown = useProblems().filter(({ where }) => where === at);
   const small = useSyncExternalStore(
     (listener) => {
       SMALL.addEventListener("change", listener);
