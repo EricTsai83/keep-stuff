@@ -47,7 +47,9 @@ import {
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select.tsx";
@@ -256,13 +258,12 @@ export function ItemPanel({
   /** Asked for by its number, also if that is the latest one: links then go on leading there. */
   const fixed = picked !== null && !(picked === "draft" && latest === "draft");
   const shared = isShared(item);
-  /** Only what the choice next to it cannot say. What each one means is in its list. */
+  /** Why nobody else can be chosen. Said in the list, where somebody looks for it. */
   const accessNote = isGuest
-    ? "Only you. Sharing is for the owner of this site."
+    ? "Sharing is for the owner of this site."
     : frozen
-      ? "During maintenance you can only stop sharing. Opening, restoring and deleting wait too."
-      : latestVersion === 0 &&
-        "Only you. Ask your agent to publish this draft before you share it.";
+      ? "During maintenance you can only stop sharing."
+      : latestVersion === 0 && "Ask your agent to publish this draft before you share it.";
   const showing = versions?.find((one) => one.version === shown);
   const at =
     shown === "draft" ? draft : (showing?.publishedAt ?? (fixed ? null : item.publishedAt));
@@ -499,23 +500,70 @@ export function ItemPanel({
       <header className="sticky [@media(height<32rem)]:static top-0 z-10 border-b bg-background px-4 two:px-6">
         <div className="mx-auto flex min-h-14 max-w-[46rem] @6xl:max-w-[60rem] flex-wrap items-center gap-x-2 gap-y-2 py-3 two:gap-x-4">
           {back}
-          <h2
-            tabIndex={-1}
-            data-heading
-            title={seen.title}
-            className="min-w-0 basis-full outline-none two:@min-[36rem]:flex-1 title break-words line-clamp-3 max-two:order-1 max-two:basis-full"
-          >
-            {seen.title}
-          </h2>
-          {/* The width is that of the longest labels, so another version never wraps the title anew. */}
-          <div
-            className={cn(
-              "flex max-w-full flex-wrap gap-2 max-two:shrink-0 two:@min-[36rem]:justify-end",
-              shared
-                ? "two:@min-[36rem]:min-w-[16.5rem] two:@min-[40rem]:min-w-[19rem]"
-                : "two:@min-[36rem]:min-w-32 two:@min-[40rem]:min-w-42",
-            )}
-          >
+          {/* On a phone the two share the row below the buttons, where there is no room for more. */}
+          <div className="two:contents max-two:order-1 flex basis-full flex-wrap items-center gap-2">
+            <h2
+              tabIndex={-1}
+              data-heading
+              title={seen.title}
+              // Next to the longest labels, so that another version never wraps the title anew.
+              className={cn(
+                "min-w-0 flex-1 basis-36 outline-none two:flex-none two:basis-full title break-words line-clamp-3",
+                shared
+                  ? "two:@min-[48rem]:basis-[calc(100%-28rem)]"
+                  : "two:@min-[48rem]:basis-[calc(100%-20rem)]",
+              )}
+            >
+              {seen.title}
+            </h2>
+            <Select value={visibility} onValueChange={(next) => next && share(next as Visibility)}>
+              <SelectTrigger
+                aria-label="Who can view"
+                className="shrink-0 two:-mr-2 two:@min-[48rem]:ml-auto"
+              >
+                <SelectValue>
+                  {(value: Visibility) => {
+                    const { icon: Icon, name } = VISIBILITY[value];
+                    return (
+                      <>
+                        <Icon className="text-muted-foreground" />
+                        {name}
+                      </>
+                    );
+                  }}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent
+                align="end"
+                alignItemWithTrigger={false}
+                className="w-[min(18rem,var(--available-width))]"
+              >
+                <SelectGroup>
+                  <SelectLabel>
+                    Who can view
+                    {accessNote && <span className="block font-normal">{accessNote}</span>}
+                  </SelectLabel>
+                  {Object.entries(VISIBILITY).map(([value, { icon: Icon, name, note }]) => (
+                    <SelectItem
+                      key={value}
+                      value={value}
+                      disabled={value !== "private" && (!!accessNote || !isComplete)}
+                      className="py-1.5"
+                    >
+                      <span className="flex gap-2">
+                        <Icon className="mt-0.5 text-muted-foreground" />
+                        <span className="flex flex-col">
+                          {name}
+                          <span className="text-[0.8125rem] text-muted-foreground">{note}</span>
+                        </span>
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex max-w-full flex-wrap gap-2 max-two:shrink-0">
             {frozen || gone ? (
               <Button disabled>{open}</Button>
             ) : (
@@ -583,63 +631,6 @@ export function ItemPanel({
         ref={content}
         className="mx-auto flex max-w-[49rem] @6xl:max-w-[63rem] flex-col gap-5 p-4 two:px-6 two:pb-6"
       >
-        <section className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <div className="min-w-0 flex-1 basis-36">
-            <h3 className="font-medium">Who can view</h3>
-            {accessNote && (
-              <p id="access-note" className="text-[0.8125rem] text-muted-foreground">
-                {accessNote}
-              </p>
-            )}
-          </div>
-          {!isGuest && (
-            <Select
-              value={visibility}
-              onValueChange={(next) => next && share(next as Visibility)}
-              disabled={latestVersion === 0}
-            >
-              <SelectTrigger
-                aria-label="Who can view"
-                aria-describedby={accessNote ? "access-note" : undefined}
-                className="shrink-0 max-[16rem]:w-full"
-              >
-                <SelectValue>
-                  {(value: Visibility) => {
-                    const { icon: Icon, name } = VISIBILITY[value];
-                    return (
-                      <>
-                        <Icon className="text-muted-foreground" />
-                        {name}
-                      </>
-                    );
-                  }}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent
-                align="end"
-                alignItemWithTrigger={false}
-                className="min-w-[min(18rem,var(--available-width))]"
-              >
-                {Object.entries(VISIBILITY).map(([value, { icon: Icon, name, note }]) => (
-                  <SelectItem
-                    key={value}
-                    value={value}
-                    disabled={value !== "private" && (frozen || !isComplete)}
-                    className="py-1.5"
-                  >
-                    <span className="flex gap-2">
-                      <Icon className="mt-0.5 text-muted-foreground" />
-                      <span className="flex flex-col">
-                        {name}
-                        <span className="text-[0.8125rem] text-muted-foreground">{note}</span>
-                      </span>
-                    </span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-        </section>
         <figure data-part="stage" className="overflow-hidden rounded-lg border">
           {lost ? (
             <div className="grid aspect-[8/5] w-full place-content-center justify-items-center gap-2 bg-side p-4 text-center text-muted-foreground">

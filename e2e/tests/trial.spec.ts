@@ -68,8 +68,14 @@ test("somebody who tries KeepStuff has a library of their own, and nothing of th
   await page.goto(`/artifact/${id}`);
   const preview = page.locator("[data-part=preview] iframe").contentFrame();
   await expect(preview.getByRole("heading")).toHaveText(`${word} of a visitor`);
-  await expect(page.getByText("Only you. Sharing is for the owner of this site.")).toBeVisible();
-  await expect(page.getByRole("combobox", { name: "Who can view" })).toHaveCount(0);
+  // They can look at who can view it, and why nobody else can.
+  await page.getByRole("combobox", { name: "Who can view" }).click();
+  await expect(page.getByText("Sharing is for the owner of this site.")).toBeVisible();
+  for (const name of ["Link only", "Public"])
+    await expect(page.getByRole("option", { name })).toBeDisabled();
+  await expect(page.getByRole("listbox")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("listbox")).toHaveCount(0);
 
   // Each sees only what is their own, in the browser as well as with the CLI.
   await page.goto(`/artifact/${owned.id}`);
