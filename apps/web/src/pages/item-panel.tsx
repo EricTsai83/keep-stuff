@@ -9,10 +9,13 @@ import {
 import { useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import {
+  ArrowUpRight,
   Code,
   Ellipsis,
   FileX,
   Fingerprint,
+  Maximize2,
+  Minimize2,
   Pencil,
   Plus,
   Smartphone,
@@ -34,6 +37,7 @@ import { Swap } from "../components/news.tsx";
 import { Page, RENEW_LIMIT_MS } from "../components/page-frame.tsx";
 import { usePlace } from "../components/place.ts";
 import { Line } from "../components/placeholder.tsx";
+import { useNarrow } from "../components/screen.ts";
 import { isFree, TagEditor } from "../components/tag-editor.tsx";
 import { pagesOf, TAG, TagText } from "../components/tags.tsx";
 import { Button } from "../components/ui/button.tsx";
@@ -107,6 +111,9 @@ type Props = {
   retagged: { readonly first: number; readonly last: number } | undefined;
   /** Shows what else has it. */
   onTag: (tag: string) => void;
+  /** The preview has all the room there is, and nothing is shown below it. */
+  isLarge: boolean;
+  setLarge: (isLarge: boolean) => void;
 };
 
 /** Goes for the next page as well, so that one after the other can be looked at. */
@@ -117,8 +124,13 @@ let lastNarrow = false;
  */
 const PHONE = {
   room: "@min-[40rem]:flex @min-[40rem]:justify-center @min-[40rem]:bg-muted",
-  page: "@min-[40rem]:box-content @min-[40rem]:aspect-auto @min-[40rem]:h-[clamp(20rem,100dvh-14rem,44rem)] @min-[40rem]:w-[390px] @min-[40rem]:border-x",
+  page: "@min-[40rem]:box-content @min-[40rem]:aspect-auto @min-[40rem]:w-[390px] @min-[40rem]:border-x",
+  height: "@min-[40rem]:h-[clamp(20rem,100dvh-14rem,44rem)]",
 };
+
+/** Where there is no page to show. */
+const INSTEAD =
+  "grid place-content-center justify-items-center gap-2 bg-side p-4 text-center text-muted-foreground";
 
 const isSame = (one: PreviewTarget, other: PreviewTarget) =>
   one.type === other.type && one.number === other.number;
@@ -145,6 +157,8 @@ export function ItemPanel({
   allTags,
   retagged,
   onTag,
+  isLarge,
+  setLarge,
 }: Props) {
   const navigate = useNavigate();
   const draft = draftAt(item);
@@ -337,6 +351,12 @@ export function ItemPanel({
       : again && !lost
         ? { text: LATE, button: inBar("Reload", again) }
         : null;
+  /**
+   * All the bar has to say is in the list as well, so a large preview takes its room. It is only out
+   * of sight, as it still gets the focus.
+   */
+  const isQuiet =
+    isLarge && !news && shown === latest && !(fixed && shared) && !(latestVersion > 0 && draft);
   useEffect(() => onTitle(seen.title), [onTitle, seen.title]);
   /** An older draft is not in the history any more. The one that is there would open the new one. */
   const marked = isBehind && seen.shown === "draft" ? null : seen.shown;
@@ -432,6 +452,15 @@ export function ItemPanel({
     if (!box || !head) return;
     if (head.getBoundingClientRect().top < box.getBoundingClientRect().top - 1) box.scrollTop = 0;
   };
+  const enlarge = () => {
+    flushSync(() => setLarge(!isLarge));
+    shrink();
+    // The button that was pressed is up there.
+    if (pane.current) pane.current.scrollTop = 0;
+  };
+  /** Of the page, and of what is there instead of it. */
+  const size = isLarge ? "h-full w-full" : "aspect-[8/5] w-full";
+  const pageSize = cn(size, isNarrow && PHONE.page, isNarrow && !isLarge && PHONE.height);
   const [isTagging, setTagging] = useState(false);
   const tagRow = useRef<HTMLDivElement>(null);
   const tagButton = useRef<HTMLButtonElement>(null);
@@ -487,6 +516,11 @@ export function ItemPanel({
     </li>
   );
 
+  /**
+   * Next to the list, this one stays as it is, with what somebody does in the preview. On a phone,
+   * "back" is the easier way to return.
+   */
+  const opensTab = !useNarrow();
   // Also as long as it cannot be pressed, so that the header keeps its height.
   const open = `Open${picked === null ? "" : ` ${nameOf(shown).toLowerCase()}`}`;
 
@@ -495,32 +529,30 @@ export function ItemPanel({
       ref={pane}
       {...watching}
       data-scroll
-      className="@container h-full overflow-auto [scrollbar-gutter:stable] [scrollbar-width:thin]"
+      className={cn(
+        "@container h-full overflow-auto [scrollbar-width:thin]",
+        isLarge ? "flex flex-col" : "[scrollbar-gutter:stable]",
+      )}
     >
-      <header className="sticky [@media(height<32rem)]:static top-0 z-10 border-b bg-background px-4 two:px-6">
-        <div className="mx-auto flex min-h-14 max-w-[46rem] @6xl:max-w-[60rem] flex-wrap items-center gap-x-2 gap-y-2 py-3 two:gap-x-4">
+      <header className="sticky [@media(height<32rem)]:static top-0 z-10 shrink-0 border-b bg-background px-4">
+        <div className="relative flex min-h-14 flex-wrap items-center gap-x-2 gap-y-2 py-3 two:gap-x-4">
           {back}
-          {/* On a phone the two share the row below the buttons, where there is no room for more. */}
-          <div className="two:contents max-two:order-1 flex basis-full flex-wrap items-center gap-2">
+          {/*
+           * On a phone the two share the row below the buttons, where there is no room for more. In a
+           * narrow panel it has a row of its own, so that longer labels never wrap the buttons anew.
+           */}
+          <div className="max-two:order-1 flex basis-full flex-wrap items-center gap-2 two:@min-[40rem]:basis-auto">
             <h2
               tabIndex={-1}
               data-heading
               title={seen.title}
-              // Next to the longest labels, so that another version never wraps the title anew.
-              className={cn(
-                "min-w-0 flex-1 basis-36 outline-none two:flex-none two:basis-full title break-words line-clamp-3",
-                shared
-                  ? "two:@min-[48rem]:basis-[calc(100%-28rem)]"
-                  : "two:@min-[48rem]:basis-[calc(100%-20rem)]",
-              )}
+              // Next to the list, which has the name already, as nearly every page does itself.
+              className="min-w-0 flex-1 basis-36 outline-none title break-words line-clamp-3 two:sr-only"
             >
               {seen.title}
             </h2>
             <Select value={visibility} onValueChange={(next) => next && share(next as Visibility)}>
-              <SelectTrigger
-                aria-label="Who can view"
-                className="shrink-0 two:-mr-2 two:@min-[48rem]:ml-auto"
-              >
+              <SelectTrigger aria-label="Who can view" className="shrink-0">
                 <SelectValue>
                   {(value: Visibility) => {
                     const { icon: Icon, name } = VISIBILITY[value];
@@ -534,7 +566,7 @@ export function ItemPanel({
                 </SelectValue>
               </SelectTrigger>
               <SelectContent
-                align="end"
+                align="start"
                 alignItemWithTrigger={false}
                 className="w-[min(18rem,var(--available-width))]"
               >
@@ -563,12 +595,25 @@ export function ItemPanel({
               </SelectContent>
             </Select>
           </div>
-          <div className="flex max-w-full flex-wrap gap-2 max-two:shrink-0">
+          <div className="flex max-w-full flex-wrap gap-2 max-two:shrink-0 two:@min-[40rem]:ml-auto">
             {frozen || gone ? (
-              <Button disabled>{open}</Button>
-            ) : (
-              <PageLink item={item} version={picked} data-open>
+              <Button disabled>
                 {open}
+                {opensTab && <ArrowUpRight />}
+              </Button>
+            ) : (
+              <PageLink
+                item={item}
+                version={picked}
+                data-open
+                {...(opensTab && {
+                  target: "_blank",
+                  rel: "noopener",
+                  title: "Opens in a new tab",
+                })}
+              >
+                {open}
+                {opensTab && <ArrowUpRight />}
               </PageLink>
             )}
             {link && !gone && (
@@ -591,6 +636,19 @@ export function ItemPanel({
                 onClick={resize}
               >
                 <Smartphone />
+              </Button>
+            </Hint>
+            {/* On a phone the page itself is the only thing that is larger. */}
+            <Hint label="Large preview">
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label="Large preview"
+                aria-pressed={isLarge}
+                className="max-two:hidden aria-pressed:bg-accent aria-pressed:text-brand dark:aria-pressed:bg-accent"
+                onClick={enlarge}
+              >
+                {isLarge ? <Minimize2 /> : <Maximize2 />}
               </Button>
             </Hint>
             <DropdownMenu>
@@ -629,11 +687,22 @@ export function ItemPanel({
 
       <div
         ref={content}
-        className="mx-auto flex max-w-[49rem] @6xl:max-w-[63rem] flex-col gap-5 p-4 two:px-6 two:pb-6"
+        className={cn(
+          "flex flex-col",
+          isLarge
+            ? // Whatever height it had before.
+              "min-h-64! flex-1"
+            : "mx-auto max-w-[49rem] @6xl:max-w-[63rem] gap-5 p-4 two:px-6 two:pb-6",
+        )}
       >
-        <figure data-part="stage" className="overflow-hidden rounded-lg border">
+        <figure
+          data-part="stage"
+          className={
+            isLarge ? "relative flex min-h-0 flex-1 flex-col" : "overflow-hidden rounded-lg border"
+          }
+        >
           {lost ? (
-            <div className="grid aspect-[8/5] w-full place-content-center justify-items-center gap-2 bg-side p-4 text-center text-muted-foreground">
+            <div className={cn(INSTEAD, size)}>
               <FileX className="size-6" strokeWidth={1.5} />
               <p>
                 {shown === "draft"
@@ -642,7 +711,7 @@ export function ItemPanel({
               </p>
             </div>
           ) : frozen ? (
-            <div className="grid aspect-[8/5] w-full place-content-center justify-items-center gap-2 bg-side p-4 text-center text-muted-foreground">
+            <div className={cn(INSTEAD, size)}>
               <Wrench className="size-6" strokeWidth={1.5} />
               <p>Previews work again after the maintenance.</p>
             </div>
@@ -651,7 +720,7 @@ export function ItemPanel({
               data-part="preview"
               // Nobody should type in a page that is about to go.
               inert={isUpdating}
-              className={cn("relative", isNarrow && PHONE.room)}
+              className={cn("relative", isLarge && "min-h-0 flex-1", isNarrow && PHONE.room)}
             >
               <Page
                 calm
@@ -661,14 +730,15 @@ export function ItemPanel({
                 onPress={onUse}
                 onLate={(renew) => setAgain(() => renew)}
                 title={`Preview of ${seen.title}`}
-                className={cn("block aspect-[8/5] w-full bg-background", isNarrow && PHONE.page)}
-                wait={
-                  <Skeleton
-                    className={cn("aspect-[8/5] w-full rounded-none", isNarrow && PHONE.page)}
-                  />
-                }
+                className={cn("block bg-background", pageSize)}
+                wait={<Skeleton className={cn("rounded-none", pageSize)} />}
                 failed={(error, again) => (
-                  <div className="grid aspect-[8/5] w-full place-content-center justify-items-center gap-3 bg-side p-4 text-center">
+                  <div
+                    className={cn(
+                      "grid place-content-center justify-items-center gap-3 bg-side p-4 text-center",
+                      size,
+                    )}
+                  >
                     <p className="text-muted-foreground">
                       {isUnauthorized(error)
                         ? "Your sign-in has expired."
@@ -691,8 +761,11 @@ export function ItemPanel({
             tabIndex={-1}
             className={cn(
               // As high as with buttons, so nothing below moves when they come and go.
-              "flex min-h-[calc(2.5rem+1px)] items-center border-t max-two:min-h-[calc(3.25rem+1px)] pointer-coarse:min-h-[calc(3.25rem+1px)] py-1.5 pr-1 pl-3 text-[0.8125rem] outline-none focus-visible:rounded-b-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+              "flex min-h-[calc(2.5rem+1px)] shrink-0 items-center border-t max-two:min-h-[calc(3.25rem+1px)] pointer-coarse:min-h-[calc(3.25rem+1px)] py-1.5 pr-1 pl-3 text-[0.8125rem] outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+              isLarge ? "pl-4" : "focus-visible:rounded-b-lg",
               shown === latest && !news ? "bg-side text-muted-foreground" : "bg-accent",
+              // Its margin would make the panel scroll.
+              isQuiet && "sr-only bottom-px",
             )}
           >
             <Swap news={news} className="flex-1">
@@ -765,7 +838,7 @@ export function ItemPanel({
           </figcaption>
         </figure>
 
-        <div ref={tagRow} className="flex flex-col gap-3">
+        <div ref={tagRow} className={cn("flex flex-col gap-3", isLarge && "hidden")}>
           {item.summary && <p className="max-w-prose leading-6">{item.summary}</p>}
           {isTagging ? (
             <TagEditor item={item} known={allTags} close={closeTags} />
@@ -805,7 +878,7 @@ export function ItemPanel({
         </div>
 
         {/* Also while newer ones are on their way, so that nothing moves. */}
-        <section className="min-w-0 border-t pt-5">
+        <section className={cn("min-w-0 border-t pt-5", isLarge && "hidden")}>
           <h3 className="mb-1.5 font-medium">Versions</h3>
           {versions && (
             <History

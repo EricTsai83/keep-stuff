@@ -80,10 +80,13 @@ test("the author previews, shares, restores and deletes an item", async ({
   await expect(reader.frameLocator("iframe").getByRole("heading")).toContainText("一");
 
   // A shared item opens at the address readers use. The owner can go on from there.
+  const shared = page.waitForEvent("popup");
   await panel(page).getByRole("link", { name: "Open", exact: true }).click();
-  await expect(page).toHaveURL(shareUrl);
-  await page.getByRole("link", { name: "Manage" }).click();
-  await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}`);
+  const own = await shared;
+  await expect(own).toHaveURL(shareUrl);
+  await own.getByRole("link", { name: "Manage" }).click();
+  await expect(own).toHaveURL(`${SITE_ORIGIN}/artifact/${id}`);
+  await own.close();
 
   await shareWith(page, "Private");
   await expect(question(page)).toContainText("stop working right away");
@@ -121,13 +124,32 @@ test("the latest is the draft if only that has changed", async ({ page, cli, wri
 });
 
 test("a page opens on its own while nobody else may see it", async ({ page, cli, writePage }) => {
-  const { id } = await cli.create(await writePage("還沒分享"));
+  const notes = '<input aria-label="Notes">';
+  const { id } = await cli.create(await writePage("還沒分享", notes));
   await page.goto(`/artifact/${id}`);
-  await panel(page).getByRole("link", { name: "Open", exact: true }).click();
+  const field = whole(page).contentFrame().getByLabel("Notes");
+  await field.fill("half done");
+  const open = panel(page).getByRole("link", { name: "Open", exact: true });
+  const row = page.locator(`[data-item="${id}"]`);
+  // In a tab of its own, so that nothing is lost here. From the list it is the same.
+  for (const act of [() => open.click(), () => row.dblclick(), () => row.press("Enter")]) {
+    const opened = page.waitForEvent("popup");
+    await act();
+    const own = await opened;
+    await expect(own).toHaveURL(`${SITE_ORIGIN}/artifact/${id}/read`);
+    await expect(own.frameLocator("main > iframe").getByRole("heading")).toHaveText("還沒分享");
+    await expect(own.getByText("Only you can see this")).toBeVisible();
+    await own.close();
+  }
+  await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}`);
+  await expect(field).toHaveValue("half done");
+
+  // On a phone it takes the place of this one, and "back" returns.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open.click();
   await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}/read`);
   // The address changes first. Until the page has loaded, the list and the preview are still there.
   await expect(page.frameLocator("main > iframe").getByRole("heading")).toHaveText("還沒分享");
-  await expect(page.getByText("Only you can see this")).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(`${SITE_ORIGIN}/artifact/${id}`);
   await expect(preview(page)).toHaveText("還沒分享");
@@ -840,6 +862,113 @@ test("the preview can be as narrow as on a phone, and the page in it goes on", a
   expect(room).toBeGreaterThan(300);
   expect(room).toBeLessThan(390);
   await expect(page).toHaveURL(new RegExp(id));
+});
+
+test("the preview can have all the room next to the list, and the page in it goes on", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const { id } = await cli.create(await writePage(`${word} 一`, '<input aria-label="Notes">'));
+  await cli.create(await writePage(`${word} 二`));
+  await page.clock.install();
+  await page.goto("/dashboard");
+  await find(page, word, 2);
+  await rows(page).filter({ hasText: "一" }).click();
+  const frame = whole(page);
+  const notes = frame.contentFrame().getByLabel("Notes");
+  const large = panel(page).getByRole("button", { name: "Large preview" });
+  const versions = panel(page).getByRole("heading", { name: "Versions" });
+  const bar = panel(page).locator("figcaption");
+  /** How far the page is from the sides and the end of the panel. */
+  const gaps = async () => {
+    const all = await panel(page).boundingBox();
+    const own = await frame.boundingBox();
+    if (!all || !own) return null;
+    return [
+      own.x - all.x,
+      all.x + all.width - own.x - own.width,
+      all.y + all.height - own.y - own.height,
+    ].map(Math.round);
+  };
+  await expect(large).toHaveAttribute("aria-pressed", "false");
+  await notes.fill("half done");
+  const before = await frame.boundingBox();
+
+  // From far below the preview as well.
+  await versions.scrollIntoViewIfNeeded();
+  await large.click();
+  await expect(large).toHaveAttribute("aria-pressed", "true");
+  await expect(large).toBeFocused();
+  // The first is the line between the list and the panel.
+  await expect.poll(gaps).toEqual([1, 0, 0]);
+  await expect(notes).toHaveValue("half done");
+  await expect(versions).toBeHidden();
+
+  // Also in another window, and as narrow as on a phone.
+  const { width = 0, height = 0 } = page.viewportSize() ?? {};
+  await page.setViewportSize({ width: width - 100, height: height - 200 });
+  await expect.poll(gaps).toEqual([1, 0, 0]);
+  await page.setViewportSize({ width, height });
+  const phone = panel(page).getByRole("button", { name: "Phone view" });
+  await phone.click();
+  await expect.poll(async () => (await frame.boundingBox())?.width).toBe(392);
+  await expect.poll(async () => (await gaps())?.at(-1)).toBe(0);
+  await phone.click();
+
+  // The line below it is only there when it has something else to say than the list.
+  await cli.publish(id, await writePage(`${word} 一`), 1);
+  await page.clock.fastForward("01:00"); // Longer than nothing is asked for again.
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await expect(bar.getByText("v2 is out")).toBeVisible();
+  await expect(notes).toHaveValue("half done");
+  const line = (await bar.boundingBox())?.height ?? 0;
+  expect(line).toBeGreaterThan(40);
+  await expect.poll(gaps).toEqual([1, 0, Math.round(line)]);
+  await bar.getByRole("button", { name: "Update" }).click();
+  await expect(bar).toBeFocused();
+  await expect.poll(gaps).toEqual([1, 0, 0]);
+  await page.goto(`/artifact/${id}?version=1`);
+  await bar.getByRole("button", { name: "Back to v2" }).click();
+  await expect.poll(gaps).toEqual([1, 0, 0]);
+
+  // The next page is shown like that too, and so is this one after a visit to another page.
+  await rows(page)
+    .filter({ hasText: `${word} 二` })
+    .click();
+  await expect(preview(page)).toHaveText(`${word} 二`);
+  await expect.poll(gaps).toEqual([1, 0, 0]);
+  await page.goto(`/artifact/${id}`);
+  await expect(preview(page)).toHaveText(`${word} 一`);
+  await expect.poll(gaps).toEqual([1, 0, 0]);
+
+  // On a phone the item has all the room anyway.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(large).toBeHidden();
+  await expect(versions).toBeVisible();
+  await page.setViewportSize({ width, height });
+  await large.click();
+  await expect(versions).toBeVisible();
+  await expect.poll(async () => (await frame.boundingBox())?.height).toBe(before?.height);
+});
+
+test("the name of the open page is said once, where the list does not show it", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  const { id } = await cli.create(await writePage(`${word} 名字`));
+  await page.goto(`/artifact/${id}`);
+  await expect(preview(page)).toBeVisible();
+  const name = panel(page).getByRole("heading", { name: `${word} 名字` });
+  // Only for those who cannot see which one is marked in the list.
+  await expect.poll(async () => (await name.boundingBox())?.width).toBe(1);
+  await page.getByRole("searchbox").fill(`${word} nothing`);
+  await expect(page.getByText(`“${word} 名字” is open, but isn’t in this list.`)).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(async () => (await name.boundingBox())?.width).toBeGreaterThan(50);
 });
 
 test("Tab leads out of a page that wants the focus back", async ({ page, cli, writePage }) => {
@@ -2372,6 +2501,13 @@ for (const [device, width] of [
 
       await page.goto(`/artifact/${id}`);
       const open = panel(page).locator("[data-open]");
+      if (device === "tablet") {
+        const opened = page.waitForEvent("popup");
+        await open.tap();
+        await (await opened).close();
+        await expect(line).toHaveCount(0);
+        return;
+      }
       await open.tap();
       await expect(page).toHaveURL(`/artifact/${id}/read`);
       // The address is there before the page is.

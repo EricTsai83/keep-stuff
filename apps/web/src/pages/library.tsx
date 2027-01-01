@@ -1,5 +1,5 @@
 import type { ItemSummary } from "@keepstuff/core";
-import { useMatch, useNavigate } from "@tanstack/react-router";
+import { useMatch, useNavigate, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ChevronDown, ChevronLeft, FileX, LayoutGrid, List, SearchX } from "lucide-react";
 import {
@@ -93,6 +93,17 @@ const savedView = (): View => {
   }
 };
 
+const LARGE_KEY = "keepstuff-large-preview";
+const savedLarge = () => {
+  try {
+    return localStorage.getItem(LARGE_KEY) === "on";
+  } catch {
+    return false; // Storage is blocked.
+  }
+};
+/** Still the same after a visit to another page. */
+let lastLarge = savedLarge();
+
 const TAGS_KEY = "keepstuff-tags";
 /** Whether to leave room for them while the items load, so that the list stays in place. */
 const hadTags = () => {
@@ -148,6 +159,7 @@ let fromRow = false;
 export function Library() {
   useLibraryAhead();
   const navigate = useNavigate();
+  const router = useRouter();
   const address = useMatch({ from: "/_owner/_library/artifact/$id", shouldThrow: false });
   /** The address names the item. On a narrow screen it then covers the list. */
   const detail = !!address;
@@ -277,6 +289,18 @@ export function Library() {
       // Storage is blocked. The choice then lasts until the page is closed.
     }
   };
+  const [wantsLarge, setWantsLarge] = useState(lastLarge);
+  /** On a narrow screen the item has all the room anyway. */
+  const isLarge = wantsLarge && !narrow;
+  const setLarge = (next: boolean) => {
+    lastLarge = next;
+    setWantsLarge(next);
+    try {
+      localStorage.setItem(LARGE_KEY, next ? "on" : "off");
+    } catch {
+      // Storage is blocked. The choice then lasts until the page is closed.
+    }
+  };
   const narrowed = text !== "" || filter !== ALL || tag !== null;
   const focusSelected = useCallback(
     () =>
@@ -358,16 +382,19 @@ export function Library() {
   /** The page itself, the same as with the button next to it. */
   const read = (item: ItemSummary) => {
     if (closed) return;
-    fromRow = true;
     const asked = item.id === openId ? version : null;
+    const own = {
+      to: "/artifact/$id/read",
+      params: { id: item.id },
+      search: searchFor(asked),
+    } as const;
     // Shared pages open at the address that readers use, ready to be passed on.
-    if (item.shareUrl && asked === null) location.assign(item.shareUrl);
-    else
-      navigate({
-        to: "/artifact/$id/read",
-        params: { id: item.id },
-        search: searchFor(asked),
-      });
+    const shared = asked === null && item.shareUrl;
+    if (!NARROW.matches)
+      return void window.open(shared || router.buildLocation(own).href, "_blank", "noopener");
+    fromRow = true;
+    if (shared) location.assign(shared);
+    else navigate(own);
   };
 
   const move = (event: KeyboardEvent) => {
@@ -588,8 +615,9 @@ export function Library() {
             className="min-h-0 flex-1 scroll-py-1 overflow-auto px-2 pt-1 pb-3 tight:flex-none tight:overflow-visible [scrollbar-width:thin]"
           >
             {selected && !listed && items.data && (
-              <p className="px-2 pb-2 text-[0.8125rem] text-muted-foreground max-two:hidden">
-                The open page isn’t in this list.
+              // The only place that says which one is open.
+              <p className="px-2 pb-2 text-[0.8125rem] break-words text-muted-foreground max-two:hidden">
+                “{selected.title}” is open, but isn’t in this list.
               </p>
             )}
             {gone && (
@@ -704,6 +732,8 @@ export function Library() {
               allTags={uses}
               retagged={retagged.get(selected.id)}
               onTag={pickTag}
+              isLarge={isLarge}
+              setLarge={setLarge}
               remove={() => {
                 const at = found.findIndex((item) => item.id === selected.id);
                 const next = found[at + 1] ?? found[at - 1];
@@ -725,7 +755,7 @@ export function Library() {
               }
             />
           ) : loading || detailed.isFetching ? (
-            <PanelPlaceholder />
+            <PanelPlaceholder isLarge={isLarge} />
           ) : (
             <div className="grid h-full place-content-center justify-items-center gap-4 p-6 text-center text-muted-foreground">
               {isGone(detailed.error) ? (
