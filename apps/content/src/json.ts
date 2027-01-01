@@ -1,4 +1,5 @@
 import {
+  matchesEtag,
   type Origins,
   type PublicList,
   publicUrls,
@@ -10,7 +11,6 @@ import {
 } from "@keepstuff/core";
 import type { findSharedManifest, PublicItem, SharedItem, SharedVersion } from "@keepstuff/store";
 import * as Effect from "effect/Effect";
-import { matchesEtag } from "./files.ts";
 
 export const jsonResponse = Effect.fnUntraced(function* (
   request: Request,

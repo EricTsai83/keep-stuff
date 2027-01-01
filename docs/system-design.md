@@ -264,6 +264,13 @@ journal/revocations/{token}.json   # 已撤銷 token 的識別碼，不含 token
 - 最多保留 24 小時。作品清除後，位元組可能在快取中多留一天，但沒有網址能取得。
 - 快取失效時直接讀 R2，不影響讀者。
 
+**網站為所有人產生的頁面只產生一次。** 首頁、登入頁、隱私權頁、公開清單和共同連結的外框對每個人都一樣，但產生一次要的 CPU 常超過免費方案的上限，所以存進 [Workers Cache](https://developers.cloudflare.com/workers/cache/)：
+
+- **每次仍先確認。** 頁面標為 `no-cache`，所以 Cloudflare 送出前都會問網站 Worker。它查詢產生頁面用的資料，和網站版本一起算成 `ETag`，相同就回 304，不同才重新產生。因此停止分享或刪除後立即回 404。
+- **身分在快取之外檢查。** 採用 Cloudflare 建議的[分工](https://developers.cloudflare.com/workers/cache/examples/)：對外的入口不快取，負責把已登入的人從首頁帶到後台；只有內部的 `PublicPages` 快取，而且收不到 Cookie。
+- **只有公開的頁面會留在 Cloudflare。** 以連結分享的外框標為 `private`，登入後的畫面不經過這個入口。作品停止公開後，它的標題與摘要可能在快取中多留一陣子，但沒有網址能取得。
+- **部署新版網站後從頭開始**，因為快取依 Worker 版本分開。
+
 | 情況                                               | 回應                                                           |
 | -------------------------------------------------- | -------------------------------------------------------------- |
 | 作品、版本或檔案不存在、尚未分享、停止分享或已刪除 | 相同的 404 頁面，不透露原因。作者預覽的網址例外，見 5.4         |
@@ -556,7 +563,7 @@ sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox
 外框與公開清單是 KeepStuff 自己的程式，不套用 `sandbox`，只載入 `ks` 自己的腳本與樣式：
 
 ```text
-default-src 'none'; script-src 'self' 'nonce-…'; style-src 'self'; font-src 'self'; img-src 'self';
+default-src 'none'; script-src 'self' 'sha256-…'; style-src 'self'; font-src 'self'; img-src 'self';
 connect-src 'self'; frame-src https://ksusercontent.ericts.com;
 base-uri 'none'; form-action 'none'; frame-ancestors https:
 ```
@@ -578,7 +585,7 @@ base-uri 'none'; form-action 'none'; frame-ancestors https:
 
 **清單旁的預覽不會搶走鍵盤焦點。** 作品載入時會搶走焦點，正在打字的人就會漏字，而外層擋不住，也不一定還得回去。所以清單旁的預覽，網址前面多一段 `/calm`：內容 Worker 在 HTML 的 `<head>` 開頭插入一小段程式，讓作品只能在自己已有焦點、或有人正在按它時移動焦點。拍縮圖用的是 `/still`，整頁一直是 `inert`。所有 iframe 和外層頁面共用同一份瀏覽紀錄，所以沒有人操作時，作品自己換頁只會取代目前那一筆，不會新增；否則按「上一頁」退的會是作品，不是管理介面。放在路徑而不是參數，作品自己的其他頁面也就一併適用，作品也不會讀到多出來的參數。其他位元組不變，所以排版和單獨開啟時相同，只差在沒有整頁的捲軸。這段程式也會在有人按下預覽時通知管理介面，因為有些作品（例如畫布）不會取得焦點。之後不論清單怎麼變，這件作品都會一直開著。只有當成頁面開啟的 HTML 會插入，作品自己用 `fetch()` 抓來組合的不會。開頭無法判斷的檔案（例如 UTF-16）整份照原樣送出。有三種情況擋不住：作品裡再嵌入的頁面；作品載入完成後自己設定 `location`，仍會多一筆瀏覽紀錄；以及清單旁的預覽自己前往某個欄位的名稱，不論在同一頁（`location.hash`）或自己的其他檔案。共同連結、固定版和單獨開啟的頁面都不插入。草稿已被取代時，錯誤頁會用 `replaced.js` 通知外層，因為外層分辨不出它和作品。
 
-外框和管理介面同源，所以外框若能執行外來程式，就可能操作管理介面。因此外框不載入 `ks` 以外的腳本。TanStack Start 需要一小段啟動用的 inline script，所以 `script-src` 多一個每次請求都不同的 nonce，只有網站自己寫的那一段能執行。
+外框和管理介面同源，所以外框若能執行外來程式，就可能操作管理介面。因此外框不載入 `ks` 以外的腳本。TanStack Start 需要一小段啟動用的 inline script，所以 `script-src` 要指明哪些是網站自己寫的，只有它們能執行。給所有人的頁面會重複使用，因此列出每一段的雜湊值；登入後的頁面每次重新產生，使用每次都不同的 nonce。
 
 ### 9.3 支援的作品
 
@@ -700,7 +707,7 @@ D1 的還原會[直接覆寫資料庫](https://developers.cloudflare.com/d1/refe
 | D1 讀取      | 每次約 3 列，每月約 90 萬列  | [付費方案含 250 億列](https://developers.cloudflare.com/d1/platform/pricing/)                |
 | 讀者下載     | 每月約 20 GB                 | R2 不收傳出流量費                                                                            |
 
-需要每月 5 美元起的 Workers 付費方案。免費方案每個請求只能使用 10 ms CPU，而剛啟動的網站 Worker 第一次產生頁面要數十毫秒，之後約數毫秒，超過時讀者會看到 Cloudflare 的錯誤頁。付費方案也把 D1 的還原期限延長到 30 天。網域與異地備份另計。
+需要每月 5 美元起的 Workers 付費方案。免費方案每個請求只能使用 10 ms CPU，而網站 Worker 產生一個頁面要 10 到 100 毫秒以上。給所有人的頁面只在內容或網站更新後才重新產生（見 5.5），但那一次和登入後的頁面仍會超過。Cloudflare 容許偶爾超過，經常超過時讀者會看到錯誤頁。付費方案也把 D1 的還原期限延長到 30 天。網域與異地備份另計。
 
 縮圖也算讀者請求：打開公開清單時，捲到的每件作品各一次。拍一張圖約用瀏覽器 5 到 10 秒，付費方案[每月含 10 小時](https://developers.cloudflare.com/browser-run/pricing/)，約可拍 3,600 張，之後每小時 0.09 美元。免費方案每天 10 分鐘，約 100 張。Queues 每張圖約 3 次操作，遠低於付費方案每月的 100 萬次。
 
