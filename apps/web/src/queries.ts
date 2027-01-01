@@ -16,7 +16,7 @@ import {
   confirmSignIn,
   isForOwner,
   isUnauthorized,
-  onReturn,
+  onTurn,
   turnsSoFar,
 } from "./api.ts";
 
@@ -83,7 +83,7 @@ const SESSION = queryOptions({
   staleTime: Number.POSITIVE_INFINITY,
   refetchOnWindowFocus: "always",
 });
-onReturn(() => {
+onTurn(() => {
   queryClient.refetchQueries({ queryKey: SESSION.queryKey }, { cancelRefetch: false });
 });
 export const useSession = () => useQuery(SESSION);

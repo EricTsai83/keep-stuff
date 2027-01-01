@@ -378,6 +378,44 @@ for (const first of ["leaves", "returns"] as const) {
   });
 }
 
+test("a late refusal from before the owner came back does not sign them out again", async ({
+  page,
+  browserName,
+}) => {
+  const person = page.getByText(emailOf(`${browserName}-marked`));
+  const comeBack = () =>
+    page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  let isIn = true;
+  let refuse = () => {};
+  const held = new Promise<void>((done) => {
+    refuse = done;
+  });
+  await page.route(API, async (route) => {
+    if (isIn) return route.continue();
+    if (route.request().url().endsWith("/tokens")) await held;
+    await route.fulfill({ status: 401, body: "{}" });
+  });
+  await page.goto(`${settings}/admin`);
+  await expect(person).toBeVisible();
+  isIn = false;
+  await comeBack();
+  await expect(person).toHaveCount(0);
+  const asked = page.waitForRequest(/\/admin\/api\/tokens$/);
+  await page.getByRole("link", { name: "Settings" }).click();
+  await asked;
+  await page.goBack();
+  await expect(page.getByRole("button", { name: "Sign in again" })).toBeVisible();
+  isIn = true;
+  await comeBack();
+  await expect(person).toBeVisible();
+  const refused = page.waitForResponse(/\/admin\/api\/tokens$/);
+  refuse();
+  await refused;
+  await page.waitForTimeout(300);
+  await expect(person).toBeVisible();
+  await expect(page.getByText("Your sign-in has expired")).toHaveCount(0);
+});
+
 test("an answer to who it is that nobody waits for any more does not count", async ({
   page,
   browserName,

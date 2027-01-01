@@ -80,16 +80,19 @@ function setSignedOut(next: boolean) {
 /** For whoever has asked who it is, and found the same person as before. */
 export const confirmSignIn = () => setSignedOut(false);
 
-/** Grows whenever an answer about something else says that somebody has left or returned. */
+/** Grows whenever anything else than the answer to who it is says that they have left or returned. */
 let turns = 0;
 export const turnsSoFar = () => turns;
 
 let askWho = () => {};
-/** Runs when somebody seems to be signed in again. */
-export const onReturn = (ask: () => void) => {
+/** Runs when somebody seems to have left or returned. */
+export const onTurn = (ask: () => void) => {
   askWho = ask;
 };
-/** Another window says who is there now. If it is not the same person, nobody is until it is clear. */
+/**
+ * Another window or an answer about something else says who is there now. That may be old, so it is
+ * asked again. If it is not the same person, nobody is there until that is clear.
+ */
 export const heardWhoItIs = (isSame: boolean) => {
   turns += 1;
   if (!isSame) setSignedOut(true);
@@ -119,13 +122,11 @@ async function request<T>(
     throw new ApiError("UNAVAILABLE");
   }
   const isSignedOut = response.type === "opaqueredirect" || response.status === 401;
-  const hasReturned = signedOut && response.ok;
-  if (path !== WHO && (isSignedOut || hasReturned)) turns += 1;
+  if (path !== WHO && (isSignedOut || (signedOut && response.ok))) heardWhoItIs(!isSignedOut);
   if (isSignedOut) {
     setSignedOut(true);
     throw new ApiError("UNAUTHORIZED");
   }
-  if (hasReturned && path !== WHO) askWho();
   if (response.ok) return response.json();
   // Something on the way may have answered, in its own words.
   const failure = (await response.json().catch(() => null)) as Partial<ErrorBody> | null;
