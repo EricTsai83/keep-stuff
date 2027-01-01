@@ -56,7 +56,9 @@ test("the author previews, shares, restores and deletes an item", async ({
   await expect(visibility).toBeInViewport({ ratio: 1 });
   await panel(page).getByRole("button", { name: "View draft" }).click();
   await expect(preview(page)).toContainText("草稿");
-  await expect(visibility).toHaveAccessibleDescription(/Only you can see the draft/);
+  // Said once, below the draft. The choice above is explained where it is made.
+  await expect(panel(page).getByText("Only you can see this")).toBeVisible();
+  await expect(visibility).toHaveAccessibleDescription("");
   const versions = panel(page).getByRole("button", { name: /^v\d/ });
   await expect(versions).toHaveCount(2);
   for (const version of await versions.all()) await expect(version).toContainText(TIME);
