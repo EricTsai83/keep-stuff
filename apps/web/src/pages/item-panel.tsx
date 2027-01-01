@@ -256,6 +256,13 @@ export function ItemPanel({
   /** Asked for by its number, also if that is the latest one: links then go on leading there. */
   const fixed = picked !== null && !(picked === "draft" && latest === "draft");
   const shared = isShared(item);
+  /** Only what the choice next to it cannot say. What each one means is in its list. */
+  const accessNote = isGuest
+    ? "Only you. Sharing is for the owner of this site."
+    : frozen
+      ? "During maintenance you can only stop sharing. Opening, restoring and deleting wait too."
+      : latestVersion === 0 &&
+        "Only you. Ask your agent to publish this draft before you share it.";
   const showing = versions?.find((one) => one.version === shown);
   const at =
     shown === "draft" ? draft : (showing?.publishedAt ?? (fixed ? null : item.publishedAt));
@@ -579,17 +586,11 @@ export function ItemPanel({
         <section className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <div className="min-w-0 flex-1 basis-36">
             <h3 className="font-medium">Who can view</h3>
-            <p id="access-note" className="text-[0.8125rem] text-muted-foreground">
-              {isGuest
-                ? "Only you. Sharing is for the owner of this site."
-                : frozen
-                  ? "During maintenance you can only stop sharing. Opening, restoring and deleting wait too."
-                  : latestVersion === 0
-                    ? "Only you. Ask your agent to publish this draft before you share it."
-                    : seen.shown === "draft"
-                      ? "This setting is for published versions. Only you can see the draft."
-                      : `${VISIBILITY[visibility].note}${shared ? " The main link always shows the latest version." : ""}`}
-            </p>
+            {accessNote && (
+              <p id="access-note" className="text-[0.8125rem] text-muted-foreground">
+                {accessNote}
+              </p>
+            )}
           </div>
           {!isGuest && (
             <Select
@@ -599,7 +600,7 @@ export function ItemPanel({
             >
               <SelectTrigger
                 aria-label="Who can view"
-                aria-describedby="access-note"
+                aria-describedby={accessNote ? "access-note" : undefined}
                 className="shrink-0 max-[16rem]:w-full"
               >
                 <SelectValue>

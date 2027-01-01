@@ -75,10 +75,7 @@ export function PanelPlaceholder() {
       </div>
       <div className="mx-auto flex max-w-[49rem] @6xl:max-w-[63rem] flex-col gap-5 p-4 two:px-6 two:pb-6">
         <div className="flex items-center justify-between gap-4">
-          <div className="min-w-0">
-            <Line className="w-24 max-w-full" />
-            <Line small className="w-40 max-w-full" />
-          </div>
+          <Line className="w-24 max-w-full" />
           <Skeleton className="h-8 w-28 max-two:h-10 pointer-coarse:h-10" />
         </div>
         <div className="overflow-hidden rounded-lg border">
