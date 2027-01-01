@@ -217,10 +217,12 @@ export const getMaintenanceState = Effect.fn("getMaintenanceState")(function* ()
   const wasStopped =
     started !== undefined &&
     (yield* Clock.currentTimeMillis) - Date.parse(started) > LONGEST_CLEANUP_MS;
+  const cleanupProblem = (state.get(CLEANUP_PROBLEM) ??
+    (wasStopped ? "FAILED" : null)) as CleanupProblem | null;
   return {
     lastMaintenanceAt: state.get(LAST_RUN) ?? null,
-    cleanupProblem: (state.get(CLEANUP_PROBLEM) ??
-      (wasStopped ? "FAILED" : null)) as CleanupProblem | null,
+    cleanupProblem,
+    ...(cleanupProblem === "FAILED" && started && { cleanupFailedSince: started }),
   };
 });
 

@@ -104,10 +104,10 @@ export const authenticateVisitor = Effect.fn("authenticateVisitor")(function* (
   const google = yield* Effect.result(googleUser(request, env));
   // Whoever was the owner when they signed in may not be any more, and has to sign in again.
   if (google._tag === "Success" && google.success !== null) {
-    const { id, email, name } = google.success;
-    if (isOwner(email, env)) return { ...ownerWith("google", email), email, name };
+    const { id, ...shown } = google.success;
+    if (isOwner(shown.email, env)) return { ...ownerWith("google", shown.email), ...shown };
     const guest = yield* guestOf(id, env);
-    if (guest) return { ...guest, email, name };
+    if (guest) return { ...guest, ...shown };
   }
 
   const withAccess = Effect.gen(function* () {
@@ -123,7 +123,7 @@ export const authenticateVisitor = Effect.fn("authenticateVisitor")(function* (
     : withAccess;
 });
 
-/** Their address and name stay with the sign-in, and out of what they make. */
+/** Their address, name and picture stay with the sign-in, and out of what they make. */
 const guestOf = Effect.fn("guestOf")(function* (userId: string, env: Bindings) {
   const guest = guestLimit(env) ? yield* findGuestOf(userId) : null;
   if (!guest) return null;

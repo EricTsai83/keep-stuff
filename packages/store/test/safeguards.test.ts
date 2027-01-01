@@ -431,6 +431,7 @@ it("says that a cleanup failed which Cloudflare stopped halfway", async () => {
     .bind(earlier)
     .run();
   expect(await problem()).toBe("FAILED");
+  expect((await getSystemStatus(store)).cleanupFailedSince).toBe(earlier);
 
   // One that has to wait has not made up for it.
   const key = "journal/versions/a/00000001.json";

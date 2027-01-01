@@ -64,6 +64,7 @@ it("shows the owner's pages only to whom the API Worker lets in", async () => {
   const { policy } = await policyOf("/artifact/lesson");
   expect(policy).toContain("frame-ancestors 'none'");
   expect(policy).toContain("frame-src https://pages.example");
+  expect(policy).toContain("img-src 'self' data: https://lh3.googleusercontent.com;");
 });
 
 it("leads to the page for signing in, and from there back, where there is one", async () => {
@@ -101,6 +102,8 @@ it("leads to the page for signing in, and from there back, where there is one", 
   const page = await visit("/sign-in?to=%2Fsettings", "");
   expect(page.status).toBe(200);
   expect(page.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+  // Nobody has a picture yet.
+  expect(page.headers.get("Content-Security-Policy")).toContain("img-src 'self' data:;");
   expect(await page.text()).toContain("Continue with Google");
   const again = await visit("/sign-in?error=not_allowed", "");
   expect(await again.text()).toContain("This Google account can’t manage this site");

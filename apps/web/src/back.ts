@@ -1,4 +1,5 @@
 import type { RouterHistory } from "@tanstack/react-router";
+import { onStepFirst } from "./before-router.ts";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -41,28 +42,23 @@ export function closePopupsFirst(history: RouterHistory): () => void {
     },
     { signal },
   );
-  addEventListener(
-    "popstate",
-    (event) => {
-      const isBlocked = !returning && !closing && hasPopup();
-      if (!returning && !isBlocked) key = steps?.currentEntry?.key;
-      else event.stopImmediatePropagation();
-      closing = false;
-      returning = isBlocked;
-      if (!isBlocked) return;
-      if (steps && key) steps.traverseTo(key);
-      else {
-        const { __TSR_index: shown } = history.location.state;
-        // An address typed by hand is a new entry, which knows nothing yet.
-        const next = (event.state as { __TSR_index?: number } | null)?.__TSR_index ?? shown + 1;
-        window.history.go(shown - next);
-      }
-      const press = new KeyboardEvent("keydown", { key: "Escape", bubbles: true });
-      (document.activeElement ?? document.body).dispatchEvent(press);
-    },
-    // Before the router's.
-    { capture: true, signal },
-  );
+  onStepFirst((event) => {
+    const isBlocked = !returning && !closing && hasPopup();
+    if (!returning && !isBlocked) key = steps?.currentEntry?.key;
+    else event.stopImmediatePropagation();
+    closing = false;
+    returning = isBlocked;
+    if (!isBlocked) return;
+    if (steps && key) steps.traverseTo(key);
+    else {
+      const { __TSR_index: shown } = history.location.state;
+      // An address typed by hand is a new entry, which knows nothing yet.
+      const next = (event.state as { __TSR_index?: number } | null)?.__TSR_index ?? shown + 1;
+      window.history.go(shown - next);
+    }
+    const press = new KeyboardEvent("keydown", { key: "Escape", bubbles: true });
+    (document.activeElement ?? document.body).dispatchEvent(press);
+  }, signal);
   return () => stop.abort();
 }
 

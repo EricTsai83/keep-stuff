@@ -1,10 +1,14 @@
 import { createRouter } from "@tanstack/react-router";
 import { createIsomorphicFn, getGlobalStartContext } from "@tanstack/react-start";
+import { listenBeforeRouter } from "./before-router.ts";
 import { NotFound, Unavailable } from "./pages/problems.tsx";
 import { routeTree } from "./routeTree.gen.ts";
 
 /** Only the server writes scripts into the page. See server.ts. */
 const getNonce = createIsomorphicFn().server(() => getGlobalStartContext()?.nonce);
+
+/** See back.ts. On the server nobody goes back. */
+const prepareSteps = createIsomorphicFn().client(listenBeforeRouter);
 
 /**
  * Plain words. The router's own way puts a number that is meant as text into quotes. What is there
@@ -20,8 +24,9 @@ const stringifySearch = (search: Record<string, unknown>) => {
   return text && `?${text}`;
 };
 
-export const getRouter = () =>
-  createRouter({
+export const getRouter = () => {
+  prepareSteps();
+  return createRouter({
     routeTree,
     trailingSlash: "preserve",
     // For all of the page. The library around an unknown address has no place for it.
@@ -32,3 +37,4 @@ export const getRouter = () =>
     defaultNotFoundComponent: NotFound,
     defaultErrorComponent: () => <Unavailable outage="unavailable" />,
   });
+};
