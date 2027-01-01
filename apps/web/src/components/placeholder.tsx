@@ -67,17 +67,13 @@ export function PanelPlaceholder() {
     <div className="@container h-full overflow-hidden">
       <div className="border-b px-4 two:px-6">
         <div className="mx-auto flex min-h-14 max-w-[46rem] flex-wrap items-center gap-x-4 gap-y-2 py-3 @6xl:max-w-[60rem]">
-          <span className="flex h-7 basis-full items-center @min-[36rem]:flex-1">
+          <span className="flex h-7 basis-full items-center max-two:h-10 @min-[48rem]:flex-1">
             <Skeleton className="h-4 w-48 max-w-full" />
           </span>
-          <Skeleton className="h-8 w-44 max-w-full max-two:h-10 pointer-coarse:h-10" />
+          <Skeleton className="h-8 w-44 max-w-full two:w-72 max-two:h-10 pointer-coarse:h-10" />
         </div>
       </div>
       <div className="mx-auto flex max-w-[49rem] @6xl:max-w-[63rem] flex-col gap-5 p-4 two:px-6 two:pb-6">
-        <div className="flex items-center justify-between gap-4">
-          <Line className="w-24 max-w-full" />
-          <Skeleton className="h-8 w-28 max-two:h-10 pointer-coarse:h-10" />
-        </div>
         <div className="overflow-hidden rounded-lg border">
           <Skeleton className="aspect-[8/5] w-full rounded-none" />
           <div className="flex min-h-[calc(2.5rem+1px)] items-center border-t px-3 max-two:min-h-[calc(3.25rem+1px)] pointer-coarse:min-h-[calc(3.25rem+1px)]">
