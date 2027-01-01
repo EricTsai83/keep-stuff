@@ -2365,6 +2365,54 @@ test("on a phone, back leads from a tag to its item, and to the search before th
   await expect(page.getByLabel("Search your library")).toHaveValue(`一 ${word}`);
 });
 
+for (const [device, width] of [
+  ["phone", 390],
+  ["tablet", 1000],
+] as const)
+  test.describe(`with a finger on a ${device}`, () => {
+    test.use({ hasTouch: true, viewport: { width, height: 800 } });
+
+    test("coming back to the library draws no line for the keyboard", async ({
+      page,
+      cli,
+      writePage,
+    }) => {
+      const { id } = await cli.create(await writePage("回到原處"));
+      const nav = page.getByRole("navigation", { name: "Main" });
+      const settings = nav.getByRole("link", { name: "Settings" });
+      const library = nav.getByRole("link", { name: "Library" });
+      const kept = device === "phone" ? settings : page.locator("[data-item][aria-current]");
+      const line = page.locator(":focus-visible");
+      await page.goto("/dashboard");
+      await expect(rows(page).first()).toBeVisible();
+
+      await settings.tap();
+      await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeFocused();
+      await library.tap();
+      await expect(kept).toBeFocused();
+      await expect(line).toHaveCount(0);
+
+      // Whoever uses the keyboard still sees where they are.
+      await settings.focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeFocused();
+      await library.focus();
+      await page.keyboard.press("Enter");
+      await expect(kept).toBeFocused();
+      await expect(line).toHaveCount(1);
+
+      await page.goto(`/artifact/${id}`);
+      const open = panel(page).locator("[data-open]");
+      await open.tap();
+      await expect(page).toHaveURL(`/artifact/${id}/read`);
+      // The address is there before the page is.
+      await expect(page.locator("h1")).toBeFocused();
+      await page.goBack();
+      await expect(open).toBeFocused();
+      await expect(line).toHaveCount(0);
+    });
+  });
+
 test("a page that takes the focus later does not interrupt typing", async ({
   page,
   cli,

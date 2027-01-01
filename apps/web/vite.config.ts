@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
@@ -18,6 +19,18 @@ const sonnerWithoutStyles: Plugin = {
   },
 };
 
+/** The router loads the parts of a page through ours, which knows when somebody leaves. */
+const routerThatLetsPeopleLeave: Plugin = {
+  name: "router-that-lets-people-leave",
+  transform(code, id) {
+    if (!id.includes("/@tanstack/react-router/dist/esm/lazyRouteComponent.js")) return null;
+    const ours = code.replace("importer().then(", "unlessLeaving(importer).then(");
+    if (ours === code) this.error("The router loads the parts of a page in another way now");
+    const from = JSON.stringify(fileURLToPath(new URL("src/leaving.ts", import.meta.url)));
+    return { code: `import { unlessLeaving } from ${from};\n${ours}`, map: null };
+  },
+};
+
 export default defineConfig({
   plugins: [
     cloudflare({ viteEnvironment: { name: "ssr" } }),
@@ -25,6 +38,7 @@ export default defineConfig({
     react(),
     tailwindcss(),
     sonnerWithoutStyles,
+    routerThatLetsPeopleLeave,
   ],
   publicDir: "../../packages/theme/public",
   build: {

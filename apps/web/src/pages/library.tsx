@@ -20,7 +20,7 @@ import { Failure } from "../components/failure.tsx";
 import { Hint } from "../components/hint.tsx";
 import { Message } from "../components/message.tsx";
 import { Thumbnail } from "../components/page-frame.tsx";
-import { land, scrollerOf, usePlace } from "../components/place.ts";
+import { focusInPlace, land, scrollerOf, usePlace } from "../components/place.ts";
 import { ListPlaceholder, PanelPlaceholder } from "../components/placeholder.tsx";
 import { Reason, State } from "../components/reason.tsx";
 import { RenameTag } from "../components/rename-tag.tsx";
@@ -297,9 +297,8 @@ export function Library() {
     fromRow = false;
     if (left && left !== "read" && NARROW.matches && !detail) {
       // Nothing is marked there, so the list stays as it was, and the focus goes to the way there.
-      document
-        .querySelector<HTMLElement>(`[data-part=header] nav a[href="/${left}"]`)
-        ?.focus({ preventScroll: true });
+      const way = document.querySelector<HTMLElement>(`[data-part=header] nav a[href="/${left}"]`);
+      if (way) focusInPlace(way);
     } else if (left) {
       // Another item may be meant now, or the list has another order.
       land(list.current?.querySelector<HTMLElement>("[aria-current]"), false);
