@@ -61,10 +61,7 @@ export const isForOwner = (error: unknown) => error instanceof ApiError && error
 export const isGone = (error: unknown) =>
   error instanceof ApiError && (error.code === "NOT_FOUND" || error.code === "ITEM_DELETED");
 
-/**
- * An answer was that nobody is signed in any more. It stays like that until it is known who is, as
- * that may be somebody else, and an outage says nothing about it.
- */
+/** The last answer was that nobody is signed in any more. */
 let signedOut = false;
 const listeners = new Set<() => void>();
 export const isSignedOut = () => signedOut;
@@ -72,34 +69,6 @@ export const onSignIn = (listener: () => void) => {
   listeners.add(listener);
   return () => listeners.delete(listener);
 };
-function setSignedOut(next: boolean) {
-  if (next === signedOut) return;
-  signedOut = next;
-  for (const listener of listeners) listener();
-}
-/** For whoever has asked who it is, and found the same person as before. */
-export const confirmSignIn = () => setSignedOut(false);
-
-/** Grows whenever anything else than the answer to who it is says that they have left or returned. */
-let turns = 0;
-export const turnsSoFar = () => turns;
-
-let askWho = () => {};
-/** Runs when somebody seems to have left or returned. */
-export const onTurn = (ask: () => void) => {
-  askWho = ask;
-};
-/**
- * Another window or an answer about something else says who is there now. That may be old, so it is
- * asked again. If it is not the same person, nobody is there until that is clear.
- */
-export const heardWhoItIs = (isSame: boolean) => {
-  turns += 1;
-  if (!isSame) setSignedOut(true);
-  askWho();
-};
-
-const WHO = "/session";
 
 async function request<T>(
   method: string,
@@ -122,11 +91,11 @@ async function request<T>(
     throw new ApiError("UNAVAILABLE");
   }
   const isSignedOut = response.type === "opaqueredirect" || response.status === 401;
-  if (path !== WHO && (isSignedOut || (signedOut && response.ok))) heardWhoItIs(!isSignedOut);
-  if (isSignedOut) {
-    setSignedOut(true);
-    throw new ApiError("UNAUTHORIZED");
+  if (isSignedOut !== signedOut) {
+    signedOut = isSignedOut;
+    for (const listener of listeners) listener();
   }
+  if (isSignedOut) throw new ApiError("UNAUTHORIZED");
   if (response.ok) return response.json();
   // Something on the way may have answered, in its own words.
   const failure = (await response.json().catch(() => null)) as Partial<ErrorBody> | null;
@@ -149,13 +118,7 @@ export async function startSignIn(to: string): Promise<string> {
   const { url } = (await response.json()) as { url: string };
   return url;
 }
-export async function signOut() {
-  await visitSignIn("sign-out", {});
-  // Who it was is not true any more, also if that is on its way.
-  turns += 1;
-}
-/** For a page that is still there after that. */
-export const stayedSignedOut = () => setSignedOut(true);
+export const signOut = () => visitSignIn("sign-out", {});
 
 async function visitSignIn(path: string, body: object): Promise<Response> {
   const response = await fetch(`/api/auth/${path}`, {
@@ -172,7 +135,7 @@ async function visitSignIn(path: string, body: object): Promise<Response> {
 }
 
 export const api = {
-  getSession: (signal: AbortSignal) => request<OwnerSession>("GET", WHO, undefined, signal),
+  getSession: () => request<OwnerSession>("GET", "/session"),
   /** The whole library. The order by ID stays the same while items change, so none is skipped. */
   listItems: async (signal: AbortSignal) => {
     const items: ItemSummary[] = [];

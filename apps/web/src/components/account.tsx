@@ -3,7 +3,7 @@ import { LogOut } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { HOME, PRIVACY } from "../addresses.ts";
-import { signOut, stayedSignedOut } from "../api.ts";
+import { signOut } from "../api.ts";
 import { useSession } from "../queries.ts";
 import { inline } from "../time.ts";
 import { Hint } from "./hint.tsx";
@@ -62,9 +62,6 @@ export function Account() {
       // Storage is blocked, so there was no mark. See app.tsx.
     }
     location.assign(HOME);
-    // While a rebuild runs, the browser asks first, and they may stay. Not right away, or everybody
-    // who signs out would read for a moment that their sign-in has expired.
-    setTimeout(stayedSignedOut, 1000);
   };
   return (
     <Popover>

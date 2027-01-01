@@ -10,15 +10,7 @@ import {
 } from "@keepstuff/core";
 import { QueryClient, queryOptions, usePrefetchQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
-import {
-  ApiError,
-  api,
-  confirmSignIn,
-  isForOwner,
-  isUnauthorized,
-  onTurn,
-  turnsSoFar,
-} from "./api.ts";
+import { ApiError, api, isForOwner } from "./api.ts";
 
 /** Only that is worth another try. Every other answer would be the same. */
 const isOutage = (error: unknown) => !(error instanceof ApiError && error.code !== "UNAVAILABLE");
@@ -52,39 +44,21 @@ export const useItem = (id: string | null) =>
   });
 
 /**
- * If somebody has left or returned since it was asked, the answer may be from before that. One that
- * nobody waits for any more says nothing at all.
- */
-async function askWhoItIs(signal: AbortSignal): Promise<OwnerSession> {
-  const turns = turnsSoFar();
-  try {
-    const session = await api.getSession(signal);
-    signal.throwIfAborted();
-    if (turns === turnsSoFar()) return session;
-  } catch (error) {
-    if (signal.aborted || turns === turnsSoFar() || !isUnauthorized(error)) throw error;
-  }
-  return askWhoItIs(signal);
-}
-
-/**
  * Who is signed in stays the same until the page is loaded anew. In another tab somebody else may
  * have signed in since, and what is on screen would not be theirs.
  */
 const SESSION = queryOptions({
   queryKey: ["session"],
-  queryFn: async ({ signal }) => {
-    const session = await askWhoItIs(signal);
+  queryFn: async () => {
+    const session = await api.getSession();
     const known = queryClient.getQueryData<OwnerSession>(["session"]);
     if (known && known.guest?.id !== session.guest?.id) location.reload();
-    else confirmSignIn();
     return session;
   },
   staleTime: Number.POSITIVE_INFINITY,
   refetchOnWindowFocus: "always",
-});
-onTurn(() => {
-  queryClient.refetchQueries({ queryKey: SESSION.queryKey }, { cancelRefetch: false });
+  // What the owner alone has is left out until there is an answer, so it has to come some time.
+  refetchInterval: ({ state }) => (state.data === undefined && state.error ? 30_000 : false),
 });
 export const useSession = () => useQuery(SESSION);
 /** Set for everybody but the owner. Everything the owner alone can do is left out then. */
