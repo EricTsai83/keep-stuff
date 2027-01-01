@@ -159,7 +159,7 @@ async function visitSignIn(path: string, body: object): Promise<Response> {
 }
 
 export const api = {
-  getSession: () => request<OwnerSession>("GET", WHO),
+  getSession: (signal: AbortSignal) => request<OwnerSession>("GET", WHO, undefined, signal),
   /** The whole library. The order by ID stays the same while items change, so none is skipped. */
   listItems: async (signal: AbortSignal) => {
     const items: ItemSummary[] = [];

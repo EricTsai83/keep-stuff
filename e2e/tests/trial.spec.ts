@@ -378,6 +378,62 @@ for (const first of ["leaves", "returns"] as const) {
   });
 }
 
+test("an answer to who it is that nobody waits for any more does not count", async ({
+  page,
+  browserName,
+}) => {
+  const tabs = page.getByRole("navigation", { name: "Settings" });
+  const again = page.getByRole("button", { name: "Sign in again" });
+  let isIn = true;
+  let answer = () => {};
+  let held: Promise<void> | null = null;
+  await page.route(API, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (!isIn) {
+      if (path.endsWith("/session")) return route.fulfill({ status: 401, body: "{}" });
+      // Nothing else says anything about who is signed in.
+      if (!path.endsWith("/rebuild")) return route.fulfill({ status: 503, body: "{}" });
+      const nothing = { processed: 0, missingFiles: [], conflicts: [], nextCursor: null };
+      return route.fulfill({ json: { phase: "files", ...nothing } });
+    }
+    const wait = path.endsWith("/session") ? held : null;
+    const response = await route.fetch();
+    if (path.endsWith("/system")) {
+      return route.fulfill({ response, json: { ...(await response.json()), maintenance: true } });
+    }
+    await wait;
+    // The page may have given up on it.
+    await route.fulfill({ response }).catch(() => {});
+  });
+  await page.goto(`${settings}/admin`);
+  const address = emailOf(`${browserName}-marked`);
+  await expect(page.getByText(address)).toBeVisible();
+  held = new Promise((done) => {
+    answer = done;
+  });
+  const asked = page.waitForRequest(SESSION);
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true })),
+  );
+  await asked;
+  await page.waitForTimeout(200);
+  isIn = false;
+  // Once that is over, everything is asked anew.
+  await page.getByRole("button", { name: "Start rebuild" }).click();
+  await expect(again).toBeVisible();
+  // Not even for a moment.
+  await page.evaluate((text) => {
+    new MutationObserver(() => {
+      if (document.body.textContent?.includes(text)) document.body.dataset.seen = "yes";
+    }).observe(document.body, { childList: true, subtree: true });
+  }, address);
+  answer();
+  await page.waitForTimeout(500);
+  await expect(page.locator("body")).not.toHaveAttribute("data-seen");
+  await expect(again).toBeVisible();
+  await expect(tabs).toHaveCount(0);
+});
+
 test("the tabs push nothing down when they come", async ({ page }) => {
   await page.goto(settings);
   const tabs = page.getByRole("navigation", { name: "Settings" });

@@ -51,16 +51,20 @@ export const useItem = (id: string | null) =>
     enabled: id !== null,
   });
 
-/** If somebody has left or returned since it was asked, the answer may be from before that. */
-async function askWhoItIs(): Promise<OwnerSession> {
+/**
+ * If somebody has left or returned since it was asked, the answer may be from before that. One that
+ * nobody waits for any more says nothing at all.
+ */
+async function askWhoItIs(signal: AbortSignal): Promise<OwnerSession> {
   const turns = turnsSoFar();
   try {
-    const session = await api.getSession();
+    const session = await api.getSession(signal);
+    signal.throwIfAborted();
     if (turns === turnsSoFar()) return session;
   } catch (error) {
-    if (turns === turnsSoFar() || !isUnauthorized(error)) throw error;
+    if (signal.aborted || turns === turnsSoFar() || !isUnauthorized(error)) throw error;
   }
-  return askWhoItIs();
+  return askWhoItIs(signal);
 }
 
 /**
@@ -69,8 +73,8 @@ async function askWhoItIs(): Promise<OwnerSession> {
  */
 const SESSION = queryOptions({
   queryKey: ["session"],
-  queryFn: async () => {
-    const session = await askWhoItIs();
+  queryFn: async ({ signal }) => {
+    const session = await askWhoItIs(signal);
     const known = queryClient.getQueryData<OwnerSession>(["session"]);
     if (known && known.guest?.id !== session.guest?.id) location.reload();
     else confirmSignIn();
