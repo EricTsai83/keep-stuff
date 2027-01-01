@@ -7,7 +7,7 @@
 | 服務                                                                       | 用途                           | 費用                                                                               |
 | -------------------------------------------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------- |
 | [Cloudflare 帳號](https://dash.cloudflare.com/sign-up)                     | 以下所有服務                   | 免費                                                                               |
-| [Workers](https://developers.cloudflare.com/workers/platform/pricing/)     | 執行程式與 D1 資料庫           | 付費方案，每月 5 美元起，還原期限 30 天。免費方案只適合試用：剛啟動的 Worker 產生頁面時可能超過 CPU 上限，讀者會看到錯誤頁 |
+| [Workers](https://developers.cloudflare.com/workers/platform/pricing/)     | 執行程式與 D1 資料庫           | 付費方案，每月 5 美元起，還原期限 30 天。免費方案只適合試用：產生頁面時可能超過 CPU 上限，經常超過時讀者會看到錯誤頁。[Workers Cache](https://developers.cloudflare.com/workers/cache/) 減少了產生的次數，但會讓每次開啟頁面計為數次請求，平常不計次的靜態檔案也可能計入每天 10 萬次的額度 |
 | [R2](https://developers.cloudflare.com/r2/pricing/)                        | 存放作品檔案，需在後台啟用一次 | 每月 10 GB 內免費                                                                  |
 | [Queues](https://developers.cloudflare.com/queues/platform/pricing/) 與 [Browser Run](https://developers.cloudflare.com/browser-run/pricing/) | 拍攝清單的縮圖                 | 包含在 Workers 付費方案：每月 100 萬次操作、10 小時瀏覽器時間，約可拍 3,600 張。超過後每小時 0.09 美元。免費方案每天 10 分鐘，約 100 張，[每 10 秒只能拍一張](https://developers.cloudflare.com/browser-run/limits/) |
 | [Google Cloud 專案](https://console.cloud.google.com/)                       | 管理介面的登入                 | 免費                                                                               |

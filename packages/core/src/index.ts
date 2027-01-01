@@ -3,6 +3,7 @@ export * from "./api.ts";
 export * from "./contract.ts";
 export * from "./encoding.ts";
 export * from "./errors.ts";
+export * from "./etag.ts";
 export * from "./fingerprint.ts";
 export * from "./ids.ts";
 export * from "./input.ts";
