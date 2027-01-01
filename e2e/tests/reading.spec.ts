@@ -191,7 +191,9 @@ test("the home page follows the theme, and leads the owner to the dashboard", as
   }
   // Only once React has started does anybody listen to it.
   await expect(async () => {
-    await page.getByRole("button", { name: "Switch to dark mode" }).click({ timeout: 500 });
+    // On a slow computer a click can work and still run out of time. The button then has another name.
+    if ((await ground()) !== dark)
+      await page.getByRole("button", { name: "Switch to dark mode" }).click({ timeout: 500 });
     expect(await ground()).toBe(dark);
   }).toPass();
   await page.reload();
