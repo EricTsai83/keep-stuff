@@ -575,6 +575,12 @@
     }
   }
 }
+/* Until its delay is over, neither the keyboard nor a screen reader finds it. See starting.tsx. */
+@keyframes appears {
+  from {
+    visibility: hidden;
+  }
+}
 @keyframes wall-arrives {
   from {
     opacity: 0;
