@@ -11,7 +11,7 @@ import { useProblems } from "./health.tsx";
 export function Attention() {
   if (useProblems().every(({ everywhere }) => everywhere)) return null;
   return (
-    <span className="size-1.5 rounded-full bg-warning">
+    <span className="size-1.5 rounded-full bg-warning forced-colors:bg-[CanvasText]">
       <span className="sr-only">needs attention</span>
     </span>
   );

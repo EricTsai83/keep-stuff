@@ -4,6 +4,7 @@ import { emailOf, nameOf, signInAs } from "../support/visitor.ts";
 
 const SCOPES = ["read", "write", "publish"];
 const settings = "/settings";
+const SESSION = /\/admin\/api\/session$/;
 const sessionOf = async ({ request }: BrowserContext) =>
   (await request.get(`${SITE_ORIGIN}/admin/api/session`)).json();
 
@@ -144,6 +145,132 @@ test("signing out leads to the home page", async ({ page, context, browserName }
   );
   // On this computer, whoever is not signed in is the owner.
   expect(await sessionOf(context)).not.toHaveProperty("guest");
+});
+
+test("nobody sees what the owner has before it is clear who they are", async ({
+  page,
+  context,
+  browserName,
+}) => {
+  await signInAs(context, `${browserName}-marked`);
+  // As if the owner had used this browser before.
+  await page.addInitScript(() => localStorage.setItem("keepstuff-owner", "1"));
+  const asked: string[] = [];
+  page.on("request", (request) => asked.push(new URL(request.url()).pathname));
+  let answer = () => {};
+  const held = new Promise<void>((done) => {
+    answer = done;
+  });
+  await page.route(SESSION, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const tabs = page.getByRole("navigation", { name: "Settings" });
+  const ofOwner = page.getByText(/^(Only you, the owner|System$|Trials$)/);
+  await page.goto(`${settings}/admin`);
+  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+  await expect(page.getByRole("status", { name: "Loading" })).toBeVisible();
+  await expect(tabs).toHaveCount(0);
+  await expect(ofOwner).toHaveCount(0);
+  answer();
+  await expect(page).toHaveURL(settings);
+  await expect(page.getByRole("heading", { name: "Account" })).toBeVisible();
+  await expect(tabs).toHaveCount(0);
+  await expect(ofOwner).toHaveCount(0);
+  expect(asked).toContain("/admin/api/session");
+  expect(asked).not.toContain("/admin/api/trials");
+});
+
+test("without an answer to who it is, Settings has no tabs and does not ask over and over", async ({
+  page,
+}) => {
+  let asked = 0;
+  await page.route(SESSION, (route) => {
+    asked += 1;
+    return route.fulfill({ status: 401, body: "Sign in" });
+  });
+  const tabs = page.getByRole("navigation", { name: "Settings" });
+  await page.goto(settings);
+  await expect(page.getByRole("heading", { name: "Access tokens" })).toBeVisible();
+  await page.waitForTimeout(1000);
+  await expect(tabs).toHaveCount(0);
+  expect(asked).toBeLessThan(5);
+
+  await page.goto(`${settings}/admin`);
+  await expect(page.getByRole("button", { name: "Sign in again" })).toBeVisible();
+  await expect(tabs).toHaveCount(0);
+  await page.unroute(SESSION);
+  await page.getByRole("button", { name: "Sign in again" }).click();
+  await expect(tabs.getByRole("link", { name: "Admin" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "System" })).toBeVisible();
+});
+
+test("the tabs push nothing down when they come", async ({ page }) => {
+  await page.goto(settings);
+  const tabs = page.getByRole("navigation", { name: "Settings" });
+  await expect(tabs).toBeVisible();
+  let answer = () => {};
+  const held = new Promise<void>((done) => {
+    answer = done;
+  });
+  await page.route(SESSION, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.reload();
+  const first = page.getByRole("heading", { name: "Access tokens" });
+  await expect(first).toBeVisible();
+  await expect(tabs).toHaveCount(0);
+  const before = (await first.boundingBox())?.y;
+  answer();
+  await expect(tabs).toBeVisible();
+  expect((await first.boundingBox())?.y).toBe(before);
+});
+
+test("the tab for the owner says when something needs attention, and starts at its top", async ({
+  page,
+}) => {
+  await page.route(/\/admin\/api\/system$/, async (route) => {
+    const response = await route.fetch();
+    const status = await response.json();
+    await route.fulfill({ response, json: { ...status, items: 3, lastBackupAt: null } });
+  });
+  await page.route(/\/admin\/api\/tokens$/, (route) =>
+    route.fulfill({
+      json: {
+        tokens: Array.from({ length: 40 }, (_, i) => ({
+          id: `t${i}`,
+          name: `Token ${i}`,
+          scopes: ["read"],
+          createdAt: "2026-01-01T00:00:00.000Z",
+          lastUsedAt: null,
+        })),
+      },
+    }),
+  );
+  const tabs = page.getByRole("navigation", { name: "Settings" });
+  const admin = tabs.getByRole("link", { name: "Admin needs attention" });
+  const title = page.getByRole("heading", { level: 1 });
+  // On a low screen the header scrolls along, so something else scrolls.
+  for (const height of [700, 500]) {
+    await page.setViewportSize({ width: 1000, height });
+    await page.goto(settings);
+    await expect(admin).toBeVisible();
+    await page.getByText("Token 39", { exact: true }).scrollIntoViewIfNeeded();
+    await expect(title).not.toBeInViewport();
+    // The way there from a notice, which stays where it is while the page scrolls.
+    await admin.evaluate((link: HTMLElement) => link.click());
+    await expect(page.getByText("No backup yet.")).toBeVisible();
+    await expect(title).toBeInViewport();
+  }
+  // Fills are removed there.
+  await page.emulateMedia({ forcedColors: "active" });
+  const [dot, behind] = await admin.evaluate((link) =>
+    [link.querySelector("span") as Element, document.body].map(
+      (element) => getComputedStyle(element).backgroundColor,
+    ),
+  );
+  expect(dot).not.toBe(behind);
 });
 
 test("the owner opens trials, sees who tries KeepStuff, and ends one", async ({
