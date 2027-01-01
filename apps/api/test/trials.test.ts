@@ -1,7 +1,13 @@
 import { createScheduledController } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { sha256Hex, TRIAL, type TrialsStatus } from "@keepstuff/core";
-import { cleanUpGuests, startGuestCleanup, startTrial } from "@keepstuff/store";
+import { sha256Hex, TRIAL, type TrialsStatus, verifyPreviewToken } from "@keepstuff/core";
+import {
+  cleanUpGuests,
+  GUEST_THUMBNAILS_PER_DAY,
+  startGuestCleanup,
+  startTrial,
+  type ThumbnailJob,
+} from "@keepstuff/store";
 import * as Effect from "effect/Effect";
 import { beforeEach, describe, expect, it } from "vitest";
 import worker from "../src/index.ts";
@@ -455,6 +461,51 @@ it("lets nobody use a file only because they know its hash", async () => {
   expect((await missing()).body).toEqual({ missing: [] });
   expect((await publish()).status).toBe(201);
   expect(await keys("guest-blobs/")).toHaveLength(1);
+});
+
+it("has pictures that only their guest can see, and that go with the trial", async () => {
+  await open();
+  const [ann, bob] = [await guest(ANN), await guest(BOB)];
+  await ann.publish("drawn", 0, "one");
+  const urls: string[] = [];
+  const BROWSER = {
+    quickAction: async (_: string, { url }: { url: string }) => {
+      urls.push(url);
+      return new Response("picture");
+    },
+  } as unknown as BrowserRun;
+  const take = async (number: number) => {
+    const body = { itemId: "drawn", type: "version", number };
+    const message = { body, attempts: 1, ack: () => {}, retry: () => {} };
+    const batch = { queue: "", messages: [message] } as unknown as MessageBatch<ThumbnailJob>;
+    await worker.queue(batch, { ...env, ...site, BROWSER });
+  };
+  await take(1);
+  const [, token = ""] = /\/p\/([^/]+)\//.exec(urls[0] ?? "") ?? [];
+  const claims = await Effect.runPromise(verifyPreviewToken(token, "test-key", 0));
+  expect(claims).toMatchObject({ itemId: "drawn", guest: ann.id });
+
+  type Listed = { items: { thumbnailUrl: string }[] };
+  const url = (await ann.web<Listed>("GET", "/items")).body.items[0]?.thumbnailUrl ?? "";
+  const seenBy = async (cookie: string) =>
+    (await send(url, { headers: { Cookie: cookie } }, site)).status;
+  expect(await seenBy(ann.cookie)).toBe(200);
+  expect(await seenBy(bob.cookie)).toBe(404);
+
+  // All guests together can only have so many in a day.
+  const today = new Date().toISOString().slice(0, 10);
+  await db
+    .prepare("UPDATE system_state SET value = ?1 WHERE key = 'guest_thumbnails'")
+    .bind(`${today} ${GUEST_THUMBNAILS_PER_DAY}`)
+    .run();
+  await ann.publish("drawn", 1, "two");
+  await take(2);
+  expect(urls).toHaveLength(1);
+
+  await ann.expire();
+  await everyHour();
+  expect(await count("thumbnails")).toBe(0);
+  expect(await keys("thumbnails/")).toEqual([]);
 });
 
 describe("the limits", () => {

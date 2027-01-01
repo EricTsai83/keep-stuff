@@ -371,6 +371,8 @@ const itemSummary = {
   updatedAt: Schema.String,
   shareUrl: NullableString,
   manageUrl: Schema.String,
+  /** A picture of it, once there is one. Only in the list, and for the website alone. */
+  thumbnailUrl: Schema.optional(Schema.String),
 };
 export const ItemSummary = Schema.Struct(itemSummary);
 

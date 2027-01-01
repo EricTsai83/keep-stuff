@@ -5,6 +5,7 @@ import {
   type SharedPage,
   type SharedVersions,
   sha256Hex,
+  thumbnailPath,
   type Visibility,
 } from "@keepstuff/core";
 import type { findSharedManifest, PublicItem, SharedItem, SharedVersion } from "@keepstuff/store";
@@ -35,10 +36,11 @@ export const jsonResponse = Effect.fnUntraced(function* (
 export function indexDocument(origins: Origins, items: readonly PublicItem[]): PublicList {
   return {
     items: items.flatMap((item) => {
-      const { id, title, summary, tags, version, publishedAt } = item;
+      const { id, title, summary, tags, version, publishedAt, thumbnail } = item;
       const urls = publicUrls(origins, item, version);
       if (!urls.shareUrl) return [];
-      return [{ id, title, summary, tags, version, publishedAt, ...urls }];
+      const picture = thumbnail && { thumbnailUrl: origins.content + thumbnailPath(id, thumbnail) };
+      return [{ id, title, summary, tags, version, publishedAt, ...urls, ...picture }];
     }),
   };
 }

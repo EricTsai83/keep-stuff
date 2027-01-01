@@ -67,7 +67,8 @@ export function sitePolicy(contentOrigin: string, nonce: string): string {
     ownScripts(nonce),
     "style-src 'self'",
     "font-src 'self'",
-    "img-src 'self'",
+    // The pictures in the public list come from there too.
+    `img-src 'self' ${contentOrigin}`,
     "connect-src 'self'",
     `frame-src ${contentOrigin}`,
     "base-uri 'none'",

@@ -1,7 +1,8 @@
 /**
- * Before the path of a page that is shown next to other things, see `calmly` in the website’s thumbnails.ts. All
+ * Before the path of a page that is shown next to other things, see `calmly` in the website’s frames.ts. All
  * that the page leads to inside its own folder is there too. "still" is for a picture of it, which
- * nobody can use anyway.
+ * nobody can use anyway. See thumbnails.ts of the API Worker, which takes the pictures, and can tell
+ * by `inert` that this is a page and not a message in place of one.
  */
 export type Calm = "calm" | "still";
 

@@ -13,7 +13,7 @@ type Message = {
   title: string;
   text: string;
   /** Tells the page that has this one in a frame. */
-  script?: "later.js" | "replaced.js";
+  script?: "replaced.js";
 };
 
 /**

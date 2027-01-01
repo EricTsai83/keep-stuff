@@ -70,7 +70,15 @@ export const storeWithoutJournal: Store = {
   }),
 };
 
-const TABLES = ["version_files", "versions", "draft_files", "drafts", "items", "blobs"];
+const TABLES = [
+  "thumbnails",
+  "version_files",
+  "versions",
+  "draft_files",
+  "drafts",
+  "items",
+  "blobs",
+];
 export async function wipeDatabase() {
   for (const table of TABLES) await store.db.prepare(`DELETE FROM ${table}`).run();
 }

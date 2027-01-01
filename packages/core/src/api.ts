@@ -303,6 +303,11 @@ export class OwnerApi extends HttpApi.make("keepstuff-owner")
           payload: CreatePreviewInput,
           success: PreviewResult,
         }).annotateMerge(anyone("closed")),
+        // For an `<img>`. The name is another one for each picture, so a browser may keep it.
+        HttpApiEndpoint.get("getThumbnail", "/items/:id/thumbnails/:name", {
+          params: { ...item, name: Schema.String },
+          success: Bytes,
+        }).annotateMerge(anyone("open")),
         HttpApiEndpoint.delete("deleteItem", "/items/:id", {
           params: item,
           payload: DeleteItemInput,

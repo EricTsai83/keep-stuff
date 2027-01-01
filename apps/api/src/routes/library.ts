@@ -9,7 +9,7 @@ import {
 import { getItem, getVersion, listItems, openLibraryFile, setSharing } from "@keepstuff/store";
 import * as Effect from "effect/Effect";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
-import { CurrentActor, WorkerEnv } from "../context.ts";
+import { Caller, CurrentActor, WorkerEnv } from "../context.ts";
 import { Presenter } from "../present.ts";
 
 /** What the token API and the management UI share. */
@@ -37,7 +37,12 @@ export const readHandlers = {
       Effect.gen(function* () {
         const { items, nextCursor } = yield* listItems(yield* CurrentActor, query);
         const present = new Presenter(yield* WorkerEnv);
-        return { items: items.map((item) => present.item(item)), nextCursor };
+        // A token cannot open the pictures, so they are left out for it.
+        const isSignedIn = (yield* Caller).scopes === null;
+        return {
+          items: items.map((item) => (isSignedIn ? present.pictured(item) : present.item(item))),
+          nextCursor,
+        };
       }),
     ),
   getItem: ({ params }: ItemRequest) =>

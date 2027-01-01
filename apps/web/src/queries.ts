@@ -234,7 +234,10 @@ export function useAgreement(differs: string | false, isFetching: boolean) {
 /** Writes what is newer about an item into the list, which is fetched on its own. */
 function learnRow(known: ItemSummary) {
   queryClient.setQueryData<ItemSummary[]>(["items"], (all) =>
-    all?.map((row) => (row.id === known.id ? newest(row, known) : row)),
+    all?.map((row) =>
+      // Only the list knows about the picture.
+      row.id === known.id ? { ...newest(row, known), thumbnailUrl: row.thumbnailUrl } : row,
+    ),
   );
 }
 

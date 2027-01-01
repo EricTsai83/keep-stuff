@@ -18,6 +18,7 @@ import {
   type VersionRow,
 } from "./journal.ts";
 import { type Actor, getItemState, StoreFault, tagsOfItem } from "./state.ts";
+import { thumbnailName } from "./thumbnails.ts";
 
 export type LibraryItem = {
   id: string;
@@ -35,6 +36,8 @@ export type LibraryItem = {
   hasUnpublishedChanges: boolean;
   draft?: { title: string; summary: string; tags: string[] };
   updatedAt: string;
+  /** The name of its picture, if there is one. */
+  thumbnail: string | null;
 };
 
 export type LibraryVersion = {
@@ -63,6 +66,7 @@ type ItemRow = {
   draft_summary: string | null;
   draft_tags: string | null;
   updated_at: string;
+  thumbnail: string | null;
 };
 
 const TAGS = tagsOfItem("v.tags");
@@ -79,7 +83,7 @@ const CHANGES_NO_TAGS = `(d.changes_tags = 0 OR d.tags = ${TAGS})`;
  */
 const ITEMS = `
   SELECT i.id, i.public_id, i.visibility, i.sharing_revision, i.latest_version, i.draft_revision,
-         i.updated_at,
+         i.updated_at, t.r2_key AS thumbnail,
          COALESCE(v.title, d.title) AS title, COALESCE(v.summary, d.summary) AS summary,
          COALESCE(${TAGS}, d.tags) AS tags, v.published_at, d.updated_at AS draft_updated_at,
          d.fingerprint AS draft_fingerprint,
@@ -100,6 +104,7 @@ const ITEMS = `
   FROM items i
   LEFT JOIN versions v ON v.item_id = i.id AND v.version = i.latest_version
   LEFT JOIN drafts d ON d.item_id = i.id
+  LEFT JOIN thumbnails t ON t.item_id = i.id
   WHERE i.workspace_id = ?1 AND i.deleted_at IS NULL`;
 
 const toItem = (row: ItemRow): LibraryItem => ({
@@ -125,6 +130,7 @@ const toItem = (row: ItemRow): LibraryItem => ({
       },
     }),
   updatedAt: row.updated_at,
+  thumbnail: row.thumbnail && thumbnailName(row.thumbnail),
 });
 
 /** D1 fails a query that returns more than 50 MB, and an item can have some kilobytes of text. */
