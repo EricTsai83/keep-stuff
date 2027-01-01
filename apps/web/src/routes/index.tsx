@@ -6,7 +6,7 @@ import { siteOrigin, trialState } from "../read-public.ts";
 
 const TITLE = "KeepStuff: keep what AI makes for you";
 const DESCRIPTION =
-  "Turn AI-made HTML tutorials, diagrams and prototypes into pages you can share, embed and revisit. Open source, on your own Cloudflare account.";
+  "An open-source alternative to Claude Artifacts. Turn AI-made HTML tutorials, diagrams and prototypes into pages you can share, embed and revisit, on your own Cloudflare account.";
 
 /** What KeepStuff is, for everybody who is not signed in. The others never get here. See server.ts. */
 export const Route = createFileRoute("/")({

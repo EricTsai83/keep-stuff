@@ -332,7 +332,7 @@ keepstuff skill uninstall                             # 移除 Skill 與加進 A
 - 不代為執行專案的安裝或建置指令。框架專案先由作者或 Agent 建置，再把成品作為輸入。
 - `--json` 的結果寫到 stdout，進度寫到 stderr，失敗時回傳非零退出碼。輸出不含憑證。
 - Skill 編譯在 CLI 裡，兩者一起更新。安裝的檔案由 CLI 管理，更新時直接取代。CLI 偵測 Claude Code 與 Codex，並記住另外指定的資料夾，一次更新全部。不做成 plugin，因為 plugin 與 CLI 分開更新，版本會對不上。過期時只提醒，由使用者決定何時更新。
-- Agent 每次對話只先看到 Skill 的簡介，內建的 artifact 或 Sites 卻有完整說明，所以使用者沒說「KeepStuff」時常選錯。`skill default` 因此在全域的 `CLAUDE.md` 與 `AGENTS.md` 加上一段說明。這些檔案屬於使用者：CLI 先顯示內容與每個檔案的改變，取得同意才寫入，游標預設停在不更改。確認期間檔案有變就全部不寫。CLI 只更改 `<!-- keepstuff:start -->` 與 `<!-- keepstuff:end -->` 之間的文字，更新 CLI 時也不會改寫它。
+- Agent 每次對話只先看到 Skill 的簡介，內建的 artifact 或 Sites 卻有完整說明，所以使用者沒說「KeepStuff」時常選錯。`skill default` 因此在全域的 `CLAUDE.md` 與 `AGENTS.md` 加上一段說明。說明裡寫明「artifact」也是指 KeepStuff，只有說「Claude artifact」時才用 Claude 內建的。少了這一句，說「做一個 artifact」大約一半會做成 Claude 的。改這段文字時，請用真的 agent 再試一次。這些檔案屬於使用者：CLI 先顯示內容與每個檔案的改變，取得同意才寫入，游標預設停在不更改。確認期間檔案有變就全部不寫。CLI 只更改 `<!-- keepstuff:start -->` 與 `<!-- keepstuff:end -->` 之間的文字，更新 CLI 時也不會改寫它。
 - `CLAUDE.md` 用 `@` 匯入 Codex 的 `AGENTS.md`，或是連到它的連結時，只寫進 `AGENTS.md` 一次。Codex 有 `AGENTS.override.md` 時只讀它，所以寫進那裡。
 - CLI 發布到 npm，與網站分開更新。`/api/v1` 因此只做相容的改變，並且先部署網站，再發布 CLI。依賴全部打包進單一檔案，安裝時不會帶入其他 package。規則見[發布 CLI](releasing.md)。
 - **CLI 與 token API 不提供刪除功能。**

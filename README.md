@@ -2,7 +2,7 @@
 
 Good AI answers deserve a link.
 
-KeepStuff turns AI-made HTML tutorials, diagrams and prototypes into standalone pages you can share, embed and revisit. It runs on your own Cloudflare account.
+KeepStuff is an open-source alternative to Claude Artifacts, for any AI agent. It turns AI-made HTML tutorials, diagrams and prototypes into standalone pages you can share, embed and revisit. It runs on your own Cloudflare account.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/library-dark.png">
