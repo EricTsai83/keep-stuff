@@ -1,6 +1,7 @@
 import { CSPProvider } from "@base-ui/react/csp-provider";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Outlet, useMatch, useMatches, useRouter } from "@tanstack/react-router";
+import { LogOut } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { closePopupsFirst } from "./back.ts";
 import { useClearFocus } from "./components/clear.ts";
@@ -8,10 +9,13 @@ import { CopyByHand } from "./components/copy.tsx";
 import { usePageKeys } from "./components/page-keys.ts";
 import { landWhereLeft } from "./components/place.ts";
 import { NARROW } from "./components/screen.ts";
+import { Button } from "./components/ui/button.tsx";
 import { Toaster } from "./components/ui/sonner.tsx";
 import { TooltipProvider } from "./components/ui/tooltip.tsx";
 import { Library } from "./pages/library.tsx";
+import { Problem } from "./pages/problems.tsx";
 import { queryClient, useSession } from "./queries.ts";
+import { useHasSignedOut } from "./signed-out.ts";
 
 /** Share pages look for the mark to offer the owner a way back here. See public-frame.tsx. */
 function MarkOwner() {
@@ -29,7 +33,28 @@ function MarkOwner() {
   return null;
 }
 
-export function App() {
+/**
+ * In place of everything else once somebody has signed out, as whoever comes next may not be them.
+ * They still see it if the browser asks whether to leave, or if they go back.
+ */
+function SignedOut() {
+  useEffect(() => {
+    document.title = "Signed out · KeepStuff";
+    // By now nothing is on the page that would ask for it again.
+    queryClient.clear();
+  }, []);
+  return (
+    <Problem icon={<LogOut />} title="You have signed out" text="Sign in again to go on here.">
+      <Button variant="outline" onClick={() => location.reload()}>
+        Sign in again
+      </Button>
+    </Problem>
+  );
+}
+
+export const App = () => (useHasSignedOut() ? <SignedOut /> : <SignedIn />);
+
+function SignedIn() {
   const { history } = useRouter();
   useEffect(() => closePopupsFirst(history), [history]);
   useClearFocus();
