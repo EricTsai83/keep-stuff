@@ -79,7 +79,7 @@ KeepStuff 也接受 [Cloudflare Access](https://developers.cloudflare.com/cloudf
 
 4. 把團隊網域 `https://<team>.cloudflareaccess.com` 與應用程式的 AUD tag，填入 `apps/api/wrangler.jsonc` 的 `ACCESS_TEAM_DOMAIN` 與 `ACCESS_AUD`，再部署。
 
-**要拿掉 Access 時**，先用 Google 登入，在 Settings 最下方看到 Sign out 才刪除應用程式，否則會把自己鎖在外面。Sign out 只在用 Google 登入時顯示。刪除後把上面兩個值清空，再部署。
+**要拿掉 Access 時**，先用 Google 登入，在 Settings 看到 Sign out 才刪除應用程式，否則會把自己鎖在外面。Sign out 只在用 Google 登入時顯示。刪除後把上面兩個值清空，再部署。
 
 ## 4. 填入設定並部署
 
