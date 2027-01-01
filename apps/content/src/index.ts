@@ -1,6 +1,7 @@
 import {
   httpsLocation,
   MAINTENANCE_HEADER,
+  matchesEtag,
   type Origins,
   previewPath,
   sharedFrameAncestors,
@@ -24,7 +25,7 @@ import {
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import { matchesEtag, type ServeOptions, serveFile } from "./files.ts";
+import { type ServeOptions, serveFile } from "./files.ts";
 import {
   indexDocument,
   jsonResponse,
