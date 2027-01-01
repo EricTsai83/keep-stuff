@@ -316,6 +316,8 @@ test("a page in a background tab does not check for updates", async ({ page, cli
   await page.clock.install();
   await page.goto(shareUrl);
   await expect(work(page)).toBeVisible();
+  // Only once React has started does anybody notice, and then the time also says more.
+  await expect(page.locator("time[title]")).toBeVisible();
   await setHidden(true);
   await page.clock.fastForward(600_000);
   expect(checks).toBe(0);
