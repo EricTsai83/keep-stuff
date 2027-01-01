@@ -27,13 +27,13 @@ export type Problem = {
   command?: string;
 };
 
-const since = (iso: string) => Date.now() - Date.parse(iso);
 const count = (number: number, one: string, more: string) =>
   `${number} ${number === 1 ? one : more}`;
 
 /** Everything the owner should know about. One place, so that it is the same everywhere. */
-function problemsOf(status: SystemStatus | undefined): Problem[] {
+function problemsOf(status: SystemStatus | undefined, now: number): Problem[] {
   if (!status) return [];
+  const since = (iso: string) => now - Date.parse(iso);
   const { maintenance, cleanupProblem, missingFiles, pendingRecords } = status;
   const { lastMaintenanceAt, lastBackupAt } = status;
   const problems: Problem[] = [];
@@ -95,6 +95,7 @@ function problemsOf(status: SystemStatus | undefined): Problem[] {
     problems.push({
       name: "cleanup",
       where: "inbox",
+      since: status.cleanupFailedSince,
       title: "The last cleanup didn’t finish.",
       text: "It runs again tomorrow. The reason is in Workers Logs at Cloudflare.",
     });
@@ -129,10 +130,11 @@ const endOf = (endsAt: string): Problem => ({
 export const useSignedOut = () => useSyncExternalStore(onSignIn, isSignedOut);
 
 export function useProblems(): Problem[] {
-  const system = useSystem().data;
+  // An answer that says the same as the one before can still mean that too much time has passed.
+  const { data: system, dataUpdatedAt } = useSystem();
   const guest = useGuest();
   const problems = !guest
-    ? problemsOf(system ?? undefined)
+    ? problemsOf(system ?? undefined, dataUpdatedAt)
     : guest.endsAt
       ? [endOf(guest.endsAt)]
       : [];

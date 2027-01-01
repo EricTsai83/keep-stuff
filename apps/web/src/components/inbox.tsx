@@ -1,6 +1,6 @@
 import { Inbox as InboxIcon, TriangleAlert } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { useGuest, useSystem } from "../queries.ts";
+import { useSession, useSystem } from "../queries.ts";
 import { Command } from "./copy.tsx";
 import { type Problem, useProblems } from "./health.tsx";
 import { Hint } from "./hint.tsx";
@@ -8,15 +8,20 @@ import { Button } from "./ui/button.tsx";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "./ui/popover.tsx";
 
 const READ = "keepstuff-inbox-read";
+/** More than there can be at once. The oldest are of things that are long over. */
+const MOST = 30;
 const keyOf = ({ name, since }: Problem) => `${name} ${since ?? ""}`;
 
 // What was read in this browser. As text, so that nothing changes as long as it is the same.
 let read = "[]";
+/** Storage is blocked or full. It is then remembered until the page is closed. */
+let isBlocked = false;
 const load = () => {
+  if (isBlocked) return read;
   try {
     read = localStorage.getItem(READ) ?? "[]";
   } catch {
-    // Storage is blocked. It is then remembered until the page is closed.
+    isBlocked = true;
   }
   return read;
 };
@@ -26,7 +31,7 @@ const save = (keys: string[]) => {
   try {
     localStorage.setItem(READ, read);
   } catch {
-    // As above.
+    isBlocked = true;
   }
   for (const listener of listeners) listener();
 };
@@ -52,22 +57,20 @@ const keysIn = (text: string): string[] => {
  * goes once the inbox was opened, also if nothing was done about it, and the notice stays in there.
  */
 export function Inbox() {
-  const guest = useGuest();
+  const session = useSession().data;
   const { data, error } = useSystem();
   const notices = useProblems().filter(({ where }) => where === "inbox");
   const seen = keysIn(useSyncExternalStore(subscribe, load));
   const [isOpen, setOpen] = useState(false);
   const keys = notices.map(keyOf);
   const isNew = keys.some((key) => !seen.includes(key));
-  // What is over is forgotten, so that it is new if it happens again.
-  const known = isOpen ? keys : seen.filter((key) => keys.includes(key));
-  const next = known.join("\n");
-  const isBehind = !!data && next !== seen.join("\n");
+  // Only ever adds. Another tab may know about something else, and the two would undo each other.
+  const next = isOpen && isNew ? JSON.stringify([...new Set([...seen, ...keys])]) : null;
   useEffect(() => {
-    if (isBehind) save(next ? next.split("\n") : []);
-  }, [isBehind, next]);
-  // All of it is about the whole site.
-  if (guest) return null;
+    if (next) save(keysIn(next).slice(-MOST));
+  }, [next]);
+  // All of it is about the whole site. Nobody but the owner gets an answer about that.
+  if (session ? session.guest : !data) return null;
   return (
     <Popover open={isOpen} onOpenChange={setOpen}>
       <Hint label="Inbox">

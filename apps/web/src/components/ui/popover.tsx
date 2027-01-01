@@ -1,5 +1,6 @@
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { cn } from "cn";
+import { Button } from "./button.tsx";
 
 /** Modal like the menus, or a click into the preview next to it would leave it open. */
 function Popover({ ...props }: PopoverPrimitive.Root.Props) {
@@ -15,6 +16,7 @@ function PopoverContent({
   side = "bottom",
   sideOffset = 4,
   className,
+  children,
   ...props
 }: PopoverPrimitive.Popup.Props &
   Pick<PopoverPrimitive.Positioner.Props, "align" | "side" | "sideOffset">) {
@@ -35,7 +37,16 @@ function PopoverContent({
             className,
           )}
           {...props}
-        />
+        >
+          {children}
+          {/* Keeps the focus in here, and is the way out for whoever cannot press next to it. */}
+          <PopoverPrimitive.Close
+            render={<Button variant="outline" size="xs" />}
+            className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:top-2 focus-visible:right-2"
+          >
+            Close
+          </PopoverPrimitive.Close>
+        </PopoverPrimitive.Popup>
       </PopoverPrimitive.Positioner>
     </PopoverPrimitive.Portal>
   );

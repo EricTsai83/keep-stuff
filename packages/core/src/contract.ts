@@ -555,6 +555,8 @@ export const SystemStatus = Schema.Struct({
   pendingRecords: Schema.Int,
   lastMaintenanceAt: NullableString,
   cleanupProblem: Schema.NullOr(CleanupProblem),
+  /** When the first cleanup that failed began, if none has made up for it yet. */
+  cleanupFailedSince: Schema.optional(Schema.String),
   maintenance: Schema.Boolean,
 });
 

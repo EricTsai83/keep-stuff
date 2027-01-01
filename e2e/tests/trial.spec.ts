@@ -18,6 +18,14 @@ test("somebody who tries KeepStuff has a library of their own, and nothing of th
   const owned = await cli.create(await writePage(`${word} of the owner`));
   await page.goto("/dashboard");
   await expect(page.getByText(`${word} of the owner`).first()).toBeVisible();
+  // At first Google has no answer for the picture.
+  const visitor = `${browserName}-library`;
+  let picture = "";
+  await page.route(pictureOf(visitor) ?? "", (route) =>
+    picture
+      ? route.fulfill({ contentType: "image/svg+xml", body: picture })
+      : route.fulfill({ status: 404 }),
+  );
   // As if they had signed in with another tab, and then came back to this one.
   await signInAs(context, `${browserName}-library`);
   await page.evaluate(() =>
@@ -86,13 +94,11 @@ test("somebody who tries KeepStuff has a library of their own, and nothing of th
   expect(shared).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
 
   // Which of their accounts it is. The page's policy lets the picture load from Google.
-  const visitor = `${browserName}-library`;
-  const picture = '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"/>';
-  await page.route(pictureOf(visitor) ?? "", (route) =>
-    route.fulfill({ contentType: "image/svg+xml", body: picture }),
-  );
-  await page.goto(settings);
   const account = page.getByRole("button", { name: "Account" });
+  await expect(account).toHaveText("V");
+  await expect(account.locator("img")).toHaveCount(0);
+  picture = '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"/>';
+  await page.goto(settings);
   await expect
     .poll(() => account.locator("img").evaluate((img: HTMLImageElement) => img.naturalWidth))
     .toBe(96);
@@ -102,6 +108,11 @@ test("somebody who tries KeepStuff has a library of their own, and nothing of th
   await expect(page.getByText(nameOf(visitor))).toBeVisible();
   await expect(page.getByText(emailOf(visitor))).toBeVisible();
   await expect(page.getByText(/Your trial ends tomorrow/)).toBeVisible();
+  // The keyboard stays in there.
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("dialog").locator(":focus")).toHaveCount(1);
+  }
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(account).toBeFocused();

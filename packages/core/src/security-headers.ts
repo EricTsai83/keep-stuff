@@ -90,16 +90,19 @@ export const MESSAGE_POLICY = [
 ].join("; ");
 
 /** Where Google keeps the pictures of its accounts. */
-const ACCOUNT_PICTURES = "https://lh3.googleusercontent.com";
+export const ACCOUNT_PICTURES = "https://lh3.googleusercontent.com";
 
-/** Policy for the management UI. Only previews from the content domain may be framed in it. */
-export function managePolicy(contentOrigin: string, nonce: string): string {
+/**
+ * Policy for the management UI. Only previews from the content domain may be framed in it. `pictures`
+ * is where else images may come from.
+ */
+export function managePolicy(contentOrigin: string, nonce: string, pictures = ""): string {
   return [
     "default-src 'none'",
     ownScripts(nonce),
     "style-src 'self'",
     "font-src 'self'",
-    `img-src 'self' data: ${ACCOUNT_PICTURES}`,
+    `img-src 'self' data: ${pictures}`.trim(),
     "connect-src 'self'",
     `frame-src ${contentOrigin}`,
     "base-uri 'none'",
