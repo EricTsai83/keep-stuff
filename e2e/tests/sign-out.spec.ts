@@ -246,7 +246,15 @@ test("whoever signs in settles a sign-out that nobody knows the end of", async (
   expect(await stored(other, "keepstuff-signed-out")).toBeNull();
   await expect(tokens).toBeVisible();
 
+  // Nor if it has failed: they are still there, and may not go through with it at Google.
   await other.evaluate(() => localStorage.setItem("keepstuff-signing-out", String(Date.now())));
+  await signIn();
+  expect(await stored(other, "keepstuff-signed-out")).toBeNull();
+  await expect(tokens).toBeVisible();
+
+  await other.route(/\/admin\/api\/session$/, (route) =>
+    route.fulfill({ status: 401, body: "{}" }),
+  );
   await signIn();
   await expect(farewell(page)).toBeVisible();
   expect(await stored(other, "keepstuff-signed-out")).not.toBeNull();

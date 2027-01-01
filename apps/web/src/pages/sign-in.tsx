@@ -51,7 +51,7 @@ export function SignIn({ to, error, trial }: Props) {
     setProblem(undefined);
     try {
       const google = await startSignIn(to);
-      settleSignOut();
+      await settleSignOut();
       location.assign(google);
     } catch (error) {
       setBusy(false);
