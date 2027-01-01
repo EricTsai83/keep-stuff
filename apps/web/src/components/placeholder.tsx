@@ -66,17 +66,17 @@ export function PanelPlaceholder({ isLarge }: { isLarge: boolean }) {
   return (
     <div className={cn("@container h-full overflow-hidden", isLarge && "flex flex-col")}>
       <div className="shrink-0 border-b px-4">
-        <div className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 py-3">
+        <div className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 py-3">
           <span className="flex h-10 basis-full items-center two:hidden">
             <Skeleton className="h-4 w-48 max-w-full" />
           </span>
-          <span className="basis-full max-two:hidden @min-[36rem]:basis-auto">
+          <span className="basis-full max-two:hidden @min-[23.75rem]:basis-auto">
             <Skeleton className="h-8 w-24 pointer-coarse:h-10" />
           </span>
-          <Skeleton className="h-8 w-44 max-w-full max-two:h-10 pointer-coarse:h-10 two:@min-[36rem]:ml-auto @min-[56rem]:order-2" />
-          <span className="-mt-1 -mb-1.5 flex h-8 basis-full items-center max-two:h-10 pointer-coarse:h-10 @min-[56rem]:order-1 @min-[56rem]:my-0 @min-[56rem]:basis-auto">
+          <span className="-mt-1 -mb-1.5 order-2 flex h-8 basis-full items-center max-two:h-11 pointer-coarse:h-11 row:order-none row:my-0 row:basis-auto">
             <Skeleton className="h-3 w-40" />
           </span>
+          <Skeleton className="h-8 w-44 max-w-full max-two:h-10 pointer-coarse:h-10 two:ml-auto" />
         </div>
       </div>
       <div

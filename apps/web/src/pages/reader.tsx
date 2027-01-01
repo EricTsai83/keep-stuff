@@ -230,7 +230,7 @@ function Opened({ item, versions, version }: OpenedProps) {
             key={link}
             text={link}
             label={version === null ? "Copy link" : `Copy v${shown} link`}
-            short
+            labelClass="max-two:sr-only"
           />
         )}
         <ButtonLink

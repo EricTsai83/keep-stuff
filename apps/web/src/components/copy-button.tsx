@@ -48,13 +48,26 @@ type Props = CopyProps & {
   label: string;
   /** The one thing to do here. */
   main?: boolean;
-  /** Only its icon on a phone, where it shares a row with much else. */
-  short?: boolean;
+  /** What exactly is copied, where the label may be hidden or not say it. Begins with the label. */
+  name?: string;
+  /** Without a line around it, next to a button that matters more. */
+  quiet?: boolean;
+  /** Where there is only room for its icon, this hides the label. It is still read out. */
+  labelClass?: string;
   className?: string;
 };
 
 /** Says so in place. The width stays, so nothing next to it moves. */
-export function CopyButton({ text, onCopied, label, main, short, className }: Props) {
+export function CopyButton({
+  text,
+  onCopied,
+  label,
+  name,
+  main,
+  quiet,
+  labelClass,
+  className,
+}: Props) {
   const { self, done, run, beside } = useCopy({ text, onCopied });
   const says = done && !main;
   // Pressed earlier it would do nothing, and what gets pasted is something that was copied before.
@@ -63,7 +76,9 @@ export function CopyButton({ text, onCopied, label, main, short, className }: Pr
     <>
       <Button
         ref={self}
-        variant={main ? "default" : "outline"}
+        variant={main ? "default" : quiet ? "ghost" : "outline"}
+        title={name}
+        aria-label={name && (says ? "Copied" : name)}
         className={className}
         disabled={!isReady}
         onClick={run}
@@ -71,11 +86,11 @@ export function CopyButton({ text, onCopied, label, main, short, className }: Pr
         <span className="grid justify-items-center *:flex *:items-center *:gap-1.5 *:[grid-area:1/1]">
           <span className={says ? "invisible" : ""}>
             <Copy />
-            <span className={short ? "max-two:sr-only" : ""}>{label}</span>
+            <span className={labelClass}>{label}</span>
           </span>
           <span className={says ? "" : "invisible"}>
             <Check className="text-success" />
-            <span className={short ? "max-two:sr-only" : ""}>Copied</span>
+            <span className={labelClass}>Copied</span>
           </span>
         </span>
       </Button>

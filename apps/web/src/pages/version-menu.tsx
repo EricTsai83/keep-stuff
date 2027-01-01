@@ -42,7 +42,7 @@ export function VersionMenu({ item, versions, seen, marked, failed, pick }: Vers
           <Button
             variant="ghost"
             size="sm"
-            className="shrink-0 px-2"
+            className="shrink-0 px-2 text-foreground"
             aria-label={`${nameOf(seen)}, choose a version`}
           />
         }

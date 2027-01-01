@@ -284,6 +284,8 @@ export function Library() {
     if (listed) seenHere.current = openId;
   });
   const pin = () => {
+    // If it was deleted, the page moves the focus to where it says so. Nobody works with it then.
+    if (isGone(detailed.error)) return;
     if (openId && !detail && !NARROW.matches) open(openId, { replace: true });
   };
   const pinned = useRef(pin);

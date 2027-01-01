@@ -118,14 +118,16 @@ export async function startSignIn(to: string): Promise<string> {
   const { url } = (await response.json()) as { url: string };
   return url;
 }
-export const signOut = () => visitSignIn("sign-out", {});
+/** Goes through even if the window is closed right away. */
+export const signOut = () => visitSignIn("sign-out", {}, { keepalive: true });
 
-async function visitSignIn(path: string, body: object): Promise<Response> {
+async function visitSignIn(path: string, body: object, more?: RequestInit): Promise<Response> {
   const response = await fetch(`/api/auth/${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-KeepStuff": "1" },
     body: JSON.stringify(body),
     redirect: "manual",
+    ...more,
   }).catch(() => null);
   if (response?.ok) return response;
   if (response?.status === 404) {

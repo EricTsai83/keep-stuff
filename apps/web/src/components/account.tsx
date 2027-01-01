@@ -3,8 +3,8 @@ import { LogOut } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { HOME, PRIVACY } from "../addresses.ts";
-import { signOut } from "../api.ts";
 import { useSession } from "../queries.ts";
+import { signOutEverywhere } from "../signed-out.ts";
 import { inline } from "../time.ts";
 import { Hint } from "./hint.tsx";
 import { Button } from "./ui/button.tsx";
@@ -50,16 +50,11 @@ export function Account() {
   const leave = async () => {
     setBusy(true);
     try {
-      await signOut();
+      await signOutEverywhere();
     } catch (error) {
       setBusy(false);
       toast.error((error as Error).message);
       return;
-    }
-    try {
-      localStorage.removeItem("keepstuff-owner");
-    } catch {
-      // Storage is blocked, so there was no mark. See app.tsx.
     }
     location.assign(HOME);
   };
