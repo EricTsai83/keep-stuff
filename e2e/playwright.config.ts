@@ -3,6 +3,7 @@ import { SITE_ORIGIN } from "./addresses.ts";
 
 export default defineConfig({
   testDir: "tests",
+  globalSetup: "./screen.ts",
   fullyParallel: true,
   workers: 3,
   forbidOnly: Boolean(process.env.CI),
