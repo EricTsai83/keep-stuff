@@ -122,7 +122,7 @@ function Manage({ isOpen, seats, trials }: TrialsStatus) {
         </div>
         {trials.length > 0 && (
           <>
-            <div className="flex min-h-11 items-center justify-between gap-4 border-t bg-side py-1.5 pr-2 pl-4">
+            <div className="flex min-h-11 items-center justify-between gap-4 border-y bg-side py-1.5 pr-2 pl-4">
               <h3 className="fact">
                 {trials.length} of {seats} places taken
               </h3>
@@ -136,7 +136,7 @@ function Manage({ isOpen, seats, trials }: TrialsStatus) {
                 </Button>
               )}
             </div>
-            <ul className="max-h-96 divide-y overflow-auto border-t">
+            <ul data-fades="" className="max-h-96 divide-y overflow-auto">
               {trials.map((trial) => (
                 <li key={trial.id} className="flex items-center gap-4 py-3 pr-2 pl-4">
                   <div className="min-w-0 flex-1">

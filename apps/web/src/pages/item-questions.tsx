@@ -180,34 +180,38 @@ function Older({ versions, title }: { versions: readonly VersionSummary[]; title
   // A few are shown in full, and scroll with the rest of the question.
   const many = versions.length > 4;
   return (
-    <ul
-      tabIndex={many ? 0 : undefined}
-      aria-label="Older versions"
-      className={cn(
-        "rounded-lg border px-3 py-1.5 text-[0.8125rem]",
-        many && "max-h-28 overflow-auto max-[26rem]:max-h-40 tight:max-h-none",
-      )}
-    >
-      {versions.map((version) => (
-        <li
-          key={version.version}
-          className="flex gap-3 py-0.5 max-[26rem]:flex-wrap max-[26rem]:gap-x-2 max-[26rem]:gap-y-0"
-        >
-          <span className="fact w-6 shrink-0 text-foreground">v{version.version}</span>
-          {/* As in the history: only a title that is another one. */}
-          {version.title !== title && (
-            <span
-              className="min-w-0 flex-1 truncate max-[26rem]:order-first max-[26rem]:basis-full max-[26rem]:pt-1 max-[26rem]:whitespace-normal"
-              title={version.title}
-            >
-              {version.title}
+    // The line around it stays when the list fades.
+    <div className="rounded-lg border">
+      <ul
+        data-fades={many ? "" : undefined}
+        tabIndex={many ? 0 : undefined}
+        aria-label="Older versions"
+        className={cn(
+          "rounded-lg px-3 py-1.5 text-[0.8125rem]",
+          many && "max-h-28 overflow-auto max-[26rem]:max-h-40 tight:max-h-none",
+        )}
+      >
+        {versions.map((version) => (
+          <li
+            key={version.version}
+            className="flex gap-3 py-0.5 max-[26rem]:flex-wrap max-[26rem]:gap-x-2 max-[26rem]:gap-y-0"
+          >
+            <span className="fact w-6 shrink-0 text-foreground">v{version.version}</span>
+            {/* As in the history: only a title that is another one. */}
+            {version.title !== title && (
+              <span
+                className="min-w-0 flex-1 truncate max-[26rem]:order-first max-[26rem]:basis-full max-[26rem]:pt-1 max-[26rem]:whitespace-normal"
+                title={version.title}
+              >
+                {version.title}
+              </span>
+            )}
+            <span className="fact ml-auto shrink-0 max-[18rem]:shrink">
+              {moment(version.publishedAt)}
             </span>
-          )}
-          <span className="fact ml-auto shrink-0 max-[18rem]:shrink">
-            {moment(version.publishedAt)}
-          </span>
-        </li>
-      ))}
-    </ul>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

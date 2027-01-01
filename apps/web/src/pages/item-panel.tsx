@@ -495,7 +495,8 @@ export function ItemPanel({
       ref={pane}
       {...watching}
       data-scroll
-      className="@container h-full overflow-auto [scrollbar-gutter:stable] [scrollbar-width:thin]"
+      // No scroll bar, and no fade either, which would lie on the page in the preview.
+      className="@container h-full overflow-auto [scrollbar-width:none] forced-colors:[scrollbar-width:thin]"
     >
       <header className="sticky [@media(height<32rem)]:static top-0 z-10 border-b bg-background px-4 two:px-6">
         <div className="mx-auto flex min-h-14 max-w-[46rem] @6xl:max-w-[60rem] flex-wrap items-center gap-x-2 gap-y-2 py-3 two:gap-x-4">

@@ -261,6 +261,7 @@ export function TagEditor({ item, known, close }: Props) {
       <div className="flex flex-wrap items-center justify-end gap-2">
         <p
           role="status"
+          data-fades=""
           className={cn(
             "min-w-0 text-[0.8125rem]",
             // Whatever has to be read first gets a line of its own.
@@ -330,7 +331,10 @@ function Choices({
         sideOffset={4}
         className="isolate z-50 outline-none"
       >
-        <Combobox.Popup className="max-h-[min(18rem,var(--available-height))] w-(--anchor-width) max-w-(--available-width) scroll-pb-[clamp(0rem,calc((var(--available-height)-14rem)*999),3rem)] overflow-y-auto overscroll-contain rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-none">
+        <Combobox.Popup
+          data-fades="menu"
+          className="max-h-[min(18rem,var(--available-height))] w-(--anchor-width) max-w-(--available-width) scroll-pt-[clamp(0rem,calc((var(--available-height)-14rem)*999),2rem)] scroll-pb-[clamp(0rem,calc((var(--available-height)-14rem)*999),3rem)] overflow-y-auto overscroll-contain rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-none"
+        >
           <Combobox.Empty className="px-2 py-1.5 text-muted-foreground empty:hidden">
             {isFull(chosen)
               ? TOO_MANY
@@ -353,7 +357,7 @@ function Choices({
                     // Set apart from those that there are, and in sight however many that may be,
                     // unless there is so little room that it would cover them.
                     isNew &&
-                      "sticky bottom-[min(-0.25rem,calc((var(--available-height)-14rem)*999))] bg-popover text-muted-foreground not-first:mt-2.25 not-first:before:absolute not-first:before:inset-x-0 not-first:before:-top-1.25 not-first:before:h-px not-first:before:bg-border data-highlighted:text-foreground",
+                      "sticky z-2 bottom-[min(-0.25rem,calc((var(--available-height)-14rem)*999))] bg-popover text-muted-foreground not-first:mt-2.25 not-first:before:absolute not-first:before:inset-x-0 not-first:before:-top-1.25 not-first:before:h-px not-first:before:bg-border data-highlighted:text-foreground",
                   )}
                 >
                   {isNew ? (

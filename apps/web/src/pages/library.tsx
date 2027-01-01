@@ -417,6 +417,7 @@ export function Library() {
       <Shell>
         <main
           data-scroll
+          data-fades=""
           className="min-h-0 flex-1 overflow-auto small:flex-none small:overflow-visible"
         >
           <FirstSteps creating={creating} setCreating={setCreating} />
@@ -427,7 +428,10 @@ export function Library() {
   if (items.error && !items.data && !selected)
     return (
       <Shell>
-        <main className="grid min-h-0 flex-1 place-items-center overflow-auto pb-24 [@media(height<32rem)]:pb-4 small:flex-none small:overflow-visible">
+        <main
+          data-fades=""
+          className="grid min-h-0 flex-1 place-items-center overflow-auto pb-24 [@media(height<32rem)]:pb-4 small:flex-none small:overflow-visible"
+        >
           <h1 className="sr-only">Library</h1>
           <Failure error={items.error} retry={() => items.refetch()} />
         </main>
@@ -476,6 +480,7 @@ export function Library() {
         <section
           ref={side}
           data-scroll
+          data-fades=""
           aria-label="Pages"
           data-part="side"
           className={cn(
@@ -584,8 +589,9 @@ export function Library() {
           <div
             ref={list}
             data-scroll
+            data-fades=""
             onKeyDown={move}
-            className="min-h-0 flex-1 scroll-py-1 overflow-auto px-2 pt-1 pb-3 tight:flex-none tight:overflow-visible [scrollbar-width:thin]"
+            className="min-h-0 flex-1 overflow-auto px-2 pt-1 pb-3 tight:flex-none tight:overflow-visible"
           >
             {selected && !listed && items.data && (
               <p className="px-2 pb-2 text-[0.8125rem] text-muted-foreground max-two:hidden">

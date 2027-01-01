@@ -15,9 +15,11 @@ export function Shell({ children, hideHeader, self }: Props) {
     <div
       ref={self}
       data-scroll
+      data-fades=""
       className={cn(
         "fixed inset-0 flex flex-col bg-side",
-        !hideHeader && "small:overflow-auto small:*:shrink-0",
+        !hideHeader &&
+          "small:overflow-auto small:*:shrink-0 small:has-[>.sticky]:[--fade-bottom-most:0px]",
       )}
     >
       <div className={hideHeader ? "contents max-two:hidden" : "contents"}>

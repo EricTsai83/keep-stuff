@@ -90,7 +90,11 @@ export function Reader({ id, version }: { id: string; version: Shown | null }) {
 
 function Alone({ children }: { children: ReactNode }) {
   return (
-    <div data-scroll className="fixed inset-0 flex flex-col overflow-auto bg-background">
+    <div
+      data-scroll
+      data-fades=""
+      className="fixed inset-0 flex flex-col overflow-auto bg-background"
+    >
       <header className="flex h-16 shrink-0 items-center gap-2 px-5 two:px-8">
         <Logo />
         <ButtonLink variant="ghost" to={DASHBOARD} className="ml-auto text-muted-foreground">

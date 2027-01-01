@@ -119,9 +119,10 @@ export function SystemNotice({
   return (several && small) || tall ? (
     // biome-ignore lint/a11y/useKeyWithClickEvents: a key pressed on a link arrives as a click.
     <details
+      data-fades=""
       className={cn(
         // Links in there have to stay clear of the line at the top.
-        "group max-h-[45%] shrink-0 scroll-pt-14 overflow-auto",
+        "group max-h-[45%] shrink-0 scroll-pt-14 overflow-auto [--fade-top-most:0px]",
         surface,
         at === "bottom" && "sticky bottom-0 z-20 border-t small:*:static",
         at === "top" && along && "small:max-h-none small:overflow-visible small:*:static",
