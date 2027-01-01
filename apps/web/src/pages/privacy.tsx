@@ -53,8 +53,8 @@ export function Privacy() {
           </p>
           <p>
             What you make: your pages, a picture of each one for your library, and the tokens you
-            create for your agent. Also when you
-            signed in and how much you used, because a trial has limits.
+            create for your agent. Also when you signed in and how much you used, because a trial
+            has limits.
           </p>
         </Part>
 
