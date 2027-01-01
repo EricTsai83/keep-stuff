@@ -4,6 +4,7 @@ import { emailOf, nameOf, signInAs } from "../support/visitor.ts";
 
 const SCOPES = ["read", "write", "publish"];
 const settings = "/settings";
+const API = /\/admin\/api\//;
 const SESSION = /\/admin\/api\/session$/;
 const sessionOf = async ({ request }: BrowserContext) =>
   (await request.get(`${SITE_ORIGIN}/admin/api/session`)).json();
@@ -199,14 +200,16 @@ test("without an answer to who it is, Settings has no tabs and does not ask over
   await page.goto(`${settings}/admin`);
   await expect(page.getByRole("button", { name: "Sign in again" })).toBeVisible();
   await expect(tabs).toHaveCount(0);
+  // It may come back by itself before anybody presses the button.
   await page.unroute(SESSION);
-  await page.getByRole("button", { name: "Sign in again" }).click();
+  await page.reload();
   await expect(tabs.getByRole("link", { name: "Admin" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "System" })).toBeVisible();
 });
 
 test("who has a trial is gone from the page with the sign-in, but not in an outage", async ({
   page,
+  context,
   browserName,
 }) => {
   const tabs = page.getByRole("navigation", { name: "Settings" });
@@ -217,7 +220,7 @@ test("who has a trial is gone from the page with the sign-in, but not in an outa
   await expect(person).toBeVisible();
   let status = 503;
   let asked = 0;
-  await page.route(/\/admin\/api\//, (route) => {
+  await page.route(API, (route) => {
     if (SESSION.test(route.request().url())) asked += 1;
     return route.fulfill({ status, body: "{}" });
   });
@@ -239,6 +242,44 @@ test("who has a trial is gone from the page with the sign-in, but not in an outa
   await page.goBack();
   await expect(page.getByRole("button", { name: "Sign in again" })).toBeVisible();
   await expect(person).toHaveCount(0);
+
+  // Another answer than a refusal does not say that they are signed in again.
+  status = 503;
+  const failed = page.waitForResponse(/\/admin\/api\/tokens$/);
+  await page.getByRole("link", { name: "Settings" }).click();
+  await failed;
+  await expect(page.getByRole("heading", { name: "Access tokens" })).toBeVisible();
+  await expect(tabs).toHaveCount(0);
+  await page.goBack();
+  await expect(page.getByRole("button", { name: "Sign in again" })).toBeVisible();
+  await expect(person).toHaveCount(0);
+
+  // They are, in another window next to this one.
+  await page.unroute(API);
+  await page.getByRole("link", { name: "Settings" }).click();
+  await expect(tabs).toBeVisible();
+  await tabs.getByRole("link", { name: "Admin" }).click();
+  await expect(person).toBeVisible();
+
+  // And now somebody else is, after the owner has left.
+  await page.route(API, (route) => route.fulfill({ status: 401, body: "{}" }));
+  await comeBack();
+  await expect(person).toHaveCount(0);
+  await page.evaluate(
+    (address) => {
+      const look = () => {
+        if (document.body.textContent?.includes(address)) sessionStorage.setItem("seen", "yes");
+      };
+      new MutationObserver(look).observe(document.body, { childList: true, subtree: true });
+    },
+    emailOf(`${browserName}-marked`),
+  );
+  await signInAs(context, `${browserName}-limits`);
+  await page.unroute(API);
+  await page.getByRole("link", { name: "Settings" }).click();
+  await expect(page.getByText(emailOf(`${browserName}-limits`))).toBeVisible();
+  await expect(tabs).toHaveCount(0);
+  expect(await page.evaluate(() => sessionStorage.getItem("seen"))).toBeNull();
 });
 
 test("the tabs push nothing down when they come", async ({ page }) => {

@@ -10,7 +10,7 @@ import {
 } from "@keepstuff/core";
 import { QueryClient, queryOptions, usePrefetchQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
-import { ApiError, api, isForOwner } from "./api.ts";
+import { ApiError, api, confirmSignIn, isForOwner, onReturn } from "./api.ts";
 
 /** Only that is worth another try. Every other answer would be the same. */
 const isOutage = (error: unknown) => !(error instanceof ApiError && error.code !== "UNAVAILABLE");
@@ -53,10 +53,14 @@ const SESSION = queryOptions({
     const session = await api.getSession();
     const known = queryClient.getQueryData<OwnerSession>(["session"]);
     if (known && known.guest?.id !== session.guest?.id) location.reload();
+    else confirmSignIn();
     return session;
   },
   staleTime: Number.POSITIVE_INFINITY,
   refetchOnWindowFocus: "always",
+});
+onReturn(() => {
+  queryClient.refetchQueries({ queryKey: SESSION.queryKey }, { cancelRefetch: false });
 });
 export const useSession = () => useQuery(SESSION);
 /** Set for everybody but the owner. Everything the owner alone can do is left out then. */
