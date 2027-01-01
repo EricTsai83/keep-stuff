@@ -1,4 +1,5 @@
 import { cn } from "cn";
+import type { ReactNode } from "react";
 import { Skeleton } from "./ui/skeleton.tsx";
 
 /** As high as a line of text, with a bar that is not. */
@@ -62,11 +63,12 @@ export function ListPlaceholder({ view }: { view: "list" | "grid" }) {
 }
 
 /** The same for an item. */
-export function PanelPlaceholder({ isLarge }: { isLarge: boolean }) {
+export function PanelPlaceholder({ isLarge, unfold }: { isLarge: boolean; unfold?: ReactNode }) {
   return (
     <div className={cn("@container h-full overflow-hidden", isLarge && "flex flex-col")}>
       <div className="shrink-0 border-b px-4">
         <div className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 py-3">
+          {unfold}
           <span className="flex h-10 basis-full items-center two:hidden">
             <Skeleton className="h-4 w-48 max-w-full" />
           </span>

@@ -890,8 +890,8 @@ for (const [kind, hasTouch, sizes] of [
     cli,
     writePage,
   }) => {
-    const { id } = await cli.create(await writePage("一"));
-    await cli.publish(id, await writePage("二"), 1);
+    const { id } = await cli.create(await writePage(`一${"，名字很長".repeat(20)}`));
+    await cli.publish(id, await writePage(`二${"，名字很長".repeat(20)}`), 1);
     await cli.share(id, "link", 2);
     const context = await browser.newContext({ hasTouch });
     const page = await context.newPage();
@@ -899,10 +899,22 @@ for (const [kind, hasTouch, sizes] of [
       for (const search of ["", "?version=1", "?version=2"]) {
         await page.setViewportSize({ width: Number(width), height: 800 });
         await page.goto(`/library/${id}${search}`);
-        await expect(preview(page)).toHaveText(search.endsWith("1") ? "一" : "二");
+        await expect(preview(page)).toContainText(search.endsWith("1") ? "一" : "二");
         await expect(panel(page).getByRole("button", { name: /^Copy/ })).toBeVisible();
         const head = await panel(page).locator("header").boundingBox();
         expect(head?.height, `${search} at ${width}`).toBeLessThan(most);
+      }
+    // Without the list, its name and the way back to the list are there too.
+    await page.getByRole("button", { name: "Hide the list" }).click();
+    for (const width of [760, 1024, 1280])
+      for (const search of ["", "?version=1", "?version=2"]) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.goto(`/library/${id}${search}`);
+        await expect(panel(page).getByRole("button", { name: /^Copy/ })).toBeVisible();
+        const head = await panel(page).locator("header").boundingBox();
+        expect(head?.height, `${search} at ${width} without the list`).toBeLessThan(
+          hasTouch ? 110 : 60,
+        );
       }
     await context.close();
   });
@@ -1025,7 +1037,7 @@ test("the list can be made narrower or wider, and the page in the preview goes o
   // It stays like that, and neither side gets too narrow.
   await page.reload();
   await expect.poll(width).toBe(first + 120);
-  await drag(-500);
+  await drag(-400);
   await expect.poll(width).toBe(256);
   await drag(900);
   await expect.poll(() => widthOf(panel(page))).toBe(384);
@@ -1050,6 +1062,164 @@ test("the list can be made narrower or wider, and the page in the preview goes o
   // On a phone there is only one of the two.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(line).toBeHidden();
+});
+
+test("the list can be hidden, and the page in the preview goes on", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  await cli.create(await writePage(`${word} 二`), "--tag", word);
+  const { id } = await cli.create(
+    await writePage(`${word} 一`, '<input aria-label="Notes">'),
+    "--tag",
+    word,
+  );
+  await page.goto(`/library/${id}`);
+  const notes = whole(page).contentFrame().getByLabel("Notes");
+  await notes.fill("half done");
+  const list = page.getByRole("region", { name: "Pages" });
+  const hide = page.getByRole("button", { name: "Hide the list" });
+  const show = page.getByRole("button", { name: "Show the list" });
+  const line = page.getByRole("separator", { name: "Width of the list" });
+  const title = panel(page).getByRole("heading", { name: `${word} 一` });
+  const widthOf = async (side: Locator) => Math.round((await side.boundingBox())?.width ?? 0);
+  const all = page.viewportSize()?.width ?? 0;
+  const first = await widthOf(list);
+
+  await hide.click();
+  await expect(list).toBeHidden();
+  await expect(show).toBeFocused();
+  await expect.poll(() => widthOf(panel(page))).toBe(all);
+  await expect(notes).toHaveValue("half done");
+  // Nothing else says which one it is.
+  await expect.poll(() => widthOf(title)).toBeGreaterThan(50);
+
+  // It stays like that, until the list is needed.
+  await page.reload();
+  await expect(preview(page)).toHaveText(`${word} 一`);
+  await expect(list).toBeHidden();
+  await notes.fill("half done");
+  await show.click();
+  await expect(hide).toBeFocused();
+  await expect.poll(() => widthOf(list)).toBe(first);
+  await hide.click();
+  await page.keyboard.press("/");
+  await expect(page.getByRole("searchbox")).toBeFocused();
+  await hide.click();
+  await panel(page).getByRole("button", { name: word }).click();
+  await expect(rows(page)).toHaveCount(2);
+
+  // The line leads there as well, and back again.
+  const drag = async (to: number) => {
+    const { x = 0 } = (await line.boundingBox()) ?? {};
+    // Right where the two sides meet, as the line is mostly on its right.
+    await page.mouse.move(x + 2, 300);
+    await page.mouse.down();
+    await page.mouse.move(to + 20, 300, { steps: 4 });
+    await page.mouse.move(to, 300, { steps: 4 });
+  };
+  await drag(40);
+  await expect(list).toBeHidden();
+  // Not let go yet.
+  await page.mouse.move(300, 300, { steps: 4 });
+  await expect.poll(() => widthOf(list)).toBe(300);
+  await page.mouse.move(40, 300, { steps: 4 });
+  await page.mouse.up();
+  await expect(list).toBeHidden();
+  await show.click();
+  await expect.poll(() => widthOf(list)).toBe(first);
+  await hide.click();
+  await drag(320);
+  await page.mouse.up();
+  await expect.poll(() => widthOf(list)).toBe(320);
+  await expect(notes).toHaveValue("half done");
+  await hide.click();
+  await line.press("Enter");
+  await expect.poll(() => widthOf(list)).toBe(320);
+
+  // Next to the thumbnails too.
+  await page.getByRole("button", { name: "Thumbnails" }).click();
+  await hide.click();
+  await expect.poll(() => widthOf(panel(page))).toBe(all);
+
+  // The search brings it back while the line is being dragged, and it stays.
+  await page.getByRole("button", { name: "Show the list" }).click();
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  await hide.click();
+  await drag(60);
+  await page.keyboard.press("/");
+  await page.mouse.up();
+  await expect(list).toBeVisible();
+  // Also if it was only hidden with the same movement, which a key ends.
+  await drag(60);
+  await expect(list).toBeHidden();
+  await page.keyboard.press("/");
+  await expect(page.getByRole("searchbox")).toBeFocused();
+  await page.mouse.move(50, 300);
+  await page.mouse.up();
+  await expect(list).toBeVisible();
+  await hide.click();
+
+  // On a phone there is only one of the two anyway, and without a page only the list.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(show).toBeHidden();
+  await panel(page).getByRole("button", { name: "Library" }).click();
+  await expect(rows(page)).toHaveCount(2);
+  await expect(hide).toBeHidden();
+  await page.setViewportSize({ width: all, height: 720 });
+  await expect(list).toBeHidden();
+  await page.goto("/library/00000000-0000-4000-8000-000000000000");
+  await expect(page.getByText("This page doesn’t exist.")).toBeVisible();
+  await expect(list).toBeVisible();
+});
+
+test("the list that came back as no page was left stays, and can be shown while it loads", async ({
+  page,
+  cli,
+  word,
+  writePage,
+}) => {
+  await cli.create(await writePage(`${word} 一`));
+  await cli.create(await writePage(`${word} 二`));
+  const list = page.getByRole("region", { name: "Pages" });
+  const hide = page.getByRole("button", { name: "Hide the list" });
+  const show = page.getByRole("button", { name: "Show the list" });
+  await page.goto("/library");
+  await find(page, `${word} 一`);
+  await rows(page).click();
+  await expect(preview(page)).toHaveText(`${word} 一`);
+  await hide.click();
+  await askToDelete(page);
+  await answer(page, "Delete");
+  await expect(list).toBeVisible();
+  await find(page, word);
+  await expect(preview(page)).toHaveText(`${word} 二`);
+  await expect(list).toBeVisible();
+  await expect(page.getByRole("searchbox")).toBeFocused();
+
+  await hide.click();
+  const { promise: answered, resolve: goOn } = Promise.withResolvers<void>();
+  await page.route("**/admin/api/items**", async (route) => {
+    await answered;
+    await route.continue();
+  });
+  await page.reload();
+  await expect(show).toBeVisible();
+  await page.getByRole("separator", { name: "Width of the list" }).press("Enter");
+  await expect(list).toBeVisible();
+  await hide.click();
+  await show.click();
+  await expect(hide).toBeFocused();
+  await hide.click();
+  await expect(show).toBeFocused();
+  // The page brings a button of its own, which goes on where the other one was.
+  goOn();
+  await expect(preview(page)).toBeVisible();
+  await expect(show).toBeFocused();
+  await show.press("Enter");
+  await expect(rows(page).first()).toBeVisible();
 });
 
 test("the name of the open page is said once, where the list does not show it", async ({
