@@ -3176,6 +3176,25 @@ test("a token is shown once and stops working when it is revoked", async ({ page
   expect((await list()).status()).toBe(401);
 });
 
+test("a page whose scripts do not come says so, and can be loaded again", async ({ page }) => {
+  const scripts = "**/_keepstuff/assets/*.js";
+  const loading = page.getByRole("main").getByRole("status", { name: "Loading" });
+  const reload = page.getByRole("link", { name: "Reload" });
+  await page.route(scripts, (route) => route.abort());
+  await page.goto("/settings");
+  await expect(loading).toBeVisible();
+  await expect(reload).toBeHidden();
+  // No script can say it, so the styles do.
+  await expect(reload).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("This is taking longer than usual.")).toBeVisible();
+
+  await page.unroute(scripts);
+  await reload.click();
+  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+  await expect(page).toHaveURL("/settings");
+  await expect(reload).toHaveCount(0);
+});
+
 test("the library needs no file that the page does not name from the start", async ({ page }) => {
   const response = await page.goto("/dashboard");
   const start = await response?.text();
