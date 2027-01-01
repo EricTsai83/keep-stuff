@@ -205,6 +205,42 @@ test("without an answer to who it is, Settings has no tabs and does not ask over
   await expect(page.getByRole("heading", { name: "System" })).toBeVisible();
 });
 
+test("who has a trial is gone from the page with the sign-in, but not in an outage", async ({
+  page,
+  browserName,
+}) => {
+  const tabs = page.getByRole("navigation", { name: "Settings" });
+  const person = page.getByText(emailOf(`${browserName}-marked`));
+  const comeBack = () =>
+    page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  await page.goto(`${settings}/admin`);
+  await expect(person).toBeVisible();
+  let status = 503;
+  let asked = 0;
+  await page.route(/\/admin\/api\//, (route) => {
+    if (SESSION.test(route.request().url())) asked += 1;
+    return route.fulfill({ status, body: "{}" });
+  });
+  await comeBack();
+  // It tries twice more before it gives up.
+  await expect.poll(() => asked, { timeout: 15_000 }).toBe(3);
+  await page.waitForTimeout(300);
+  await expect(person).toBeVisible();
+  await expect(tabs).toBeVisible();
+
+  status = 401;
+  await comeBack();
+  await expect(page.getByRole("button", { name: "Sign in again" })).toBeVisible();
+  await expect(person).toHaveCount(0);
+  await expect(tabs).toHaveCount(0);
+  await page.getByRole("link", { name: "Settings" }).click();
+  await expect(page.getByRole("heading", { name: "Access tokens" })).toBeVisible();
+  await expect(tabs).toHaveCount(0);
+  await page.goBack();
+  await expect(page.getByRole("button", { name: "Sign in again" })).toBeVisible();
+  await expect(person).toHaveCount(0);
+});
+
 test("the tabs push nothing down when they come", async ({ page }) => {
   await page.goto(settings);
   const tabs = page.getByRole("navigation", { name: "Settings" });

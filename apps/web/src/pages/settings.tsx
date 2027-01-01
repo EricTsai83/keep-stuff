@@ -1,7 +1,9 @@
 import { Link, Navigate, Outlet } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useLayoutEffect } from "react";
+import { ApiError } from "../api.ts";
 import { Failure } from "../components/failure.tsx";
 import { Attention } from "../components/header.tsx";
+import { useSignedOut } from "../components/health.tsx";
 import { Line } from "../components/placeholder.tsx";
 import { isOwnerBrowser } from "../components/public-frame.tsx";
 import { Shell } from "../components/shell.tsx";
@@ -25,6 +27,7 @@ function useStartAtTop() {
  */
 export function Settings() {
   const { data: session, isPending } = useSession();
+  const signedOut = useSignedOut();
   useEffect(() => {
     document.title = "Settings · KeepStuff";
   }, []);
@@ -40,7 +43,7 @@ export function Settings() {
           <h1 className="title-page">Settings</h1>
           {/* Where there will most likely be tabs, they push nothing down. */}
           {isPending && isOwnerBrowser() && <div className="-mt-4 h-10.5" />}
-          {session && !session.guest && (
+          {session && !session.guest && !signedOut && (
             <nav aria-label="Settings" className="-mt-4 flex gap-6 border-b">
               <Tab to="/settings">Personal</Tab>
               <Tab to="/settings/admin">
@@ -84,10 +87,12 @@ export function Admin() {
   useStartAtTop();
   const maintenance = useMaintenance();
   const { data: session, error, refetch } = useSession();
-  if (!session) {
-    return error ? (
+  // What was loaded before is still there then, also the addresses of other people.
+  const problem = useSignedOut() ? new ApiError("UNAUTHORIZED") : session ? null : error;
+  if (problem || !session) {
+    return problem ? (
       <div className="rounded-lg border">
-        <Failure error={error} retry={() => refetch()} />
+        <Failure error={problem} retry={() => refetch()} />
       </div>
     ) : (
       <div role="status" aria-label="Loading">
