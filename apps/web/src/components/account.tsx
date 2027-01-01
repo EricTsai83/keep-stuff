@@ -6,7 +6,6 @@ import { HOME, PRIVACY } from "../addresses.ts";
 import { useSession } from "../queries.ts";
 import { signOutEverywhere } from "../signed-out.ts";
 import { inline } from "../time.ts";
-import { Hint } from "./hint.tsx";
 import { Button } from "./ui/button.tsx";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "./ui/popover.tsx";
 
@@ -60,15 +59,13 @@ export function Account() {
   };
   return (
     <Popover>
-      <Hint label="Account">
-        <PopoverTrigger
-          render={
-            <Button variant="ghost" size="icon" aria-label="Account" className="rounded-full" />
-          }
-        >
-          <Face {...data} />
-        </PopoverTrigger>
-      </Hint>
+      <PopoverTrigger
+        render={
+          <Button variant="ghost" size="icon" aria-label="Account" className="rounded-full" />
+        }
+      >
+        <Face {...data} />
+      </PopoverTrigger>
       <PopoverContent className="w-72">
         <div className="px-3 pt-2 pb-3">
           <PopoverTitle className="break-words">{name || email || "Account"}</PopoverTitle>

@@ -18,7 +18,6 @@ import { DASHBOARD } from "../addresses.ts";
 import { isGone } from "../api.ts";
 import { stepBackToList } from "../back.ts";
 import { Failure } from "../components/failure.tsx";
-import { Hint } from "../components/hint.tsx";
 import { Message } from "../components/message.tsx";
 import { Picture } from "../components/picture.tsx";
 import { focusInPlace, land, scrollerOf, usePlace } from "../components/place.ts";
@@ -571,20 +570,16 @@ export function Library() {
               value={[view]}
               onValueChange={([next]) => next && setView(next as View)}
             >
-              <Hint label="List">
-                <ToggleGroupItem value="list" tabIndex={view === "list" ? 0 : -1} aria-label="List">
-                  <List />
-                </ToggleGroupItem>
-              </Hint>
-              <Hint label="Thumbnails">
-                <ToggleGroupItem
-                  value="grid"
-                  tabIndex={view === "grid" ? 0 : -1}
-                  aria-label="Thumbnails"
-                >
-                  <LayoutGrid />
-                </ToggleGroupItem>
-              </Hint>
+              <ToggleGroupItem value="list" tabIndex={view === "list" ? 0 : -1} aria-label="List">
+                <List />
+              </ToggleGroupItem>
+              <ToggleGroupItem
+                value="grid"
+                tabIndex={view === "grid" ? 0 : -1}
+                aria-label="Thumbnails"
+              >
+                <LayoutGrid />
+              </ToggleGroupItem>
             </ToggleGroup>
             <div className="-mx-2.5 mt-1.5 flex basis-[calc(100%+1.25rem)] flex-wrap items-center @3xl:mx-0 @3xl:mt-0 @3xl:flex-1 @3xl:basis-0">
               <Choice

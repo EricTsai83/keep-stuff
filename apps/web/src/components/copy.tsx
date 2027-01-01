@@ -4,7 +4,6 @@ import { toast } from "sonner";
 import { copyText } from "../clipboard.ts";
 import { ByHand } from "./by-hand.tsx";
 import { useCopy } from "./copy-button.tsx";
-import { Hint } from "./hint.tsx";
 import { opener } from "./opener.ts";
 import { Button } from "./ui/button.tsx";
 
@@ -55,11 +54,9 @@ export function Command({ children, onCopied }: { children: string; onCopied?: (
           );
         })}
       </code>
-      <Hint label="Copy command">
-        <Button ref={self} variant="ghost" size="icon-sm" aria-label="Copy command" onClick={run}>
-          {done ? <Check className="text-success" /> : <Copy />}
-        </Button>
-      </Hint>
+      <Button ref={self} variant="ghost" size="icon-sm" aria-label="Copy command" onClick={run}>
+        {done ? <Check className="text-success" /> : <Copy />}
+      </Button>
       {beside}
     </div>
   );

@@ -3,7 +3,6 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { useSession, useSystem } from "../queries.ts";
 import { Command } from "./copy.tsx";
 import { type Problem, useProblems } from "./health.tsx";
-import { Hint } from "./hint.tsx";
 import { Button } from "./ui/button.tsx";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "./ui/popover.tsx";
 
@@ -73,23 +72,21 @@ export function Inbox() {
   if (session ? session.guest : !data) return null;
   return (
     <Popover open={isOpen} onOpenChange={setOpen}>
-      <Hint label="Inbox">
-        <PopoverTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={isNew ? "Inbox, something new" : "Inbox"}
-              className="relative"
-            />
-          }
-        >
-          <InboxIcon />
-          {isNew && (
-            <span className="absolute top-1/2 left-1/2 size-2 translate-x-0.75 -translate-y-2.75 rounded-full bg-brand ring-2 ring-side" />
-          )}
-        </PopoverTrigger>
-      </Hint>
+      <PopoverTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={isNew ? "Inbox, something new" : "Inbox"}
+            className="relative"
+          />
+        }
+      >
+        <InboxIcon />
+        {isNew && (
+          <span className="absolute top-1/2 left-1/2 size-2 translate-x-0.75 -translate-y-2.75 rounded-full bg-brand ring-2 ring-side" />
+        )}
+      </PopoverTrigger>
       <PopoverContent className="w-88">
         <PopoverTitle className="px-3 pt-2 pb-1.5">Inbox</PopoverTitle>
         {notices.map(({ name, title, text, command }) => (
