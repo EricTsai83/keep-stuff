@@ -1,20 +1,7 @@
-import { execFile } from "node:child_process";
 import { availableParallelism, loadavg } from "node:os";
-import { promisify } from "node:util";
 import type { FullResult, Reporter, TestCase, TestResult } from "@playwright/test/reporter";
 import { runs } from "./ports.ts";
-
-const SCREEN = 'ObjC.import("CoreGraphics"); $.CGDisplayIsAsleep($.CGMainDisplayID())';
-
-/** On a Mac with its screen off, clicks in WebKit land somewhere else until it is on again. */
-async function screenIsOff(): Promise<boolean> {
-  if (process.platform !== "darwin") return false;
-  const asked = promisify(execFile)("osascript", ["-l", "JavaScript", "-e", SCREEN]);
-  return asked.then(
-    ({ stdout }) => stdout.trim() === "1",
-    () => false,
-  );
-}
+import { screenIsOff } from "./screen.ts";
 
 /**
  * Says how busy the computer was when tests failed. A test that ran out of time because of that looks
@@ -46,8 +33,8 @@ export default class Busy implements Reporter {
     pnpm exec playwright test --last-failed --workers=1
 `);
     if (this.#dark) {
-      console.log(`  The screen was off, and then clicks in WebKit miss. Run those again with the screen on, as with
-    caffeinate -du pnpm exec playwright test --last-failed --workers=1
+      console.log(`  The screen was off, although every run turns it on, and then clicks in WebKit miss.
+  Open the lid or turn the screen on, and run those again.
 `);
     }
   }
