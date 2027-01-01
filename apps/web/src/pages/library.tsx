@@ -1,7 +1,15 @@
 import type { ItemSummary } from "@keepstuff/core";
 import { useMatch, useNavigate, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ChevronDown, ChevronLeft, FileX, LayoutGrid, List, SearchX } from "lucide-react";
+import {
+  ArrowDownUp,
+  ChevronDown,
+  ChevronLeft,
+  FileX,
+  LayoutGrid,
+  List,
+  SearchX,
+} from "lucide-react";
 import {
   type CSSProperties,
   type KeyboardEvent,
@@ -596,11 +604,17 @@ export function Library() {
                   </DropdownMenuRadioItem>
                 ))}
               </Choice>
+              {/* Who sees the list sees what a search did to it. */}
+              <span role="status" className="sr-only">
+                {items.data && `${narrowed ? `${found.length} of ` : ""}${all.length} pages`}
+              </span>
               <Choice
                 label="Sort by"
                 value={order}
+                icon={<ArrowDownUp />}
+                on={order !== LAST}
                 onChange={(next) => change({ order: next })}
-                align="start"
+                align="end"
               >
                 {Object.keys(ORDERS).map((name) => (
                   <DropdownMenuRadioItem key={name} value={name} closeOnClick>
@@ -608,13 +622,6 @@ export function Library() {
                   </DropdownMenuRadioItem>
                 ))}
               </Choice>
-              <span
-                role="status"
-                className="ml-auto shrink-0 px-2.5 text-[0.8125rem] whitespace-nowrap text-muted-foreground tabular-nums"
-              >
-                {items.data && (narrowed ? `${found.length} of ${all.length}` : all.length)}
-                {items.data && <span className="sr-only"> pages</span>}
-              </span>
             </div>
           </div>
           {loading
@@ -900,31 +907,38 @@ const Row = memo(function Row({ item, view, text, tag, date }: RowProps) {
 type ChoiceProps = {
   label: string;
   value: string;
-  /** Something is left out because of it. */
+  /** Stands for the value, which then only the menu shows. */
+  icon?: ReactNode;
+  /** It is not what the list starts with. */
   on?: boolean;
   onChange: (value: string) => void;
   align: "start" | "end";
   children: ReactNode;
 };
 
-function Choice({ label, value, on, onChange, align, children }: ChoiceProps) {
+function Choice({ label, value, icon, on, onChange, align, children }: ChoiceProps) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
           <Button
             variant="ghost"
-            size="sm"
+            size={icon ? "icon-sm" : "sm"}
             aria-label={`${label}: ${value}`}
             className={cn(
-              "text-[0.8125rem]",
+              // In line with the buttons above it.
+              icon ? "mr-1 ml-auto" : "text-[0.8125rem]",
               on ? "font-medium" : "font-normal text-muted-foreground",
             )}
           />
         }
       >
-        {value}
-        <ChevronDown />
+        {icon ?? (
+          <>
+            {value}
+            <ChevronDown />
+          </>
+        )}
       </DropdownMenuTrigger>
       <DropdownMenuContent align={align} className="w-44">
         <DropdownMenuRadioGroup value={value} onValueChange={onChange}>
