@@ -83,7 +83,7 @@ KeepStuff 也接受 [Cloudflare Access](https://developers.cloudflare.com/cloudf
 
 4. 把團隊網域 `https://<team>.cloudflareaccess.com` 與應用程式的 AUD tag，填入 `apps/api/wrangler.jsonc` 的 `ACCESS_TEAM_DOMAIN` 與 `ACCESS_AUD`，再部署。
 
-**要拿掉 Access 時**，先用 Google 登入，在 Settings 看到 Sign out 才刪除應用程式，否則會把自己鎖在外面。Sign out 只在用 Google 登入時顯示。刪除後把上面兩個值清空，再部署。
+**要拿掉 Access 時**，先用 Google 登入，按右上角的頭像看到 Sign out 才刪除應用程式，否則會把自己鎖在外面。頭像與 Sign out 只在用 Google 登入時顯示。刪除後把上面兩個值清空，再部署。
 
 ## 4. 填入設定並部署
 
@@ -125,7 +125,7 @@ pnpm --filter @keepstuff/web release
 
 **部署後檢查：**
 
-- [ ] 用無痕視窗開啟 `https://ks.ericts.com` 會看到首頁，從 Sign in 登入後到 `/dashboard`，看得到作品清單。之後再開啟首頁會直接轉到 `/dashboard`，從 Settings 登出後又看到首頁
+- [ ] 用無痕視窗開啟 `https://ks.ericts.com` 會看到首頁，從 Sign in 登入後到 `/dashboard`，看得到作品清單。之後再開啟首頁會直接轉到 `/dashboard`，按右上角的頭像登出後又看到首頁
 - [ ] 還沒登入時，`https://ks.ericts.com/settings` 會先要求登入
 - [ ] 用無痕視窗開啟 `https://ks.ericts.com/explore/`，不需登入，樣式正常
 - [ ] `https://ks.ericts.com/api/v1/items` 回傳 JSON 的 `UNAUTHORIZED`，而不是登入頁
@@ -297,7 +297,7 @@ keepstuff export --out ~/Backups/keepstuff
 ## 8. 觀察與排錯
 
 - API Worker 的紀錄在 Cloudflare 後台的 Workers Logs。每次寫入都有一筆 `write`，包含操作、作品與 token 名稱。三個 Worker 都不記錄共同連結的網址，因為連結本身就是存取權限。
-- 每小時的排程補寫備份紀錄。每天 03:30（台北時間）清除刪除滿 30 天的作品，以及超過 24 小時且沒有任何版本或草稿使用的檔案。Settings 會顯示上次執行的時間，停止超過 3 小時或清理失敗時會警告。
+- 每小時的排程補寫備份紀錄。每天 03:30（台北時間）清除刪除滿 30 天的作品，以及超過 24 小時且沒有任何版本或草稿使用的檔案。Settings 會顯示上次執行的時間。停止超過 3 小時、清理失敗，或超過 2 天沒有備份時，右上角的 Inbox 會通知。
 - 每小時的排程也會核對資料庫與備份紀錄。資料庫比較舊時會警告，每日清理也不會執行，因為無法判斷哪些檔案還有用。依第 7 節 A 重建。
 - 清單的縮圖拍好時有一筆 `thumbnail`，失敗時是 `thumbnail_failed`，並附上原因。一直顯示圖示時先看這裡。**每一件都失敗、原因是等不到 `html[inert]`** 時，通常是網域的機器人防護擋住了截圖，因為 [Browser Run 的請求一律會標示為機器人](https://developers.cloudflare.com/browser-run/faq/)。Cloudflare 預設不擋，開了 Bot Fight Mode 之類的功能才會。單獨放行 Browser Run 的規則只有 Enterprise 方案能設定，其他方案要關掉那項功能。原因是 `HTTP 429` 時是超過方案的上限，會自動再試，次數用完則由下一次整點的排程補拍。單獨一件失敗則是那件作品在 20 秒內載入不完，隔天會再試。
 - 程式出錯時，可用 `pnpm wrangler rollback --env production` 回到上一版。這不會還原資料庫。密鑰可能一起回到當時的值，所以用 Google 登入時，再執行一次 `pnpm run google`。`journal/` 裡已有舊程式不認得的資料夾時（例如 `tags/`），舊程式會警告資料庫比較舊，也無法重建。資料沒有遺失，更新到新的程式就會恢復。
@@ -388,7 +388,7 @@ pnpm wrangler d1 execute DB --env production --remote --command \
 
 **作品 ID 不能重複。** 所有人共用同一組 ID。你想用的 ID 被別人占用時，換一個，或先結束他的試用。
 
-**留下的資料。** 試用期間會保存姓名、Email、頭像網址與 Google 帳號代號，用來登入，以及讓對方和你在 Settings 看到是誰。頭像目前不顯示，留給日後標示作者。結束後資料庫只留一個由帳號代號算出的代碼 30 天，防止同一個人重複試用。D1 的時光回溯可能保留已刪除的資料最多 30 天，Workers Logs 的紀錄最多 7 天，裡面有作品 ID，沒有姓名與 Email。
+**留下的資料。** 試用期間會保存姓名、Email、頭像網址與 Google 帳號代號，用來登入，讓對方在右上角看到自己用的是哪個帳號，也讓你在 Settings 看到是誰（不含頭像）。姓名與頭像也留給日後標示作者。結束後資料庫只留一個由帳號代號算出的代碼 30 天，防止同一個人重複試用。D1 的時光回溯可能保留已刪除的資料最多 30 天，Workers Logs 的紀錄最多 7 天，裡面有作品 ID，沒有姓名與 Email。
 
 **費用。** 上表的限制讓每個人的用量很小，但擋不住惡意的大量請求：Worker 執行後才拒絕的請求也會計次。Workers 免費方案每天 10 萬次，用完就停到隔天（台灣時間早上 8 點），不會收費，但你的網站也會停。開放前建議在 Cloudflare 後台設定：
 

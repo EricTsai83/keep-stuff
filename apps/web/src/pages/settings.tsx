@@ -2,7 +2,6 @@ import { useEffect } from "react";
 import { Shell } from "../components/shell.tsx";
 import { useMaintenance, useSession } from "../queries.ts";
 import { Rebuild } from "./settings/rebuild.tsx";
-import { SignedIn } from "./settings/signed-in.tsx";
 import { System } from "./settings/system.tsx";
 import { Tokens } from "./settings/tokens.tsx";
 import { Trials } from "./settings/trials.tsx";
@@ -27,7 +26,6 @@ export function Settings() {
           <Tokens />
           {maintenance && <Rebuild />}
           {isOwner && <System />}
-          <SignedIn />
           {/* The list of people can arrive later and grow while the settings are in use. */}
           {isOwner && <Trials />}
         </div>

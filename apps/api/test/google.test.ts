@@ -52,6 +52,7 @@ it("signs the owner in with Google, and keeps no more about them than it needs",
     signIn: "google",
     email: "owner@example.com",
     name: "Olivia Owner",
+    picture: PICTURE,
   });
 
   expect(await rows("user")).toMatchObject([
@@ -102,7 +103,9 @@ it("learns the name and picture of whoever signed in before it asked, and follow
   const { cookie } = await signIn();
   await env.DB.prepare(`UPDATE "user" SET "name" = '', "image" = NULL`).run();
   // Until they sign in again, there is none.
-  expect(await (await session({ Cookie: cookie })).json()).not.toHaveProperty("name");
+  const before = await (await session({ Cookie: cookie })).json();
+  expect(before).not.toHaveProperty("name");
+  expect(before).not.toHaveProperty("picture");
   for (const name of ["Olivia Owner", "Olivia Other"]) {
     await signIn({ name });
     expect(await rows("user")).toMatchObject([{ name, image: PICTURE }]);

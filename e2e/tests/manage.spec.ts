@@ -2700,6 +2700,55 @@ test("what was deleted elsewhere does not stay in the list", async ({ page, cli,
   await expect(panel(page)).toContainText("This page doesn’t exist");
 });
 
+test("the inbox says once that there is something new, and keeps it", async ({ page }) => {
+  const day = 24 * 60 * 60 * 1000;
+  const ago = (days: number) => new Date(Date.now() - days * day).toISOString();
+  const status = {
+    items: 1,
+    versions: 1,
+    storedBytes: 1,
+    missingFiles: 0,
+    damagedItems: [],
+    lastBackupAt: null as string | null,
+    pendingRecords: 0,
+    lastMaintenanceAt: ago(0),
+    cleanupProblem: null,
+    maintenance: false,
+  };
+  await page.route(/\/admin\/api\/system$/, (route) => route.fulfill({ json: status }));
+  const unread = page.getByRole("button", { name: "Inbox, something new" });
+  const inbox = page.getByRole("button", { name: "Inbox", exact: true });
+  const notices = page.getByRole("dialog", { name: "Inbox" });
+
+  await page.goto("/settings");
+  await expect(page.getByText("Your inbox says what.")).toBeVisible();
+  await unread.click();
+  await expect(notices).toContainText("No backup yet.");
+  await expect(notices).toContainText("keepstuff export --out ./backup");
+  await page.keyboard.press("Escape");
+  await expect(notices).toHaveCount(0);
+  await expect(inbox).toBeFocused();
+
+  // Nothing was done about it, and still it does not ask again.
+  await page.reload();
+  await expect(page.getByText("Your inbox says what.")).toBeVisible();
+  await expect(inbox).toBeVisible();
+  await inbox.click();
+  await expect(notices).toContainText("No backup yet.");
+
+  // There was a backup since, and that is too long ago by now as well.
+  status.lastBackupAt = ago(3);
+  await page.reload();
+  await unread.click();
+  await expect(notices).toContainText("No backup for 3 days.");
+
+  status.lastBackupAt = ago(0);
+  await page.reload();
+  await expect(page.getByText("the backup is up to date")).toBeVisible();
+  await inbox.click();
+  await expect(notices).toContainText("Nothing here.");
+});
+
 test("a token is shown once and stops working when it is revoked", async ({ page, request }) => {
   const name = `測試 ${Date.now()}`;
   await page.clock.install();

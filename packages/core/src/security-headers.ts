@@ -89,6 +89,9 @@ export const MESSAGE_POLICY = [
   `frame-ancestors ${ANY_HTTPS_SITE}`,
 ].join("; ");
 
+/** Where Google keeps the pictures of its accounts. */
+const ACCOUNT_PICTURES = "https://lh3.googleusercontent.com";
+
 /** Policy for the management UI. Only previews from the content domain may be framed in it. */
 export function managePolicy(contentOrigin: string, nonce: string): string {
   return [
@@ -96,7 +99,7 @@ export function managePolicy(contentOrigin: string, nonce: string): string {
     ownScripts(nonce),
     "style-src 'self'",
     "font-src 'self'",
-    "img-src 'self' data:",
+    `img-src 'self' data: ${ACCOUNT_PICTURES}`,
     "connect-src 'self'",
     `frame-src ${contentOrigin}`,
     "base-uri 'none'",

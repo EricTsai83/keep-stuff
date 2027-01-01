@@ -181,6 +181,7 @@ const callApi = Effect.fn("callApi")(function* <E>(
         signIn: session.signIn ?? "access",
         email: session.email,
         name: session.name,
+        picture: session.picture,
       }),
       Effect.provideService(CurrentGuest, guest),
       Effect.provideService(Caller, {

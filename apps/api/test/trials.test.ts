@@ -11,7 +11,7 @@ import {
 import * as Effect from "effect/Effect";
 import { beforeEach, describe, expect, it } from "vitest";
 import worker from "../src/index.ts";
-import { google, type Person, signIn, useGoogle, WEBSITE } from "./google.ts";
+import { google, type Person, PICTURE, signIn, useGoogle, WEBSITE } from "./google.ts";
 import { accessToken, client, inStore, publish as ownerPublish, send } from "./helpers.ts";
 
 useGoogle();
@@ -193,7 +193,13 @@ describe("coming in", () => {
     const again = await signIn(ANN, site);
     const { body } = await visit({ Cookie: again.cookie }, "GET", "/admin/api/session");
     const known = { email: "ann@example.com", name: "Ann Example" };
-    expect(body).toEqual({ ok: true, signIn: "google", ...known, guest: { id, endsAt } });
+    expect(body).toEqual({
+      ok: true,
+      signIn: "google",
+      ...known,
+      picture: PICTURE,
+      guest: { id, endsAt },
+    });
     expect(await count("guests")).toBe(1);
 
     // The address and the name are in one place only, which is where the sign-ins are.
@@ -758,6 +764,7 @@ it("lets a member stay, who still is not the owner", async () => {
     signIn: "google",
     email: "ann@example.com",
     name: "Ann Example",
+    picture: PICTURE,
     guest: { id: ann.id, endsAt: null },
   });
   for (const id of ["two", "three", "four"]) {

@@ -493,6 +493,8 @@ export const OwnerSession = Schema.Struct({
   email: Schema.optional(Schema.String),
   /** The same. Not there for a sign-in from before KeepStuff asked for it. */
   name: Schema.optional(Schema.String),
+  /** The address of their picture at Google. The same. */
+  picture: Schema.optional(Schema.String),
   /** Without it, this is the owner. A trial ends, and for a member `endsAt` is null. */
   guest: Schema.optional(Schema.Struct({ id: Schema.String, endsAt: NullableString })),
 });
