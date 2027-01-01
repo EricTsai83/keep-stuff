@@ -127,6 +127,19 @@ test("only public items appear in the public list, and search finds them", async
   const cards = page.getByRole("listitem");
   await expect(cards).toHaveCount(1);
   await expect(cards.getByRole("link")).toBeFocused();
+  // Whoever types on right after Enter stays in the field.
+  await search.evaluate((input: HTMLInputElement, word) => {
+    const type = (value: string) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    input.focus();
+    type("");
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    type(word);
+  }, word);
+  await expect(cards).toHaveCount(1);
+  await expect(search).toBeFocused();
   await expect(page.getByRole("status")).toHaveText("1 page");
   // The page itself is the picture, and does not get in the way of the link.
   const picture = cards.locator("iframe");

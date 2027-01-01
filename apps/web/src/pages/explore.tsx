@@ -83,7 +83,11 @@ export function Explore({ description, items, initial, onChange }: Props) {
               input={search}
               label="Search public pages"
               value={query}
-              onChange={(next) => change(next, tag)}
+              onChange={(next) => {
+                // Whoever types on is not done yet, and would lose the next letter.
+                pending.current = false;
+                change(next, tag);
+              }}
               onLeave={() => {
                 if (text === query.trim()) focusFirst(list.current);
                 else pending.current = true;
