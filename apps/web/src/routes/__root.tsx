@@ -1,5 +1,6 @@
 import geist from "@keepstuff/theme/geist.woff2";
 import { createRootRoute, HeadContent, Outlet, ScriptOnce, Scripts } from "@tanstack/react-router";
+import { useFades } from "../components/fades.ts";
 import first from "../first.js?raw";
 import styles from "../styles.css?url";
 
@@ -27,6 +28,7 @@ export const Route = createRootRoute({
 });
 
 function Document() {
+  useFades();
   return (
     // The first script says which theme it is, before React knows about the page.
     <html lang="en" suppressHydrationWarning>

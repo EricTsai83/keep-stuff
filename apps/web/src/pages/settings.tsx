@@ -19,6 +19,7 @@ export function Settings() {
       <main
         data-part="page"
         data-scroll
+        data-fades=""
         className="min-h-0 flex-1 overflow-auto small:flex-none small:overflow-visible"
       >
         <div className="mx-auto flex max-w-3xl flex-col gap-10 px-5 pt-8 pb-20 two:px-8 two:pt-10">
