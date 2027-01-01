@@ -2245,13 +2245,17 @@ test("tags lead through the library, from the list and from an item", async ({
   // What a filter promises is what it shows.
   await page.getByRole("button", { name: "Show: All pages" }).click();
   await expect(page.getByRole("menuitemradio", { name: "Private" })).toHaveText("Private2");
+  // It closes with a key only once it has the focus, which comes a moment after it is there.
+  await expect(page.getByRole("menu")).toBeFocused();
   await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
   await search.fill(`三 ${word}`);
   await expect(items).toHaveCount(0);
   const message = page.getByText(`Nothing found for “三 ${word}” tagged “${both}”`);
   await expect(message).toBeVisible();
   await page.getByRole("button", { name: "Show: All pages" }).click();
   await expect(page.getByRole("menuitemradio", { name: "Private" })).toHaveText("Private0");
+  await expect(page.getByRole("menu")).toBeFocused();
   await page.keyboard.press("Escape");
   // Closing it gives the focus back, which must not come after the next key.
   await expect(page.getByRole("menu")).toHaveCount(0);
