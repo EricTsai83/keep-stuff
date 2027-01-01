@@ -60,8 +60,8 @@ export function Home({ canTry }: { canTry: boolean }) {
               </a>
             </h1>
             <p className="mt-4.5 max-w-108 text-base text-pretty text-muted-foreground two:mt-6 two:text-[1.0625rem] two:leading-[1.625rem]">
-              A home for the web pages you make with Claude Code, Codex or another agent. Share one
-              link that always opens the latest version.
+              An open-source alternative to Claude Artifacts. Keep the pages you make with Claude
+              Code, Codex or another agent, and share one link that always opens the latest version.
             </p>
             <div className="mt-5.5 flex flex-wrap gap-2 two:mt-7">
               {canTry && (
