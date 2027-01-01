@@ -2,6 +2,7 @@ import { CSPProvider } from "@base-ui/react/csp-provider";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Outlet, useMatch, useMatches, useRouter } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
+import { ownerHasLeft } from "./api.ts";
 import { closePopupsFirst } from "./back.ts";
 import { useClearFocus } from "./components/clear.ts";
 import { CopyByHand } from "./components/copy.tsx";
@@ -26,6 +27,14 @@ function MarkOwner() {
       // Storage is blocked. Share pages then look the way readers see them.
     }
   }, [data]);
+  // Signing out takes the mark away, and so does somebody else who signs in. Other windows hear it.
+  useEffect(() => {
+    const listen = ({ key, newValue }: StorageEvent) => {
+      if (key === "keepstuff-owner" && newValue === null) ownerHasLeft();
+    };
+    addEventListener("storage", listen);
+    return () => removeEventListener("storage", listen);
+  }, []);
   return null;
 }
 

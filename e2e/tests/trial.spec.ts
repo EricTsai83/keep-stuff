@@ -468,6 +468,47 @@ test("who signs out but stays, as a rebuild is running, sees nothing of the owne
   await expect(page.getByText("Your sign-in has expired").first()).toBeVisible();
 });
 
+test("a window next to the one where the owner leaves shows nothing of theirs either", async ({
+  page,
+  context,
+  browserName,
+}) => {
+  const tabs = page.getByRole("navigation", { name: "Settings" });
+  const person = page.getByText(emailOf(`${browserName}-marked`));
+  let isIn = true;
+  await page.route(API, (route) =>
+    isIn ? route.continue() : route.fulfill({ status: 401, body: "{}" }),
+  );
+  await page.goto(`${settings}/admin`);
+  await expect(person).toBeVisible();
+  const other = await context.newPage();
+  await other.route(SESSION, async (route) => {
+    const response = await route.fetch();
+    const session = await response.json();
+    await route.fulfill({ response, json: { ...session, signIn: "google", name: "Owner" } });
+  });
+  await other.route(/\/api\/auth\/sign-out$/, (route) => route.fulfill({ json: {} }));
+  await other.goto(settings);
+  await other.getByRole("button", { name: "Account" }).click();
+  await expect(person).toBeVisible();
+  isIn = false;
+  await other.getByRole("button", { name: "Sign out" }).click();
+  await expect(person).toHaveCount(0);
+  await expect(tabs).toHaveCount(0);
+
+  // The owner comes back, and then somebody else signs in over there.
+  isIn = true;
+  await page.reload();
+  await expect(person).toBeVisible();
+  await signInAs(context, `${browserName}-limits`);
+  await other.unroute(SESSION);
+  await other.goto(settings);
+  await expect(page).toHaveURL(settings);
+  await expect(person).toHaveCount(0);
+  await expect(tabs).toHaveCount(0);
+  await other.close();
+});
+
 test("the tabs push nothing down when they come", async ({ page }) => {
   await page.goto(settings);
   const tabs = page.getByRole("navigation", { name: "Settings" });

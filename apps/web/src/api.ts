@@ -89,6 +89,12 @@ let askWho = () => {};
 export const onReturn = (ask: () => void) => {
   askWho = ask;
 };
+/** Another window says that the owner has left. Until it is clear who is there now, nobody is. */
+export const ownerHasLeft = () => {
+  turns += 1;
+  setSignedOut(true);
+  askWho();
+};
 
 const WHO = "/session";
 
