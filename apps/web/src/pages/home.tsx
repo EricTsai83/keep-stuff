@@ -144,7 +144,7 @@ export function Home({ canTry }: { canTry: boolean }) {
                 <code>{TRY_IT}</code>
               </pre>
               <p className="fact border-t px-4 py-3 text-muted-foreground two:px-4.5">
-                Needs Node.js 22.18 or later and pnpm. No Cloudflare account.
+                Needs Node.js 22.19 or later and pnpm. No Cloudflare account.
               </p>
             </div>
           </div>
