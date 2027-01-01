@@ -1,6 +1,5 @@
 import { cn } from "cn";
-import { CircleCheck, TriangleAlert } from "lucide-react";
-import { Command } from "../../components/copy.tsx";
+import { CircleCheck, Inbox, TriangleAlert } from "lucide-react";
 import { Failure } from "../../components/failure.tsx";
 import { useProblems } from "../../components/health.tsx";
 import { Line } from "../../components/placeholder.tsx";
@@ -15,8 +14,9 @@ export function System() {
   const { data, error, refetch } = useSystem();
   const loading = !data;
   const all = useProblems();
-  // The urgent ones are already on the page.
-  const problems = all.filter(({ everywhere }) => !everywhere);
+  // The others are in the inbox, or on every page already.
+  const problems = all.filter(({ where }) => where === "settings");
+  const inInbox = all.some(({ where }) => where === "inbox");
   const facts = [
     ["Pages", data?.items],
     ["Versions", data?.versions],
@@ -60,15 +60,18 @@ export function System() {
               : "Everything is working, and the backup is up to date."}
           </p>
         )}
-        {problems.map(({ name, title, text, command }) => (
+        {inInbox && (
+          <p className="flex gap-2.5 border-b px-4 py-3">
+            <Inbox className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+            Something needs attention. Your inbox says what.
+          </p>
+        )}
+        {problems.map(({ name, title, text }) => (
           <div key={name} className="flex gap-2.5 border-b px-4 py-3">
             <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
-            <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-              <p>
-                <strong className="font-medium">{title}</strong> {text}
-              </p>
-              {command && <Command>{command}</Command>}
-            </div>
+            <p>
+              <strong className="font-medium">{title}</strong> {text}
+            </p>
           </div>
         ))}
         <dl className="grid gap-x-10 px-4 py-2 two:grid-cols-2">

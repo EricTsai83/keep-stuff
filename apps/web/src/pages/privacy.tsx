@@ -48,8 +48,9 @@ export function Privacy() {
             you are using, and the owner who is trying KeepStuff.
           </p>
           <p>
-            The picture isn’t shown anywhere yet. It is kept, like the name, so that pages can say
-            who made them if others than the owner can share theirs one day.
+            The picture is shown to you in the menu bar, and your browser gets it from Google. It is
+            kept, like the name, also so that pages can say who made them if others than the owner
+            can share theirs one day.
           </p>
           <p>
             What you make: your pages, a picture of each one for your library, and the tokens you

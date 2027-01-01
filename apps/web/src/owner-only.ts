@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { type ErrorBody, managePolicy } from "@keepstuff/core";
+import { ACCOUNT_PICTURES, type ErrorBody, managePolicy } from "@keepstuff/core";
 import { createMiddleware } from "@tanstack/react-start";
 import { DASHBOARD } from "./addresses.ts";
 import { ask } from "./services.ts";
@@ -28,7 +28,8 @@ export const ownerOnly = createMiddleware().server(async ({ request, next, conte
 
   const result = await next();
   const { headers } = result.response;
-  headers.set("Content-Security-Policy", managePolicy(env.CONTENT_ORIGIN, context.nonce));
+  const policy = managePolicy(env.CONTENT_ORIGIN, context.nonce, ACCOUNT_PICTURES);
+  headers.set("Content-Security-Policy", policy);
   headers.set("Cache-Control", "private, no-cache");
   return result;
 });

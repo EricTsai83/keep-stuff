@@ -56,8 +56,8 @@ export function optionsFor({
         // would stay here, and nobody with it is the owner any more. The name follows Google as well,
         // so one that somebody chooses here will need a place of its own.
         overrideUserInfoOnSignIn: true,
-        // Of the picture only its address at Google is kept. Nothing shows it yet: the policies of the
-        // pages let none load from there. Both are for saying who made a page, once others can share.
+        // Of the picture only its address at Google is kept. They see it in
+        // the menu bar. Both are also for saying who made a page, once others can share.
         mapProfileToUser: ({ name, picture }) => ({ name: name ?? "", image: picture }),
       },
     },

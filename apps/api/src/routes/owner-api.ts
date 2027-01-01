@@ -55,9 +55,16 @@ const management = HttpApiBuilder.group(OwnerApi, "management", (handlers) =>
       ...readHandlers,
       getSession: () =>
         Effect.gen(function* () {
-          const [{ signIn, email, name }, guest] = [yield* CurrentSignIn, yield* CurrentGuest];
-          const known = { ...(email && { email }), ...(name && { name }), ...(guest && { guest }) };
-          return { ...done, signIn, ...known };
+          const { signIn, email, name, picture } = yield* CurrentSignIn;
+          const guest = yield* CurrentGuest;
+          return {
+            ...done,
+            signIn,
+            ...(email && { email }),
+            ...(name && { name }),
+            ...(picture && { picture }),
+            ...(guest && { guest }),
+          };
         }),
       // The owner may hide what a restore brought back before anyone can see it, but not share.
       setSharing: ({ params, payload }) =>

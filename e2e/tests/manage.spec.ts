@@ -2892,6 +2892,160 @@ test("what was deleted elsewhere does not stay in the list", async ({ page, cli,
   await expect(panel(page)).toContainText("This page doesn’t exist");
 });
 
+test("back closes what is on top also where the page before is another one", async ({ page }) => {
+  await page.goto("/dashboard");
+  await page.getByRole("link", { name: "Settings" }).click();
+  // Until then, the menu bar is that of the page before.
+  await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+  const dialog = page.getByRole("dialog");
+  await page.getByRole("button", { name: /^Inbox/ }).click();
+  await expect(dialog).toBeVisible();
+  await page.goBack();
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL("/settings");
+
+  // A token that nobody has copied stays, as it is shown only once.
+  await page.getByRole("button", { name: "New token" }).click();
+  await dialog.getByLabel("Name").fill(`上一頁 ${crypto.randomUUID()}`);
+  await dialog.getByRole("button", { name: "Create token" }).click();
+  const token = await dialog.locator("[data-token] code").innerText();
+  await page.goBack();
+  await expect(dialog.getByRole("button", { name: "Close anyway" })).toBeVisible();
+  await expect(dialog.locator("[data-token] code")).toHaveText(token);
+  await expect(page).toHaveURL("/settings");
+  await dialog.getByRole("button", { name: "Close anyway" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  // With nothing on top, it leads to the page before.
+  await page.goBack();
+  await expect(page).toHaveURL("/dashboard");
+});
+
+test.describe("the inbox", () => {
+  const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+  const DAY = 24;
+  const healthy = () => ({
+    items: 1,
+    versions: 1,
+    storedBytes: 1,
+    missingFiles: 0,
+    damagedItems: [],
+    lastBackupAt: ago(0) as string | null,
+    pendingRecords: 0,
+    lastMaintenanceAt: ago(0),
+    cleanupProblem: null as "FAILED" | null,
+    cleanupFailedSince: undefined as string | undefined,
+    maintenance: false,
+  });
+  const answerWith = (page: Page, status: object) =>
+    page.route(/\/admin\/api\/system$/, (route) => route.fulfill({ json: status }));
+  const partsOf = (page: Page) => ({
+    unread: page.getByRole("button", { name: "Inbox, something new" }),
+    inbox: page.getByRole("button", { name: "Inbox", exact: true }),
+    notices: page.getByRole("dialog", { name: "Inbox" }),
+  });
+
+  test("says once that there is something new, and keeps it", async ({ page }) => {
+    const status = { ...healthy(), lastBackupAt: null as string | null };
+    await answerWith(page, status);
+    const { unread, inbox, notices } = partsOf(page);
+    await page.goto("/settings/admin");
+    await expect(page.getByText("Your inbox says what.")).toBeVisible();
+    await unread.click();
+    await expect(notices).toContainText("No backup yet.");
+    await expect(notices).toContainText("keepstuff export --out ./backup");
+    await page.keyboard.press("Escape");
+    await expect(notices).toHaveCount(0);
+    await expect(inbox).toBeFocused();
+
+    // Nothing was done about it, and still it does not ask again.
+    await page.reload();
+    await expect(page.getByText("Your inbox says what.")).toBeVisible();
+    await expect(inbox).toBeVisible();
+    await inbox.click();
+    await expect(notices).toContainText("No backup yet.");
+
+    // There was a backup since, and that is too long ago by now as well.
+    status.lastBackupAt = ago(3 * DAY);
+    await page.reload();
+    await unread.click();
+    await expect(notices).toContainText("No backup for 3 days.");
+
+    status.lastBackupAt = ago(0);
+    await page.reload();
+    await expect(page.getByText("the backup is up to date")).toBeVisible();
+    await inbox.click();
+    await expect(notices).toContainText("Nothing here.");
+  });
+
+  test("tells one failed cleanup from another, also if nobody looked in between", async ({
+    page,
+  }) => {
+    const status = healthy();
+    Object.assign(status, { cleanupProblem: "FAILED", cleanupFailedSince: ago(3 * DAY) });
+    await answerWith(page, status);
+    const { unread, inbox, notices } = partsOf(page);
+    await page.goto("/settings/admin");
+    await unread.click();
+    await expect(notices).toContainText("The last cleanup didn’t finish.");
+    await page.reload();
+    await expect(page.getByText("Your inbox says what.")).toBeVisible();
+    await expect(inbox).toBeVisible();
+    status.cleanupFailedSince = ago(DAY);
+    await page.reload();
+    await expect(unread).toBeVisible();
+  });
+
+  test("stays read while another tab knows less", async ({ page, context }) => {
+    await answerWith(page, { ...healthy(), items: 0, lastBackupAt: null });
+    const other = await context.newPage();
+    await answerWith(other, { ...healthy(), lastBackupAt: null });
+    await page.goto("/settings/admin");
+    await expect(page.getByText("Everything is working.")).toBeVisible();
+    await other.goto("/settings/admin");
+    await page.evaluate(() => {
+      addEventListener("storage", () => {
+        document.body.dataset.writes = String(Number(document.body.dataset.writes ?? 0) + 1);
+      });
+    });
+    const { unread, inbox, notices } = partsOf(other);
+    await unread.click();
+    await expect(notices).toContainText("No backup yet.");
+    await expect(page.locator("body")).toHaveAttribute("data-writes", "1");
+    await other.waitForTimeout(300);
+    await expect(page.locator("body")).toHaveAttribute("data-writes", "1");
+    await other.keyboard.press("Escape");
+    await expect(inbox).toBeVisible();
+    await other.close();
+  });
+
+  test("stays read until the page is closed if the storage is full", async ({ page }) => {
+    await page.addInitScript(() => {
+      Storage.prototype.setItem = () => {
+        throw new DOMException("Full", "QuotaExceededError");
+      };
+    });
+    await answerWith(page, { ...healthy(), lastBackupAt: null });
+    const { unread, inbox } = partsOf(page);
+    await page.goto("/settings/admin");
+    await unread.click();
+    await page.keyboard.press("Escape");
+    await expect(inbox).toBeVisible();
+  });
+
+  test("notices that time has passed although the answer is the same", async ({ page }) => {
+    await page.clock.install();
+    await answerWith(page, healthy());
+    const { unread, inbox, notices } = partsOf(page);
+    await page.goto("/settings/admin");
+    await expect(page.getByText("the backup is up to date")).toBeVisible();
+    await expect(inbox).toBeVisible();
+    await page.clock.fastForward("04:00:00");
+    await unread.click();
+    await expect(notices).toContainText("The hourly check has stopped.");
+  });
+});
+
 test("a token is shown once and stops working when it is revoked", async ({ page, request }) => {
   const name = `測試 ${Date.now()}`;
   await page.clock.install();

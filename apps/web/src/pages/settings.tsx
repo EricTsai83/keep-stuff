@@ -2,14 +2,12 @@ import { Link, Navigate, Outlet } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useLayoutEffect } from "react";
 import { ApiError } from "../api.ts";
 import { Failure } from "../components/failure.tsx";
-import { Attention } from "../components/header.tsx";
 import { useSignedOut } from "../components/health.tsx";
 import { Line } from "../components/placeholder.tsx";
 import { isOwnerBrowser } from "../components/public-frame.tsx";
 import { Shell } from "../components/shell.tsx";
 import { useMaintenance, useSession } from "../queries.ts";
 import { Rebuild } from "./settings/rebuild.tsx";
-import { SignedIn } from "./settings/signed-in.tsx";
 import { System } from "./settings/system.tsx";
 import { Tokens } from "./settings/tokens.tsx";
 import { Trials } from "./settings/trials.tsx";
@@ -46,10 +44,7 @@ export function Settings() {
           {session && !session.guest && !signedOut && (
             <nav aria-label="Settings" className="-mt-4 flex gap-6 border-b">
               <Tab to="/settings">Personal</Tab>
-              <Tab to="/settings/admin">
-                Admin
-                <Attention />
-              </Tab>
+              <Tab to="/settings/admin">Admin</Tab>
             </nav>
           )}
           <Outlet />
@@ -64,7 +59,7 @@ function Tab({ to, children }: { to: "/settings" | "/settings/admin"; children: 
     <Link
       to={to}
       activeOptions={{ exact: true }}
-      className="-mb-px flex items-center gap-2 border-b-2 border-transparent py-2.5 font-medium text-muted-foreground hover:text-foreground aria-[current]:border-foreground aria-[current]:text-foreground"
+      className="-mb-px border-b-2 border-transparent py-2.5 font-medium text-muted-foreground hover:text-foreground aria-[current]:border-foreground aria-[current]:text-foreground"
     >
       {children}
     </Link>
@@ -74,12 +69,7 @@ function Tab({ to, children }: { to: "/settings" | "/settings/admin"; children: 
 /** What everybody has for themselves. */
 export function Personal() {
   useStartAtTop();
-  return (
-    <>
-      <Tokens />
-      <SignedIn />
-    </>
-  );
+  return <Tokens />;
 }
 
 /** What the owner alone has, for the whole site. */

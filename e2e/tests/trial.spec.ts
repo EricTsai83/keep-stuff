@@ -1,6 +1,6 @@
 import type { BrowserContext } from "@playwright/test";
 import { Cli, createToken, expect, SITE_ORIGIN, test } from "../support/keepstuff.ts";
-import { emailOf, nameOf, signInAs } from "../support/visitor.ts";
+import { emailOf, nameOf, pictureOf, signInAs } from "../support/visitor.ts";
 
 const SCOPES = ["read", "write", "publish"];
 const settings = "/settings";
@@ -22,6 +22,14 @@ test("somebody who tries KeepStuff has a library of their own, and nothing of th
   await expect(page.getByText(`${word} of the owner`).first()).toBeVisible();
   // It has to know who that is by now, or it would not ask again.
   await expect.poll(() => page.evaluate(() => localStorage.getItem("keepstuff-owner"))).toBe("1");
+  // At first Google has no answer for the picture.
+  const visitor = `${browserName}-library`;
+  let picture = "";
+  await page.route(pictureOf(visitor) ?? "", (route) =>
+    picture
+      ? route.fulfill({ contentType: "image/svg+xml", body: picture })
+      : route.fulfill({ status: 404 }),
+  );
   // As if they had signed in with another tab, and then came back to this one.
   await signInAs(context, `${browserName}-library`);
   await page.evaluate(() =>
@@ -89,22 +97,42 @@ test("somebody who tries KeepStuff has a library of their own, and nothing of th
   const shared = await theirs.run("share", id, "--to", "public", "--expected-version", "1");
   expect(shared).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
 
+  // Which of their accounts it is. The page's policy lets the picture load from Google.
+  const account = page.getByRole("button", { name: "Account" });
+  await expect(account).toHaveText("V");
+  await expect(account.locator("img")).toHaveCount(0);
+  picture = '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"/>';
   await page.goto(settings);
-  await expect(page.getByRole("heading", { name: "Account" })).toBeVisible();
-  // Which of their accounts it is.
-  await expect(page.getByText(nameOf(`${browserName}-library`))).toBeVisible();
-  await expect(page.getByText(emailOf(`${browserName}-library`))).toBeVisible();
+  await expect
+    .poll(() => account.locator("img").evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBe(96);
+  // All that the inbox has is for the owner.
+  await expect(page.getByRole("button", { name: /^Inbox/ })).toHaveCount(0);
+  await account.click();
+  await expect(page.getByText(nameOf(visitor))).toBeVisible();
+  await expect(page.getByText(emailOf(visitor))).toBeVisible();
+  await expect(page.getByText(/Your trial ends tomorrow/)).toBeVisible();
+  // The keyboard stays in there.
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("dialog").locator(":focus")).toHaveCount(1);
+  }
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(account).toBeFocused();
   // No tabs, as there is only one, and the address of the other leads here.
   const tabs = page.getByRole("navigation", { name: "Settings" });
   await expect(tabs).toHaveCount(0);
   await page.goto(`${settings}/admin`);
   await expect(page).toHaveURL(settings);
-  await expect(page.getByRole("heading", { name: "Account" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Access tokens" })).toBeVisible();
   await expect(tabs).toHaveCount(0);
   await expect(page.getByRole("heading", { name: /^(System|Trials)$/ })).toHaveCount(0);
   await page.getByRole("button", { name: "New token" }).click();
   await expect(page.getByRole("checkbox")).toHaveCount(SCOPES.length);
   await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await account.click();
   await page.getByRole("link", { name: "What is stored about you" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Privacy" })).toBeVisible();
 });
@@ -139,6 +167,10 @@ test("signing out leads to the home page", async ({ page, context, browserName }
   await signInAs(context, `${browserName}-leaving`);
   await page.goto(settings);
   expect(await sessionOf(context)).toHaveProperty("guest");
+  const account = page.getByRole("button", { name: "Account" });
+  // Without a picture.
+  await expect(account).toHaveText("V");
+  await account.click();
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL("/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
@@ -175,7 +207,7 @@ test("nobody sees what the owner has before it is clear who they are", async ({
   await expect(ofOwner).toHaveCount(0);
   answer();
   await expect(page).toHaveURL(settings);
-  await expect(page.getByRole("heading", { name: "Account" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Account" })).toBeVisible();
   await expect(tabs).toHaveCount(0);
   await expect(ofOwner).toHaveCount(0);
   expect(asked).toContain("/admin/api/session");
@@ -277,6 +309,7 @@ test("who has a trial is gone from the page with the sign-in, but not in an outa
   await signInAs(context, `${browserName}-limits`);
   await page.unroute(API);
   await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Account" }).click();
   await expect(page.getByText(emailOf(`${browserName}-limits`))).toBeVisible();
   await expect(tabs).toHaveCount(0);
   expect(await page.evaluate(() => sessionStorage.getItem("seen"))).toBeNull();
@@ -304,14 +337,7 @@ test("the tabs push nothing down when they come", async ({ page }) => {
   expect((await first.boundingBox())?.y).toBe(before);
 });
 
-test("the tab for the owner says when something needs attention, and starts at its top", async ({
-  page,
-}) => {
-  await page.route(/\/admin\/api\/system$/, async (route) => {
-    const response = await route.fetch();
-    const status = await response.json();
-    await route.fulfill({ response, json: { ...status, items: 3, lastBackupAt: null } });
-  });
+test("each tab starts at its top", async ({ page }) => {
   await page.route(/\/admin\/api\/tokens$/, (route) =>
     route.fulfill({
       json: {
@@ -326,7 +352,7 @@ test("the tab for the owner says when something needs attention, and starts at i
     }),
   );
   const tabs = page.getByRole("navigation", { name: "Settings" });
-  const admin = tabs.getByRole("link", { name: "Admin needs attention" });
+  const admin = tabs.getByRole("link", { name: "Admin" });
   const title = page.getByRole("heading", { level: 1 });
   // On a low screen the header scrolls along, so something else scrolls.
   for (const height of [700, 500]) {
@@ -337,17 +363,9 @@ test("the tab for the owner says when something needs attention, and starts at i
     await expect(title).not.toBeInViewport();
     // The way there from a notice, which stays where it is while the page scrolls.
     await admin.evaluate((link: HTMLElement) => link.click());
-    await expect(page.getByText("No backup yet.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "System" })).toBeVisible();
     await expect(title).toBeInViewport();
   }
-  // Fills are removed there.
-  await page.emulateMedia({ forcedColors: "active" });
-  const [dot, behind] = await admin.evaluate((link) =>
-    [link.querySelector("span") as Element, document.body].map(
-      (element) => getComputedStyle(element).backgroundColor,
-    ),
-  );
-  expect(dot).not.toBe(behind);
 });
 
 test("the owner opens trials, sees who tries KeepStuff, and ends one", async ({
