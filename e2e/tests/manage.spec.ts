@@ -2892,6 +2892,23 @@ test("what was deleted elsewhere does not stay in the list", async ({ page, cli,
   await expect(panel(page)).toContainText("This page doesn’t exist");
 });
 
+test("the library keeps its address when the first page in it has just been deleted", async ({
+  page,
+  cli,
+  writePage,
+}) => {
+  await cli.create(await writePage("剛刪除"));
+  // The list still has it. Whichever comes first is gone, as other tests have pages there as well.
+  await page.route(/\/admin\/api\/items\/[^/?]+$/, (route) =>
+    route.fulfill({ status: 410, json: { error: { code: "ITEM_DELETED", message: "Deleted" } } }),
+  );
+  await page.goto("/dashboard");
+  // That takes the focus, but nobody has pressed anything.
+  await expect(panel(page).getByText("This page doesn’t exist")).toBeFocused();
+  await page.waitForTimeout(300);
+  await expect(page).toHaveURL("/dashboard");
+});
+
 test("back closes what is on top also where the page before is another one", async ({ page }) => {
   await page.goto("/dashboard");
   await page.getByRole("link", { name: "Settings" }).click();
