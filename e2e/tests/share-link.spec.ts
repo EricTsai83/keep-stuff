@@ -124,6 +124,8 @@ test("on a phone the bar is one row without the title, and its owner gets back f
     // From now on this is the browser of the owner, who finds the way to others in the library.
     await page.goto("/dashboard");
     await expect(page.getByRole("link", { name: "Explore" })).toBeVisible();
+    // The browser only knows who that is once the answer is there, which is later than the links.
+    await page.waitForFunction(() => localStorage.getItem("keepstuff-owner") === "1");
     await page.goto(shareUrl);
     await expect(manage).toBeVisible();
     await expect(more).toHaveCount(0);
