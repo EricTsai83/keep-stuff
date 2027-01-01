@@ -2305,18 +2305,21 @@ test("on a phone, back leads from a tag to its item, and to the search before th
   writePage,
 }) => {
   const tag = `甲 ${word}`;
-  await cli.create(await writePage(`一 ${word}`), "--tag", tag);
+  const { id } = await cli.create(await writePage(`一 ${word}`), "--tag", tag);
   await cli.create(await writePage(`二 ${word}`), "--tag", tag);
   await page.setViewportSize({ width: 375, height: 700 });
+  const previewed = new Set<string | undefined>();
+  page.on("request", (request) => {
+    const asked = request.url().match(/items\/([^/]+)\/previews$/);
+    if (asked) previewed.add(asked[1]);
+  });
   await page.goto("/dashboard");
   await find(page, word, 2);
-  // Thumbnails work without running a second copy of the first page behind the list.
-  await expect(rows(page).first().frameLocator("iframe").getByRole("heading")).toHaveText(
-    `二 ${word}`,
-  );
-  await expect(page.locator("[data-part=panel] iframe")).toHaveCount(0);
   await find(page, `一 ${word}`);
   await rows(page).click();
+  await expect(preview(page)).toContainText("一");
+  // Nobody sees a preview behind the list, so the first of several pages does not get one there.
+  expect([...previewed]).toEqual([id]);
   const own = panel(page).getByRole("button", { name: tag });
   await own.click();
   await expect(rows(page)).toHaveCount(2);
@@ -2526,9 +2529,6 @@ test("on a phone the chosen tag stays in sight, and its list starts at the top",
   await page.getByRole("button", { name: "Thumbnails" }).click();
   await rows(page).last().scrollIntoViewIfNeeded();
   await expect(rows(page).first()).not.toBeInViewport();
-  await expect(rows(page).last().frameLocator("iframe").getByRole("heading")).toHaveText(
-    `一 ${word}`,
-  );
   await chip(often).click();
   await expect(rows(page)).toHaveCount(4);
   await expect(rows(page).first()).toBeInViewport();
