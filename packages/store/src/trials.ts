@@ -1,18 +1,12 @@
-import {
-  MEMBER,
-  TRIAL,
-  type TrialAdmission,
-  type TrialState,
-  type TrialSummary,
-  toHex,
-} from "@keepstuff/core";
+import { MEMBER, TRIAL, type TrialAdmission, type TrialState, toHex } from "@keepstuff/core";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { releaseUnusedFiles, removeUnusedGuestBlobs, sweepGuestBlobs } from "./blobs.ts";
-import { all, batch, first, run, type Statement } from "./database.ts";
+import { Flag, IdRow, TextOrNull } from "./columns.ts";
+import { all, batch, first, listOf, quoted, raw, run, type Sql, sql } from "./database.ts";
 import { now, OWNER } from "./state.ts";
 import { cleanupBatch, GUEST_CLEANUP_RUN, readState, writeState } from "./system-state.ts";
-import type { Guest } from "./terms.ts";
 
 /**
  * People who try KeepStuff for a day, and those the owner lets stay as members. Both are guests:
@@ -29,33 +23,35 @@ const DAY_MS = 24 * HOUR_MS;
 const SIGN_IN_MS = 10 * 60 * 1000;
 const ERASED_AT_ONCE = 20;
 
-/** SQL that holds for a guest who may come in. `time` is a parameter. */
-export const isRunning = (time: string) => `(role = 'member' OR ends_at > ${time})`;
-const ENDS_AT = "CASE role WHEN 'member' THEN NULL ELSE ends_at END";
+/** SQL that holds for a guest who may come in at a `time`. */
+export const isRunning = (time: string) => sql`(role = 'member' OR ends_at > ${time})`;
+const ENDS_AT = sql`CASE role WHEN 'member' THEN NULL ELSE ends_at END`;
 
 const IS_OPEN = "trials_open";
 const SEATS = "trial_seats";
-const SETTING = (key: string) => `(SELECT value FROM system_state WHERE key = '${key}')`;
+const SETTING = (key: string) => sql`(SELECT value FROM system_state WHERE key = ${quoted(key)})`;
 /** Until the owner says so, nobody can try anything. */
-const HAS_OPENED = `COALESCE(${SETTING(IS_OPEN)}, 'false') = 'true'`;
-const MOST = `CAST(COALESCE(${SETTING(SEATS)}, '${TRIAL.seats}') AS INTEGER)`;
+const HAS_OPENED = sql`COALESCE(${SETTING(IS_OPEN)}, 'false') = 'true'`;
+const MOST = sql`CAST(COALESCE(${SETTING(SEATS)}, ${quoted(String(TRIAL.seats))}) AS INTEGER)`;
 /** A trial that has ended takes up its place, and its room, until it is erased. */
-const HAS_ROOM = `(SELECT COUNT(*) FROM guests WHERE role = 'trial') < ${MOST}`;
+const HAS_ROOM = sql`(SELECT COUNT(*) FROM guests WHERE role = 'trial') < ${MOST}`;
 
-const stateOf = (row: { isOpen: number; hasRoom: number } | null): TrialState =>
+const StateRow = Schema.Struct({ isOpen: Flag, hasRoom: Flag });
+const stateOf = (row: typeof StateRow.Type | null): TrialState =>
   !row?.isOpen ? "closed" : row.hasRoom ? "open" : "full";
 
 /** Whether somebody new could start right now. */
 export const getTrialState = Effect.fn("getTrialState")(function* () {
   return stateOf(
-    yield* first<{ isOpen: number; hasRoom: number }>(
-      `SELECT ${HAS_OPENED} AS isOpen, ${HAS_ROOM} AS hasRoom`,
-    ),
+    yield* first(StateRow, sql`SELECT ${HAS_OPENED} AS isOpen, ${HAS_ROOM} AS hasRoom`),
   );
 });
 
 /** Whoever had a trial that ended before this can start another one. */
 const forgottenAt = (time: number) => new Date(time - TRIAL.memoryDays * DAY_MS).toISOString();
+
+const hasPast = (person: string, time: number) => sql`EXISTS (
+  SELECT 1 FROM past_trials WHERE person = ${person} AND ended_at > ${forgottenAt(time)})`;
 
 const PERSON_KEY = "person_key";
 /**
@@ -67,32 +63,26 @@ export const getPersonKey = Effect.fn("getPersonKey")(function* () {
   if (known) return known;
   const made = toHex(crypto.getRandomValues(new Uint8Array(32)).buffer);
   yield* run(
-    "INSERT INTO system_state (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO NOTHING",
-    PERSON_KEY,
-    made,
+    sql`INSERT INTO system_state (key, value) VALUES (${PERSON_KEY}, ${made})
+     ON CONFLICT (key) DO NOTHING`,
   );
   // Somebody else may have been faster.
   return (yield* readState(PERSON_KEY)) ?? made;
 });
 
+const AdmissionRow = Schema.Struct({ ...StateRow.fields, isIn: Schema.NullOr(Flag), isPast: Flag });
+
 /** Whether this person may come in. Asked before anything about them is kept. */
 export const admitToTrial = Effect.fn("admitToTrial")(function* (person: string) {
-  const row = yield* first<{
-    isIn: number | null;
-    isPast: number;
-    isOpen: number;
-    hasRoom: number;
-  }>(
-    `SELECT (SELECT ${isRunning("?3")} FROM guests WHERE person = ?1) AS isIn,
-            EXISTS (SELECT 1 FROM past_trials WHERE person = ?1 AND ended_at > ?2) AS isPast,
+  const row = yield* first(
+    AdmissionRow,
+    sql`SELECT (SELECT ${isRunning(yield* now)} FROM guests WHERE person = ${person}) AS isIn,
+            ${hasPast(person, yield* Clock.currentTimeMillis)} AS isPast,
             ${HAS_OPENED} AS isOpen, ${HAS_ROOM} AS hasRoom`,
-    person,
-    forgottenAt(yield* Clock.currentTimeMillis),
-    yield* now,
   );
   const admission: TrialAdmission = row?.isIn
     ? "running"
-    : row?.isIn === 0 || row?.isPast
+    : row?.isIn === false || row?.isPast
       ? "over"
       : stateOf(row);
   return admission;
@@ -105,25 +95,15 @@ export const admitToTrial = Effect.fn("admitToTrial")(function* (person: string)
 export const startTrial = Effect.fn("startTrial")(function* (person: string, userId: string) {
   const time = yield* Clock.currentTimeMillis;
   yield* batch([
-    [
-      `INSERT INTO guests (workspace_id, user_id, person, started_at, ends_at)
-       SELECT ?1, ?2, ?3, ?4, ?5
+    sql`INSERT INTO guests (workspace_id, user_id, person, started_at, ends_at)
+       SELECT ${crypto.randomUUID()}, ${userId}, ${person}, ${new Date(time).toISOString()},
+              ${new Date(time + TRIAL.hours * HOUR_MS).toISOString()}
        WHERE ${HAS_OPENED} AND ${HAS_ROOM}
-         AND NOT EXISTS (SELECT 1 FROM past_trials WHERE person = ?3 AND ended_at > ?6)
+         AND NOT ${hasPast(person, time)}
        ON CONFLICT DO NOTHING`,
-      crypto.randomUUID(),
-      userId,
-      person,
-      new Date(time).toISOString(),
-      new Date(time + TRIAL.hours * HOUR_MS).toISOString(),
-      forgottenAt(time),
-    ],
-    [
-      `INSERT INTO workspaces (id, name, created_at)
-       SELECT workspace_id, 'Guest', started_at FROM guests WHERE user_id = ?1
+    sql`INSERT INTO workspaces (id, name, created_at)
+       SELECT workspace_id, 'Guest', started_at FROM guests WHERE user_id = ${userId}
        ON CONFLICT (id) DO NOTHING`,
-      userId,
-    ],
   ]);
   const guest = yield* findGuestOf(userId);
   if (guest) return { guest, admission: "running" as const };
@@ -133,13 +113,14 @@ export const startTrial = Effect.fn("startTrial")(function* (person: string, use
   return { guest: null, admission: reason };
 });
 
+const GuestRow = Schema.Struct({ id: Schema.String, endsAt: TextOrNull });
+
 const findRunning = (column: "user_id" | "workspace_id", id: string) =>
   Effect.flatMap(now, (time) =>
-    first<Guest>(
-      `SELECT workspace_id AS id, ${ENDS_AT} AS endsAt FROM guests
-       WHERE ${column} = ?1 AND ${isRunning("?2")}`,
-      id,
-      time,
+    first(
+      GuestRow,
+      sql`SELECT workspace_id AS id, ${ENDS_AT} AS endsAt FROM guests
+       WHERE ${raw(column)} = ${id} AND ${isRunning(time)}`,
     ),
   );
 /** The guest that a user is, or null. Whoever's trial is over is none. */
@@ -149,9 +130,9 @@ export const findGuest = (id: string) => findRunning("workspace_id", id);
 
 /** What was used up so far. For a member, that of another day does not count any more. */
 const used = (column: string, today: string) =>
-  `CASE WHEN role = 'member' AND counted_on <> ${today} THEN 0 ELSE ${column} END`;
+  sql`CASE WHEN role = 'member' AND counted_on <> ${today} THEN 0 ELSE ${raw(column)} END`;
 /** The size of all files that a guest has. */
-const STORED = `(SELECT COALESCE(SUM(b.size), 0) FROM guest_files g
+const STORED = sql`(SELECT COALESCE(SUM(b.size), 0) FROM guest_files g
   JOIN blobs b ON b.sha256 = g.sha256 WHERE g.workspace_id = guests.workspace_id)`;
 
 /** Counts something before it is done. False if it is too much, or the trial has ended. */
@@ -159,28 +140,22 @@ const spend = Effect.fn("spend")(function* (
   id: string,
   { changes = 0, uploads = 0, bytes = 0 }: Record<string, number>,
 ) {
-  const [changed, uploaded, size] = [
-    `${used("changes", "?6")} + ?3`,
-    `${used("uploads", "?6")} + ?4`,
-    `${used("uploaded_bytes", "?6")} + ?5`,
-  ];
   const time = yield* now;
+  const today = time.slice(0, 10);
+  const changed = sql`${used("changes", today)} + ${changes}`;
+  const uploaded = sql`${used("uploads", today)} + ${uploads}`;
+  const size = sql`${used("uploaded_bytes", today)} + ${bytes}`;
   const spent = yield* run(
-    `UPDATE guests
-     SET changes = ${changed}, uploads = ${uploaded}, uploaded_bytes = ${size}, counted_on = ?6
-     WHERE workspace_id = ?1 AND CASE role
+    sql`UPDATE guests
+     SET changes = ${changed}, uploads = ${uploaded}, uploaded_bytes = ${size},
+         counted_on = ${today}
+     WHERE workspace_id = ${id} AND CASE role
        WHEN 'member' THEN ${changed} <= ${MEMBER.changesPerDay}
          AND ${uploaded} <= ${MEMBER.uploadsPerDay}
          AND ${size} <= ${MEMBER.uploadedBytesPerDay}
-         AND (?4 = 0 OR ${STORED} + ?5 <= ${MEMBER.storedBytes})
-       ELSE ends_at > ?2 AND ${changed} <= ${TRIAL.changes}
+         AND (${uploads} = 0 OR ${STORED} + ${bytes} <= ${MEMBER.storedBytes})
+       ELSE ends_at > ${time} AND ${changed} <= ${TRIAL.changes}
          AND ${uploaded} <= ${TRIAL.uploads} AND ${size} <= ${TRIAL.uploadedBytes} END`,
-    id,
-    time,
-    changes,
-    uploads,
-    bytes,
-    time.slice(0, 10),
   );
   return spent > 0;
 });
@@ -190,11 +165,11 @@ export const spendUpload = (id: string, bytes: number) => spend(id, { uploads: 1
 
 // ── What the owner sees and decides ──────────────────────────────────────────────────────────
 
+const SettingsRow = Schema.Struct({ isOpen: Flag, seats: Schema.Int });
+
 export const getTrialSettings = Effect.fn("getTrialSettings")(function* () {
-  const row = yield* first<{ isOpen: number; seats: number }>(
-    `SELECT ${HAS_OPENED} AS isOpen, ${MOST} AS seats`,
-  );
-  return { isOpen: row?.isOpen === 1, seats: row?.seats ?? TRIAL.seats };
+  const row = yield* first(SettingsRow, sql`SELECT ${HAS_OPENED} AS isOpen, ${MOST} AS seats`);
+  return { isOpen: row?.isOpen ?? false, seats: row?.seats ?? TRIAL.seats };
 });
 
 /** Closing only keeps new people out. Whoever has started goes on until their time is over. */
@@ -210,11 +185,22 @@ export const setTrialSettings = Effect.fn("setTrialSettings")(function* ({
   if (seats !== undefined) yield* writeState(SEATS, String(seats));
 });
 
+const TrialRow = Schema.Struct({
+  id: Schema.String,
+  email: Schema.String,
+  name: Schema.String,
+  startedAt: Schema.String,
+  endsAt: Schema.String,
+  uploadedBytes: Schema.Int,
+  pages: Schema.Int,
+});
+
 /** All trials that are not erased yet, the latest first. */
 export const listTrials = Effect.fn("listTrials")(function* () {
-  return yield* all<TrialSummary>(
-    `SELECT g.workspace_id AS id, u."email", u."name", g.started_at AS startedAt, g.ends_at AS endsAt,
-            g.uploaded_bytes AS uploadedBytes,
+  return yield* all(
+    TrialRow,
+    sql`SELECT g.workspace_id AS id, u."email", u."name", g.started_at AS startedAt,
+            g.ends_at AS endsAt, g.uploaded_bytes AS uploadedBytes,
             (SELECT COUNT(*) FROM items i
              WHERE i.workspace_id = g.workspace_id AND i.deleted_at IS NULL) AS pages
      FROM guests g JOIN "user" u ON u."id" = g.user_id
@@ -224,39 +210,36 @@ export const listTrials = Effect.fn("listTrials")(function* () {
 
 // ── The end ──────────────────────────────────────────────────────────────────────────────────
 
-/** The workspaces among `?1` that belong to a trial. Asked in every statement, so a member stays. */
-const TRIALS = `(SELECT workspace_id FROM guests
-  WHERE role = 'trial' AND workspace_id IN (SELECT value FROM json_each(?1)))`;
-/** Those of whom nothing else is left, because the owner deleted their account. */
-const ABANDONED = `(SELECT id FROM workspaces
+/** Those of the workspaces that belong to a trial. Asked in every statement, so a member stays. */
+const trialsAmong = (ids: readonly string[]) => sql`(SELECT workspace_id FROM guests
+  WHERE role = 'trial' AND workspace_id IN ${listOf(ids)})`;
+/** The same for those of whom nothing else is left, because the owner deleted their account. */
+const abandonedAmong = (ids: readonly string[]) => sql`(SELECT id FROM workspaces
   WHERE id <> ${OWNER} AND id NOT IN (SELECT workspace_id FROM guests)
-    AND id IN (SELECT value FROM json_each(?1)))`;
+    AND id IN ${listOf(ids)})`;
 
-const eraseContents = (workspaces: string, ids: string): Statement[] => [
+const eraseContents = (workspaces: Sql) => [
   ...["draft_files", "drafts", "version_files", "versions"].map(
-    (table): Statement => [
-      `DELETE FROM ${table}
+    (table) => sql`DELETE FROM ${raw(table)}
        WHERE item_id IN (SELECT id FROM items WHERE workspace_id IN ${workspaces})`,
-      ids,
-    ],
   ),
-  [`DELETE FROM items WHERE workspace_id IN ${workspaces}`, ids],
-  [`DELETE FROM api_tokens WHERE workspace_id IN ${workspaces}`, ids],
-  [`DELETE FROM workspaces WHERE id IN ${workspaces}`, ids],
+  sql`DELETE FROM items WHERE workspace_id IN ${workspaces}`,
+  sql`DELETE FROM api_tokens WHERE workspace_id IN ${workspaces}`,
+  sql`DELETE FROM workspaces WHERE id IN ${workspaces}`,
 ];
 
 const inParts = <E, R>(
   ids: readonly string[],
-  erase: (some: string) => Effect.Effect<unknown, E, R>,
+  erase: (some: readonly string[]) => Effect.Effect<unknown, E, R>,
 ) =>
   Effect.gen(function* () {
     for (let i = 0; i < ids.length; i += ERASED_AT_ONCE) {
-      yield* erase(JSON.stringify(ids.slice(i, i + ERASED_AT_ONCE)));
+      yield* erase(ids.slice(i, i + ERASED_AT_ONCE));
     }
   });
 
 /** Changes nothing once D1 was restored or rebuilt, because it may have been about others then. */
-const batchOfCleanup = (cleanup: string) => (statements: readonly Statement[]) =>
+const batchOfCleanup = (cleanup: string) => (statements: readonly Sql[]) =>
   cleanupBatch(cleanup, statements, GUEST_CLEANUP_RUN);
 
 /**
@@ -268,24 +251,18 @@ const eraseRows = Effect.fn("eraseTrialRows")(function* (
   erase: typeof batch | ReturnType<typeof batchOfCleanup> = batch,
 ) {
   const time = yield* now;
-  yield* inParts(ids, (some) =>
-    erase([
-      [
-        `INSERT INTO past_trials (person, ended_at)
-         SELECT person, MIN(ends_at, ?2) FROM guests WHERE workspace_id IN ${TRIALS}
+  yield* inParts(ids, (some) => {
+    const trials = trialsAmong(some);
+    return erase([
+      sql`INSERT INTO past_trials (person, ended_at)
+         SELECT person, MIN(ends_at, ${time}) FROM guests WHERE workspace_id IN ${trials}
          ON CONFLICT (person) DO UPDATE SET ended_at = excluded.ended_at`,
-        some,
-        time,
-      ],
-      ...eraseContents(TRIALS, some),
+      ...eraseContents(trials),
       // Takes along the sign-ins, the guest, and what says which files were theirs.
-      [
-        `DELETE FROM "user"
-         WHERE "id" IN (SELECT user_id FROM guests WHERE workspace_id IN ${TRIALS})`,
-        some,
-      ],
-    ]),
-  );
+      sql`DELETE FROM "user"
+         WHERE "id" IN (SELECT user_id FROM guests WHERE workspace_id IN ${trials})`,
+    ]);
+  });
 });
 
 /** Ends trials before their time. Nothing of them is left afterwards. */
@@ -318,23 +295,25 @@ export const cleanUpGuests = Effect.fn("cleanUpGuests")(function* (
 ) {
   const erase = batchOfCleanup(cleanup);
   const time = yield* Clock.currentTimeMillis;
-  const over = yield* all<{ id: string }>(
-    "SELECT workspace_id AS id FROM guests WHERE role = 'trial' AND ends_at <= ?1",
-    new Date(time).toISOString(),
+  const endedBy = new Date(time).toISOString();
+  const over = yield* all(
+    IdRow,
+    sql`SELECT workspace_id AS id FROM guests WHERE role = 'trial' AND ends_at <= ${endedBy}`,
   );
   yield* eraseRows(
     over.map(({ id }) => id),
     erase,
   );
-  const abandoned = yield* all<{ id: string }>(
-    `SELECT id FROM workspaces
+  const abandoned = yield* all(
+    IdRow,
+    sql`SELECT id FROM workspaces
      WHERE id <> ${OWNER} AND id NOT IN (SELECT workspace_id FROM guests)`,
   );
   yield* inParts(
     abandoned.map(({ id }) => id),
-    (some) => erase(eraseContents(ABANDONED, some)),
+    (some) => erase(eraseContents(abandonedAmong(some))),
   );
-  yield* run("DELETE FROM past_trials WHERE ended_at <= ?1", forgottenAt(time));
+  yield* run(sql`DELETE FROM past_trials WHERE ended_at <= ${forgottenAt(time)}`);
   yield* eraseStrangers(ownerEmail, time);
   yield* releaseUnusedFiles(cleanup);
   const unused = yield* removeUnusedGuestBlobs(cleanup);
@@ -345,16 +324,17 @@ export const cleanUpGuests = Effect.fn("cleanUpGuests")(function* (
 /** Forgets those who signed in and are neither the owner nor a guest. Their sign-ins go along. */
 const eraseStrangers = (ownerEmail: string, time: number) =>
   run(
-    `DELETE FROM "user" WHERE lower("email") <> lower(?1) AND "createdAt" < ?2
+    sql`DELETE FROM "user" WHERE lower("email") <> lower(${ownerEmail})
+       AND "createdAt" < ${new Date(time - SIGN_IN_MS).toISOString()}
        AND "id" NOT IN (SELECT user_id FROM guests)`,
-    ownerEmail,
-    new Date(time - SIGN_IN_MS).toISOString(),
   );
+
+const AccountRow = Schema.Struct({ email: Schema.String, accountId: Schema.String });
 
 /** The Google accounts of a user, and their address. */
 export const findAccounts = (userId: string) =>
-  all<{ email: string; accountId: string }>(
-    `SELECT u."email", a."accountId" FROM "user" u JOIN "account" a ON a."userId" = u."id"
-     WHERE u."id" = ?1 AND a."providerId" = 'google' ORDER BY a."createdAt", a."id"`,
-    userId,
+  all(
+    AccountRow,
+    sql`SELECT u."email", a."accountId" FROM "user" u JOIN "account" a ON a."userId" = u."id"
+     WHERE u."id" = ${userId} AND a."providerId" = 'google' ORDER BY a."createdAt", a."id"`,
   );

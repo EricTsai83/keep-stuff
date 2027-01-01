@@ -1,6 +1,8 @@
-import type { PreviewClaims, SharedAddress, Visibility } from "@keepstuff/core";
+import type { PreviewClaims } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
-import { all, batch, first } from "./database.ts";
+import * as Schema from "effect/Schema";
+import { JsonTexts, TextOrNull, VisibilityColumn } from "./columns.ts";
+import { all, batch, decodeAll, decodeFirst, exists, first, sql } from "./database.ts";
 import { OWNER, tagsOfItem } from "./state.ts";
 import { SHOWS_VERSION, thumbnailName } from "./thumbnails.ts";
 import { isRunning } from "./trials.ts";
@@ -19,30 +21,31 @@ import { isRunning } from "./trials.ts";
 export type ReaderAddress = { name: string; key: string | null };
 
 /** Guests cannot share anything. */
-const SHARED = `i.workspace_id = ${OWNER} AND i.deleted_at IS NULL AND i.visibility <> 'private'
-  AND (i.public_id = ?1 OR (i.id = ?1 AND (i.visibility = 'public' OR i.public_id = ?2)))`;
+const isShared = ({ name, key }: ReaderAddress) =>
+  sql`i.workspace_id = ${OWNER} AND i.deleted_at IS NULL AND i.visibility <> 'private'
+  AND (i.public_id = ${name}
+       OR (i.id = ${name} AND (i.visibility = 'public' OR i.public_id = ${key})))`;
 
-export type PublicFile = {
-  r2Key: string;
-  sha256: string;
-  size: number;
-  mediaType: string;
-  visibility: Visibility;
-};
+const PublicFile = Schema.Struct({
+  r2Key: Schema.String,
+  sha256: Schema.String,
+  size: Schema.Int,
+  mediaType: Schema.String,
+  visibility: VisibilityColumn,
+});
+export type PublicFile = typeof PublicFile.Type;
 
-const FILE_COLUMNS = `b.r2_key AS r2Key, b.sha256, b.size, f.media_type AS mediaType, i.visibility`;
+const FILE_COLUMNS = sql`b.r2_key AS r2Key, b.sha256, b.size, f.media_type AS mediaType, i.visibility`;
 
-export const findSharedFile = ({ name, key }: ReaderAddress, version: number, path: string) =>
-  first<PublicFile>(
-    `SELECT ${FILE_COLUMNS}
+export const findSharedFile = (address: ReaderAddress, version: number, path: string) =>
+  first(
+    PublicFile,
+    sql`SELECT ${FILE_COLUMNS}
      FROM items i
-     JOIN version_files f ON f.item_id = i.id AND f.version = ?3 AND f.kind = 'site' AND f.path = ?4
+     JOIN version_files f ON f.item_id = i.id AND f.version = ${version}
+       AND f.kind = 'site' AND f.path = ${path}
      JOIN blobs b ON b.sha256 = f.sha256
-     WHERE ${SHARED}`,
-    name,
-    key,
-    version,
-    path,
+     WHERE ${isShared(address)}`,
   );
 
 /**
@@ -52,21 +55,17 @@ export const findSharedFile = ({ name, key }: ReaderAddress, version: number, pa
 export function findPreviewFile({ itemId, target, guest }: PreviewClaims, path: string, time = "") {
   const files =
     target.type === "version"
-      ? "version_files f ON f.item_id = i.id AND f.version = ?2"
-      : "draft_files f ON f.item_id = i.id AND i.draft_revision = ?2";
-  return first<PublicFile>(
-    `SELECT ${FILE_COLUMNS}
-     FROM items i JOIN ${files} AND f.kind = 'site' AND f.path = ?3
+      ? sql`version_files f ON f.item_id = i.id AND f.version = ${target.number}`
+      : sql`draft_files f ON f.item_id = i.id AND i.draft_revision = ${target.number}`;
+  return first(
+    PublicFile,
+    sql`SELECT ${FILE_COLUMNS}
+     FROM items i JOIN ${files} AND f.kind = 'site' AND f.path = ${path}
      JOIN blobs b ON b.sha256 = f.sha256
-     WHERE i.id = ?1 AND i.deleted_at IS NULL
-       AND i.workspace_id = COALESCE(?4, ${OWNER})
-       AND (?4 IS NULL OR EXISTS (
-         SELECT 1 FROM guests g WHERE g.workspace_id = ?4 AND ${isRunning("?5")}))`,
-    itemId,
-    target.number,
-    path,
-    guest ?? null,
-    time,
+     WHERE i.id = ${itemId} AND i.deleted_at IS NULL
+       AND i.workspace_id = COALESCE(${guest ?? null}, ${OWNER})
+       AND (${guest ?? null} IS NULL OR EXISTS (
+         SELECT 1 FROM guests g WHERE g.workspace_id = ${guest ?? null} AND ${isRunning(time)}))`,
   );
 }
 
@@ -76,96 +75,90 @@ export function findPreviewFile({ itemId, target, guest }: PreviewClaims, path: 
  */
 export const isDraftReplaced = ({ itemId, target, guest }: PreviewClaims) =>
   target.type === "draft"
-    ? first(
-        `SELECT 1 FROM items WHERE id = ?1 AND deleted_at IS NULL AND draft_revision > ?2
-           AND workspace_id = COALESCE(?3, ${OWNER})`,
-        itemId,
-        target.number,
-        guest ?? null,
-      ).pipe(Effect.map((row) => row !== null))
+    ? exists(
+        sql`SELECT 1 FROM items
+          WHERE id = ${itemId} AND deleted_at IS NULL AND draft_revision > ${target.number}
+            AND workspace_id = COALESCE(${guest ?? null}, ${OWNER})`,
+      )
     : Effect.succeed(false);
 
-export type SharedItem = SharedAddress & {
-  version: number;
-  title: string;
-  summary: string;
-  publishedAt: string;
-};
+const SharedVersion = Schema.Struct({
+  id: Schema.String,
+  shareKey: TextOrNull,
+  visibility: VisibilityColumn,
+  version: Schema.Int,
+  title: Schema.String,
+  publishedAt: Schema.String,
+});
+export type SharedVersion = typeof SharedVersion.Type;
 
-const ADDRESS_COLUMNS = "i.id, i.public_id AS shareKey, i.visibility";
-const ITEM_COLUMNS = `${ADDRESS_COLUMNS}, v.version, v.title, v.summary,
+const SharedItem = Schema.Struct({ ...SharedVersion.fields, summary: Schema.String });
+export type SharedItem = typeof SharedItem.Type;
+
+const ADDRESS_COLUMNS = sql`i.id, i.public_id AS shareKey, i.visibility`;
+const ITEM_COLUMNS = sql`${ADDRESS_COLUMNS}, v.version, v.title, v.summary,
   v.published_at AS publishedAt`;
 
-export const findSharedItem = ({ name, key }: ReaderAddress) =>
-  first<SharedItem>(
-    `SELECT ${ITEM_COLUMNS}
+export const findSharedItem = (address: ReaderAddress) =>
+  first(
+    SharedItem,
+    sql`SELECT ${ITEM_COLUMNS}
      FROM items i JOIN versions v ON v.item_id = i.id AND v.version = i.latest_version
-     WHERE ${SHARED}`,
-    name,
-    key,
+     WHERE ${isShared(address)}`,
   );
-
-export type SharedVersion = SharedAddress & {
-  version: number;
-  title: string;
-  publishedAt: string;
-};
 
 /** Newest first. Empty when the item is not shared. */
-export const listSharedVersions = ({ name, key }: ReaderAddress) =>
-  all<SharedVersion>(
-    `SELECT ${ADDRESS_COLUMNS}, v.version, v.title, v.published_at AS publishedAt
-     FROM items i JOIN versions v ON v.item_id = i.id WHERE ${SHARED}
+export const listSharedVersions = (address: ReaderAddress) =>
+  all(
+    SharedVersion,
+    sql`SELECT ${ADDRESS_COLUMNS}, v.version, v.title, v.published_at AS publishedAt
+     FROM items i JOIN versions v ON v.item_id = i.id WHERE ${isShared(address)}
      ORDER BY v.version DESC`,
-    name,
-    key,
   );
 
+const SharedManifest = Schema.Struct({
+  ...SharedItem.fields,
+  tags: JsonTexts,
+  fingerprint: Schema.String,
+});
+const ManifestFile = Schema.Struct({
+  path: Schema.String,
+  mediaType: Schema.String,
+  size: Schema.Int,
+  sha256: Schema.String,
+});
+
 export const findSharedManifest = Effect.fn("findSharedManifest")(function* (
-  { name, key }: ReaderAddress,
+  address: ReaderAddress,
   version: number,
 ) {
   const [versions, files] = yield* batch([
-    [
-      `SELECT ${ITEM_COLUMNS}, v.tags, v.fingerprint
-       FROM items i JOIN versions v ON v.item_id = i.id AND v.version = ?3 WHERE ${SHARED}`,
-      name,
-      key,
-      version,
-    ],
-    [
-      `SELECT f.path, f.media_type AS mediaType, b.size, f.sha256
+    sql`SELECT ${ITEM_COLUMNS}, v.tags, v.fingerprint
+       FROM items i JOIN versions v ON v.item_id = i.id AND v.version = ${version}
+       WHERE ${isShared(address)}`,
+    sql`SELECT f.path, f.media_type AS mediaType, b.size, f.sha256
        FROM items i
-       JOIN version_files f ON f.item_id = i.id AND f.version = ?3 AND f.kind = 'site'
+       JOIN version_files f ON f.item_id = i.id AND f.version = ${version} AND f.kind = 'site'
        JOIN blobs b ON b.sha256 = f.sha256
-       WHERE ${SHARED} ORDER BY f.path`,
-      name,
-      key,
-      version,
-    ],
+       WHERE ${isShared(address)} ORDER BY f.path`,
   ]);
-  const row = versions?.[0] as (SharedItem & { tags: string; fingerprint: string }) | undefined;
-  if (!row) return null;
-  type ManifestFile = { path: string; mediaType: string; size: number; sha256: string };
-  return {
-    ...row,
-    tags: JSON.parse(row.tags) as string[],
-    files: (files ?? []) as readonly ManifestFile[],
-  };
+  const row = yield* decodeFirst(SharedManifest, versions);
+  return row && { ...row, files: yield* decodeAll(ManifestFile, files) };
 });
 
+const PublicRow = Schema.Struct({ ...SharedItem.fields, tags: JsonTexts, thumbnail: TextOrNull });
+
 export const listPublicItems = Effect.fn("listPublicItems")(function* (limit = 1000) {
-  const rows = yield* all<SharedItem & { tags: string; thumbnail: string | null }>(
-    `SELECT ${ITEM_COLUMNS}, ${tagsOfItem("v.tags")} AS tags, t.r2_key AS thumbnail
+  const rows = yield* all(
+    PublicRow,
+    sql`SELECT ${ITEM_COLUMNS}, ${tagsOfItem(sql`v.tags`)} AS tags, t.r2_key AS thumbnail
      FROM items i JOIN versions v ON v.item_id = i.id AND v.version = i.latest_version
      LEFT JOIN thumbnails t ON t.item_id = i.id AND ${SHOWS_VERSION}
      WHERE i.workspace_id = ${OWNER} AND i.visibility = 'public' AND i.deleted_at IS NULL
-     ORDER BY v.published_at DESC LIMIT ?1`,
-    limit,
+     ORDER BY v.published_at DESC LIMIT ${limit}`,
   );
   return rows.map((row) => ({
     ...row,
-    tags: JSON.parse(row.tags) as string[],
     thumbnail: row.thumbnail && thumbnailName(row.thumbnail),
   }));
 });

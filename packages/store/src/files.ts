@@ -6,11 +6,12 @@ import {
   siteMediaType,
 } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
-import { all } from "./database.ts";
+import * as Schema from "effect/Schema";
+import { all, listOf, quoted, raw, type Sql, sql } from "./database.ts";
 import { CurrentTerms, type Terms } from "./terms.ts";
 
 /** File lists travel as one JSON parameter because D1 allows 100 bound parameters per query. */
-export function filesParameter(files: readonly FileRef[]): string {
+function filesParameter(files: readonly FileRef[]): string {
   return JSON.stringify(files.map((file) => ({ ...file, mediaType: mediaTypeOf(file) })));
 }
 
@@ -23,31 +24,30 @@ export const BLOBS = "blobs/";
 /** Where those are that only guests have. Their clean-up never deletes anything else. */
 export const GUEST_BLOBS = "guest-blobs/";
 /** SQL that holds for a file which is among those of the owner, whoever else may use it. */
-export const isOwners = (key: string) => `${key} GLOB '${BLOBS}*'`;
+export const isOwners = (key: string) => sql`${raw(key)} GLOB ${quoted(`${BLOBS}*`)}`;
 
 /**
- * What has to hold for a file `b` so that it can be used, and the value for `parameter`. The owner
- * never uses one that is among those of the guests, but uploads it. Guests can only use what they
- * have uploaded themselves, and learn nothing about what others have.
+ * SQL for what has to hold for a file `b` so that it can be used. The owner never uses one
+ * that is among those of the guests, but uploads it. Guests can only use what they have uploaded
+ * themselves, and learn nothing about what others have.
  */
-export const usable = ({ guest }: Terms, parameter: string) =>
+export const usable = ({ guest }: Terms) =>
   guest === null
-    ? { sql: isOwners("b.r2_key"), values: [] }
-    : {
-        sql: `EXISTS (SELECT 1 FROM guest_files g
-                      WHERE g.workspace_id = ${parameter} AND g.sha256 = b.sha256)`,
-        values: [guest],
-      };
+    ? isOwners("b.r2_key")
+    : sql`EXISTS (SELECT 1 FROM guest_files g
+                  WHERE g.workspace_id = ${guest} AND g.sha256 = b.sha256)`;
 
 /**
- * Selects the rows of `filesParameter` bound as `parameter`. The hash is NULL for a file that cannot
- * be used any more, which fails NOT NULL and rolls back.
+ * Selects the rows of `filesParameter`. The hash is NULL for a file that is not `usable` any more,
+ * which fails NOT NULL and rolls back.
  */
-export const fileRows = (parameter: string, { sql }: ReturnType<typeof usable>) => `
+export const fileRows = (files: readonly FileRef[], isUsable: Sql) => sql`
   SELECT value ->> 'kind' AS kind, value ->> 'path' AS path,
-         (SELECT b.sha256 FROM blobs b WHERE b.sha256 = value ->> 'sha256' AND ${sql}) AS sha256,
+         (SELECT b.sha256 FROM blobs b WHERE b.sha256 = value ->> 'sha256' AND ${isUsable}) AS sha256,
          value ->> 'mediaType' AS media_type
-  FROM json_each(${parameter})`;
+  FROM json_each(${filesParameter(files)})`;
+
+const SizeRow = Schema.Struct({ sha256: Schema.String, size: Schema.Int });
 
 /** Confirms every file was uploaded and the version stays within the size limit. */
 export const assertFilesReady = Effect.fn("assertFilesReady")(function* (
@@ -62,13 +62,11 @@ export const assertFilesReady = Effect.fn("assertFilesReady")(function* (
     return yield* new InvalidInput({ message, ...about("files") });
   }
   const hashes = [...new Set(files.map((file) => file.sha256))];
-  const own = usable(terms, "?2");
-  const rows = yield* all<{ sha256: string; size: number }>(
-    `SELECT b.sha256, b.size FROM blobs b
-     WHERE b.missing_since IS NULL AND b.sha256 IN (SELECT value FROM json_each(?1))
-       AND ${own.sql}`,
-    JSON.stringify(hashes),
-    ...own.values,
+  const rows = yield* all(
+    SizeRow,
+    sql`SELECT b.sha256, b.size FROM blobs b
+     WHERE b.missing_since IS NULL AND b.sha256 IN ${listOf(hashes)}
+       AND ${usable(terms)}`,
   );
   const sizes = new Map(rows.map((row) => [row.sha256, row.size]));
   const missing = hashes.filter((hash) => !sizes.has(hash));
@@ -85,13 +83,14 @@ export const assertFilesReady = Effect.fn("assertFilesReady")(function* (
   }
 });
 
-export type FileRow = {
-  kind: StoredFile["kind"];
-  path: string;
-  sha256: string;
-  size: number;
-  media_type: string;
-};
+export const FileRow = Schema.Struct({
+  kind: Schema.Literals(["site", "source"]),
+  path: Schema.String,
+  sha256: Schema.String,
+  size: Schema.Int,
+  media_type: Schema.String,
+});
+export type FileRow = typeof FileRow.Type;
 
 export function toStoredFile(row: FileRow): StoredFile {
   const { kind, path, sha256, size, media_type } = row;

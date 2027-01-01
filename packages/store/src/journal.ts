@@ -10,7 +10,6 @@ import {
   Unavailable,
   VersionConflict,
   type VersionRecord,
-  type Visibility,
 } from "@keepstuff/core";
 import * as Cause from "effect/Cause";
 import * as Console from "effect/Console";
@@ -18,8 +17,21 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { fromStorage, inBucket } from "./bucket.ts";
-import { all, batch, first, run } from "./database.ts";
-import { BLOBS, type FileRow, toStoredFile } from "./files.ts";
+import { Flag, IdRow, JsonTexts, TextOrNull, VisibilityColumn } from "./columns.ts";
+import {
+  all,
+  batch,
+  decodeAll,
+  decodeFirst,
+  first,
+  join,
+  listOf,
+  quoted,
+  run,
+  type Sql,
+  sql,
+} from "./database.ts";
+import { BLOBS, FileRow, toStoredFile } from "./files.ts";
 import { now, OWNER, StoreFault } from "./state.ts";
 import { confirmCleanup, isLatestCleanup } from "./system-state.ts";
 import { CurrentTerms } from "./terms.ts";
@@ -73,7 +85,7 @@ const markOf = (record: DurableRecord) => {
   return visibility === "private" ? visibility : `${visibility}:${publicId}`;
 };
 /** The same for the decision that D1 has. */
-const MARK_OF_SHARING = `CASE visibility WHEN 'private' THEN visibility
+const MARK_OF_SHARING = sql`CASE visibility WHEN 'private' THEN visibility
                          ELSE visibility || ':' || COALESCE(public_id, 'null') END`;
 
 const put = (key: string, value: unknown, options?: R2PutOptions) =>
@@ -131,35 +143,43 @@ const writeVersionRecord = Effect.fn("writeVersionRecord")(function* (record: Ve
   }
 });
 
-export type VersionRow = {
-  title: string;
-  summary: string;
-  tags: string;
-  fingerprint: string;
-  published_at: string;
-  published_by: string;
-  is_restored: number;
-};
-export type SharingRow = {
-  id: string;
-  public_id: string | null;
-  visibility: Visibility;
-  sharing_revision: number;
-};
+export const VersionRow = Schema.Struct({
+  title: Schema.String,
+  summary: Schema.String,
+  tags: JsonTexts,
+  fingerprint: Schema.String,
+  published_at: Schema.String,
+  published_by: Schema.String,
+  is_restored: Flag,
+});
 /**
  * Its revision alone does not identify a decision. Once one is dropped because the journal is ahead
  * of D1, the next one can have the same number.
  */
-export type SharingDecision = Omit<SharingRow, "id">;
-export type TagsRow = {
-  id: string;
-  version: number;
-  fingerprint: string;
-  tags: string;
-  changed_at: string;
-  journaled_at: string | null;
-};
-type DeletionRow = { id: string; latest_version: number; deleted_at: string; deleted_by: string };
+export const SharingDecision = Schema.Struct({
+  public_id: TextOrNull,
+  visibility: VisibilityColumn,
+  sharing_revision: Schema.Int,
+});
+export type SharingDecision = typeof SharingDecision.Type;
+export const SharingRow = Schema.Struct({ id: Schema.String, ...SharingDecision.fields });
+export type SharingRow = typeof SharingRow.Type;
+export const TagsRow = Schema.Struct({
+  id: Schema.String,
+  version: Schema.Int,
+  fingerprint: Schema.String,
+  tags: JsonTexts,
+  changed_at: Schema.String,
+  journaled_at: TextOrNull,
+});
+type TagsRow = typeof TagsRow.Type;
+export const DeletionRow = Schema.Struct({
+  id: Schema.String,
+  latest_version: Schema.Int,
+  deleted_at: Schema.String,
+  deleted_by: Schema.String,
+});
+type DeletionRow = typeof DeletionRow.Type;
 
 export const recordOf = {
   sharing: (row: SharingRow): SharingRecord => ({
@@ -184,33 +204,28 @@ export const recordOf = {
     itemId: row.id,
     version: row.version,
     fingerprint: row.fingerprint,
-    tags: JSON.parse(row.tags),
+    tags: row.tags,
     changedAt: row.changed_at,
   }),
 };
+
+export const StoredFileRow = Schema.Struct({ ...FileRow.fields, r2_key: Schema.String });
 
 export const journalVersion = Effect.fn("journalVersion")(function* (
   itemId: string,
   version: number,
 ) {
   // Read at once. If D1 goes back in time and uses the number again, the files are of another one.
-  const [versions, files] = yield* batch([
-    [
-      `SELECT title, summary, tags, fingerprint, published_at, published_by, is_restored
-       FROM versions WHERE item_id = ?1 AND version = ?2`,
-      itemId,
-      version,
-    ],
-    [
-      `SELECT f.kind, f.path, f.sha256, b.size, f.media_type, b.r2_key
+  const [versions, versionFiles] = yield* batch([
+    sql`SELECT title, summary, tags, fingerprint, published_at, published_by, is_restored
+       FROM versions WHERE item_id = ${itemId} AND version = ${version}`,
+    sql`SELECT f.kind, f.path, f.sha256, b.size, f.media_type, b.r2_key
        FROM version_files f JOIN blobs b ON b.sha256 = f.sha256
-       WHERE f.item_id = ?1 AND f.version = ?2 ORDER BY f.kind, f.path`,
-      itemId,
-      version,
-    ],
+       WHERE f.item_id = ${itemId} AND f.version = ${version} ORDER BY f.kind, f.path`,
   ]);
-  const row = versions?.[0] as VersionRow | undefined;
+  const row = yield* decodeFirst(VersionRow, versions);
   if (!row) return;
+  const files = yield* decodeAll(StoredFileRow, versionFiles);
 
   yield* writeVersionRecord({
     schemaVersion: RECORD_SCHEMA_VERSION,
@@ -219,24 +234,20 @@ export const journalVersion = Effect.fn("journalVersion")(function* (
     version,
     title: row.title,
     summary: row.summary,
-    tags: JSON.parse(row.tags),
+    tags: row.tags,
     fingerprint: row.fingerprint,
     publishedAt: row.published_at,
     publishedBy: row.published_by,
-    isRestored: row.is_restored === 1,
-    files: ((files ?? []) as (FileRow & { r2_key: string })[]).map((file) => ({
+    isRestored: row.is_restored,
+    files: files.map((file) => ({
       ...toStoredFile(file),
       r2Key: file.r2_key,
     })),
   });
   // D1 may have gone back in time meanwhile, and have another version with this number by now.
   yield* run(
-    `UPDATE versions SET journaled_at = ?3
-     WHERE item_id = ?1 AND version = ?2 AND fingerprint = ?4`,
-    itemId,
-    version,
-    yield* now,
-    row.fingerprint,
+    sql`UPDATE versions SET journaled_at = ${yield* now}
+     WHERE item_id = ${itemId} AND version = ${version} AND fingerprint = ${row.fingerprint}`,
   );
 });
 
@@ -252,14 +263,14 @@ export const journalSharing = Effect.fn("journalSharing")(function* (
   itemId: string,
   only: SharingDecision | null = null,
 ) {
-  const row = yield* first<SharingRow>(
-    `SELECT id, public_id, visibility, sharing_revision FROM items
-     WHERE id = ?1 AND sharing_revision > sharing_journaled
-       AND (?2 IS NULL OR (sharing_revision = ?2 AND visibility = ?3 AND public_id IS ?4))`,
-    itemId,
-    only?.sharing_revision ?? null,
-    only?.visibility ?? null,
-    only?.public_id ?? null,
+  const isMeant = only
+    ? sql`sharing_revision = ${only.sharing_revision} AND visibility = ${only.visibility}
+            AND public_id IS ${only.public_id}`
+    : sql`true`;
+  const row = yield* first(
+    SharingRow,
+    sql`SELECT id, public_id, visibility, sharing_revision FROM items
+     WHERE id = ${itemId} AND sharing_revision > sharing_journaled AND ${isMeant}`,
   );
   if (!row) return null;
   const last = yield* findLastSharing(itemId);
@@ -269,18 +280,14 @@ export const journalSharing = Effect.fn("journalSharing")(function* (
   if (isAhead) revision = isWithdrawal ? last.revision + 1 : Math.min(revision, last.revision - 1);
 
   /** Changes nothing once D1 holds another decision, whether that is a later or an earlier one. */
-  const update = (change: string, current: number) =>
+  const update = (change: Sql, current: number) =>
     run(
-      `UPDATE items SET ${change}
-       WHERE id = ?1 AND sharing_revision = ?3 AND visibility = ?4 AND public_id IS ?5`,
-      itemId,
-      revision,
-      current,
-      row.visibility,
-      row.public_id,
+      sql`UPDATE items SET ${change}
+       WHERE id = ${itemId} AND sharing_revision = ${current}
+         AND visibility = ${row.visibility} AND public_id IS ${row.public_id}`,
     );
   if (revision !== row.sharing_revision) {
-    const changes = yield* update("sharing_revision = ?2", row.sharing_revision);
+    const changes = yield* update(sql`sharing_revision = ${revision}`, row.sharing_revision);
     if (changes === 0) {
       return yield* new StoreFault({
         message: "The sharing changed while it was being written",
@@ -295,7 +302,7 @@ export const journalSharing = Effect.fn("journalSharing")(function* (
       return yield* new StoreFault({ message });
     }
   }
-  yield* update("sharing_journaled = MAX(sharing_journaled, ?2)", revision);
+  yield* update(sql`sharing_journaled = MAX(sharing_journaled, ${revision})`, revision);
   if (isAhead && !isWithdrawal) {
     return yield* new StoreFault({ message: "The database has to be rebuilt first" });
   }
@@ -311,9 +318,9 @@ export const confirmSharing = Effect.fn("confirmSharing")(function* (
   decision: SharingDecision,
 ) {
   if ((yield* journalSharing(itemId, decision)) !== null) return;
-  const row = yield* first<SharingRow>(
-    "SELECT id, public_id, visibility, sharing_revision FROM items WHERE id = ?1",
-    itemId,
+  const row = yield* first(
+    SharingRow,
+    sql`SELECT id, public_id, visibility, sharing_revision FROM items WHERE id = ${itemId}`,
   );
   const last = yield* findLastSharing(itemId);
   // Its number may be another one by now.
@@ -379,21 +386,21 @@ export const unreadableRecord = (key: string) =>
   new Internal({ message: `Journal record ${key} is not readable` });
 
 export const journalDeletion = Effect.fn("journalDeletion")(function* (itemId: string) {
-  const row = yield* first<DeletionRow>(
-    `SELECT id, latest_version, deleted_at, deleted_by FROM items
-     WHERE id = ?1 AND deleted_at IS NOT NULL`,
-    itemId,
+  const row = yield* first(
+    DeletionRow,
+    sql`SELECT id, latest_version, deleted_at, deleted_by FROM items
+     WHERE id = ${itemId} AND deleted_at IS NOT NULL`,
   );
   if (!row) return;
   yield* putRecord(recordOf.deletion(row));
-  yield* run("UPDATE items SET tombstoned_at = ?2 WHERE id = ?1", itemId, yield* now);
+  yield* run(sql`UPDATE items SET tombstoned_at = ${yield* now} WHERE id = ${itemId}`);
 });
 
 /** Finds the tags of an item, if they were changed since its latest version. */
-export const CHANGED_TAGS = `
+export const changedTags = (itemId: string) => sql`
   SELECT i.id, v.version, v.fingerprint, v.journaled_at, i.tags, i.tags_changed_at AS changed_at
   FROM items i JOIN versions v ON v.item_id = i.id AND v.version = i.latest_version
-  WHERE i.id = ?1 AND i.tags_version = i.latest_version AND i.deleted_at IS NULL`;
+  WHERE i.id = ${itemId} AND i.tags_version = i.latest_version AND i.deleted_at IS NULL`;
 
 /** Only a version like this can be brought back. */
 export const isIntact = Effect.fnUntraced(function* (record: VersionRecord) {
@@ -441,9 +448,9 @@ export const isLaterChange = (a: TagsRecord, b: TagsRecord) =>
  * later ones, D1 went back in time. Those stay, and a rebuild brings them back.
  */
 export const journalTags = Effect.fn("journalTags")(function* (itemId: string) {
-  const row = yield* first<TagsRow>(
-    `${CHANGED_TAGS} AND i.tags_changed_at IS NOT i.tags_journaled_at`,
-    itemId,
+  const row = yield* first(
+    TagsRow,
+    sql`${changedTags(itemId)} AND i.tags_changed_at IS NOT i.tags_journaled_at`,
   );
   if (!row) return;
   const record = recordOf.tags(row);
@@ -461,9 +468,8 @@ export const journalTags = Effect.fn("journalTags")(function* (itemId: string) {
   }
   // Does not count for a change that came meanwhile.
   yield* run(
-    "UPDATE items SET tags_journaled_at = ?2 WHERE id = ?1 AND tags_changed_at = ?2",
-    itemId,
-    row.changed_at,
+    sql`UPDATE items SET tags_journaled_at = ${row.changed_at}
+     WHERE id = ${itemId} AND tags_changed_at = ${row.changed_at}`,
   );
 });
 
@@ -476,9 +482,7 @@ const revocationKey = (tokenId: string) => `${JOURNAL.revocations}${tokenId}.jso
 export const journalRevocation = Effect.fn("journalRevocation")(function* (tokenId: string) {
   yield* put(revocationKey(tokenId), { schemaVersion: RECORD_SCHEMA_VERSION, tokenId });
   yield* run(
-    "UPDATE api_tokens SET revocation_journaled_at = ?2 WHERE id = ?1",
-    tokenId,
-    yield* now,
+    sql`UPDATE api_tokens SET revocation_journaled_at = ${yield* now} WHERE id = ${tokenId}`,
   );
 });
 
@@ -491,12 +495,12 @@ export const isRevocationJournaled = (tokenId: string) =>
 /** Revokes the tokens of a page of records. That is always right, because nothing undoes it. */
 export const applyRevocations = Effect.fn("applyRevocations")(function* (cursor?: string) {
   const page = yield* listRecords("revocations", cursor);
+  const time = yield* now;
   yield* run(
-    `UPDATE api_tokens SET revoked_at = COALESCE(revoked_at, ?2), revocation_journaled_at = ?2
-     WHERE id IN (SELECT value FROM json_each(?1))
+    sql`UPDATE api_tokens SET revoked_at = COALESCE(revoked_at, ${time}),
+                           revocation_journaled_at = ${time}
+     WHERE id IN ${listOf(page.records.map(([id]) => id))}
        AND (revoked_at IS NULL OR revocation_journaled_at IS NULL)`,
-    JSON.stringify(page.records.map(([id]) => id)),
-    yield* now,
   );
   return { processed: page.records.length, unreadable: page.unreadable, cursor: page.cursor };
 });
@@ -536,28 +540,29 @@ export const tryJournal = <A, E, R>(
 
 /** Only of the owner. What guests have never gets into the journal. */
 const PENDING = {
-  versions: `SELECT v.item_id AS id, v.version FROM versions v JOIN items i ON i.id = v.item_id
+  versions: sql`SELECT v.item_id AS id, v.version FROM versions v JOIN items i ON i.id = v.item_id
              WHERE v.journaled_at IS NULL AND i.deleted_at IS NULL
                AND i.workspace_id = ${OWNER}`,
-  sharing: `SELECT id FROM items
+  sharing: sql`SELECT id FROM items
             WHERE sharing_revision > sharing_journaled AND deleted_at IS NULL
               AND workspace_id = ${OWNER}`,
-  deletions: `SELECT id FROM items
+  deletions: sql`SELECT id FROM items
               WHERE deleted_at IS NOT NULL AND tombstoned_at IS NULL
                 AND workspace_id = ${OWNER}`,
   // What a newer version has replaced matters no more.
-  tags: `SELECT id FROM items
+  tags: sql`SELECT id FROM items
          WHERE tags_changed_at IS NOT tags_journaled_at AND deleted_at IS NULL
            AND tags_version = latest_version AND workspace_id = ${OWNER}`,
-  revocations: `SELECT id FROM api_tokens
+  revocations: sql`SELECT id FROM api_tokens
                 WHERE revoked_at IS NOT NULL AND revocation_journaled_at IS NULL
                   AND workspace_id = ${OWNER}`,
 };
 
+const VersionNumber = Schema.Struct({ id: Schema.String, version: Schema.Int });
+
 /** Writes the records that an earlier operation could not. Withdrawals go first. */
 export const retryPendingJournal = Effect.fn("retryPendingJournal")(function* () {
-  const pending = <Row extends { id: string }>(sql: string) =>
-    all<Row>(`${sql} LIMIT ${RETRY_BATCH}`);
+  const pending = (query: Sql) => all(IdRow, sql`${query} LIMIT ${RETRY_BATCH}`);
 
   let failed = 0;
   for (const { id } of yield* pending(PENDING.revocations)) {
@@ -569,7 +574,10 @@ export const retryPendingJournal = Effect.fn("retryPendingJournal")(function* ()
   for (const { id } of yield* pending(PENDING.sharing)) {
     if (!(yield* tryJournal("sharing", id, journalSharing(id)))) failed++;
   }
-  for (const { id, version } of yield* pending<{ id: string; version: number }>(PENDING.versions)) {
+  for (const { id, version } of yield* all(
+    VersionNumber,
+    sql`${PENDING.versions} LIMIT ${RETRY_BATCH}`,
+  )) {
     if (!(yield* tryJournal("version", id, journalVersion(id, version)))) failed++;
   }
   for (const { id } of yield* pending(PENDING.tags)) {
@@ -578,19 +586,23 @@ export const retryPendingJournal = Effect.fn("retryPendingJournal")(function* ()
   return { failed };
 });
 
-const countOf = (...queries: string[]) =>
-  queries.map((sql) => `(SELECT COUNT(*) FROM (${sql}))`).join(" + ");
+const countOf = (...queries: Sql[]) =>
+  join(
+    queries.map((query) => sql`(SELECT COUNT(*) FROM (${query}))`),
+    " + ",
+  );
+const TotalRow = Schema.Struct({ total: Schema.Int });
 
 export const countPendingJournal = Effect.fn("countPendingJournal")(function* () {
-  const sql = `SELECT ${countOf(...Object.values(PENDING))} AS total`;
-  return (yield* first<{ total: number }>(sql))?.total ?? 0;
+  const row = yield* first(TotalRow, sql`SELECT ${countOf(...Object.values(PENDING))} AS total`);
+  return row?.total ?? 0;
 });
 
 /** SQL that counts what must be in the journal before older records may count. */
 export const PENDING_WITHDRAWALS = countOf(PENDING.revocations, PENDING.deletions, PENDING.sharing);
 
 export const confirmWithdrawals = Effect.fn("confirmWithdrawals")(function* () {
-  const row = yield* first<{ total: number }>(`SELECT ${PENDING_WITHDRAWALS} AS total`);
+  const row = yield* first(TotalRow, sql`SELECT ${PENDING_WITHDRAWALS} AS total`);
   if (!row?.total) return;
   return yield* new Unavailable({
     message: "Some withdrawals are not in the journal yet. Try again",
@@ -601,26 +613,26 @@ export const confirmWithdrawals = Effect.fn("confirmWithdrawals")(function* () {
  * Finds the item of a record, unless it was deleted, which settles every other record. A guest may
  * have taken the ID of an item that D1 has lost, and that settles nothing.
  */
-const unlessItem = (condition: string) => `
+const unlessItem = (condition: Sql) => sql`
   NOT EXISTS (SELECT 1 FROM items i WHERE i.id = record.value ->> 0 AND i.workspace_id = ${OWNER}
                 AND (i.deleted_at IS NOT NULL OR (${condition})))`;
 
 /** Matches no decision and no version. */
 const UNREADABLE = "unreadable";
 /** What the mark of the tags of version `v` begins with. The time follows. */
-const TAGS_OF_VERSION = "(v.version || ':' || v.fingerprint || ':')";
+const TAGS_OF_VERSION = sql`(v.version || ':' || v.fingerprint || ':')`;
 
 const LISTED = {
   revocations: {
     key: /^journal\/revocations\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})()\.json$/,
-    unknown: `EXISTS (SELECT 1 FROM api_tokens t
+    unknown: sql`EXISTS (SELECT 1 FROM api_tokens t
                       WHERE t.id = record.value ->> 0 AND t.revoked_at IS NULL)`,
   },
   deletions: {
     key: /^journal\/deletions\/([a-z0-9-]+)()\.json$/,
     // A guest who has the ID now is not in the way: the page stays deleted. Once they are gone, D1
     // is behind until a rebuild.
-    unknown: `${unlessItem("false")}
+    unknown: sql`${unlessItem(sql`false`)}
       AND NOT EXISTS (SELECT 1 FROM items i
                       WHERE i.id = record.value ->> 0 AND i.workspace_id <> ${OWNER})`,
   },
@@ -629,7 +641,7 @@ const LISTED = {
     // Nothing can be shared of an item without versions. If D1 has lost those, their own records
     // say so. If the journal has lost them too, no rebuild can ever apply this one. Without a mark,
     // the same number says nothing yet.
-    unknown: `EXISTS (SELECT 1 FROM items i
+    unknown: sql`EXISTS (SELECT 1 FROM items i
                       WHERE i.id = record.value ->> 0 AND i.workspace_id = ${OWNER}
                         AND i.deleted_at IS NULL
                         AND i.latest_version > 0
@@ -642,11 +654,11 @@ const LISTED = {
     key: /^journal\/tags\/([a-z0-9-]+)()\.json$/,
     // Those of an earlier version are over. If D1 has lost the version, that one's own record says
     // so, unless the owner chose another one.
-    unknown: `EXISTS (SELECT 1 FROM items i
+    unknown: sql`EXISTS (SELECT 1 FROM items i
                       JOIN versions v ON v.item_id = i.id AND v.version = i.latest_version
                       WHERE i.id = record.value ->> 0 AND i.workspace_id = ${OWNER}
                         AND i.deleted_at IS NULL
-                        AND (record.value ->> 2 = '${UNREADABLE}'
+                        AND (record.value ->> 2 = ${quoted(UNREADABLE)}
                              OR (instr(record.value ->> 2, ${TAGS_OF_VERSION}) = 1
                                  AND (i.tags_version IS NOT v.version OR i.tags_changed_at
                                        < substr(record.value ->> 2, length(${TAGS_OF_VERSION}) + 1)))))`,
@@ -655,14 +667,14 @@ const LISTED = {
     // Longer numbers would be sorted, and replayed, before the ones that they follow.
     key: /^journal\/versions\/([a-z0-9-]+)\/(\d{8})\.json$/,
     // A record D1 has not confirmed may describe another version with the same number.
-    unknown: unlessItem(`EXISTS (
+    unknown: unlessItem(sql`EXISTS (
       SELECT 1 FROM versions v WHERE v.item_id = i.id
         AND v.version = record.value ->> 1 AND v.journaled_at IS NOT NULL
         AND v.fingerprint = COALESCE(record.value ->> 2, v.fingerprint))`),
   },
 };
 /** Versions that the journal has of a deleted item, and D1 has not. They are kept until its purge. */
-const KEPT_VERSION = `EXISTS (
+const KEPT_VERSION = sql`EXISTS (
   SELECT 1 FROM items i
   WHERE i.id = record.value ->> 0 AND i.workspace_id = ${OWNER}
     AND i.deleted_at IS NOT NULL AND i.purged_at IS NULL
@@ -707,6 +719,8 @@ const readMark = Effect.fn("readMark")(function* (name: Marked, listed: ListedRe
   listed[2] = (record && journalKey(record) === key && markOf(record)) || UNREADABLE;
 });
 
+const ComparedRow = Schema.Struct({ unknown: Schema.Int, kept: Schema.Int });
+
 /**
  * Counts journal records that D1 does not know. Any at all means D1 was lost or rewound and not
  * rebuilt yet. Files that look unused may then belong to versions D1 has forgotten. Keys that are
@@ -733,11 +747,11 @@ export const compareRecords = Effect.fn("compareRecords")(function* () {
         unmarked += bare.filter(([, , mark]) => mark === null).length;
       }
       // D1 is asked after R2 was listed, so an operation finishing in between is known to both.
-      const row = yield* first<{ unknown: number; kept: number }>(
-        `SELECT COUNT(*) FILTER (WHERE ${LISTED[name].unknown}) AS unknown,
-                COUNT(*) FILTER (WHERE ${name === "versions" ? KEPT_VERSION : "false"}) AS kept
-         FROM json_each(?1) AS record`,
-        JSON.stringify(page.records),
+      const row = yield* first(
+        ComparedRow,
+        sql`SELECT COUNT(*) FILTER (WHERE ${LISTED[name].unknown}) AS unknown,
+                COUNT(*) FILTER (WHERE ${name === "versions" ? KEPT_VERSION : sql`false`}) AS kept
+         FROM json_each(${JSON.stringify(page.records)}) AS record`,
       );
       unreadable.push(...page.unreadable);
       unknown += row?.unknown ?? 0;
@@ -751,29 +765,35 @@ export const compareRecords = Effect.fn("compareRecords")(function* () {
 });
 export const countUnknownRecords = () => Effect.map(compareRecords(), ({ unknown }) => unknown);
 
+/** The ends of a page that was listed, and the keys in it. Null if nothing comes after it. */
+type ListedPage = { after: string; last: string | null; keys: string };
+
 /** True for rows whose record belongs between the ends of a listed page, but is not in it. */
-const isMissing = (key: string) => `
-  ${key} > ?1 AND (?2 IS NULL OR ${key} <= ?2) AND ${key} NOT IN (SELECT value FROM json_each(?3))`;
+const isMissing = (key: Sql, { after, last, keys }: ListedPage) => sql`
+  ${key} > ${after} AND (${last} IS NULL OR ${key} <= ${last})
+    AND ${key} NOT IN (SELECT value FROM json_each(${keys}))`;
+
+/** SQL for the key of a record, by what its row has. */
+const KEY = {
+  revocations: sql`${quoted(JOURNAL.revocations)} || id || '.json'`,
+  deletions: sql`${quoted(JOURNAL.deletions)} || id || '.json'`,
+  sharing: sql`${quoted(JOURNAL.sharing)} || id || '/' || printf('%08d', sharing_journaled) || '.json'`,
+  tags: sql`${quoted(JOURNAL.tags)} || id || '.json'`,
+  versions: sql`${quoted(JOURNAL.versions)} || item_id || '/' || printf('%08d', version) || '.json'`,
+};
 
 const MARK_PENDING = {
-  revocations: `UPDATE api_tokens SET revocation_journaled_at = NULL
-    WHERE revocation_journaled_at IS NOT NULL
-      AND ${isMissing(`'${JOURNAL.revocations}' || id || '.json'`)}`,
-  deletions: `UPDATE items SET tombstoned_at = NULL
-    WHERE tombstoned_at IS NOT NULL AND ${isMissing(`'${JOURNAL.deletions}' || id || '.json'`)}`,
+  revocations: sql`UPDATE api_tokens SET revocation_journaled_at = NULL
+    WHERE revocation_journaled_at IS NOT NULL`,
+  deletions: sql`UPDATE items SET tombstoned_at = NULL WHERE tombstoned_at IS NOT NULL`,
   // Only the newest sharing record counts when a rebuild ends.
-  sharing: `UPDATE items SET sharing_journaled = 0
-    WHERE sharing_journaled > 0 AND deleted_at IS NULL AND ${isMissing(
-      `'${JOURNAL.sharing}' || id || '/' || printf('%08d', sharing_journaled) || '.json'`,
-    )}`,
-  tags: `UPDATE items SET tags_journaled_at = NULL
-    WHERE tags_journaled_at IS NOT NULL AND tags_version = latest_version AND deleted_at IS NULL
-      AND ${isMissing(`'${JOURNAL.tags}' || id || '.json'`)}`,
-  versions: `UPDATE versions SET journaled_at = NULL
+  sharing: sql`UPDATE items SET sharing_journaled = 0
+    WHERE sharing_journaled > 0 AND deleted_at IS NULL`,
+  tags: sql`UPDATE items SET tags_journaled_at = NULL
+    WHERE tags_journaled_at IS NOT NULL AND tags_version = latest_version AND deleted_at IS NULL`,
+  versions: sql`UPDATE versions SET journaled_at = NULL
     WHERE journaled_at IS NOT NULL
-      AND item_id IN (SELECT id FROM items WHERE deleted_at IS NULL) AND ${isMissing(
-        `'${JOURNAL.versions}' || item_id || '/' || printf('%08d', version) || '.json'`,
-      )}`,
+      AND item_id IN (SELECT id FROM items WHERE deleted_at IS NULL)`,
 };
 
 /**
@@ -791,12 +811,10 @@ export const markLostRecords = Effect.fn("markLostRecords")(function* (cleanup: 
       );
       const keys = page.objects.map(({ key }) => key);
       const last: string | null = page.truncated ? (keys.at(-1) ?? null) : null;
+      const listed = { after: startAfter, last, keys: JSON.stringify(keys) };
       lost += yield* run(
-        `${MARK_PENDING[name]} AND ${isLatestCleanup("?4")}`,
-        startAfter,
-        last,
-        JSON.stringify(keys),
-        cleanup,
+        sql`${MARK_PENDING[name]} AND ${isMissing(KEY[name], listed)}
+          AND ${isLatestCleanup(cleanup)}`,
       );
       after = last;
     }

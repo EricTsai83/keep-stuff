@@ -9,9 +9,11 @@ import {
   type VersionContent,
 } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
-import { all, batch, first } from "./database.ts";
+import * as Schema from "effect/Schema";
+import { JsonTexts, StoredTexts, TextOrNull } from "./columns.ts";
+import { all, batch, first, sql } from "./database.ts";
 import { getDraftContent, insertItem } from "./drafts.ts";
-import { assertFilesReady, fileRows, filesParameter, usable } from "./files.ts";
+import { assertFilesReady, fileRows, usable } from "./files.ts";
 import { getVersion } from "./items.ts";
 import { journalVersion, tryJournal } from "./journal.ts";
 import {
@@ -158,51 +160,31 @@ const tryPublish = Effect.fn("publishContent")(function* (
   // The CLI brings an old version back by publishing it, often with the tags of today.
   const bringsBack = isRestored ?? (yield* repeatsEarlier(itemId, version, withTags));
 
-  const own = usable(terms, "?4");
+  const isExpected = expectedSharing
+    ? sql`i.sharing_revision = ${expectedSharing.revision}
+                          AND i.visibility = ${expectedSharing.visibility}`
+    : sql`true`;
   const publishedAt = yield* now;
   const retried = yield* batch([
     insertItem(actor, itemId, publishedAt, terms.pages),
     // An UPDATE that matches nothing would not stop the batch. This subquery is NULL when the
     // expectations no longer hold, which fails NOT NULL and rolls back every statement.
-    [
-      `INSERT INTO versions (item_id, version, workspace_id, title, summary, tags, fingerprint,
+    sql`INSERT INTO versions (item_id, version, workspace_id, title, summary, tags, fingerprint,
                              published_by, published_at, is_restored)
-       VALUES (?1, ?2, (SELECT i.workspace_id FROM items i
-                        WHERE i.id = ?1 AND i.workspace_id = ?3 AND i.deleted_at IS NULL
-                          AND i.latest_version = ?2 - 1
-                          AND (?4 IS NULL OR i.draft_revision = ?4)
-                          AND (?11 IS NULL OR (i.sharing_revision = ?11 AND i.visibility = ?12))
-                          AND (?13 IS NULL OR ${tagsOfItem(LATEST_TAGS)} = ?13)),
-               ?5, ?6, ?7, ?8, ?9, ?10, ?14)`,
-      itemId,
-      version,
-      actor.workspaceId,
-      draftRevision,
-      content.title,
-      content.summary,
-      JSON.stringify(content.tags),
-      contentFingerprint,
-      actor.name,
-      publishedAt,
-      expectedSharing?.revision ?? null,
-      expectedSharing?.visibility ?? null,
-      kept,
-      Number(bringsBack),
-    ],
-    [
-      `INSERT INTO version_files (item_id, version, kind, path, sha256, media_type)
-       SELECT ?1, ?2, kind, path, sha256, media_type FROM (${fileRows("?3", own)})`,
-      itemId,
-      version,
-      filesParameter(content.files),
-      ...own.values,
-    ],
-    [
-      "UPDATE items SET latest_version = ?2, updated_at = ?3 WHERE id = ?1",
-      itemId,
-      version,
-      publishedAt,
-    ],
+       VALUES (${itemId}, ${version}, (SELECT i.workspace_id FROM items i
+                        WHERE i.id = ${itemId} AND i.workspace_id = ${actor.workspaceId}
+                          AND i.deleted_at IS NULL
+                          AND i.latest_version = ${version} - 1
+                          AND (${draftRevision} IS NULL OR i.draft_revision = ${draftRevision})
+                          AND ${isExpected}
+                          AND (${kept} IS NULL OR ${tagsOfItem(LATEST_TAGS)} = ${kept})),
+               ${content.title}, ${content.summary}, ${JSON.stringify(content.tags)},
+               ${contentFingerprint}, ${actor.name}, ${publishedAt}, ${Number(bringsBack)})`,
+    sql`INSERT INTO version_files (item_id, version, kind, path, sha256, media_type)
+       SELECT ${itemId}, ${version}, kind, path, sha256, media_type
+       FROM (${fileRows(content.files, usable(terms))})`,
+    sql`UPDATE items SET latest_version = ${version}, updated_at = ${publishedAt}
+       WHERE id = ${itemId}`,
   ]).pipe(Effect.as(null), explainFailure(checkState));
   if (retried) return retried;
 
@@ -210,6 +192,9 @@ const tryPublish = Effect.fn("publishContent")(function* (
   const published: PublishedVersion = { version, publishedAt, journalPending: !journaled };
   return published;
 });
+
+/** Those with the same tags, which stay as they are stored for `withTags`. */
+const AlikeRow = Schema.Struct({ tags: StoredTexts, fingerprints: JsonTexts });
 
 /**
  * Tells whether there is an earlier version that differs in nothing but its tags. If that is so of
@@ -220,29 +205,32 @@ const repeatsEarlier = Effect.fnUntraced(function* (
   version: number,
   withTags: (tags: string) => VersionContent,
 ) {
-  const isSame = (one: { tags: string; fingerprints: string }) =>
-    Effect.map(fingerprint(withTags(one.tags)), (own) =>
-      JSON.parse(one.fingerprints).includes(own),
-    );
-  const draft = yield* first<{ tags: string; fingerprints: string }>(
-    "SELECT tags, json_array(fingerprint) AS fingerprints FROM drafts WHERE item_id = ?1",
-    itemId,
+  const isSame = (one: typeof AlikeRow.Type) =>
+    Effect.map(fingerprint(withTags(one.tags)), (own) => one.fingerprints.includes(own));
+  const draft = yield* first(
+    AlikeRow,
+    sql`SELECT tags, json_array(fingerprint) AS fingerprints FROM drafts WHERE item_id = ${itemId}`,
   );
   if (draft && (yield* isSame(draft))) return false;
-  const earlier = yield* all<{ tags: string; fingerprints: string }>(
-    `SELECT tags, json_group_array(fingerprint) AS fingerprints FROM versions
-     WHERE item_id = ?1 AND version < ?2 GROUP BY tags`,
-    itemId,
-    version,
+  const earlier = yield* all(
+    AlikeRow,
+    sql`SELECT tags, json_group_array(fingerprint) AS fingerprints FROM versions
+     WHERE item_id = ${itemId} AND version < ${version} GROUP BY tags`,
   );
   for (const one of earlier) if (yield* isSame(one)) return true;
   return false;
 });
 
+const PublishedRow = Schema.Struct({
+  fingerprint: Schema.String,
+  tags: StoredTexts,
+  published_at: Schema.String,
+  journaled_at: TextOrNull,
+});
+
 const findPublished = (itemId: string, version: number) =>
-  first<{ fingerprint: string; tags: string; published_at: string; journaled_at: string | null }>(
-    `SELECT fingerprint, tags, published_at, journaled_at FROM versions
-     WHERE item_id = ?1 AND version = ?2`,
-    itemId,
-    version,
+  first(
+    PublishedRow,
+    sql`SELECT fingerprint, tags, published_at, journaled_at FROM versions
+     WHERE item_id = ${itemId} AND version = ${version}`,
   );

@@ -7,13 +7,13 @@ import {
 } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { first } from "./database.ts";
+import { first, sql } from "./database.ts";
 import {
   attemptJournal,
   confirmSharing,
   isSameAccess,
   journalSharing,
-  type SharingDecision,
+  SharingDecision,
   tryJournal,
 } from "./journal.ts";
 import { type Actor, getItemState, type ItemState, isAsSeen, overtaken } from "./state.ts";
@@ -97,28 +97,25 @@ const isLaterDecision = (item: ItemState, before: ItemState) =>
  */
 const changeSharing = (actor: Actor, itemId: string, input: ShareInput, last: SharingDecision) => {
   const { visibility } = input;
-  return first<SharingDecision>(
-    `UPDATE items
-     SET visibility = ?3,
-         public_id = CASE WHEN ?3 = 'private' OR visibility = 'private' OR public_id = id
-                          THEN ?4 ELSE public_id END,
+  // Going private discards the key and sharing again makes a new one, so withdrawn links stay dead.
+  // Items that were public before keys existed have their ID here, which is no secret.
+  const key = visibility === "private" ? null : createShareKey();
+  const expectedVersion = input.visibility === "private" ? null : input.expectedVersion;
+  return first(
+    SharingDecision,
+    sql`UPDATE items
+     SET visibility = ${visibility},
+         public_id = CASE WHEN ${visibility} = 'private' OR visibility = 'private' OR public_id = id
+                          THEN ${key} ELSE public_id END,
          sharing_revision = sharing_revision + 1
-     WHERE id = ?1 AND workspace_id = ?2 AND deleted_at IS NULL
-       AND (?3 = 'private' OR (visibility <> ?3 AND sharing_revision = ?6 AND visibility = ?7
-                               AND public_id IS ?8
+     WHERE id = ${itemId} AND workspace_id = ${actor.workspaceId} AND deleted_at IS NULL
+       AND (${visibility} = 'private'
+            OR (visibility <> ${visibility} AND sharing_revision = ${last.sharing_revision}
+                               AND visibility = ${last.visibility}
+                               AND public_id IS ${last.public_id}
                                AND sharing_revision <= sharing_journaled
-                               AND latest_version > 0 AND latest_version = ?5))
+                               AND latest_version > 0 AND latest_version = ${expectedVersion}))
      RETURNING sharing_revision, visibility, public_id`,
-    itemId,
-    actor.workspaceId,
-    visibility,
-    // Going private discards the key and sharing again makes a new one, so withdrawn links stay
-    // dead. Items that were public before keys existed have their ID here, which is no secret.
-    visibility === "private" ? null : createShareKey(),
-    input.visibility === "private" ? null : input.expectedVersion,
-    last.sharing_revision,
-    last.visibility,
-    last.public_id,
   );
 };
 

@@ -369,6 +369,23 @@ it("keeps a change that was made while the CLI uploaded the next version", async
   expect(await tagsOf()).toEqual(["newer"]);
 });
 
+it.each(["null", "[1]", "oops"])(
+  "publishes nothing that would keep the damaged tags %s",
+  async (tags) => {
+    await publishTagged(0, "one", ["old"]);
+    await change(["old"], ["new"]);
+    await db.prepare("UPDATE items SET tags = ?").bind(tags).run();
+    const next = { expectedVersion: 1, content: await content("two", { tags: ["old"] }) };
+    const kept = publishVersion(store, actor, "a", { ...next, changesTags: false });
+    await expect(kept).rejects.toMatchObject({ _tag: "SchemaError" });
+    const [latest] = (await db.prepare("SELECT latest_version AS latest FROM items").all()).results;
+    expect(latest).toEqual({ latest: 1 });
+    // Tags of its own are the way out.
+    await publishVersion(store, actor, "a", next);
+    expect(await tagsOf()).toEqual(["old"]);
+  },
+);
+
 it("takes no request for a retry that wants other tags", async () => {
   await publishTagged(0, "one", ["old"]);
   await change(["old"], ["new"]);

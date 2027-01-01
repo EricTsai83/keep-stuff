@@ -471,11 +471,14 @@ it("does not take the record of a decision that D1 has forgotten for the current
 it("does not mix a version with the files of another one that takes its number", async () => {
   const offline = failingStore("put", startsWith("journal/versions/"));
   await publish("a", 0, "one", offline);
+  let isReused = false;
   const reuse = async () => {
     await wipeDatabase();
     await publish("a", 0, "another one", offline);
+    isReused = true;
   };
-  await runHourlyMaintenance(interruptedQuery("before", "f.version = ?2 ORDER BY", reuse));
+  await runHourlyMaintenance(interruptedQuery("before", "f.version = ? ORDER BY", reuse));
+  expect(isReused).toBe(true);
   await wipeDatabase();
   expect((await rebuild()).conflicts).toEqual([]);
   expect((await getVersion(store, actor, "a", 1)).files).toHaveLength(1);

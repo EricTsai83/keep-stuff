@@ -1,8 +1,10 @@
 import type { PreviewTarget } from "@keepstuff/core";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { inBucket } from "./bucket.ts";
-import { all, batch, first, run } from "./database.ts";
+import { IdRow, KeyRow, TextOrNull } from "./columns.ts";
+import { all, batch, decodeFirst, first, listOf, run, sql } from "./database.ts";
 import { type Actor, now, OWNER, OWNER_WORKSPACE } from "./state.ts";
 
 /**
@@ -25,15 +27,15 @@ export type ThumbnailJob = { readonly itemId: string } & Readonly<PreviewTarget>
 /** In the words of the database. */
 const inWords = ({ type, number }: PreviewTarget) => `${type} ${number}`;
 /** SQL that holds if the picture `t` is of something that was published. */
-export const SHOWS_VERSION = "t.shows GLOB 'version *'";
+export const SHOWS_VERSION = sql`t.shows GLOB 'version *'`;
 
 /** A page that could not be pictured gets another chance, as the reason may have been an outage. */
 const AGAIN_MS = 24 * 60 * 60 * 1000;
 /** By then, whoever saved something has asked for its picture, and all attempts are over. */
 const SETTLED_MS = 20 * 60 * 1000;
 
-/** What an item still needs a picture of. `?1` is the time before which a failure is forgotten. */
-const DUE = `
+/** What an item still needs a picture of. A failure from before `forgotten` does not count. */
+const due = (forgotten: string) => sql`
   SELECT * FROM (
     SELECT i.id AS itemId, i.workspace_id AS workspaceId,
            CASE WHEN i.latest_version > 0 THEN 'version' ELSE 'draft' END AS type,
@@ -46,41 +48,43 @@ const DUE = `
   ) w
   LEFT JOIN thumbnails t ON t.item_id = w.itemId
   WHERE w.since IS NOT NULL AND (t.item_id IS NULL OR t.tried <> w.type || ' ' || w.number
-    OR (t.shows IS NOT t.tried AND t.tried_at < ?1))`;
+    OR (t.shows IS NOT t.tried AND t.tried_at < ${forgotten}))`;
 
-type DueRow = ThumbnailJob & { workspaceId: string };
+const DueRow = Schema.Struct({
+  itemId: Schema.String,
+  workspaceId: Schema.String,
+  type: Schema.Literals(["version", "draft"]),
+  number: Schema.Int,
+});
 
 const forgottenAt = Effect.map(Clock.currentTimeMillis, (time) =>
   new Date(time - AGAIN_MS).toISOString(),
 );
+
+const isAbout = ({ itemId, type, number }: ThumbnailJob) =>
+  sql`w.itemId = ${itemId} AND w.type = ${type} AND w.number = ${number}`;
 
 /**
  * Whether the picture is still needed, and whose it is: null for the owner. It may have been taken
  * already, or something newer may have been saved since it was asked for.
  */
 export const findDueThumbnail = Effect.fn("findDueThumbnail")(function* (job: ThumbnailJob) {
-  const row = yield* first<DueRow>(
-    `${DUE} AND w.itemId = ?2 AND w.type = ?3 AND w.number = ?4`,
-    yield* forgottenAt,
-    job.itemId,
-    job.type,
-    job.number,
-  );
+  const row = yield* first(DueRow, sql`${due(yield* forgottenAt)} AND ${isAbout(job)}`);
   return row && { guest: row.workspaceId === OWNER_WORKSPACE ? null : row.workspaceId };
 });
 
 /** Those that nobody asked for, or whose request was lost. What the owner has comes first. */
 export const listDueThumbnails = Effect.fn("listDueThumbnails")(function* (limit: number) {
   const settled = new Date((yield* Clock.currentTimeMillis) - SETTLED_MS).toISOString();
-  const rows = yield* all<DueRow>(
-    `${DUE} AND w.since < ?2
-     ORDER BY w.workspaceId <> ${OWNER}, w.since DESC LIMIT ?3`,
-    yield* forgottenAt,
-    settled,
-    limit,
+  const rows = yield* all(
+    DueRow,
+    sql`${due(yield* forgottenAt)} AND w.since < ${settled}
+     ORDER BY w.workspaceId <> ${OWNER}, w.since DESC LIMIT ${limit}`,
   );
   return rows.map(({ itemId, type, number }): ThumbnailJob => ({ itemId, type, number }));
 });
+
+const LastKeyRow = Schema.Struct({ key: TextOrNull });
 
 /** Keeps a picture, unless something newer was saved while it was taken. */
 export const saveThumbnail = Effect.fn("saveThumbnail")(function* (
@@ -91,26 +95,19 @@ export const saveThumbnail = Effect.fn("saveThumbnail")(function* (
   yield* inBucket((bucket) =>
     bucket.put(key, picture, { httpMetadata: { contentType: "image/webp" } }),
   );
-  const [before, saved] = yield* batch<{ key: string | null }>([
-    ["SELECT r2_key AS key FROM thumbnails WHERE item_id = ?1", job.itemId],
-    [
-      `INSERT INTO thumbnails (item_id, shows, r2_key, tried, tried_at)
-       SELECT itemId, type || ' ' || number, ?5, type || ' ' || number, ?6
-       FROM (${DUE} AND w.itemId = ?2 AND w.type = ?3 AND w.number = ?4) WHERE true
+  const [before, saved] = yield* batch([
+    sql`SELECT r2_key AS key FROM thumbnails WHERE item_id = ${job.itemId}`,
+    sql`INSERT INTO thumbnails (item_id, shows, r2_key, tried, tried_at)
+       SELECT itemId, type || ' ' || number, ${key}, type || ' ' || number, ${yield* now}
+       FROM (${due(yield* forgottenAt)} AND ${isAbout(job)}) WHERE true
        ON CONFLICT (item_id) DO UPDATE
          SET shows = excluded.shows, r2_key = excluded.r2_key, tried = excluded.tried,
              tried_at = excluded.tried_at
        RETURNING r2_key AS key`,
-      yield* forgottenAt,
-      job.itemId,
-      job.type,
-      job.number,
-      key,
-      yield* now,
-    ],
   ]);
   const isSaved = !!saved?.length;
-  const unused = isSaved ? before?.[0]?.key : key;
+  const last = yield* decodeFirst(LastKeyRow, before);
+  const unused = isSaved ? last?.key : key;
   // If this fails, the next sweep finds it.
   if (unused) yield* Effect.ignore(inBucket((bucket) => bucket.delete(unused)));
   return isSaved;
@@ -119,12 +116,10 @@ export const saveThumbnail = Effect.fn("saveThumbnail")(function* (
 /** Lets a page go that cannot be pictured. A picture from before stays. */
 export const giveUpThumbnail = Effect.fn("giveUpThumbnail")(function* (job: ThumbnailJob) {
   yield* run(
-    `INSERT INTO thumbnails (item_id, tried, tried_at)
-     SELECT id, ?2, ?3 FROM items WHERE id = ?1 AND deleted_at IS NULL
+    sql`INSERT INTO thumbnails (item_id, tried, tried_at)
+     SELECT id, ${inWords(job)}, ${yield* now} FROM items
+     WHERE id = ${job.itemId} AND deleted_at IS NULL
      ON CONFLICT (item_id) DO UPDATE SET tried = excluded.tried, tried_at = excluded.tried_at`,
-    job.itemId,
-    inWords(job),
-    yield* now,
   );
 });
 
@@ -136,13 +131,11 @@ const GUEST_COUNT = "guest_thumbnails";
 export const spendGuestThumbnail = Effect.fn("spendGuestThumbnail")(function* () {
   const today = (yield* now).slice(0, 10);
   const spent = yield* run(
-    `INSERT INTO system_state (key, value) VALUES (?1, ?2 || ' 1')
-     ON CONFLICT (key) DO UPDATE SET value = CASE WHEN substr(value, 1, 10) = ?2
-       THEN ?2 || ' ' || (CAST(substr(value, 12) AS INTEGER) + 1) ELSE excluded.value END
-     WHERE substr(value, 1, 10) <> ?2 OR CAST(substr(value, 12) AS INTEGER) < ?3`,
-    GUEST_COUNT,
-    today,
-    GUEST_THUMBNAILS_PER_DAY,
+    sql`INSERT INTO system_state (key, value) VALUES (${GUEST_COUNT}, ${today} || ' 1')
+     ON CONFLICT (key) DO UPDATE SET value = CASE WHEN substr(value, 1, 10) = ${today}
+       THEN ${today} || ' ' || (CAST(substr(value, 12) AS INTEGER) + 1) ELSE excluded.value END
+     WHERE substr(value, 1, 10) <> ${today}
+       OR CAST(substr(value, 12) AS INTEGER) < ${GUEST_THUMBNAILS_PER_DAY}`,
   );
   return spent > 0;
 });
@@ -153,12 +146,11 @@ export const findThumbnail = Effect.fn("findThumbnail")(function* (
   itemId: string,
   name: string,
 ) {
-  const row = yield* first<{ key: string }>(
-    `SELECT t.r2_key AS key FROM thumbnails t JOIN items i ON i.id = t.item_id
-     WHERE i.id = ?1 AND i.workspace_id = ?2 AND i.deleted_at IS NULL AND t.r2_key = ?3`,
-    itemId,
-    actor.workspaceId,
-    keyOf(itemId, name),
+  const row = yield* first(
+    KeyRow,
+    sql`SELECT t.r2_key AS key FROM thumbnails t JOIN items i ON i.id = t.item_id
+     WHERE i.id = ${itemId} AND i.workspace_id = ${actor.workspaceId} AND i.deleted_at IS NULL
+       AND t.r2_key = ${keyOf(itemId, name)}`,
   );
   return row?.key ?? null;
 });
@@ -168,12 +160,11 @@ export const findPublicThumbnail = Effect.fn("findPublicThumbnail")(function* (
   itemId: string,
   name: string,
 ) {
-  const row = yield* first<{ key: string }>(
-    `SELECT t.r2_key AS key FROM thumbnails t JOIN items i ON i.id = t.item_id
-     WHERE i.id = ?1 AND i.workspace_id = ${OWNER} AND i.deleted_at IS NULL
-       AND i.visibility = 'public' AND t.r2_key = ?2 AND ${SHOWS_VERSION}`,
-    itemId,
-    keyOf(itemId, name),
+  const row = yield* first(
+    KeyRow,
+    sql`SELECT t.r2_key AS key FROM thumbnails t JOIN items i ON i.id = t.item_id
+     WHERE i.id = ${itemId} AND i.workspace_id = ${OWNER} AND i.deleted_at IS NULL
+       AND i.visibility = 'public' AND t.r2_key = ${keyOf(itemId, name)} AND ${SHOWS_VERSION}`,
   );
   return row?.key ?? null;
 });
@@ -189,18 +180,21 @@ export const openThumbnail = (key: string) =>
 const GRACE_MS = 10 * 60 * 1000;
 const PAGE = 1000;
 
+const PictureRow = Schema.Struct({ itemId: Schema.String, key: Schema.String });
+
 /**
  * Removes the pictures that no item has any more, and forgets those that are gone, so that they are
  * taken again. Restoring D1 can bring about both.
  */
 export const sweepThumbnails = Effect.fn("sweepThumbnails")(function* () {
   yield* run(
-    `DELETE FROM thumbnails
+    sql`DELETE FROM thumbnails
      WHERE item_id IN (SELECT id FROM items WHERE deleted_at IS NOT NULL)`,
   );
   // Read first: whatever is recorded by now is in the bucket already.
-  const rows = yield* all<{ itemId: string; key: string }>(
-    "SELECT item_id AS itemId, r2_key AS key FROM thumbnails WHERE r2_key IS NOT NULL",
+  const rows = yield* all(
+    PictureRow,
+    sql`SELECT item_id AS itemId, r2_key AS key FROM thumbnails WHERE r2_key IS NOT NULL`,
   );
   const known = new Map(rows.map(({ itemId, key }) => [key, itemId]));
   const settled = (yield* Clock.currentTimeMillis) - GRACE_MS;
@@ -220,7 +214,7 @@ export const sweepThumbnails = Effect.fn("sweepThumbnails")(function* () {
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
   for (const [key, itemId] of known) {
-    yield* run("DELETE FROM thumbnails WHERE item_id = ?1 AND r2_key = ?2", itemId, key);
+    yield* run(sql`DELETE FROM thumbnails WHERE item_id = ${itemId} AND r2_key = ${key}`);
   }
   return removed;
 });
@@ -229,10 +223,10 @@ const itemOf = (key: string) => key.slice(THUMBNAILS.length, key.lastIndexOf("/"
 
 const findLive = Effect.fnUntraced(function* (ids: readonly string[]) {
   if (ids.length === 0) return new Set<string>();
-  const rows = yield* all<{ id: string }>(
-    `SELECT id FROM items
-     WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each(?1))`,
-    JSON.stringify(ids),
+  const rows = yield* all(
+    IdRow,
+    sql`SELECT id FROM items
+     WHERE deleted_at IS NULL AND id IN ${listOf(ids)}`,
   );
   return new Set(rows.map(({ id }) => id));
 });

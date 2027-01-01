@@ -4,12 +4,12 @@ import {
   ItemDeleted,
   NotFound,
   VersionConflict,
-  type Visibility,
 } from "@keepstuff/core";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { first } from "./database.ts";
+import { CountRow, StoredTexts, TextOrNull, VisibilityColumn } from "./columns.ts";
+import { exists, first, quoted, type Sql, sql } from "./database.ts";
 import { CurrentTerms } from "./terms.ts";
 
 /**
@@ -18,7 +18,7 @@ import { CurrentTerms } from "./terms.ts";
  * for something of the owner's, nor the other way round.
  */
 export const OWNER_WORKSPACE = "default";
-export const OWNER = `'${OWNER_WORKSPACE}'`;
+export const OWNER = quoted(OWNER_WORKSPACE);
 
 /** Who performs a write, and in which workspace. */
 export type Actor = { readonly workspaceId: string; readonly name: string };
@@ -30,34 +30,37 @@ export class StoreFault extends Schema.TaggedError<StoreFault>()("StoreFault", {
 
 export const now = Effect.map(Clock.currentTimeMillis, (time) => new Date(time).toISOString());
 
-export type ItemState = {
-  workspace_id: string;
+const ItemState = Schema.Struct({
+  workspace_id: Schema.String,
   /** The share key. The column is older than the name. */
-  public_id: string | null;
-  visibility: Visibility;
-  sharing_revision: number;
+  public_id: TextOrNull,
+  visibility: VisibilityColumn,
+  sharing_revision: Schema.Int,
   /** The last revision that the journal is known to have. */
-  sharing_journaled: number;
-  latest_version: number;
-  draft_revision: number;
-  deleted_at: string | null;
-};
+  sharing_journaled: Schema.Int,
+  latest_version: Schema.Int,
+  draft_revision: Schema.Int,
+  deleted_at: TextOrNull,
+});
+export type ItemState = typeof ItemState.Type;
 
 /**
  * SQL for the tags of a published item `i`: what the owner changed them to since its latest version,
  * or else those of that version. `latest` is the tags of the latter.
  */
-export const tagsOfItem = (latest: string) =>
-  `COALESCE(CASE WHEN i.tags_version = i.latest_version THEN i.tags END, ${latest})`;
-export const LATEST_TAGS = `(SELECT v.tags FROM versions v
+export const tagsOfItem = (latest: Sql) =>
+  sql`COALESCE(CASE WHEN i.tags_version = i.latest_version THEN i.tags END, ${latest})`;
+export const LATEST_TAGS = sql`(SELECT v.tags FROM versions v
   WHERE v.item_id = i.id AND v.version = i.latest_version)`;
+
+const StoredTags = Schema.Struct({ tags: Schema.NullOr(StoredTexts) });
 
 /** Null while nothing is published. */
 export const findTags = (itemId: string) =>
   Effect.map(
-    first<{ tags: string | null }>(
-      `SELECT ${tagsOfItem(LATEST_TAGS)} AS tags FROM items i WHERE i.id = ?1`,
-      itemId,
+    first(
+      StoredTags,
+      sql`SELECT ${tagsOfItem(LATEST_TAGS)} AS tags FROM items i WHERE i.id = ${itemId}`,
     ),
     (row) => row?.tags ?? null,
   );
@@ -66,13 +69,13 @@ export const findTags = (itemId: string) =>
  * SQL for the time of a change of the tags. The journal keeps the latest one, so each has to be
  * later than the one before, whatever the clock says.
  */
-export const laterChange = (time: string) => `CASE WHEN tags_changed_at >= ${time}
+export const laterChange = (time: string) => sql`CASE WHEN tags_changed_at >= ${time}
   THEN strftime('%Y-%m-%dT%H:%M:%fZ', tags_changed_at, '+0.001 seconds') ELSE ${time} END`;
 
-const ITEM_STATE = `
+const itemState = (itemId: string) => sql`
   SELECT workspace_id, public_id, visibility, sharing_revision, sharing_journaled, latest_version,
          draft_revision, deleted_at
-  FROM items WHERE id = ?1`;
+  FROM items WHERE id = ${itemId}`;
 
 /** All pages share their IDs, because the IDs are part of addresses. */
 const notAvailable = (actor: Actor, itemId: string) =>
@@ -85,17 +88,15 @@ const notAvailable = (actor: Actor, itemId: string) =>
 
 /** Fails if somebody else has the ID, also for an item that was deleted. */
 export const requireOwnId = Effect.fn("requireOwnId")(function* (actor: Actor, itemId: string) {
-  const isTaken = yield* first(
-    "SELECT 1 FROM items WHERE id = ?1 AND workspace_id <> ?2",
-    itemId,
-    actor.workspaceId,
+  const isTaken = yield* exists(
+    sql`SELECT 1 FROM items WHERE id = ${itemId} AND workspace_id <> ${actor.workspaceId}`,
   );
   if (isTaken) return yield* notAvailable(actor, itemId);
 });
 
 /** Reads an item for writing. An unknown item is null, a deleted or foreign one fails. */
 export const findItemState = Effect.fn("findItemState")(function* (actor: Actor, itemId: string) {
-  const item = yield* first<ItemState>(ITEM_STATE, itemId);
+  const item = yield* first(ItemState, itemState(itemId));
   if (!item) return null;
   if (item.workspace_id !== actor.workspaceId) {
     return yield* notAvailable(actor, itemId);
@@ -122,9 +123,11 @@ export const getItemState = Effect.fn("getItemState")(function* (actor: Actor, i
 export const requireRoom = Effect.fn("requireRoom")(function* (actor: Actor) {
   const { pages, holder } = yield* CurrentTerms;
   if (pages === null) return;
-  const row = yield* first<{ count: number }>(
-    "SELECT COUNT(*) AS count FROM items WHERE workspace_id = ?1 AND deleted_at IS NULL",
-    actor.workspaceId,
+  const row = yield* first(
+    CountRow,
+
+    sql`SELECT COUNT(*) AS count FROM items
+     WHERE workspace_id = ${actor.workspaceId} AND deleted_at IS NULL`,
   );
   if ((row?.count ?? 0) < pages) return;
   const message = `${holder} holds at most ${pages} pages. Delete one to make room`;

@@ -4,18 +4,20 @@ import {
   type ListItemsInput,
   NotFound,
   type VersionDetail,
-  type Visibility,
 } from "@keepstuff/core";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { inBucket } from "./bucket.ts";
-import { all, batch, first } from "./database.ts";
-import { type FileRow, toStoredFile } from "./files.ts";
+import { Flag, JsonTexts, TextOrNull } from "./columns.ts";
+import { all, batch, decodeAll, decodeFirst, first, raw, sql } from "./database.ts";
+import { FileRow, toStoredFile } from "./files.ts";
 import {
-  CHANGED_TAGS,
+  changedTags,
   recordOf,
-  type SharingRow,
-  type TagsRow,
-  type VersionRow,
+  SharingRow,
+  StoredFileRow,
+  TagsRow,
+  VersionRow,
 } from "./journal.ts";
 import { type Actor, getItemState, StoreFault, tagsOfItem } from "./state.ts";
 import { thumbnailName } from "./thumbnails.ts";
@@ -23,7 +25,7 @@ import { thumbnailName } from "./thumbnails.ts";
 export type LibraryItem = {
   id: string;
   shareKey: string | null;
-  visibility: Visibility;
+  visibility: SharingRow["visibility"];
   sharingRevision: number;
   latestVersion: number;
   draftRevision: number;
@@ -40,48 +42,47 @@ export type LibraryItem = {
   thumbnail: string | null;
 };
 
-export type LibraryVersion = {
-  version: number;
-  fingerprint: string;
-  title: string;
-  publishedAt: string;
-  publishedBy: string;
-};
+const LibraryVersion = Schema.Struct({
+  version: Schema.Int,
+  fingerprint: Schema.String,
+  title: Schema.String,
+  publishedAt: Schema.String,
+  publishedBy: Schema.String,
+});
+export type LibraryVersion = typeof LibraryVersion.Type;
 
-type ItemRow = {
-  id: string;
-  public_id: string | null;
-  visibility: Visibility;
-  sharing_revision: number;
-  latest_version: number;
-  draft_revision: number;
-  title: string;
-  summary: string;
-  tags: string;
-  published_at: string | null;
-  draft_updated_at: string | null;
-  draft_fingerprint: string | null;
-  has_unpublished_changes: number;
-  draft_title: string | null;
-  draft_summary: string | null;
-  draft_tags: string | null;
-  updated_at: string;
-  thumbnail: string | null;
-};
+const ItemRow = Schema.Struct({
+  ...SharingRow.fields,
+  latest_version: Schema.Int,
+  draft_revision: Schema.Int,
+  title: Schema.String,
+  summary: Schema.String,
+  tags: JsonTexts,
+  published_at: TextOrNull,
+  draft_updated_at: TextOrNull,
+  draft_fingerprint: TextOrNull,
+  has_unpublished_changes: Flag,
+  draft_title: TextOrNull,
+  draft_summary: TextOrNull,
+  draft_tags: Schema.NullOr(JsonTexts),
+  updated_at: Schema.String,
+  thumbnail: TextOrNull,
+});
+type ItemRow = typeof ItemRow.Type;
 
-const TAGS = tagsOfItem("v.tags");
+const TAGS = tagsOfItem(sql`v.tags`);
 /** What publishing the draft would leave the item with. */
-const DRAFT_TAGS = `CASE WHEN d.changes_tags = 0 THEN COALESCE(${TAGS}, d.tags) ELSE d.tags END`;
+const DRAFT_TAGS = sql`CASE WHEN d.changes_tags = 0 THEN COALESCE(${TAGS}, d.tags) ELSE d.tags END`;
 
 /** The tags of a version may have been changed since, which a draft that is the same would undo. */
-const CHANGES_NO_TAGS = `(d.changes_tags = 0 OR d.tags = ${TAGS})`;
+const CHANGES_NO_TAGS = sql`(d.changes_tags = 0 OR d.tags = ${TAGS})`;
 
 /**
  * An item shows its latest version's details, or its draft's while nothing is published. A draft is
  * done with if it was the same as the version of its time, once it is published, or once something
  * new is. An old version that is published again says nothing about the draft.
  */
-const ITEMS = `
+const itemsOf = ({ workspaceId }: Actor) => sql`
   SELECT i.id, i.public_id, i.visibility, i.sharing_revision, i.latest_version, i.draft_revision,
          i.updated_at, t.r2_key AS thumbnail,
          COALESCE(v.title, d.title) AS title, COALESCE(v.summary, d.summary) AS summary,
@@ -105,7 +106,7 @@ const ITEMS = `
   LEFT JOIN versions v ON v.item_id = i.id AND v.version = i.latest_version
   LEFT JOIN drafts d ON d.item_id = i.id
   LEFT JOIN thumbnails t ON t.item_id = i.id
-  WHERE i.workspace_id = ?1 AND i.deleted_at IS NULL`;
+  WHERE i.workspace_id = ${workspaceId} AND i.deleted_at IS NULL`;
 
 const toItem = (row: ItemRow): LibraryItem => ({
   id: row.id,
@@ -116,17 +117,17 @@ const toItem = (row: ItemRow): LibraryItem => ({
   draftRevision: row.draft_revision,
   title: row.title,
   summary: row.summary,
-  tags: JSON.parse(row.tags),
+  tags: row.tags,
   publishedAt: row.published_at,
   draftUpdatedAt: row.draft_updated_at,
   draftFingerprint: row.draft_fingerprint,
-  hasUnpublishedChanges: row.has_unpublished_changes === 1,
-  ...(row.has_unpublished_changes === 1 &&
+  hasUnpublishedChanges: row.has_unpublished_changes,
+  ...(row.has_unpublished_changes &&
     row.latest_version > 0 && {
       draft: {
         title: row.draft_title ?? "",
         summary: row.draft_summary ?? "",
-        tags: JSON.parse(row.draft_tags ?? "[]"),
+        tags: row.draft_tags ?? [],
       },
     }),
   updatedAt: row.updated_at,
@@ -137,11 +138,16 @@ const toItem = (row: ItemRow): LibraryItem => ({
 const SEARCHED_AT_ONCE = 500;
 const ORDER = {
   updated: {
-    after: "(i.updated_at, i.id) < (?2, ?3)",
-    by: "i.updated_at DESC, i.id DESC",
+    after: (updatedAt: string | null, id: string | null) =>
+      sql`(i.updated_at, i.id) < (${updatedAt}, ${id})`,
+    by: sql`i.updated_at DESC, i.id DESC`,
     cursor: (item: LibraryItem) => `${item.updatedAt}|${item.id}`,
   },
-  id: { after: "i.id > ?3", by: "i.id", cursor: (item: LibraryItem) => `|${item.id}` },
+  id: {
+    after: (_: string | null, id: string | null) => sql`i.id > ${id}`,
+    by: sql`i.id`,
+    cursor: (item: LibraryItem) => `|${item.id}`,
+  },
 };
 
 /** What a search looks at. A draft that is done with is not shown anywhere. */
@@ -165,14 +171,11 @@ export const listItems = Effect.fn("listItems")(function* (
   let read: LibraryItem[];
   do {
     const [updatedAt = null, id = null] = from?.split("|") ?? [];
-    const rows = yield* all<ItemRow>(
-      `${ITEMS}
-         AND ((?2 IS NULL AND ?3 IS NULL) OR ${order.after})
-       ORDER BY ${order.by} LIMIT ?4`,
-      actor.workspaceId,
-      updatedAt,
-      id,
-      atOnce,
+    const rows = yield* all(
+      ItemRow,
+      sql`${itemsOf(actor)}
+         AND ((${updatedAt} IS NULL AND ${id} IS NULL) OR ${order.after(updatedAt, id)})
+       ORDER BY ${order.by} LIMIT ${atOnce}`,
     );
     read = rows.map(toItem);
     found.push(...read.filter((item) => hasWords(textsOf(item), query)));
@@ -186,25 +189,22 @@ export const listItems = Effect.fn("listItems")(function* (
 
 export const getItem = Effect.fn("getItem")(function* (actor: Actor, itemId: string) {
   // Read at once, or a publish in between would leave the latest version out of the list.
-  const [rows, versions, changes] = yield* batch([
-    [`${ITEMS} AND i.id = ?2`, actor.workspaceId, itemId],
-    [
-      `SELECT version, fingerprint, title, published_at AS publishedAt, published_by AS publishedBy
-       FROM versions WHERE item_id = ?1 AND workspace_id = ?2 ORDER BY version DESC`,
-      itemId,
-      actor.workspaceId,
-    ],
-    [`${CHANGED_TAGS} AND i.workspace_id = ?2`, itemId, actor.workspaceId],
+  const [rows, versionRows, changes] = yield* batch([
+    sql`${itemsOf(actor)} AND i.id = ${itemId}`,
+    sql`SELECT version, fingerprint, title, published_at AS publishedAt, published_by AS publishedBy
+       FROM versions WHERE item_id = ${itemId} AND workspace_id = ${actor.workspaceId}
+       ORDER BY version DESC`,
+    sql`${changedTags(itemId)} AND i.workspace_id = ${actor.workspaceId}`,
   ]);
-  const row = rows?.[0] as ItemRow | undefined;
+  const row = yield* decodeFirst(ItemRow, rows);
   if (!row) {
     yield* getItemState(actor, itemId); // Explains why: deleted, foreign or unknown.
     return yield* new NotFound({ message: `"${itemId}" does not exist` });
   }
-  const change = changes?.[0] as TagsRow | undefined;
+  const change = yield* decodeFirst(TagsRow, changes);
   return {
     item: toItem(row),
-    versions: (versions ?? []) as LibraryVersion[],
+    versions: yield* decodeAll(LibraryVersion, versionRows),
     tagsRecord: change ? recordOf.tags(change) : null,
   };
 });
@@ -215,37 +215,30 @@ export const getVersion = Effect.fn("getVersion")(function* (
   version: number,
 ) {
   // Read at once, for the same reason as in `journalVersion`.
-  const [versions, files] = yield* batch([
-    [
-      `SELECT v.title, v.summary, v.tags, v.fingerprint, v.published_at, v.published_by,
+  const [versions, versionFiles] = yield* batch([
+    sql`SELECT v.title, v.summary, v.tags, v.fingerprint, v.published_at, v.published_by,
               v.is_restored
        FROM versions v JOIN items i ON i.id = v.item_id
-       WHERE v.item_id = ?1 AND v.version = ?2 AND i.workspace_id = ?3 AND i.deleted_at IS NULL`,
-      itemId,
-      version,
-      actor.workspaceId,
-    ],
-    [
-      `SELECT f.kind, f.path, f.sha256, b.size, f.media_type
+       WHERE v.item_id = ${itemId} AND v.version = ${version}
+         AND i.workspace_id = ${actor.workspaceId} AND i.deleted_at IS NULL`,
+    sql`SELECT f.kind, f.path, f.sha256, b.size, f.media_type
        FROM version_files f JOIN blobs b ON b.sha256 = f.sha256
-       WHERE f.item_id = ?1 AND f.version = ?2 ORDER BY f.kind, f.path`,
-      itemId,
-      version,
-    ],
+       WHERE f.item_id = ${itemId} AND f.version = ${version} ORDER BY f.kind, f.path`,
   ]);
-  const row = versions?.[0] as VersionRow | undefined;
+  const row = yield* decodeFirst(VersionRow, versions);
   if (!row) return yield* new NotFound({ message: `"${itemId}" has no version ${version}` });
+  const files = yield* decodeAll(FileRow, versionFiles);
   const detail: VersionDetail = {
     itemId,
     version,
     title: row.title,
     summary: row.summary,
-    tags: JSON.parse(row.tags),
+    tags: row.tags,
     fingerprint: row.fingerprint,
     publishedAt: row.published_at,
     publishedBy: row.published_by,
-    isRestored: row.is_restored === 1,
-    files: ((files ?? []) as FileRow[]).map(toStoredFile),
+    isRestored: row.is_restored,
+    files: files.map(toStoredFile),
   };
   return detail;
 });
@@ -259,18 +252,15 @@ export const openLibraryFile = Effect.fn("openLibraryFile")(function* (
   path: string,
 ) {
   const draft = from === "draft";
-  const row = yield* first<FileRow & { r2_key: string }>(
-    `SELECT f.kind, f.path, f.sha256, b.size, f.media_type, b.r2_key
-     FROM ${draft ? "draft_files" : "version_files"} f
+  const isVersion = draft ? sql`` : sql`AND f.version = ${from.version}`;
+  const row = yield* first(
+    StoredFileRow,
+    sql`SELECT f.kind, f.path, f.sha256, b.size, f.media_type, b.r2_key
+     FROM ${raw(draft ? "draft_files" : "version_files")} f
      JOIN items i ON i.id = f.item_id
      JOIN blobs b ON b.sha256 = f.sha256
-     WHERE f.item_id = ?1 AND i.workspace_id = ?2 AND i.deleted_at IS NULL
-       AND f.kind = ?3 AND f.path = ?4 AND ${draft ? "?5 IS NULL" : "f.version = ?5"}`,
-    itemId,
-    actor.workspaceId,
-    kind,
-    path,
-    draft ? null : from.version,
+     WHERE f.item_id = ${itemId} AND i.workspace_id = ${actor.workspaceId} AND i.deleted_at IS NULL
+       AND f.kind = ${kind} AND f.path = ${path} ${isVersion}`,
   );
   if (!row) return yield* new NotFound({ message: `${path} does not exist` });
   const object = yield* inBucket((bucket) => bucket.get(row.r2_key));
@@ -286,11 +276,11 @@ export const getSharingRecord = Effect.fn("getSharingRecord")(function* (
   actor: Actor,
   itemId: string,
 ) {
-  const row = yield* first<SharingRow>(
-    `SELECT id, public_id, visibility, sharing_revision FROM items
-     WHERE id = ?1 AND workspace_id = ?2 AND deleted_at IS NULL AND sharing_revision > 0`,
-    itemId,
-    actor.workspaceId,
+  const row = yield* first(
+    SharingRow,
+    sql`SELECT id, public_id, visibility, sharing_revision FROM items
+     WHERE id = ${itemId} AND workspace_id = ${actor.workspaceId} AND deleted_at IS NULL
+       AND sharing_revision > 0`,
   );
   return row && recordOf.sharing(row);
 });
