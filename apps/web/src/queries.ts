@@ -61,6 +61,7 @@ const SESSION = queryOptions({
   refetchInterval: ({ state }) => (state.data === undefined && state.error ? 30_000 : false),
 });
 export const useSession = () => useQuery(SESSION);
+export const askWhoItIs = () => queryClient.refetchQueries({ queryKey: SESSION.queryKey });
 /** Set for everybody but the owner. Everything the owner alone can do is left out then. */
 export const useGuest = () => useSession().data?.guest;
 

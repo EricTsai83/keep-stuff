@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { Cli, expect, SITE_ORIGIN, test } from "../support/keepstuff.ts";
+import { Cli, expect, goBack, SITE_ORIGIN, test } from "../support/keepstuff.ts";
 import { emailOf, signInAs } from "../support/visitor.ts";
 
 const settings = "/settings";
@@ -58,7 +58,8 @@ test("whoever signs out leaves nothing in the other windows, and can sign in aga
   await expect(other).toHaveTitle("Signed out · KeepStuff");
 
   // Nor in the one where they did it, for whoever goes back.
-  await last.goBack();
+  await goBack(last);
+  await expect(last).toHaveURL("/dashboard");
   await expect(last.getByText(title)).toHaveCount(0);
   await expect(last.locator(`[data-item="${id}"]`)).toHaveCount(0);
 });
@@ -111,13 +112,47 @@ test("who has a trial is gone with the owner, also if the window stays or is com
   await expect(person(other)).toHaveCount(0);
 });
 
-test("a sign-out that fails changes nothing", async ({ page }) => {
+test("whoever closes the window right after signing out leaves nothing either", async ({
+  page,
+  context,
+  browserName,
+}) => {
+  const person = page.getByText(emailOf(`${browserName}-marked`));
+  await page.goto(`${settings}/admin`);
+  await expect(person).toBeVisible();
+  const other = await context.newPage();
+  await withGoogle(other);
+  // The server has done it, but the answer never gets here.
+  const asked = new Promise<void>((done) => {
+    other.route(/\/api\/auth\/sign-out$/, () => done());
+  });
+  await other.goto(settings);
+  await page.route(/\/admin\/api\//, (route) => route.fulfill({ status: 401, body: "{}" }));
+  await signOut(other);
+  await asked;
+  await other.close();
+  await expect(farewell(page)).toBeVisible();
+  await expect(person).toHaveCount(0);
+});
+
+test("a sign-out that fails changes nothing, here and in other windows", async ({
+  page,
+  context,
+}) => {
+  const tokens = (on: Page) => on.getByRole("heading", { name: "Access tokens" });
+  const other = await context.newPage();
+  await other.goto(settings);
+  await expect(tokens(other)).toBeVisible();
   await withGoogle(page);
   await page.route(/\/api\/auth\/sign-out$/, (route) => route.fulfill({ status: 503, body: "" }));
   await page.goto(settings);
+  const askedAgain = other.waitForResponse(/\/admin\/api\/session$/);
   await signOut(page);
   await expect(page.getByText("KeepStuff can’t be reached. Try again.")).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("heading", { name: "Access tokens" })).toBeVisible();
+  await expect(tokens(page)).toBeVisible();
   await expect(farewell(page)).toHaveCount(0);
+  await (await askedAgain).finished();
+  await expect(tokens(other)).toBeVisible();
+  await expect(farewell(other)).toHaveCount(0);
 });
