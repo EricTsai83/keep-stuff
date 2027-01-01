@@ -55,7 +55,7 @@ function Tab({ to, children }: { to: "/settings" | "/settings/admin"; children: 
   return (
     <Link
       to={to}
-      activeOptions={{ exact: true }}
+      activeOptions={{ exact: true, includeSearch: false }}
       className="-mb-px border-b-2 border-transparent py-2.5 font-medium text-muted-foreground hover:text-foreground aria-[current]:border-foreground aria-[current]:text-foreground"
     >
       {children}

@@ -254,6 +254,44 @@ test("the tabs come by themselves once it can be found out who it is", async ({ 
   await expect(tabs).toBeVisible();
 });
 
+test("a guest can make a token although it was not known at first who they are", async ({
+  page,
+  context,
+  browserName,
+}) => {
+  await signInAs(context, `${browserName}-marked`);
+  await page.clock.install();
+  await page.route(SESSION, (route) => route.fulfill({ status: 503, body: "{}" }));
+  const tried = page.waitForResponse(SESSION);
+  await page.goto(settings);
+  await tried;
+  await page.clock.runFor(10_000);
+  await page.getByRole("button", { name: "New token" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Name").fill(`Early ${Date.now()}`);
+  await dialog.getByRole("checkbox", { name: "Change sharing" }).click();
+  await page.unroute(SESSION);
+  await page.clock.runFor(31_000);
+  // That is not for guests.
+  await expect(dialog.getByRole("checkbox")).toHaveCount(SCOPES.length);
+  await dialog.getByRole("button", { name: "Create token" }).click();
+  await expect(dialog.locator("[data-token] code")).toBeVisible();
+});
+
+test("the tab for the owner can be tried again, and is known by any address of it", async ({
+  page,
+}) => {
+  await page.route(SESSION, (route) => route.fulfill({ status: 503, body: "{}" }));
+  await page.goto(`${settings}/admin?x=1`);
+  const again = page.getByRole("button", { name: "Try again" });
+  await expect(again).toBeVisible({ timeout: 15_000 });
+  await page.unroute(SESSION);
+  await again.click();
+  await expect(page.getByRole("heading", { name: "System" })).toBeVisible();
+  const tabs = page.getByRole("navigation", { name: "Settings" });
+  await expect(tabs.getByRole("link", { name: "Admin" })).toHaveAttribute("aria-current", "page");
+});
+
 test("the tabs push nothing down when they come", async ({ page }) => {
   await page.goto(settings);
   const tabs = page.getByRole("navigation", { name: "Settings" });
