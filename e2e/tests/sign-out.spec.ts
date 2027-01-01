@@ -172,8 +172,11 @@ test("a sign-out that fails changes nothing, here and in other windows", async (
 
   // Much later the sign-in expires. Nobody has left then either.
   await other.route(/\/admin\/api\//, (route) => route.fulfill({ status: 401, body: "{}" }));
-  await comeBack(other);
-  await expect(other.getByText("Your sign-in has expired.")).toBeVisible();
+  await expect(async () => {
+    // Nobody asks again as long as the question from before has no answer.
+    await comeBack(other);
+    await expect(other.getByText("Your sign-in has expired.")).toBeVisible({ timeout: 1000 });
+  }).toPass();
   // Longer than it takes to ask after a sign-out.
   await other.waitForTimeout(3500);
   await expect(tokens(other)).toBeVisible();
