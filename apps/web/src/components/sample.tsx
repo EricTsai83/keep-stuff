@@ -331,7 +331,15 @@ const Conversation = ({ scene, now }: { scene: Scene; now: Moment }) => (
                   Working…
                 </span>
               )}
-              <span className={cn("block", working && "opacity-0")}>{answer}</span>
+              {/* As slow as in T3 Code, or the words pop up where “Working…” just was. */}
+              <span
+                className={cn(
+                  "block",
+                  working ? "opacity-0" : "transition-opacity duration-600 ease-out",
+                )}
+              >
+                {answer}
+              </span>
             </Appearing>
           </div>
         );
