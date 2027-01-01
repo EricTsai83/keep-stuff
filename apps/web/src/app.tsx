@@ -1,8 +1,9 @@
 import { CSPProvider } from "@base-ui/react/csp-provider";
+import type { OwnerSession } from "@keepstuff/core";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Outlet, useMatch, useMatches, useRouter } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
-import { ownerHasLeft } from "./api.ts";
+import { heardWhoItIs } from "./api.ts";
 import { closePopupsFirst } from "./back.ts";
 import { useClearFocus } from "./components/clear.ts";
 import { CopyByHand } from "./components/copy.tsx";
@@ -14,27 +15,30 @@ import { TooltipProvider } from "./components/ui/tooltip.tsx";
 import { Library } from "./pages/library.tsx";
 import { queryClient, useSession } from "./queries.ts";
 
-/** Share pages look for the mark to offer the owner a way back here. See public-frame.tsx. */
+const MARK = "keepstuff-owner";
+const markOf = ({ guest }: OwnerSession) => guest?.id ?? "1";
+
+/**
+ * Share pages look for the mark of the owner to offer them a way back here. See public-frame.tsx.
+ * It changes with whoever signs in, and goes when they sign out, so that other windows hear of it.
+ */
 function MarkOwner() {
   const { data } = useSession();
   useEffect(() => {
     if (!data) return;
     try {
-      // The public pages are not those of a guest.
-      if (data.guest) localStorage.removeItem("keepstuff-owner");
-      else localStorage.setItem("keepstuff-owner", "1");
+      localStorage.setItem(MARK, markOf(data));
     } catch {
       // Storage is blocked. Share pages then look the way readers see them.
     }
   }, [data]);
-  // Signing out takes the mark away, and so does somebody else who signs in. Other windows hear it.
   useEffect(() => {
     const listen = ({ key, newValue }: StorageEvent) => {
-      if (key === "keepstuff-owner" && newValue === null) ownerHasLeft();
+      if (key === MARK) heardWhoItIs(!!data && newValue === markOf(data));
     };
     addEventListener("storage", listen);
     return () => removeEventListener("storage", listen);
-  }, []);
+  }, [data]);
   return null;
 }
 

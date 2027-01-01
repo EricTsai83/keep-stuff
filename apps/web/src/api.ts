@@ -89,10 +89,10 @@ let askWho = () => {};
 export const onReturn = (ask: () => void) => {
   askWho = ask;
 };
-/** Another window says that the owner has left. Until it is clear who is there now, nobody is. */
-export const ownerHasLeft = () => {
+/** Another window says who is there now. If it is not the same person, nobody is until it is clear. */
+export const heardWhoItIs = (isSame: boolean) => {
   turns += 1;
-  setSignedOut(true);
+  if (!isSame) setSignedOut(true);
   askWho();
 };
 

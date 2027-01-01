@@ -488,6 +488,10 @@ test("a window next to the one where the owner leaves shows nothing of theirs ei
     await route.fulfill({ response, json: { ...session, signIn: "google", name: "Owner" } });
   });
   await other.route(/\/api\/auth\/sign-out$/, (route) => route.fulfill({ json: {} }));
+  // On this computer, the home page would take them for the owner again.
+  await other.route(`${SITE_ORIGIN}/`, (route) =>
+    route.fulfill({ contentType: "text/html", body: "Home" }),
+  );
   await other.goto(settings);
   await other.getByRole("button", { name: "Account" }).click();
   await expect(person).toBeVisible();
@@ -496,10 +500,17 @@ test("a window next to the one where the owner leaves shows nothing of theirs ei
   await expect(person).toHaveCount(0);
   await expect(tabs).toHaveCount(0);
 
-  // The owner comes back, and then somebody else signs in over there.
+  // The owner comes back over there.
   isIn = true;
-  await page.reload();
+  await other.goto(settings);
   await expect(person).toBeVisible();
+
+  // They leave again, and then somebody else signs in.
+  isIn = false;
+  await other.getByRole("button", { name: "Account" }).click();
+  await other.getByRole("button", { name: "Sign out" }).click();
+  await expect(person).toHaveCount(0);
+  isIn = true;
   await signInAs(context, `${browserName}-limits`);
   await other.unroute(SESSION);
   await other.goto(settings);
