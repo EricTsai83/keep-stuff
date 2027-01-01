@@ -17,7 +17,7 @@ test("somebody who tries KeepStuff has a library of their own, and nothing of th
   writePage,
 }) => {
   const owned = await cli.create(await writePage(`${word} of the owner`));
-  await page.goto("/dashboard");
+  await page.goto("/library");
   await expect(page.getByText(`${word} of the owner`).first()).toBeVisible();
   // It has to know who that is by now, or it would not ask again.
   await expect.poll(() => page.evaluate(() => localStorage.getItem("keepstuff-owner"))).toBe("1");
@@ -39,7 +39,7 @@ test("somebody who tries KeepStuff has a library of their own, and nothing of th
   // The site's own address leads them there as well.
   await page.clock.install();
   await page.goto("/");
-  await expect(page).toHaveURL("/dashboard");
+  await expect(page).toHaveURL("/library");
 
   // They can get started without leaving the instructions.
   const steps = page.getByRole("main").getByRole("listitem");
@@ -47,7 +47,7 @@ test("somebody who tries KeepStuff has a library of their own, and nothing of th
   await expect(steps.nth(1)).toContainText(`keepstuff login --url ${SITE_ORIGIN}`);
   await expect(steps.nth(2)).toContainText("keepstuff skill install");
   await page.getByRole("button", { name: "New token" }).click();
-  await expect(page).toHaveURL("/dashboard");
+  await expect(page).toHaveURL("/library");
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("checkbox")).toHaveCount(SCOPES.length);
   await dialog.getByLabel("Name").fill("My computer");
@@ -76,7 +76,7 @@ test("somebody who tries KeepStuff has a library of their own, and nothing of th
   await tag.click();
   await expect(tag).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: /^Rename tag/ })).toHaveCount(0);
-  await page.goto(`/artifact/${id}`);
+  await page.goto(`/library/${id}`);
   const preview = page.locator("[data-part=preview] iframe").contentFrame();
   await expect(preview.getByRole("heading")).toHaveText(`${word} of a visitor`);
   // They can look at who can view it, and why nobody else can.
@@ -89,7 +89,7 @@ test("somebody who tries KeepStuff has a library of their own, and nothing of th
   await expect(page.getByRole("listbox")).toHaveCount(0);
 
   // Each sees only what is their own, in the browser as well as with the CLI.
-  await page.goto(`/artifact/${owned.id}`);
+  await page.goto(`/library/${owned.id}`);
   await expect(page.getByText(`${word} of the owner`)).toHaveCount(0);
   expect(await theirs.run("history", owned.id)).toMatchObject({ ok: false });
   expect(await cli.run("history", id)).toMatchObject({ ok: false });
@@ -156,7 +156,7 @@ test("a trial says what there is too much of", async ({
   for (const version of [1, 2, 3, 4]) {
     await theirs.publish(id, await writePage(`${word} v${version + 1}`), version);
   }
-  await page.goto(`/artifact/${id}?version=1`);
+  await page.goto(`/library/${id}?version=1`);
   await page.getByRole("button", { name: "Restore…" }).first().click();
   await page.getByRole("alertdialog").getByRole("button").last().click();
   await expect(page.getByText("A page of a trial has at most 5 versions.")).toBeVisible();

@@ -54,7 +54,7 @@ describe("publishing through the API", () => {
       visibility: "private",
       shareUrl: null,
       versionUrl: null,
-      manageUrl: "https://manage.example/artifact/lesson",
+      manageUrl: "https://manage.example/library/lesson",
       journalPending: false,
     });
     expect(result.body.publishedAt).toMatch(/Z$/);

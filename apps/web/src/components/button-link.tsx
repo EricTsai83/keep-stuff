@@ -32,6 +32,6 @@ export function PageLink({ item, version, ...rest }: PageLinkProps) {
   if (version === null && item.shareUrl) return <ButtonAnchor href={item.shareUrl} {...rest} />;
   const { id } = item;
   return (
-    <ButtonLink to="/artifact/$id/read" params={{ id }} search={searchFor(version)} {...rest} />
+    <ButtonLink to="/library/$id/read" params={{ id }} search={searchFor(version)} {...rest} />
   );
 }

@@ -122,7 +122,7 @@ test("on a phone the bar is one row without the title, and its owner gets back f
     expect((await bar.boundingBox())?.height).toBeLessThan(60);
     if (link === manage) break;
     // From now on this is the browser of the owner, who finds the way to others in the library.
-    await page.goto("/dashboard");
+    await page.goto("/library");
     // Known as soon as the API has said who is signed in, which the page does not wait for.
     const mark = () => page.evaluate(() => localStorage.getItem("keepstuff-owner"));
     await expect.poll(mark).toBe("1");

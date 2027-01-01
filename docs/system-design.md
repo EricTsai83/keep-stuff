@@ -208,7 +208,7 @@ journal/revocations/{token}.json   # 已撤銷 token 的識別碼，不含 token
 
 保存草稿不會觸發提示，只有發布才會。外框會把網址中的 `#段落` 傳給 iframe。所以 iframe 先放在 `<template>` 裡，由寫在網頁開頭的一小段程式（`apps/web/src/first.js`）加上段落後才放進頁面，作品只載入一次。停用 JavaScript 時，則使用 `<noscript>` 裡的 iframe，仍能閱讀作品，但不會跳到指定段落。事後重新載入的話，讀者剛輸入的內容會不見。沒有開著頁面的讀者，要到下次打開才會看到新版，第一版不主動通知。
 
-**作者在管理介面按 Open 打開已分享的作品，看到的就是這一頁**。它開在新分頁，管理介面和預覽裡做到一半的事都留在原處；手機上則在同一個分頁，按上一頁就能回來。因此網址列上的網址可以直接複製給別人。還沒分享的作品、草稿與舊版本則由管理介面自己顯示，網址是 `/artifact/{ID}/read`，加上 `?version=2` 或 `?version=draft` 指定版本。登入過管理介面的瀏覽器會多顯示 Manage 連結，通往管理頁 `/artifact/{ID}`。舊的 `/items/{ID}` 會轉到這裡。這只依據瀏覽器裡的一個記號決定是否顯示，開啟後仍需登入。
+**作者在管理介面按 Open 打開已分享的作品，看到的就是這一頁**。它開在新分頁，管理介面和預覽裡做到一半的事都留在原處；手機上則在同一個分頁，按上一頁就能回來。因此網址列上的網址可以直接複製給別人。還沒分享的作品、草稿與舊版本則由管理介面自己顯示，網址是 `/library/{ID}/read`，加上 `?version=2` 或 `?version=draft` 指定版本。登入過管理介面的瀏覽器會多顯示 Manage 連結，通往管理頁 `/library/{ID}`。這只依據瀏覽器裡的一個記號決定是否顯示，開啟後仍需登入。
 
 ### 5.2 可見範圍
 
@@ -278,7 +278,7 @@ journal/revocations/{token}.json   # 已撤銷 token 的識別碼，不含 token
 
 ### 5.6 首頁與後台
 
-`ks.ericts.com` 是首頁，說明 KeepStuff 是什麼、怎麼用、怎麼自己架。後台從 `/dashboard` 開始，打開就是作品清單。已登入的人（包括試用者）開啟首頁會直接轉到後台，登出後才看得到首頁。登出時，同一個瀏覽器裡其他開著的後台頁面也會清空，要重新登入才看得到。只是登入過期則不清空，因為沒有人要離開。
+`ks.ericts.com` 是首頁，說明 KeepStuff 是什麼、怎麼用、怎麼自己架。後台從 `/library` 開始，打開就是作品清單。已登入的人（包括試用者）開啟首頁會直接轉到後台，登出後才看得到首頁。登出時，同一個瀏覽器裡其他開著的後台頁面也會清空，要重新登入才看得到。只是登入過期則不清空，因為沒有人要離開。
 
 - 兩者是不同的網址，因為公開頁面和管理介面使用不同的安全標頭與載入方式。
 - 後台的畫面由瀏覽器產生，所以伺服器先送出載入畫面。超過 8 秒還沒好，就提示檢查連線，並提供重新載入的連結。提示只靠樣式出現，因此程式載入失敗時也看得到。
@@ -287,7 +287,7 @@ journal/revocations/{token}.json   # 已撤銷 token 的識別碼，不含 token
 - 共同連結與公開清單左上角的標誌都通往這裡。
 - `/privacy` 說明會存哪些個人資料。它不問其他 Worker，所以服務停擺時也看得到。首頁、登入頁與右上角的帳號選單都連過去。每個自架的網站都有這一頁，所以不寫任何一位擁有者的資料。
 - 後台右上角依序是 Inbox、深淺色與帳號。急的事（維護中、缺檔案、資料庫較舊）直接顯示在每一頁；可以等的事（沒有備份、每小時的排程停了、清理失敗）放在 Inbox。有新通知時圖示上有一個點，打開過就消失，即使還沒處理。通知留在裡面，直到問題解決；再發生時才又出現點。讀過哪些只記在那個瀏覽器。試用者沒有 Inbox，因為內容都和整個網站有關。
-- 首頁的 Sign in 連到 `/dashboard`，登入後回到那裡。在登入過管理介面的瀏覽器裡，公開清單的 About 會換成 Library。
+- 首頁的 Sign in 連到 `/library`，登入後回到那裡。在登入過管理介面的瀏覽器裡，公開清單的 About 會換成 Library。
 - 貼在聊天或社群時的預覽圖是 `packages/theme` 的 `preview.png`，首頁與公開清單共用。作品頁只有自己的標題與摘要。
 
 ## 6. CLI 與 API
@@ -346,7 +346,7 @@ keepstuff skill uninstall                             # 移除 Skill 與加進 A
   "version": 2,
   "publishedAt": "2026-12-28T07:30:00Z",
   "visibility": "link",
-  "manageUrl": "https://ks.ericts.com/artifact/7k2m9x4qpt3vhd8w",
+  "manageUrl": "https://ks.ericts.com/library/7k2m9x4qpt3vhd8w",
   "shareUrl": "https://ks.ericts.com/a/7k2m9x4qpt3vhd8w?sk=m4x8c2vn6r1tq9zb",
   "versionUrl": "https://ksusercontent.ericts.com/a/m4x8c2vn6r1tq9zb/v/2/",
   "manifestUrl": "https://ksusercontent.ericts.com/a/m4x8c2vn6r1tq9zb/v/2/manifest.json",

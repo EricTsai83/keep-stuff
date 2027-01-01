@@ -46,10 +46,10 @@ test("whoever signs out leaves nothing in the other windows, and can sign in aga
 
   // This one still shows the token, and would ask before it goes.
   const other = await context.newPage();
-  await other.goto(`/artifact/${id}`);
+  await other.goto(`/library/${id}`);
   await expect(other).toHaveTitle(new RegExp(title));
   const last = await context.newPage();
-  await last.goto("/dashboard");
+  await last.goto("/library");
   await expect(last.locator(`[data-item="${id}"]`)).toBeVisible();
   await signOut(last);
   await expect(last).toHaveURL("/");
@@ -63,7 +63,7 @@ test("whoever signs out leaves nothing in the other windows, and can sign in aga
 
   // Nor in the one where they did it, for whoever goes back.
   await goBack(last);
-  await expect(last).toHaveURL("/dashboard");
+  await expect(last).toHaveURL("/library");
   await expect(last.getByText(title)).toHaveCount(0);
   await expect(last.locator(`[data-item="${id}"]`)).toHaveCount(0);
 });

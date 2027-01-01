@@ -22,7 +22,7 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
-import { DASHBOARD } from "../addresses.ts";
+import { LIBRARY } from "../addresses.ts";
 import { isGone } from "../api.ts";
 import { stepBackToList } from "../back.ts";
 import { Failure } from "../components/failure.tsx";
@@ -184,7 +184,7 @@ export function Library() {
   useLibraryAhead();
   const navigate = useNavigate();
   const router = useRouter();
-  const address = useMatch({ from: "/_owner/_library/artifact/$id", shouldThrow: false });
+  const address = useMatch({ from: "/_owner/_library/library/$id", shouldThrow: false });
   /** The address names the item. On a narrow screen it then covers the list. */
   const detail = !!address;
   const version = address?.search.version ?? null;
@@ -192,7 +192,7 @@ export function Library() {
   const id = address?.params.id ?? last;
   const open = (item: string, how: { replace: boolean }) =>
     navigate({
-      to: "/artifact/$id",
+      to: "/library/$id",
       params: { id: item },
       // Another one starts at its latest version.
       search: searchFor(item === id ? version : null),
@@ -202,7 +202,7 @@ export function Library() {
   /** Shows it next to the list. On a narrow screen it would cover the list. */
   const show = (item: string) => (NARROW.matches ? select(item) : open(item, { replace: true }));
   /** Without leaving a second copy of the list behind. */
-  const close = () => stepBackToList(() => navigate({ to: DASHBOARD, replace: true }));
+  const close = () => stepBackToList(() => navigate({ to: LIBRARY, replace: true }));
   const items = useItems();
   const all = items.data ?? [];
   const closed = useMaintenance();
@@ -421,7 +421,7 @@ export function Library() {
     if (closed) return;
     const asked = item.id === openId ? version : null;
     const own = {
-      to: "/artifact/$id/read",
+      to: "/library/$id/read",
       params: { id: item.id },
       search: searchFor(asked),
     } as const;
@@ -507,7 +507,7 @@ export function Library() {
     if (!narrow) return change(next === tag ? goBack(look, id ?? "") : pick(look, next, id ?? ""));
     // A step forward from there, which "back" leads to again.
     change(pick(look, next, stepOf()));
-    navigate({ to: DASHBOARD });
+    navigate({ to: LIBRARY });
   };
   /** Above the list. */
   const chooseTag = (next: string | null) => {

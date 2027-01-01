@@ -69,7 +69,8 @@ With a link, take the ID from it:
 
 | The link contains                 | The page                                                       |
 | --------------------------------- | -------------------------------------------------------------- |
-| `/artifact/<id>`, `/items/<id>`   | That ID                                                        |
+| `/library/<id>`                   | That ID                                                        |
+| `/artifact/<id>`, `/items/<id>`   | That ID, from an older link                                    |
 | `/a/<id>`, with or without `?sk=` | That ID                                                        |
 | `/a/<name>/v/<n>/`                | The ID if the page is public. Otherwise a share key, see below |
 
