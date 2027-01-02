@@ -1,3 +1,8 @@
+import * as Cause from "effect/Cause";
+import * as Console from "effect/Console";
+import * as Effect from "effect/Effect";
+import * as Schedule from "effect/Schedule";
+
 /**
  * Failures of D1 and R2 that pass on their own. D1 has no error classes, only the messages listed
  * at https://developers.cloudflare.com/d1/observability/debug-d1/#error-list. R2 adds a code:
@@ -24,3 +29,21 @@ export function isTransientFailure(error: unknown): boolean {
     TRANSIENT.some((pattern) => pattern.test(error.message)) || isTransientFailure(error.cause)
   );
 }
+
+/**
+ * Starts work over after an outage, 1, 4 and 16 seconds later. Nobody waits for scheduled work, and
+ * the next run may be a day away. Only for what can be repeated after it stopped anywhere.
+ */
+export const retryOutages = <A, E, R>(work: Effect.Effect<A, E, R>, times = 3) =>
+  work.pipe(
+    Effect.tapError((error) =>
+      isTransientFailure(error)
+        ? Console.warn({ event: "storage_unavailable", error: Cause.pretty(Cause.fail(error)) })
+        : Effect.void,
+    ),
+    Effect.retry({
+      times,
+      while: isTransientFailure,
+      schedule: Schedule.exponential("1 second", 4),
+    }),
+  );
