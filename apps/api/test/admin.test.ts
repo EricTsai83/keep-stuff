@@ -386,6 +386,61 @@ describe("the system", () => {
     expect(after.body.lastMaintenanceAt).toMatch(/Z$/);
   });
 
+  describe("when R2 fails during the daily cleanup", () => {
+    /** R2 as it is while `fails` says so, for the listing of the versions in the journal. */
+    const cleanUpWith = async (message: string, fails: (attempt: number) => boolean) => {
+      let attempts = 0;
+      const list: R2Bucket["list"] = async (options) => {
+        if (options?.prefix === "journal/versions/" && fails(++attempts)) throw new Error(message);
+        return env.BUCKET.list(options);
+      };
+      const BUCKET = new Proxy(env.BUCKET, {
+        get(target, property) {
+          if (property === "list") return list;
+          const value = Reflect.get(target, property);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+      const cron = "30 19 * * *";
+      const controller = createScheduledController({ cron, scheduledTime: new Date() });
+      const log = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const error = await worker.scheduled(controller, { ...env, BUCKET }).then(
+          () => null,
+          (reason: unknown) => String(reason),
+        );
+        const { cleanupProblem } = (await owner("GET", "/system")).body;
+        return { attempts, error, cleanupProblem, warnings: log.mock.calls.flat() };
+      } finally {
+        log.mockRestore();
+      }
+    };
+    const OUTAGE = "list: We encountered an internal error. Please try again. (10001)";
+
+    it("starts over, and has nothing to report once that works", async () => {
+      const result = await cleanUpWith(OUTAGE, (attempt) => attempt === 1);
+      expect(result).toMatchObject({ error: null, cleanupProblem: null });
+      expect(result.attempts).toBeGreaterThan(1);
+      expect(result.warnings).toEqual([
+        { event: "storage_unavailable", error: expect.stringContaining("(10001)") },
+      ]);
+    });
+
+    it("does not repeat what would fail again, and reports it until a cleanup succeeds", async () => {
+      const result = await cleanUpWith("list: Access denied. (10003)", () => true);
+      expect(result).toMatchObject({ attempts: 1, cleanupProblem: "FAILED", warnings: [] });
+      expect(result.error).toContain("(10003)");
+      expect(await cleanUpWith(OUTAGE, () => false)).toMatchObject({ cleanupProblem: null });
+    });
+
+    it("gives up after three more attempts", { timeout: 40_000 }, async () => {
+      const result = await cleanUpWith(OUTAGE, () => true);
+      expect(result).toMatchObject({ attempts: 4, cleanupProblem: "FAILED" });
+      expect(result.error).toContain("(10001)");
+      expect(await cleanUpWith(OUTAGE, () => false)).toMatchObject({ cleanupProblem: null });
+    });
+  });
+
   it("marks every API answer as not cacheable", async () => {
     const signedIn = { headers: { "Cf-Access-Jwt-Assertion": await accessToken() } };
     for (const [path, init, status] of [

@@ -453,3 +453,27 @@ it("says that a cleanup failed which Cloudflare stopped halfway", async () => {
   expect(await problem()).toBeNull();
   expect(await count("system_state", "key = 'cleanup_started_at'")).toBe(0);
 });
+
+it("purges an item after an outage that passes, and leaves it for the next day after one that does not", async () => {
+  await publish("a", 0, "one");
+  await deleteItem(store, actor, "a", { expectedVersion: 1, expectedDraftRevision: 0 });
+  const log = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    let attempts = 0;
+    const failing = (times: number) => {
+      attempts = 0;
+      return failingStore("list", (key) => key === "journal/versions/a/" && ++attempts <= times);
+    };
+    const time = inDays(RETENTION_DAYS + 2);
+    expect(await runDailyMaintenance(failing(2), time)).toMatchObject({
+      problem: "FAILED",
+      purged: 0,
+    });
+    expect(attempts).toBe(2);
+    expect(await runDailyMaintenance(failing(1), time)).toMatchObject({ problem: null, purged: 1 });
+  } finally {
+    log.mockRestore();
+    errors.mockRestore();
+  }
+});

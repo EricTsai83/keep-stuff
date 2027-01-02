@@ -16,6 +16,7 @@ import {
 import { type Actor, getItemState, now, OWNER } from "./state.ts";
 import { cleanupBatch, confirmCleanup, startCleanup } from "./system-state.ts";
 import { CurrentTerms } from "./terms.ts";
+import { retryOutages } from "./transient.ts";
 
 /** Private copies are kept this long after deletion, for manual rescue only. */
 export const RETENTION_DAYS = 30;
@@ -86,7 +87,8 @@ export const purgeDeletedItems = Effect.fn("purgeDeletedItems")(function* (
   let failed = 0;
   for (const { id } of expired) {
     yield* confirmCleanup(cleanup);
-    yield* purgeItem(id, cleanup).pipe(
+    // Only once, because there may be many, and Cloudflare stops a run that takes too long.
+    yield* retryOutages(purgeItem(id, cleanup), 1).pipe(
       Effect.catchCause(
         Effect.fnUntraced(function* (cause) {
           yield* confirmCleanup(cleanup); // Once that fails, it is over for the others as well.
